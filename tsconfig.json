@@ -1,0 +1,18 @@
+{
+	"extends": "expo/tsconfig.base",
+	"compilerOptions": {
+		"strict": true,
+		"module": "ESNext",
+		"baseUrl": ".",
+		"paths": {
+			"@engine/*": ["src/engine/*"],
+			"@store/*": ["src/store/*"],
+			"@data/*": ["src/data/*"],
+			"@components/*": ["src/components/*"],
+			"@db/*": ["src/db/*"],
+			"@sync/*": ["src/sync/*"],
+			"@purchases/*": ["src/purchases/*"],
+			"@types/*": ["src/types/*"]
+		}
+	}
+}

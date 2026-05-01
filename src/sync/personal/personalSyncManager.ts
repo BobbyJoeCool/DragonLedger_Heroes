@@ -1,0 +1,1 @@
+/** Orchestrates same-ecosystem personal sync (Adventurer tier): push/pull characters, conflict resolution via state_version, and delegates to the platform-specific driver (iCloud or Google Drive). */
