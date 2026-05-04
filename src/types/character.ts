@@ -131,3 +131,64 @@ export interface TrackingSettings {
 	rationConsumption: boolean;
 	spellComponents: boolean;
 }
+
+// ─── DB-layer types (added Phase 0.5) ────────────────────────────────────────
+
+/** One class/level entry — mirrors a row in the characterClasses table. */
+export interface CharacterClass {
+	id: string;
+	classId: string;
+	subclassId: string | null;
+	level: number;
+}
+
+/**
+ * Full character identity — combines the `characters` row with its class rows.
+ * baseAbilityScores are the creation values; all effective scores are computed
+ * at runtime by the resolution layer.
+ */
+export interface Character {
+	id: string;
+	name: string;
+	raceId: string | null;
+	backgroundId: string | null;
+	baseAbilityScores: Record<AbilityScore, number>;
+	classes: CharacterClass[];
+	createdAt: number;
+	lastPlayed: number;
+	lastSynced: number | null;
+	syncId: string;
+}
+
+/**
+ * The character's mutable play state — mirrors the `characterState` row.
+ * Derived stats (max HP, AC, effective scores) are never stored here;
+ * they are computed at runtime by the resolution layer.
+ *
+ * JSON fields use `unknown` until the relevant phase defines their shape:
+ *   inventory     → Phase 5 (Inventory system)
+ *   spellSlots    → Phase 8 (Spellcasting)
+ *   knownSpells   → Phase 8
+ *   classResources → Phase 9 (Class Resources)
+ *   conditions    → Phase 10 (Conditions)
+ *   loadouts      → Phase 5
+ */
+export interface CharacterState {
+	currentHp: number;
+	tempHp: number;
+	inventory: unknown;
+	spellSlots: unknown;
+	knownSpells: unknown[];
+	classResources: unknown[];
+	conditions: unknown[];
+	loadouts: unknown[];
+	stateVersion: number;
+}
+
+/** Input required to create a new character. Everything else is generated or defaulted. */
+export interface NewCharacterInput {
+	name: string;
+	baseAbilityScores: Record<AbilityScore, number>;
+	raceId?: string;
+	backgroundId?: string;
+}

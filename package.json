@@ -7,7 +7,8 @@
 		"android": "expo start --android",
 		"ios": "expo start --ios",
 		"web": "expo start --web",
-		"test": "jest"
+		"test": "jest",
+		"test:node": "jest --config jest.node.config.js"
 	},
 	"dependencies": {
 		"expo": "~54.0.33",
@@ -21,15 +22,22 @@
 	"devDependencies": {
 		"@testing-library/jest-native": "^5.4.3",
 		"@testing-library/react-native": "^13.3.3",
+		"@types/better-sqlite3": "^7.6.13",
 		"@types/jest": "^30.0.0",
 		"@types/react": "~19.1.0",
+		"better-sqlite3": "^12.9.0",
 		"jest": "^30.3.0",
 		"jest-expo": "^55.0.16",
+		"ts-jest": "^29.4.9",
 		"typescript": "~5.9.2"
 	},
 	"jest": {
 		"preset": "jest-expo",
 		"passWithNoTests": true,
+		"testPathIgnorePatterns": [
+			"/node_modules/",
+			"/src/tests/db/"
+		],
 		"transformIgnorePatterns": [
 			"node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@unimodules/.*|unimodules|sentry-expo|native-base|react-native-svg)"
 		]

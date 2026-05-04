@@ -45,3 +45,8 @@ export interface Entitlements {
 	/** Allows sync between iOS and Android devices via Supabase. Pro only. */
 	crossPlatformSync: boolean;
 }
+
+/** Returned by purchaseAdventurer() and subscribeProMonthly(). */
+export type PurchaseResult =
+	| { success: true; purchaseState: PurchaseState }
+	| { success: false; error: string; userCancelled: boolean };

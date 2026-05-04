@@ -1,0 +1,34 @@
+{
+	"version": "0.2",
+	"language": "en",
+	"words": [
+		"loadouts",
+		"subclass",
+		"subclasses",
+		"spellslots",
+		"darkvision",
+		"blindsight",
+		"tremorsense",
+		"truesight",
+		"attunement",
+		"attuned",
+		"unattuned",
+		"multiclass",
+		"dragonledger",
+		"syncid",
+		"srd",
+		"expo",
+		"zustand",
+		"revenuecat",
+		"supabase",
+		"camelcase",
+		"tsconfig",
+		"nonemit",
+		"openai"
+	],
+	"ignorePaths": [
+		"node_modules",
+		"Legacy",
+		"*.json"
+	]
+}
