@@ -1,0 +1,33 @@
+import React from "react";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import type { MoreStackParamList } from "./types";
+import { MoreMenuScreen } from "../screens/sheet/more/MoreMenuScreen";
+import { ResourcesScreen } from "../screens/sheet/more/ResourcesScreen";
+import { FeaturesScreen } from "../screens/sheet/more/FeaturesScreen";
+import { NotesScreen } from "../screens/sheet/more/NotesScreen";
+import { CompanionsScreen } from "../screens/sheet/more/CompanionsScreen";
+import { CompanionDetailScreen } from "../screens/sheet/more/CompanionDetailScreen";
+import { useTheme } from "../theme/ThemeContext";
+
+const Stack = createNativeStackNavigator<MoreStackParamList>();
+
+export function MoreStackNavigator() {
+	const t = useTheme();
+
+	return (
+		<Stack.Navigator
+			screenOptions={{
+				headerStyle: { backgroundColor: t.bgElevated },
+				headerTintColor: t.text,
+				headerTitleStyle: { color: t.text },
+			}}
+		>
+			<Stack.Screen name="MoreMenu" component={MoreMenuScreen} options={{ title: "More" }} />
+			<Stack.Screen name="Resources" component={ResourcesScreen} />
+			<Stack.Screen name="Features" component={FeaturesScreen} options={{ title: "Features & Traits" }} />
+			<Stack.Screen name="Notes" component={NotesScreen} />
+			<Stack.Screen name="Companions" component={CompanionsScreen} />
+			<Stack.Screen name="CompanionDetail" component={CompanionDetailScreen} options={{ title: "Companion" }} />
+		</Stack.Navigator>
+	);
+}

@@ -1,1 +1,97 @@
-/** Zustand store for app-wide settings (tracking toggles, display preferences, sync config, role). Hydrates from and persists to the app_settings SQLite table. */
+import { create } from "zustand";
+import { newId } from "../utils/uuid";
+import type { AppSettings } from "../types/character";
+import type { ThemeTokens } from "../theme/tokens";
+import {
+	getAppSettings,
+	updateAppSettings,
+	getCustomThemes,
+	saveCustomTheme,
+	deleteCustomTheme,
+	type CustomThemeRow,
+} from "../db/contentDb";
+
+interface SettingsStore {
+	settings: AppSettings | null;
+	customThemes: CustomThemeRow[];
+	isLoaded: boolean;
+	hydrate: () => Promise<void>;
+	setTheme: (theme: string) => Promise<void>;
+	setDiceAnimations: (enabled: boolean) => Promise<void>;
+	update: (fields: Partial<Omit<AppSettings, "id">>) => Promise<void>;
+	addCustomTheme: (
+		name: string,
+		basedOn: string,
+		tokens: ThemeTokens,
+	) => Promise<string>;
+	updateCustomTheme: (id: string, tokens: ThemeTokens) => Promise<void>;
+	removeCustomTheme: (id: string) => Promise<void>;
+}
+
+export const useSettingsStore = create<SettingsStore>((set, get) => ({
+	settings: null,
+	customThemes: [],
+	isLoaded: false,
+
+	hydrate: async () => {
+		const [settings, customThemes] = await Promise.all([
+			getAppSettings(),
+			getCustomThemes(),
+		]);
+		set({ settings, customThemes, isLoaded: true });
+	},
+
+	setTheme: async (theme) => {
+		await updateAppSettings({ theme: theme as AppSettings["theme"] });
+		const prev = get().settings;
+		if (prev) set({ settings: { ...prev, theme: theme as AppSettings["theme"] } });
+	},
+
+	setDiceAnimations: async (enabled) => {
+		await updateAppSettings({ diceRollAnimationsEnabled: enabled });
+		const prev = get().settings;
+		if (prev)
+			set({ settings: { ...prev, diceRollAnimationsEnabled: enabled } });
+	},
+
+	update: async (fields) => {
+		await updateAppSettings(fields);
+		const settings = await getAppSettings();
+		set({ settings });
+	},
+
+	addCustomTheme: async (name, basedOn, tokens) => {
+		const id = newId();
+		const row: CustomThemeRow = {
+			id,
+			name,
+			basedOn,
+			tokens: JSON.stringify(tokens),
+			createdAt: Date.now(),
+		};
+		await saveCustomTheme(row);
+		set({ customThemes: [...get().customThemes, row] });
+		return id;
+	},
+
+	updateCustomTheme: async (id, tokens) => {
+		const existing = get().customThemes.find((t) => t.id === id);
+		if (!existing) return;
+		const updated = { ...existing, tokens: JSON.stringify(tokens) };
+		await saveCustomTheme(updated);
+		set({
+			customThemes: get().customThemes.map((t) =>
+				t.id === id ? updated : t,
+			),
+		});
+	},
+
+	removeCustomTheme: async (id) => {
+		await deleteCustomTheme(id);
+		set({ customThemes: get().customThemes.filter((t) => t.id !== id) });
+		const s = get().settings;
+		if (s && s.theme === id) {
+			await get().setTheme("parchment");
+		}
+	},
+}));

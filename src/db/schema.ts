@@ -1,57 +1,105 @@
-/**
- * SQLite schema definition, table creation, and migration system.
- * Call initializeDatabase() once on app start before any DB access.
- * All other DB modules import getDb() to access the shared connection.
- */
-
 import * as SQLite from "expo-sqlite";
+import { newId } from "../utils/uuid";
 import { CREATE_TABLES_SQL } from "./schemaSql";
 
-// ─── Constants ───────────────────────────────────────────────────────────────
-
-/** Increment this when the schema changes. Add a migration block in runMigrations(). */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 3;
 
 const DB_NAME = "heroes.db";
 
-// ─── Shared connection ───────────────────────────────────────────────────────
-
 const db = SQLite.openDatabaseSync(DB_NAME);
 
-/** Returns the shared DB connection. Throws if called before initializeDatabase(). */
 export function getDb(): SQLite.SQLiteDatabase {
 	return db;
 }
 
-// ─── Public entry point ──────────────────────────────────────────────────────
-
-/** Creates all tables and runs any pending migrations. Call once on app start. */
 export async function initializeDatabase(): Promise<void> {
 	await db.execAsync("PRAGMA foreign_keys = ON;");
 	await db.execAsync("PRAGMA journal_mode = WAL;");
 	await db.withTransactionAsync(async () => {
+		await dropV1TablesIfNeeded();
+		await migrateV2ToV3();
 		await db.execAsync(CREATE_TABLES_SQL);
-		await runMigrations();
+		await ensureAppSettings();
 	});
 }
 
-// ─── Migrations ──────────────────────────────────────────────────────────────
-
-async function runMigrations(): Promise<void> {
-	const row = await db.getFirstAsync<{ value: string }>(
-		`SELECT value FROM appSettings WHERE key = 'schemaVersion';`,
+async function dropV1TablesIfNeeded(): Promise<void> {
+	const hasCharacters = await db.getFirstAsync<{ cnt: number }>(
+		`SELECT COUNT(*) AS cnt FROM sqlite_master
+     WHERE type = 'table' AND name = 'characters'`,
 	);
-	const storedVersion = row ? parseInt(row.value, 10) : 0;
+	if ((hasCharacters?.cnt ?? 0) === 0) return;
 
-	// Add a new block here for every schema change.
-	// Each block runs only once — when the stored version is below the target.
-	if (storedVersion < 1) {
-		// v0 → v1: initial schema. Tables already created above; nothing else to migrate.
+	const hasOldColumn = await db.getFirstAsync<{ cnt: number }>(
+		`SELECT COUNT(*) AS cnt FROM pragma_table_info('characters')
+     WHERE name = 'lastSynced'`,
+	);
+	if ((hasOldColumn?.cnt ?? 0) === 0) return;
+
+	const tables = [
+		"rollHistory",
+		"characterSettings",
+		"characterState",
+		"characterTransform",
+		"characterCompanions",
+		"characterHpRolls",
+		"characterFeatures",
+		"characterClasses",
+		"characters",
+		"contentConditions",
+		"contentMonsters",
+		"contentItems",
+		"contentSpells",
+		"contentBackgrounds",
+		"contentRaces",
+		"contentSubclasses",
+		"contentClasses",
+		"contentActions",
+		"contentFeatures",
+		"contentSources",
+		"appSettings",
+	];
+	for (const t of tables) {
+		await db.execAsync(`DROP TABLE IF EXISTS ${t}`);
 	}
-
-	await db.runAsync(
-		`INSERT OR REPLACE INTO appSettings (key, value) VALUES ('schemaVersion', ?);`,
-		SCHEMA_VERSION.toString(),
-	);
 }
 
+async function migrateV2ToV3(): Promise<void> {
+	const hasFeatures = await db.getFirstAsync<{ cnt: number }>(
+		`SELECT COUNT(*) AS cnt FROM sqlite_master
+     WHERE type = 'table' AND name = 'characterFeatures'`,
+	);
+	if ((hasFeatures?.cnt ?? 0) === 0) return;
+
+	const hasSnapshot = await db.getFirstAsync<{ cnt: number }>(
+		`SELECT COUNT(*) AS cnt FROM pragma_table_info('characterFeatures')
+     WHERE name = 'snapshot'`,
+	);
+	if ((hasSnapshot?.cnt ?? 0) > 0) return;
+
+	await db.execAsync(
+		`ALTER TABLE characterFeatures ADD COLUMN snapshot TEXT`,
+	);
+
+	const hasQaPins = await db.getFirstAsync<{ cnt: number }>(
+		`SELECT COUNT(*) AS cnt FROM pragma_table_info('characterState')
+     WHERE name = 'quickAccessPins'`,
+	);
+	if ((hasQaPins?.cnt ?? 0) === 0) {
+		await db.execAsync(
+			`ALTER TABLE characterState ADD COLUMN quickAccessPins TEXT NOT NULL DEFAULT '[]'`,
+		);
+	}
+}
+
+async function ensureAppSettings(): Promise<void> {
+	const row = await db.getFirstAsync<{ cnt: number }>(
+		`SELECT COUNT(*) AS cnt FROM appSettings`,
+	);
+	if ((row?.cnt ?? 0) === 0) {
+		await db.runAsync(
+			`INSERT INTO appSettings (id) VALUES (?)`,
+			[newId()],
+		);
+	}
+}

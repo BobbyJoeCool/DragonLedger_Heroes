@@ -1,122 +1,184 @@
 /**
- * TypeScript interfaces for all user-facing content entities (classes, races,
- * spells, items, etc.). These define the schema that both the official SRD seed
- * JSONs and user-uploaded homebrew JSONs must conform to.
+ * TypeScript interfaces for all content entities (classes, races, spells, items, etc.).
+ * These mirror the content tables in schemaSql.ts.
  *
- * The `source` field on every entity distinguishes official from homebrew content.
- * The engine never checks `source` — it treats all content identically.
+ * Developer decided to adopt DatabaseApp's content schema wholesale with
+ * Heroes-specific additions (casterType, spellcastingAbility on classes).
+ *
+ * Design authority: Consolidated Design Reference §2.2
  */
 
-/** Every content entity extends this base. */
-export interface ContentBase {
+import type { MechanicalEffect } from "./mechanicalEffects";
+
+export interface ContentSource {
 	id: string;
 	name: string;
-	source: string;
-	/** Optional user-facing description or flavor text. */
-	description?: string;
+	importedAt: number;
+	isDeletable: boolean;
 }
 
-/** A character class (Fighter, Wizard, etc.) or user-created custom class. */
-export interface ClassDefinition extends ContentBase {
+export interface ContentFeature {
+	id: string;
+	sourceId: string;
+	name: string;
+	featureType: string;
+	prerequisite: string | null;
+	mechanicalEffects: MechanicalEffect[] | null;
+	description: string | null;
+	extraData: string | null;
+}
+
+export interface ContentAction {
+	id: string;
+	sourceId: string;
+	name: string;
+	actionEconomy: string;
+	attackBonus: number | null;
+	saveDc: number | null;
+	saveAbility: string | null;
+	damageDice: string | null;
+	damageType: string | null;
+	range: string | null;
+	areaOfEffect: string | null;
+	description: string | null;
+	extraData: string | null;
+}
+
+export type CasterType = "FULL" | "HALF" | "THIRD" | "NONE";
+
+export interface ContentClass {
+	id: string;
+	sourceId: string;
+	name: string;
 	hitDie: number;
-	primaryAbility: string[];
-	savingThrowProficiencies: string[];
-	/** Subclass definitions nested within the parent class. */
-	subclasses: SubclassDefinition[];
+	primaryAbility: string;
+	savingThrowProficiencies: string;
+	casterType: CasterType | null;
+	spellcastingAbility: string | null;
+	progression: string;
+	description: string | null;
+	extraData: string | null;
 }
 
-/** A subclass (e.g. Champion for Fighter). Always child of a ClassDefinition. */
-export interface SubclassDefinition extends ContentBase {
-	parentClassId: string;
+export interface ContentSubclass {
+	id: string;
+	sourceId: string;
+	classId: string;
+	name: string;
+	progression: string;
+	description: string | null;
+	extraData: string | null;
 }
 
-/** A playable race or species. */
-export interface RaceDefinition extends ContentBase {
-	traits: string[];
-	abilityBonuses: { ability: string; bonus: number }[];
+export interface ContentRace {
+	id: string;
+	sourceId: string;
+	name: string;
+	size: string;
 	speed: number;
-	size: "tiny" | "small" | "medium" | "large";
+	featureIds: string;
+	traits: string | null;
+	progression: string;
+	description: string | null;
+	extraData: string | null;
 }
 
-/** A character background. */
-export interface BackgroundDefinition extends ContentBase {
-	skillProficiencies: string[];
-	toolProficiencies: string[];
+export interface ContentBackground {
+	id: string;
+	sourceId: string;
+	name: string;
+	skillProficiencies: string;
+	toolProficiencies: string;
 	languages: number;
-	equipment: string[];
+	equipment: string;
+	featureIds: string;
+	description: string | null;
+	extraData: string | null;
 }
 
-/** A feat available during character creation or level-up. */
-export interface FeatDefinition extends ContentBase {
-	prerequisite?: string;
-	effects: string[];
-}
-
-/** A spell from any class list. */
-export interface SpellDefinition extends ContentBase {
+export interface ContentSpell {
+	id: string;
+	sourceId: string;
+	name: string;
 	level: number;
 	school: string;
 	castingTime: string;
 	range: string;
-	components: string[];
 	duration: string;
-	ritual: boolean;
 	concentration: boolean;
-	classes: string[];
+	ritual: boolean;
+	components: string;
+	classes: string;
+	description: string | null;
+	extraData: string | null;
 }
 
-/** A generic item. Weapon, Armor, and MagicItem extend this. */
-export interface ItemDefinition extends ContentBase {
+/**
+ * Single unified item type. Developer decided to fold the legacy separate
+ * MagicItemDefinition into this — requiresAttunement, charges, rechargeOn,
+ * and rarity fields distinguish magic items from mundane ones.
+ */
+export interface ContentItem {
+	id: string;
+	sourceId: string;
+	name: string;
+	type: string;
 	weight: number;
-	cost: { amount: number; currency: string };
-	type: "weapon" | "armor" | "gear" | "consumable" | "magicItem" | "container";
+	cost: string;
+	featureIds: string | null;
+	actionIds: string | null;
+	damageDice: string | null;
+	damageType: string | null;
+	weaponProperties: string | null;
+	weaponRange: string | null;
+	baseAc: number | null;
+	armorType: string | null;
+	stealthDisadvantage: boolean | null;
+	maxDexBonus: number | null;
+	requiresAttunement: boolean | null;
+	charges: number | null;
+	rechargeOn: string | null;
+	rarity: string | null;
+	description: string | null;
+	extraData: string | null;
 }
 
-/** A weapon with attack and damage properties. */
-export interface WeaponDefinition extends ItemDefinition {
-	type: "weapon";
-	damageDice: string;
-	damageType: string;
-	properties: string[];
-	range?: { normal: number; long: number };
-}
-
-/** Armor with AC calculation rules. */
-export interface ArmorDefinition extends ItemDefinition {
-	type: "armor";
-	baseAc: number;
-	armorType: "light" | "medium" | "heavy" | "shield";
-	stealthDisadvantage: boolean;
-	maxDexBonus?: number;
-}
-
-/** A magic item with optional attunement requirement. */
-export interface MagicItemDefinition extends ItemDefinition {
-	type: "magicItem";
-	requiresAttunement: boolean;
-	charges?: number;
-	rechargeOn?: string;
-	rarity:
-		| "common"
-		| "uncommon"
-		| "rare"
-		| "veryRare"
-		| "legendary"
-		| "artifact";
-}
-
-/** A monster stat block. Used by DM mode (Phase 15). */
-export interface MonsterDefinition extends ContentBase {
+export interface ContentMonster {
+	id: string;
+	sourceId: string;
+	name: string;
 	cr: number;
 	size: string;
 	type: string;
+	ac: number;
+	acType: string | null;
 	hitDice: string;
-	speeds: { type: string; feet: number }[];
-	abilityScores: Record<string, number>;
-	actions: { name: string; description: string }[];
+	proficiencyBonus: number;
+	speeds: string;
+	abilityScores: string;
+	savingThrows: string | null;
+	skillProficiencies: string | null;
+	resistances: string | null;
+	immunities: string | null;
+	vulnerabilities: string | null;
+	conditionImmunities: string | null;
+	senses: string;
+	languages: string;
+	legendaryResistances: number;
+	featureIds: string | null;
+	actionIds: string | null;
+	bonusActionIds: string | null;
+	reactionIds: string | null;
+	legendaryActionIds: string | null;
+	description: string | null;
+	extraData: string | null;
 }
 
-/** A condition (Prone, Paralyzed, etc.) with its mechanical effects. */
-export interface ConditionDefinition extends ContentBase {
-	effects: string[];
+export interface ContentCondition {
+	id: string;
+	sourceId: string;
+	name: string;
+	featureIds: string;
+	description: string | null;
+	extraData: string | null;
 }

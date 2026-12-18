@@ -1,8 +1,198 @@
 /**
- * SQLite service layer for all content entities: classes, races, backgrounds,
- * spells, feats, items, monsters, and conditions. Handles both official SRD
- * records (source = 'srd2024') and user-created homebrew (source = 'homebrew').
+ * SQLite service layer for all content tables.
+ * Handles official SRD records and user-imported homebrew identically.
+ * Called by importManager on first launch (SRD seeding) and whenever
+ * a user imports homebrew content.
  *
- * Called by importManager on first launch (seeding) and whenever a user
- * imports or creates homebrew content.
+ * All writes use INSERT OR REPLACE (upsert) so re-seeding is always safe.
  */
+
+import { getDb } from "./schema";
+import type { AppSettings } from "../types/character";
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+export type ContentTableName =
+	| "contentSpells"
+	| "contentClasses"
+	| "contentSubclasses"
+	| "contentRaces"
+	| "contentBackgrounds"
+	| "contentMonsters"
+	| "contentConditions"
+	| "contentItems"
+	| "contentFeatures"
+	| "contentActions";
+
+// ─── Source management ────────────────────────────────────────────────────────
+
+export async function upsertSource(
+	id: string,
+	name: string,
+	isDeletable: 0 | 1,
+): Promise<void> {
+	const db = getDb();
+	await db.runAsync(
+		`INSERT OR REPLACE INTO contentSources (id, name, importedAt, isDeletable)
+     VALUES (?, ?, ?, ?)`,
+		[id, name, Date.now(), isDeletable],
+	);
+}
+
+// ─── Bulk write ───────────────────────────────────────────────────────────────
+
+/**
+ * Bulk INSERT OR REPLACE. Wraps all rows in a single transaction.
+ * Row objects must contain only string | number | null values —
+ * all JSON columns must be pre-stringified by the caller.
+ */
+export async function upsertMany(
+	table: ContentTableName,
+	records: Record<string, string | number | null>[],
+): Promise<void> {
+	if (records.length === 0) return;
+	const db = getDb();
+	await db.withTransactionAsync(async () => {
+		for (const record of records) {
+			const cols = Object.keys(record);
+			const placeholders = cols.map(() => "?").join(", ");
+			const values = Object.values(record);
+			await db.runAsync(
+				`INSERT OR REPLACE INTO ${table} (${cols.join(", ")}) VALUES (${placeholders})`,
+				values,
+			);
+		}
+	});
+}
+
+// ─── Reads ────────────────────────────────────────────────────────────────────
+
+export async function getAll<T>(table: ContentTableName): Promise<T[]> {
+	return getDb().getAllAsync<T>(`SELECT * FROM ${table}`);
+}
+
+export async function getById<T>(
+	table: ContentTableName,
+	id: string,
+): Promise<T | null> {
+	return getDb().getFirstAsync<T>(`SELECT * FROM ${table} WHERE id = ?`, [id]);
+}
+
+/**
+ * Returns true if the table has at least one row for the given sourceId.
+ * If sourceId is omitted, checks for any row at all.
+ */
+export async function isCached(
+	table: ContentTableName,
+	sourceId?: string,
+): Promise<boolean> {
+	const db = getDb();
+	const row = sourceId
+		? await db.getFirstAsync<{ count: number }>(
+				`SELECT COUNT(*) as count FROM ${table} WHERE sourceId = ?`,
+				[sourceId],
+			)
+		: await db.getFirstAsync<{ count: number }>(
+				`SELECT COUNT(*) as count FROM ${table}`,
+			);
+	return (row?.count ?? 0) > 0;
+}
+
+// ─── Delete ───────────────────────────────────────────────────────────────────
+
+export async function deleteBySource(
+	table: ContentTableName,
+	sourceId: string,
+): Promise<void> {
+	await getDb().runAsync(`DELETE FROM ${table} WHERE sourceId = ?`, [sourceId]);
+}
+
+// ─── App Settings (singleton) ───────────────────────────────────────────────
+
+export async function getAppSettings(): Promise<AppSettings> {
+	const db = getDb();
+	const row = await db.getFirstAsync<Record<string, unknown>>(
+		`SELECT * FROM appSettings LIMIT 1`,
+	);
+	if (!row) throw new Error("appSettings row missing — call initializeDatabase first");
+	return {
+		id: row.id as string,
+		hasPremiumUnlock: (row.hasPremiumUnlock as number) === 1,
+		syncEnabled: (row.syncEnabled as number) === 1,
+		syncAccountIdentifier: (row.syncAccountIdentifier as string | null) ?? null,
+		characterCapOverride: (row.characterCapOverride as number | null) ?? null,
+		theme: (row.theme as "parchment" | "grimoire") ?? "parchment",
+		diceRollAnimationsEnabled: (row.diceRollAnimationsEnabled as number) !== 0,
+		proTrialStart: (row.proTrialStart as number | null) ?? null,
+	};
+}
+
+// ─── Custom Themes ────────────────────────────────────────────────────────
+
+export interface CustomThemeRow {
+	id: string;
+	name: string;
+	basedOn: string;
+	tokens: string;
+	createdAt: number;
+}
+
+export async function getCustomThemes(): Promise<CustomThemeRow[]> {
+	return getDb().getAllAsync<CustomThemeRow>(
+		`SELECT * FROM customThemes ORDER BY createdAt`,
+	);
+}
+
+export async function saveCustomTheme(theme: CustomThemeRow): Promise<void> {
+	await getDb().runAsync(
+		`INSERT OR REPLACE INTO customThemes (id, name, basedOn, tokens, createdAt)
+     VALUES (?, ?, ?, ?, ?)`,
+		[theme.id, theme.name, theme.basedOn, theme.tokens, theme.createdAt],
+	);
+}
+
+export async function deleteCustomTheme(id: string): Promise<void> {
+	await getDb().runAsync(`DELETE FROM customThemes WHERE id = ?`, [id]);
+}
+
+// ─── App Settings (singleton) ───────────────────────────────────────────────
+
+export async function updateAppSettings(
+	fields: Partial<Omit<AppSettings, "id">>,
+): Promise<void> {
+	const db = getDb();
+	const sets: string[] = [];
+	const params: (string | number | null)[] = [];
+
+	if (fields.hasPremiumUnlock !== undefined) {
+		sets.push("hasPremiumUnlock = ?");
+		params.push(fields.hasPremiumUnlock ? 1 : 0);
+	}
+	if (fields.syncEnabled !== undefined) {
+		sets.push("syncEnabled = ?");
+		params.push(fields.syncEnabled ? 1 : 0);
+	}
+	if (fields.syncAccountIdentifier !== undefined) {
+		sets.push("syncAccountIdentifier = ?");
+		params.push(fields.syncAccountIdentifier);
+	}
+	if (fields.characterCapOverride !== undefined) {
+		sets.push("characterCapOverride = ?");
+		params.push(fields.characterCapOverride);
+	}
+	if (fields.theme !== undefined) {
+		sets.push("theme = ?");
+		params.push(fields.theme);
+	}
+	if (fields.diceRollAnimationsEnabled !== undefined) {
+		sets.push("diceRollAnimationsEnabled = ?");
+		params.push(fields.diceRollAnimationsEnabled ? 1 : 0);
+	}
+	if (fields.proTrialStart !== undefined) {
+		sets.push("proTrialStart = ?");
+		params.push(fields.proTrialStart);
+	}
+
+	if (sets.length === 0) return;
+	await db.runAsync(`UPDATE appSettings SET ${sets.join(", ")}`, params);
+}

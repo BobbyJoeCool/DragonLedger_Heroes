@@ -1,9 +1,14 @@
 /**
  * Core character types shared across the engine, store, and DB layers.
- * These are the foundational building blocks every other system imports from.
+ *
+ * Design authority: Consolidated Design Reference §2
  */
 
-/** All damage types in D&D 5e 2024. Verify the 14th against the 2024 PHB — see Appendix B. */
+import type { AbilityKey, MechanicalEffect } from "./mechanicalEffects";
+
+export { AbilityKey };
+
+/** All 13 damage types in D&D 5e 2024. Design session confirmed no 14th. */
 export enum DamageType {
 	Acid = "acid",
 	Bludgeoning = "bludgeoning",
@@ -18,59 +23,24 @@ export enum DamageType {
 	Radiant = "radiant",
 	Slashing = "slashing",
 	Thunder = "thunder",
-	// TODO: verify 14th damage type from 2024 PHB
 }
 
-/** The six core ability scores. */
-export enum AbilityScore {
-	STR = "str",
-	DEX = "dex",
-	CON = "con",
-	INT = "int",
-	WIS = "wis",
-	CHA = "cha",
-}
+export const ABILITY_KEYS: AbilityKey[] = [
+	"STR",
+	"DEX",
+	"CON",
+	"INT",
+	"WIS",
+	"CHA",
+];
 
-/** A single typed chunk of damage, e.g. 8 fire from a Fireball. */
-export interface DamageComponent {
-	amount: number;
-	type: DamageType;
-}
-
-/**
- * A full damage event, potentially mixing multiple damage types from a single
- * source (e.g. a paladin smite deals both piercing and radiant in one hit).
- */
-export interface DamageEvent {
-	actionId: string;
-	components: DamageComponent[];
-	source: "local" | "remote";
-	timestamp: number;
-}
-
-/**
- * The atomic unit of state mutation used throughout the app.
- * Every store action wraps its change in one of these before applying it,
- * giving the sync layer a deduplicated, replay-safe event stream.
- */
-export interface ActionRecord {
-	/** UUID v4 — used for sync deduplication (replaying the same id twice is a no-op). */
-	id: string;
-	/** e.g. 'TAKE_DAMAGE' | 'HEAL' | 'USE_SPELL_SLOT' */
-	type: string;
-	payload: unknown;
-	characterId: string;
-	timestamp: number;
-	source: "local" | "remote";
-}
-
-/** Whether a rest is short (1 hour) or long (8 hours). Determines what resources recover. */
+/** Developer decided to add Full rest type for the 3-tier recovery system. */
 export enum RestType {
 	Short = "short",
 	Long = "long",
+	Full = "full",
 }
 
-/** The four action economy slots available on a combatant's turn. */
 export enum ActionEconomy {
 	Action = "action",
 	Bonus = "bonus",
@@ -78,7 +48,6 @@ export enum ActionEconomy {
 	Free = "free",
 }
 
-/** All movement modes a creature can have. Walk is always present; others require a speed > 0. */
 export enum MovementType {
 	Walk = "walk",
 	Swim = "swim",
@@ -87,108 +56,214 @@ export enum MovementType {
 	Burrow = "burrow",
 }
 
-/** Physical slots a character can equip items into. */
-export enum EquipmentSlot {
-	Head = "head",
-	Neck = "neck",
-	Chest = "chest",
-	Back = "back",
-	Hands = "hands",
-	Ring1 = "ring1",
-	Ring2 = "ring2",
-	Feet = "feet",
-	MainHand = "mainHand",
-	OffHand = "offHand",
-	Ammo = "ammo",
-}
+// ─── JSON field shapes (stored in characterState columns) ───────────────────
 
-/**
- * Runtime state for a single item instance in a character's inventory.
- * Tracks transient values (charges, quantity, equipped state) separately
- * from the static item definition in the data layer.
- */
-export interface ItemState {
-	instanceId: string;
-	/** References the item definition id in the data layer. */
-	definitionId: string;
+export interface InventoryEntry {
+	id: string;
+	itemContentId: string;
+	quantity: number;
 	equipped: boolean;
 	attuned: boolean;
-	quantity: number;
-	charges?: number;
-	ammoCount?: number;
-	slot?: EquipmentSlot;
+	customName?: string;
+	charges?: { current: number; max: number };
+	isTrackedResource?: boolean;
+	containerId?: string;
 }
 
-/**
- * Per-character toggles controlling which optional tracking rules are active.
- * Stored in character_settings in SQLite. Defaults to all false (tracking off).
- */
-export interface TrackingSettings {
-	encumbrance: boolean;
-	/** coinWeight has no effect when encumbrance is false. */
-	coinWeight: boolean;
-	itemQuantities: boolean;
-	rationConsumption: boolean;
-	spellComponents: boolean;
+export interface KnownSpellEntry {
+	contentId: string;
+	isPrepared: boolean;
+	source: "class" | "racial";
+	sourceClassId?: string;
+	usesSlot: boolean;
 }
 
-// ─── DB-layer types (added Phase 0.5) ────────────────────────────────────────
+export interface ConditionEntry {
+	conditionContentId: string;
+	source?: string;
+	notes?: string;
+	duration?: {
+		amount: number;
+		unit: "rounds" | "minutes" | "hours" | "until_removed";
+	};
+}
 
-/** One class/level entry — mirrors a row in the characterClasses table. */
+export interface SpellSlotLevel {
+	current: number;
+	max: number;
+}
+
+export interface ClassResourcePool {
+	current: number;
+	max: number;
+}
+
+export interface Loadout {
+	id: string;
+	name: string;
+	equippedItemIds: string[];
+}
+
+export interface RollComponent {
+	label: string;
+	formula: string;
+	rolls: number[];
+	subtotal: number;
+}
+
+export interface RollModifier {
+	label: string;
+	amount: number;
+}
+
+// ─── DB-layer types ─────────────────────────────────────────────────────────
+
+export type AbilityScores = Record<AbilityKey, number>;
+
 export interface CharacterClass {
 	id: string;
+	characterId: string;
 	classId: string;
 	subclassId: string | null;
 	level: number;
+	order: number;
 }
 
-/**
- * Full character identity — combines the `characters` row with its class rows.
- * baseAbilityScores are the creation values; all effective scores are computed
- * at runtime by the resolution layer.
- */
 export interface Character {
 	id: string;
 	name: string;
 	raceId: string | null;
+	subraceId: string | null;
 	backgroundId: string | null;
-	baseAbilityScores: Record<AbilityScore, number>;
+	baseAbilityScores: AbilityScores;
+	portraitUri: string | null;
+	isDraft: boolean;
 	classes: CharacterClass[];
 	createdAt: number;
-	lastPlayed: number;
-	lastSynced: number | null;
-	syncId: string;
+	updatedAt: number;
 }
 
-/**
- * The character's mutable play state — mirrors the `characterState` row.
- * Derived stats (max HP, AC, effective scores) are never stored here;
- * they are computed at runtime by the resolution layer.
- *
- * JSON fields use `unknown` until the relevant phase defines their shape:
- *   inventory     → Phase 5 (Inventory system)
- *   spellSlots    → Phase 8 (Spellcasting)
- *   knownSpells   → Phase 8
- *   classResources → Phase 9 (Class Resources)
- *   conditions    → Phase 10 (Conditions)
- *   loadouts      → Phase 5
- */
 export interface CharacterState {
 	currentHp: number;
 	tempHp: number;
-	inventory: unknown;
-	spellSlots: unknown;
-	knownSpells: unknown[];
-	classResources: unknown[];
-	conditions: unknown[];
-	loadouts: unknown[];
-	stateVersion: number;
+	exhaustionLevel: number;
+	inventory: InventoryEntry[];
+	spellSlots: Record<string, SpellSlotLevel>;
+	knownSpells: KnownSpellEntry[];
+	classResources: Record<string, ClassResourcePool>;
+	conditions: ConditionEntry[];
+	loadouts: Loadout[];
+	deathSaveSuccesses: number;
+	deathSaveFailures: number;
+	inCombat: boolean;
+	activeTransformId: string | null;
+	transformTempHp: number | null;
+	skillAbilityOverrides: Record<string, AbilityKey>;
+	quickAccessPins: QuickAccessPin[];
 }
 
-/** Input required to create a new character. Everything else is generated or defaulted. */
+export interface QuickAccessPin {
+	id: string;
+	pinType: "spell" | "item" | "feature" | "action" | "custom";
+	referenceId: string;
+	label: string;
+	subtitle: string | null;
+}
+
+export interface CharacterFeature {
+	id: string;
+	characterId: string;
+	grantSource: "race" | "class" | "background" | "feat" | "manual";
+	sourceContentId: string | null;
+	grantedById: string | null;
+	grantedAtLevel: number | null;
+	isAutomatic: boolean;
+	chosenOptions: unknown | null;
+	mechanicalEffectsOverride: MechanicalEffect[] | null;
+	snapshot: FeatureSnapshot | null;
+	name: string;
+	description: string | null;
+}
+
+export interface FeatureSnapshot {
+	name: string;
+	text: string | null;
+	mechanicalEffects: MechanicalEffect[] | null;
+}
+
+export interface CharacterHpRoll {
+	id: string;
+	characterId: string;
+	classId: string;
+	characterLevel: number;
+	method: "max" | "rolled" | "average" | "reroll";
+	rollValue: number;
+	conModifierSnapshot: number;
+}
+
+export interface CharacterCompanion {
+	id: string;
+	characterId: string;
+	contentMonsterId: string;
+	customName: string | null;
+	source: string;
+	currentHp: number;
+	maxHpOverride: number | null;
+	conditions: ConditionEntry[];
+	isActive: boolean;
+}
+
+export interface CharacterTransform {
+	id: string;
+	characterId: string;
+	contentMonsterId: string;
+	source: string;
+}
+
+export interface CharacterNote {
+	id: string;
+	characterId: string;
+	title: string;
+	body: string;
+	sortOrder: number;
+	updatedAt: number;
+}
+
+export interface CharacterSettings {
+	cardTint?: string | null;
+	quickAccessItems?: string[];
+	paneLayout?: { left?: string; right?: string };
+}
+
+export interface RollHistoryEntry {
+	id: string;
+	characterId: string;
+	createdAt: number;
+	rollType: string;
+	label: string;
+	components: RollComponent[];
+	grandTotal: number | null;
+	advantageState: "advantage" | "disadvantage" | null;
+	rawD20Rolls: number[] | null;
+	modifiers: RollModifier[] | null;
+	context: unknown | null;
+}
+
+export interface AppSettings {
+	id: string;
+	hasPremiumUnlock: boolean;
+	syncEnabled: boolean;
+	syncAccountIdentifier: string | null;
+	characterCapOverride: number | null;
+	theme: string;
+	diceRollAnimationsEnabled: boolean;
+	proTrialStart: number | null;
+}
+
 export interface NewCharacterInput {
 	name: string;
-	baseAbilityScores: Record<AbilityScore, number>;
+	baseAbilityScores: AbilityScores;
 	raceId?: string;
+	subraceId?: string;
 	backgroundId?: string;
 }

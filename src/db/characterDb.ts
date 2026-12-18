@@ -1,27 +1,30 @@
-/**
- * SQLite service layer for all character reads and writes.
- *
- * Rules:
- *  - Every function is async — expo-sqlite's API is async.
- *  - This file never computes derived stats. It only stores and retrieves raw data.
- *  - saveCharacterState always increments stateVersion via the DB expression
- *    `stateVersion = stateVersion + 1`. Never write characterState directly
- *    from outside this file.
- */
-
 import { getDb } from "./schema";
-import {
+import { newId } from "../utils/uuid";
+import type {
+	AbilityScores,
 	Character,
 	CharacterClass,
+	CharacterCompanion,
+	CharacterFeature,
+	CharacterHpRoll,
+	CharacterNote,
+	CharacterSettings,
 	CharacterState,
+	CharacterTransform,
+	ConditionEntry,
 	NewCharacterInput,
-	TrackingSettings,
+	RollHistoryEntry,
 } from "../types/character";
 
 // ─── Private helpers ──────────────────────────────────────────────────────────
 
 function generateId(): string {
-	return crypto.randomUUID();
+	return newId();
+}
+
+function parseJson<T>(raw: unknown, fallback: T): T {
+	if (typeof raw !== "string" || raw === "") return fallback;
+	return JSON.parse(raw) as T;
 }
 
 function parseCharacterRow(
@@ -32,13 +35,16 @@ function parseCharacterRow(
 		id: row.id as string,
 		name: row.name as string,
 		raceId: (row.raceId as string | null) ?? null,
+		subraceId: (row.subraceId as string | null) ?? null,
 		backgroundId: (row.backgroundId as string | null) ?? null,
-		baseAbilityScores: JSON.parse(row.baseAbilityScores as string),
+		baseAbilityScores: JSON.parse(
+			row.baseAbilityScores as string,
+		) as AbilityScores,
+		portraitUri: (row.portraitUri as string | null) ?? null,
+		isDraft: (row.isDraft as number) === 1,
 		classes,
 		createdAt: row.createdAt as number,
-		lastPlayed: row.lastPlayed as number,
-		lastSynced: (row.lastSynced as number | null) ?? null,
-		syncId: row.syncId as string,
+		updatedAt: row.updatedAt as number,
 	};
 }
 
@@ -46,40 +52,35 @@ function parseStateRow(row: Record<string, unknown>): CharacterState {
 	return {
 		currentHp: row.currentHp as number,
 		tempHp: row.tempHp as number,
-		inventory: JSON.parse(row.inventory as string),
-		spellSlots: JSON.parse(row.spellSlots as string),
-		knownSpells: JSON.parse(row.knownSpells as string),
-		classResources: JSON.parse(row.classResources as string),
-		conditions: JSON.parse(row.conditions as string),
-		loadouts: JSON.parse(row.loadouts as string),
-		stateVersion: row.stateVersion as number,
+		exhaustionLevel: row.exhaustionLevel as number,
+		inventory: parseJson(row.inventory, []),
+		spellSlots: parseJson(row.spellSlots, {}),
+		knownSpells: parseJson(row.knownSpells, []),
+		classResources: parseJson(row.classResources, {}),
+		conditions: parseJson(row.conditions, []),
+		loadouts: parseJson(row.loadouts, []),
+		deathSaveSuccesses: row.deathSaveSuccesses as number,
+		deathSaveFailures: row.deathSaveFailures as number,
+		inCombat: (row.inCombat as number) === 1,
+		activeTransformId: (row.activeTransformId as string | null) ?? null,
+		transformTempHp: (row.transformTempHp as number | null) ?? null,
+		skillAbilityOverrides: parseJson(row.skillAbilityOverrides, {}),
+		quickAccessPins: parseJson(row.quickAccessPins, []),
 	};
 }
 
-const DEFAULT_TRACKING_SETTINGS: TrackingSettings = {
-	encumbrance: true,
-	coinWeight: true,
-	itemQuantities: true,
-	rationConsumption: false,
-	spellComponents: false,
-};
+// ─── Character CRUD ─────────────────────────────────────────────────────────
 
-// ─── Queries ─────────────────────────────────────────────────────────────────
-
-/**
- * Returns every character with their classes attached.
- * Sorted by lastPlayed descending so the most recently used character is first.
- */
 export async function getAllCharacters(): Promise<Character[]> {
 	const db = getDb();
 	const rows = await db.getAllAsync<Record<string, unknown>>(
-		`SELECT * FROM characters ORDER BY lastPlayed DESC`,
+		`SELECT * FROM characters ORDER BY updatedAt DESC`,
 	);
 	return Promise.all(
 		rows.map(async (row) => {
 			const classes = await db.getAllAsync<CharacterClass>(
-				`SELECT id, classId, subclassId, level
-         FROM characterClasses WHERE characterId = ?`,
+				`SELECT id, characterId, classId, subclassId, level, "order"
+         FROM characterClasses WHERE characterId = ? ORDER BY "order"`,
 				[row.id as string],
 			);
 			return parseCharacterRow(row, classes);
@@ -87,9 +88,6 @@ export async function getAllCharacters(): Promise<Character[]> {
 	);
 }
 
-/**
- * Returns a single character by id. Throws if not found.
- */
 export async function getCharacter(id: string): Promise<Character> {
 	const db = getDb();
 	const row = await db.getFirstAsync<Record<string, unknown>>(
@@ -98,16 +96,152 @@ export async function getCharacter(id: string): Promise<Character> {
 	);
 	if (!row) throw new Error(`Character ${id} not found`);
 	const classes = await db.getAllAsync<CharacterClass>(
-		`SELECT id, classId, subclassId, level
-     FROM characterClasses WHERE characterId = ?`,
+		`SELECT id, characterId, classId, subclassId, level, "order"
+     FROM characterClasses WHERE characterId = ? ORDER BY "order"`,
 		[id],
 	);
 	return parseCharacterRow(row, classes);
 }
 
-/**
- * Returns the mutable play state for a character. Throws if not found.
- */
+export async function createCharacter(
+	input: NewCharacterInput,
+): Promise<Character> {
+	const db = getDb();
+	const id = generateId();
+	const now = Date.now();
+
+	await db.withTransactionAsync(async () => {
+		await db.runAsync(
+			`INSERT INTO characters
+         (id, name, raceId, subraceId, backgroundId, baseAbilityScores,
+          portraitUri, isDraft, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)`,
+			[
+				id,
+				input.name,
+				input.raceId ?? null,
+				input.subraceId ?? null,
+				input.backgroundId ?? null,
+				JSON.stringify(input.baseAbilityScores),
+				now,
+				now,
+			],
+		);
+
+		await db.runAsync(
+			`INSERT INTO characterState
+         (characterId, currentHp, tempHp, exhaustionLevel,
+          inventory, spellSlots, knownSpells, classResources,
+          conditions, loadouts,
+          deathSaveSuccesses, deathSaveFailures, inCombat)
+       VALUES (?, 0, 0, 0, '[]', '{}', '[]', '{}', '[]', '[]', 0, 0, 0)`,
+			[id],
+		);
+
+		await db.runAsync(
+			`INSERT INTO characterSettings (characterId, preferences) VALUES (?, '{}')`,
+			[id],
+		);
+	});
+
+	return getCharacter(id);
+}
+
+export async function updateCharacterIdentity(
+	id: string,
+	fields: Partial<
+		Pick<
+			Character,
+			| "name"
+			| "raceId"
+			| "subraceId"
+			| "backgroundId"
+			| "baseAbilityScores"
+			| "portraitUri"
+			| "isDraft"
+		>
+	>,
+): Promise<void> {
+	const db = getDb();
+	const sets: string[] = [];
+	const params: (string | number | null)[] = [];
+
+	if (fields.name !== undefined) {
+		sets.push("name = ?");
+		params.push(fields.name);
+	}
+	if (fields.raceId !== undefined) {
+		sets.push("raceId = ?");
+		params.push(fields.raceId);
+	}
+	if (fields.subraceId !== undefined) {
+		sets.push("subraceId = ?");
+		params.push(fields.subraceId);
+	}
+	if (fields.backgroundId !== undefined) {
+		sets.push("backgroundId = ?");
+		params.push(fields.backgroundId);
+	}
+	if (fields.baseAbilityScores !== undefined) {
+		sets.push("baseAbilityScores = ?");
+		params.push(JSON.stringify(fields.baseAbilityScores));
+	}
+	if (fields.portraitUri !== undefined) {
+		sets.push("portraitUri = ?");
+		params.push(fields.portraitUri);
+	}
+	if (fields.isDraft !== undefined) {
+		sets.push("isDraft = ?");
+		params.push(fields.isDraft ? 1 : 0);
+	}
+
+	if (sets.length === 0) return;
+	sets.push("updatedAt = ?");
+	params.push(Date.now());
+	params.push(id);
+
+	await db.runAsync(
+		`UPDATE characters SET ${sets.join(", ")} WHERE id = ?`,
+		params,
+	);
+}
+
+export async function deleteCharacter(id: string): Promise<void> {
+	const db = getDb();
+	await db.withTransactionAsync(async () => {
+		await db.runAsync(`DELETE FROM rollHistory         WHERE characterId = ?`, [
+			id,
+		]);
+		await db.runAsync(`DELETE FROM characterNotes      WHERE characterId = ?`, [
+			id,
+		]);
+		await db.runAsync(`DELETE FROM characterSettings   WHERE characterId = ?`, [
+			id,
+		]);
+		await db.runAsync(`DELETE FROM characterState      WHERE characterId = ?`, [
+			id,
+		]);
+		await db.runAsync(`DELETE FROM characterTransforms WHERE characterId = ?`, [
+			id,
+		]);
+		await db.runAsync(`DELETE FROM characterCompanions WHERE characterId = ?`, [
+			id,
+		]);
+		await db.runAsync(`DELETE FROM characterHpRolls    WHERE characterId = ?`, [
+			id,
+		]);
+		await db.runAsync(`DELETE FROM characterFeatures   WHERE characterId = ?`, [
+			id,
+		]);
+		await db.runAsync(`DELETE FROM characterClasses    WHERE characterId = ?`, [
+			id,
+		]);
+		await db.runAsync(`DELETE FROM characters          WHERE id = ?`, [id]);
+	});
+}
+
+// ─── Character State ────────────────────────────────────────────────────────
+
 export async function getCharacterState(id: string): Promise<CharacterState> {
 	const db = getDb();
 	const row = await db.getFirstAsync<Record<string, unknown>>(
@@ -118,145 +252,458 @@ export async function getCharacterState(id: string): Promise<CharacterState> {
 	return parseStateRow(row);
 }
 
-/**
- * Persists the character's current play state.
- * Always increments stateVersion — used by sync to determine which device has newer data.
- */
 export async function saveCharacterState(
 	id: string,
-	state: Omit<CharacterState, "stateVersion">,
+	state: CharacterState,
 ): Promise<void> {
 	const db = getDb();
 	await db.runAsync(
 		`UPDATE characterState SET
-       currentHp      = ?,
-       tempHp         = ?,
-       inventory      = ?,
-       spellSlots     = ?,
-       knownSpells    = ?,
-       classResources = ?,
-       conditions     = ?,
-       loadouts       = ?,
-       stateVersion   = stateVersion + 1
+       currentHp             = ?,
+       tempHp                = ?,
+       exhaustionLevel       = ?,
+       inventory             = ?,
+       spellSlots            = ?,
+       knownSpells           = ?,
+       classResources        = ?,
+       conditions            = ?,
+       loadouts              = ?,
+       deathSaveSuccesses    = ?,
+       deathSaveFailures     = ?,
+       inCombat              = ?,
+       activeTransformId     = ?,
+       transformTempHp       = ?,
+       skillAbilityOverrides = ?,
+       quickAccessPins       = ?
      WHERE characterId = ?`,
 		[
 			state.currentHp,
 			state.tempHp,
+			state.exhaustionLevel,
 			JSON.stringify(state.inventory),
 			JSON.stringify(state.spellSlots),
 			JSON.stringify(state.knownSpells),
 			JSON.stringify(state.classResources),
 			JSON.stringify(state.conditions),
 			JSON.stringify(state.loadouts),
+			state.deathSaveSuccesses,
+			state.deathSaveFailures,
+			state.inCombat ? 1 : 0,
+			state.activeTransformId,
+			state.transformTempHp,
+			JSON.stringify(state.skillAbilityOverrides),
+			JSON.stringify(state.quickAccessPins),
 			id,
 		],
 	);
-}
-
-/**
- * Creates a new character with a default empty state.
- * Generates both a local `id` and a stable `syncId` used for cross-device matching.
- * Inserts characters, characterState, and characterSettings atomically.
- */
-export async function createCharacter(
-	input: NewCharacterInput,
-): Promise<Character> {
-	const db = getDb();
-	const id = generateId();
-	const syncId = generateId();
-	const now = Date.now();
-
-	await db.withTransactionAsync(async () => {
-		await db.runAsync(
-			`INSERT INTO characters
-         (id, name, raceId, backgroundId, baseAbilityScores, createdAt, lastPlayed, syncId)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			[
-				id,
-				input.name,
-				input.raceId ?? null,
-				input.backgroundId ?? null,
-				JSON.stringify(input.baseAbilityScores),
-				now,
-				now,
-				syncId,
-			],
-		);
-
-		await db.runAsync(
-			`INSERT INTO characterState
-         (characterId, currentHp, tempHp,
-          inventory, spellSlots, knownSpells, classResources, conditions, loadouts)
-       VALUES (?, 0, 0, '[]', '{}', '[]', '[]', '[]', '[]')`,
-			[id],
-		);
-
-		await db.runAsync(
-			`INSERT INTO characterSettings (characterId, settings) VALUES (?, ?)`,
-			[id, JSON.stringify(DEFAULT_TRACKING_SETTINGS)],
-		);
-	});
-
-	return getCharacter(id);
-}
-
-/**
- * Permanently deletes a character and every row that references it.
- * Child rows are deleted first because we have no ON DELETE CASCADE.
- */
-export async function deleteCharacter(id: string): Promise<void> {
-	const db = getDb();
-	await db.withTransactionAsync(async () => {
-		await db.runAsync(`DELETE FROM rollHistory        WHERE characterId = ?`, [
-			id,
-		]);
-		await db.runAsync(`DELETE FROM characterSettings  WHERE characterId = ?`, [
-			id,
-		]);
-		await db.runAsync(`DELETE FROM characterState     WHERE characterId = ?`, [
-			id,
-		]);
-		await db.runAsync(`DELETE FROM characterTransform WHERE characterId = ?`, [
-			id,
-		]);
-		await db.runAsync(`DELETE FROM characterCompanions WHERE characterId = ?`, [
-			id,
-		]);
-		await db.runAsync(`DELETE FROM characterHpRolls   WHERE characterId = ?`, [
-			id,
-		]);
-		await db.runAsync(`DELETE FROM characterFeatures  WHERE characterId = ?`, [
-			id,
-		]);
-		await db.runAsync(`DELETE FROM characterClasses   WHERE characterId = ?`, [
-			id,
-		]);
-		await db.runAsync(`DELETE FROM characters         WHERE id = ?`, [id]);
-	});
-}
-
-/**
- * Stamps lastPlayed to now. Call whenever the user opens a character sheet.
- */
-export async function updateLastPlayed(id: string): Promise<void> {
-	const db = getDb();
-	await db.runAsync(`UPDATE characters SET lastPlayed = ? WHERE id = ?`, [
+	await db.runAsync(`UPDATE characters SET updatedAt = ? WHERE id = ?`, [
 		Date.now(),
 		id,
 	]);
 }
 
-/**
- * Records the timestamp of the most recent successful personal sync.
- * Called by personalSyncManager after a push or pull completes.
- */
-export async function updateLastSynced(
-	id: string,
-	timestamp: number,
+// ─── Character Classes ──────────────────────────────────────────────────────
+
+export async function getCharacterClasses(
+	characterId: string,
+): Promise<CharacterClass[]> {
+	const db = getDb();
+	return db.getAllAsync<CharacterClass>(
+		`SELECT id, characterId, classId, subclassId, level, "order"
+     FROM characterClasses WHERE characterId = ? ORDER BY "order"`,
+		[characterId],
+	);
+}
+
+export async function upsertCharacterClass(
+	characterId: string,
+	classId: string,
+	level: number,
+	order: number,
+	subclassId?: string | null,
+): Promise<string> {
+	const db = getDb();
+	const existing = await db.getFirstAsync<{ id: string }>(
+		`SELECT id FROM characterClasses WHERE characterId = ? AND classId = ?`,
+		[characterId, classId],
+	);
+	if (existing) {
+		await db.runAsync(
+			`UPDATE characterClasses SET level = ?, "order" = ?, subclassId = ? WHERE id = ?`,
+			[level, order, subclassId ?? null, existing.id],
+		);
+		return existing.id;
+	}
+	const id = generateId();
+	await db.runAsync(
+		`INSERT INTO characterClasses (id, characterId, classId, subclassId, level, "order")
+     VALUES (?, ?, ?, ?, ?, ?)`,
+		[id, characterId, classId, subclassId ?? null, level, order],
+	);
+	return id;
+}
+
+export async function removeCharacterClass(
+	characterId: string,
+	classId: string,
 ): Promise<void> {
 	const db = getDb();
-	await db.runAsync(`UPDATE characters SET lastSynced = ? WHERE id = ?`, [
-		timestamp,
-		id,
+	await db.runAsync(
+		`DELETE FROM characterClasses WHERE characterId = ? AND classId = ?`,
+		[characterId, classId],
+	);
+}
+
+// ─── Character Features ─────────────────────────────────────────────────────
+
+export async function getCharacterFeatures(
+	characterId: string,
+): Promise<CharacterFeature[]> {
+	const db = getDb();
+	const rows = await db.getAllAsync<Record<string, unknown>>(
+		`SELECT * FROM characterFeatures WHERE characterId = ?`,
+		[characterId],
+	);
+	return rows.map((r) => ({
+		id: r.id as string,
+		characterId: r.characterId as string,
+		grantSource: r.grantSource as CharacterFeature["grantSource"],
+		sourceContentId: (r.sourceContentId as string | null) ?? null,
+		grantedById: (r.grantedById as string | null) ?? null,
+		grantedAtLevel: (r.grantedAtLevel as number | null) ?? null,
+		isAutomatic: (r.isAutomatic as number) === 1,
+		chosenOptions: parseJson(r.chosenOptions, null),
+		mechanicalEffectsOverride: parseJson(r.mechanicalEffectsOverride, null),
+		snapshot: parseJson(r.snapshot, null),
+		name: r.name as string,
+		description: (r.description as string | null) ?? null,
+	}));
+}
+
+export async function addCharacterFeature(
+	feature: Omit<CharacterFeature, "id">,
+): Promise<string> {
+	const db = getDb();
+	const id = generateId();
+	await db.runAsync(
+		`INSERT INTO characterFeatures
+       (id, characterId, grantSource, sourceContentId, grantedById,
+        grantedAtLevel, isAutomatic, chosenOptions, mechanicalEffectsOverride,
+        snapshot, name, description)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		[
+			id,
+			feature.characterId,
+			feature.grantSource,
+			feature.sourceContentId,
+			feature.grantedById,
+			feature.grantedAtLevel,
+			feature.isAutomatic ? 1 : 0,
+			feature.chosenOptions ? JSON.stringify(feature.chosenOptions) : null,
+			feature.mechanicalEffectsOverride
+				? JSON.stringify(feature.mechanicalEffectsOverride)
+				: null,
+			feature.snapshot ? JSON.stringify(feature.snapshot) : null,
+			feature.name,
+			feature.description,
+		],
+	);
+	return id;
+}
+
+export async function removeCharacterFeature(id: string): Promise<void> {
+	const db = getDb();
+	await db.runAsync(`DELETE FROM characterFeatures WHERE id = ?`, [id]);
+}
+
+export async function removeCharacterFeaturesBySource(
+	characterId: string,
+	grantSource: CharacterFeature["grantSource"],
+	sourceContentId?: string,
+): Promise<void> {
+	const db = getDb();
+	if (sourceContentId) {
+		await db.runAsync(
+			`DELETE FROM characterFeatures
+       WHERE characterId = ? AND grantSource = ? AND sourceContentId = ?`,
+			[characterId, grantSource, sourceContentId],
+		);
+	} else {
+		await db.runAsync(
+			`DELETE FROM characterFeatures
+       WHERE characterId = ? AND grantSource = ?`,
+			[characterId, grantSource],
+		);
+	}
+}
+
+// ─── HP Rolls ───────────────────────────────────────────────────────────────
+
+export async function getCharacterHpRolls(
+	characterId: string,
+): Promise<CharacterHpRoll[]> {
+	const db = getDb();
+	return db.getAllAsync<CharacterHpRoll>(
+		`SELECT * FROM characterHpRolls WHERE characterId = ? ORDER BY characterLevel`,
+		[characterId],
+	);
+}
+
+export async function addHpRoll(
+	roll: Omit<CharacterHpRoll, "id">,
+): Promise<string> {
+	const db = getDb();
+	const id = generateId();
+	await db.runAsync(
+		`INSERT INTO characterHpRolls
+       (id, characterId, classId, characterLevel, method, rollValue, conModifierSnapshot)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		[
+			id,
+			roll.characterId,
+			roll.classId,
+			roll.characterLevel,
+			roll.method,
+			roll.rollValue,
+			roll.conModifierSnapshot,
+		],
+	);
+	return id;
+}
+
+// ─── Companions ─────────────────────────────────────────────────────────────
+
+export async function getCharacterCompanions(
+	characterId: string,
+): Promise<CharacterCompanion[]> {
+	const db = getDb();
+	const rows = await db.getAllAsync<Record<string, unknown>>(
+		`SELECT * FROM characterCompanions WHERE characterId = ?`,
+		[characterId],
+	);
+	return rows.map((r) => ({
+		id: r.id as string,
+		characterId: r.characterId as string,
+		contentMonsterId: r.contentMonsterId as string,
+		customName: (r.customName as string | null) ?? null,
+		source: r.source as string,
+		currentHp: r.currentHp as number,
+		maxHpOverride: (r.maxHpOverride as number | null) ?? null,
+		conditions: parseJson<ConditionEntry[]>(r.conditions, []),
+		isActive: (r.isActive as number) === 1,
+	}));
+}
+
+export async function addCompanion(
+	companion: Omit<CharacterCompanion, "id">,
+): Promise<string> {
+	const db = getDb();
+	const id = generateId();
+	await db.runAsync(
+		`INSERT INTO characterCompanions
+       (id, characterId, contentMonsterId, customName, source,
+        currentHp, maxHpOverride, conditions, isActive)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		[
+			id,
+			companion.characterId,
+			companion.contentMonsterId,
+			companion.customName,
+			companion.source,
+			companion.currentHp,
+			companion.maxHpOverride,
+			JSON.stringify(companion.conditions),
+			companion.isActive ? 1 : 0,
+		],
+	);
+	return id;
+}
+
+export async function removeCompanion(id: string): Promise<void> {
+	const db = getDb();
+	await db.runAsync(`DELETE FROM characterCompanions WHERE id = ?`, [id]);
+}
+
+export async function updateCompanionHp(
+	id: string,
+	currentHp: number,
+): Promise<void> {
+	const db = getDb();
+	await db.runAsync(
+		`UPDATE characterCompanions SET currentHp = ? WHERE id = ?`,
+		[currentHp, id],
+	);
+}
+
+// ─── Transforms ─────────────────────────────────────────────────────────────
+
+export async function getCharacterTransforms(
+	characterId: string,
+): Promise<CharacterTransform[]> {
+	const db = getDb();
+	return db.getAllAsync<CharacterTransform>(
+		`SELECT * FROM characterTransforms WHERE characterId = ?`,
+		[characterId],
+	);
+}
+
+export async function addTransform(
+	transform: Omit<CharacterTransform, "id">,
+): Promise<string> {
+	const db = getDb();
+	const id = generateId();
+	await db.runAsync(
+		`INSERT INTO characterTransforms (id, characterId, contentMonsterId, source)
+     VALUES (?, ?, ?, ?)`,
+		[id, transform.characterId, transform.contentMonsterId, transform.source],
+	);
+	return id;
+}
+
+export async function removeTransform(id: string): Promise<void> {
+	const db = getDb();
+	await db.runAsync(`DELETE FROM characterTransforms WHERE id = ?`, [id]);
+}
+
+// ─── Notes ──────────────────────────────────────────────────────────────────
+
+export async function getCharacterNotes(
+	characterId: string,
+): Promise<CharacterNote[]> {
+	const db = getDb();
+	return db.getAllAsync<CharacterNote>(
+		`SELECT * FROM characterNotes WHERE characterId = ? ORDER BY sortOrder`,
+		[characterId],
+	);
+}
+
+export async function upsertNote(
+	note: Omit<CharacterNote, "updatedAt">,
+): Promise<void> {
+	const db = getDb();
+	await db.runAsync(
+		`INSERT INTO characterNotes (id, characterId, title, body, sortOrder, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET title = ?, body = ?, sortOrder = ?, updatedAt = ?`,
+		[
+			note.id,
+			note.characterId,
+			note.title,
+			note.body,
+			note.sortOrder,
+			Date.now(),
+			note.title,
+			note.body,
+			note.sortOrder,
+			Date.now(),
+		],
+	);
+}
+
+export async function removeNote(id: string): Promise<void> {
+	const db = getDb();
+	await db.runAsync(`DELETE FROM characterNotes WHERE id = ?`, [id]);
+}
+
+// ─── Character Settings ─────────────────────────────────────────────────────
+
+export async function getCharacterSettings(
+	characterId: string,
+): Promise<CharacterSettings> {
+	const db = getDb();
+	const row = await db.getFirstAsync<{ preferences: string }>(
+		`SELECT preferences FROM characterSettings WHERE characterId = ?`,
+		[characterId],
+	);
+	return row ? (JSON.parse(row.preferences) as CharacterSettings) : {};
+}
+
+export async function saveCharacterSettings(
+	characterId: string,
+	settings: CharacterSettings,
+): Promise<void> {
+	const db = getDb();
+	await db.runAsync(
+		`INSERT INTO characterSettings (characterId, preferences) VALUES (?, ?)
+     ON CONFLICT(characterId) DO UPDATE SET preferences = ?`,
+		[characterId, JSON.stringify(settings), JSON.stringify(settings)],
+	);
+}
+
+// ─── Roll History ───────────────────────────────────────────────────────────
+
+export async function getRollHistory(
+	characterId: string,
+	limit = 50,
+): Promise<RollHistoryEntry[]> {
+	const db = getDb();
+	const rows = await db.getAllAsync<Record<string, unknown>>(
+		`SELECT * FROM rollHistory
+     WHERE characterId = ? ORDER BY createdAt DESC LIMIT ?`,
+		[characterId, limit],
+	);
+	return rows.map((r) => ({
+		id: r.id as string,
+		characterId: r.characterId as string,
+		createdAt: r.createdAt as number,
+		rollType: r.rollType as string,
+		label: r.label as string,
+		components: parseJson(r.components, []),
+		grandTotal: (r.grandTotal as number | null) ?? null,
+		advantageState: (r.advantageState as "advantage" | "disadvantage" | null) ??
+			null,
+		rawD20Rolls: parseJson(r.rawD20Rolls, null),
+		modifiers: parseJson(r.modifiers, null),
+		context: parseJson(r.context, null),
+	}));
+}
+
+export async function addRollHistoryEntry(
+	entry: Omit<RollHistoryEntry, "id" | "createdAt">,
+): Promise<string> {
+	const db = getDb();
+	const id = generateId();
+	await db.runAsync(
+		`INSERT INTO rollHistory
+       (id, characterId, createdAt, rollType, label, components,
+        grandTotal, advantageState, rawD20Rolls, modifiers, context)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		[
+			id,
+			entry.characterId,
+			Date.now(),
+			entry.rollType,
+			entry.label,
+			JSON.stringify(entry.components),
+			entry.grandTotal,
+			entry.advantageState,
+			entry.rawD20Rolls ? JSON.stringify(entry.rawD20Rolls) : null,
+			entry.modifiers ? JSON.stringify(entry.modifiers) : null,
+			entry.context ? JSON.stringify(entry.context) : null,
+		],
+	);
+	await pruneRollHistory(entry.characterId);
+	return id;
+}
+
+async function pruneRollHistory(
+	characterId: string,
+	limit: number = 1000,
+): Promise<void> {
+	const db = getDb();
+	await db.runAsync(
+		`DELETE FROM rollHistory
+     WHERE characterId = ? AND id NOT IN (
+       SELECT id FROM rollHistory WHERE characterId = ?
+       ORDER BY createdAt DESC LIMIT ?
+     )`,
+		[characterId, characterId, limit],
+	);
+}
+
+export async function clearRollHistory(characterId: string): Promise<void> {
+	const db = getDb();
+	await db.runAsync(`DELETE FROM rollHistory WHERE characterId = ?`, [
+		characterId,
 	]);
 }

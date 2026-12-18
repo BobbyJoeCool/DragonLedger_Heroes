@@ -34,12 +34,11 @@ const PRO_TRIAL_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 
 async function isProTrialActive(): Promise<boolean> {
 	const db = getDb();
-	const row = await db.getFirstAsync<{ value: string }>(
-		`SELECT value FROM appSettings WHERE key = ?`,
-		[PRO_TRIAL_KEY],
+	const row = await db.getFirstAsync<{ proTrialStart: number | null }>(
+		`SELECT proTrialStart FROM appSettings LIMIT 1`,
 	);
-	if (!row) return false;
-	return Date.now() - parseInt(row.value, 10) < PRO_TRIAL_DURATION_MS;
+	if (!row?.proTrialStart) return false;
+	return Date.now() - row.proTrialStart < PRO_TRIAL_DURATION_MS;
 }
 
 function mapCustomerInfo(
@@ -163,7 +162,7 @@ export async function restorePurchases(): Promise<PurchaseState> {
 export async function activateProTrial(): Promise<void> {
 	const db = getDb();
 	await db.runAsync(
-		`INSERT OR REPLACE INTO appSettings (key, value) VALUES (?, ?)`,
-		[PRO_TRIAL_KEY, Date.now().toString()],
+		`UPDATE appSettings SET proTrialStart = ?`,
+		[Date.now()],
 	);
 }

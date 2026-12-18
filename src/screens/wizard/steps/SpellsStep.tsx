@@ -1,0 +1,124 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { FlatList, View, Text, Pressable, StyleSheet } from "react-native";
+import { getAll, getById } from "../../../db/contentDb";
+import type { ContentSpell, ContentClass } from "../../../types/content";
+import { useTheme } from "../../../theme/ThemeContext";
+import { typography, spacing } from "../../../theme/tokens";
+import { Card } from "../../../components/shared/Card";
+import { Badge } from "../../../components/shared/Badge";
+import type { WizardState } from "../WizardState";
+import type { KnownSpellEntry } from "../../../types/character";
+
+interface Props {
+	state: WizardState;
+	update: (patch: Partial<WizardState>) => void;
+}
+
+export function SpellsStep({ state, update }: Props) {
+	const t = useTheme();
+	const [spells, setSpells] = useState<ContentSpell[]>([]);
+	const [className, setClassName] = useState<string | null>(null);
+	const [isCaster, setIsCaster] = useState(false);
+
+	useEffect(() => {
+		if (!state.classId) return;
+		getById<ContentClass>("contentClasses", state.classId).then((cls) => {
+			if (!cls) return;
+			setClassName(cls.name);
+			setIsCaster(cls.casterType !== null && cls.casterType !== "NONE");
+		});
+	}, [state.classId]);
+
+	useEffect(() => {
+		if (!isCaster || !className) return;
+		getAll<ContentSpell>("contentSpells").then((all) => {
+			const classSpells = all.filter((s) => {
+				const spellClasses = s.classes.toLowerCase();
+				return spellClasses.includes(className!.toLowerCase()) && s.level <= 1;
+			});
+			setSpells(classSpells);
+		});
+	}, [isCaster, className]);
+
+	const selectedIds = useMemo(
+		() => new Set(state.knownSpells.map((s) => s.contentId)),
+		[state.knownSpells],
+	);
+
+	const handleToggle = useCallback(
+		(spell: ContentSpell) => {
+			if (selectedIds.has(spell.id)) {
+				update({ knownSpells: state.knownSpells.filter((s) => s.contentId !== spell.id) });
+			} else {
+				const entry: KnownSpellEntry = {
+					contentId: spell.id,
+					isPrepared: true,
+					source: "class",
+					sourceClassId: state.classId ?? undefined,
+					usesSlot: spell.level > 0,
+				};
+				update({ knownSpells: [...state.knownSpells, entry] });
+			}
+		},
+		[state.knownSpells, selectedIds, state.classId, update],
+	);
+
+	if (!isCaster) {
+		return (
+			<View style={styles.center}>
+				<Text style={[typography.body, { color: t.textMuted }]}>
+					{className ?? "This class"} does not have spellcasting at level 1.
+				</Text>
+				<Text style={[typography.bodySmall, { color: t.textSecondary, marginTop: spacing.md }]}>
+					You can skip this step.
+				</Text>
+			</View>
+		);
+	}
+
+	return (
+		<FlatList
+			data={spells}
+			keyExtractor={(s) => s.id}
+			contentContainerStyle={styles.list}
+			ListHeaderComponent={
+				<Text style={[typography.bodySmall, { color: t.textSecondary, marginBottom: spacing.md }]}>
+					Select cantrips and 1st-level spells ({state.knownSpells.length} selected)
+				</Text>
+			}
+			renderItem={({ item }) => {
+				const selected = selectedIds.has(item.id);
+				return (
+					<Pressable onPress={() => handleToggle(item)}>
+						<Card style={[styles.card, selected && { borderColor: t.accent, borderWidth: 2 }]}>
+							<View style={styles.row}>
+								<View style={{ flex: 1 }}>
+									<Text style={[typography.body, { color: t.text }]}>{item.name}</Text>
+									<Text style={[typography.caption, { color: t.textMuted }]}>
+										{item.level === 0 ? "Cantrip" : `Level ${item.level}`} | {item.school}
+										{item.concentration ? " | Conc." : ""}
+										{item.ritual ? " | Ritual" : ""}
+									</Text>
+								</View>
+								{selected && <Badge label="Known" variant="buff" />}
+							</View>
+						</Card>
+					</Pressable>
+				);
+			}}
+			ListEmptyComponent={
+				<Text style={[typography.body, styles.empty, { color: t.textMuted }]}>
+					Loading spells...
+				</Text>
+			}
+		/>
+	);
+}
+
+const styles = StyleSheet.create({
+	list: { padding: spacing.lg },
+	card: { marginBottom: spacing.xs },
+	row: { flexDirection: "row", alignItems: "center" },
+	center: { flex: 1, alignItems: "center", justifyContent: "center", padding: spacing.xl },
+	empty: { textAlign: "center", marginTop: 32 },
+});

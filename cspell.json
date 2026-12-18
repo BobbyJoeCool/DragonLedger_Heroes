@@ -24,7 +24,8 @@
 		"camelcase",
 		"tsconfig",
 		"nonemit",
-		"openai"
+		"openai",
+		"magicitems"
 	],
 	"ignorePaths": [
 		"node_modules",

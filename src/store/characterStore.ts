@@ -1,1 +1,345 @@
-/** Zustand store for the active character's in-memory state (HP, ability scores, inventory, spells, resources, conditions). Every mutation emits an ActionRecord and persists to SQLite. */
+import { create } from "zustand";
+import { newId } from "../utils/uuid";
+import type {
+	Character,
+	CharacterClass,
+	CharacterCompanion,
+	CharacterFeature,
+	CharacterHpRoll,
+	CharacterNote,
+	CharacterSettings,
+	CharacterState,
+	CharacterTransform,
+	ConditionEntry,
+	InventoryEntry,
+	KnownSpellEntry,
+	ClassResourcePool,
+	SpellSlotLevel,
+	NewCharacterInput,
+	AbilityScores,
+} from "../types/character";
+import type { MechanicalEffect } from "../types/mechanicalEffects";
+import * as charDb from "../db/characterDb";
+import {
+	resolveMechanicalEffects,
+	type ResolvedEffects,
+} from "../engine/mechanicalEffects";
+import { effectiveAbilityScores } from "../engine/abilities";
+import { maxHp } from "../engine/hp";
+
+interface CharacterStore {
+	characters: Character[];
+	activeCharacterId: string | null;
+	activeCharacter: Character | null;
+	activeState: CharacterState | null;
+	activeClasses: CharacterClass[];
+	activeFeatures: CharacterFeature[];
+	activeHpRolls: CharacterHpRoll[];
+	activeCompanions: CharacterCompanion[];
+	activeTransforms: CharacterTransform[];
+	activeNotes: CharacterNote[];
+	activeSettings: CharacterSettings;
+	resolvedEffects: ResolvedEffects | null;
+	effectiveScores: AbilityScores | null;
+	computedMaxHp: number;
+	characterLevel: number;
+
+	loadCharacterList: () => Promise<void>;
+	loadCharacter: (id: string) => Promise<void>;
+	clearActiveCharacter: () => void;
+	createCharacter: (input: NewCharacterInput) => Promise<Character>;
+	deleteCharacter: (id: string) => Promise<void>;
+	updateIdentity: (
+		fields: Parameters<typeof charDb.updateCharacterIdentity>[1],
+	) => Promise<void>;
+
+	saveState: (state: CharacterState) => Promise<void>;
+	updateHp: (currentHp: number, tempHp?: number) => Promise<void>;
+	updateInventory: (inventory: InventoryEntry[]) => Promise<void>;
+	updateSpellSlots: (slots: Record<string, SpellSlotLevel>) => Promise<void>;
+	updateKnownSpells: (spells: KnownSpellEntry[]) => Promise<void>;
+	updateConditions: (conditions: ConditionEntry[]) => Promise<void>;
+	updateResources: (
+		resources: Record<string, ClassResourcePool>,
+	) => Promise<void>;
+	updateExhaustion: (level: number) => Promise<void>;
+	updateDeathSaves: (successes: number, failures: number) => Promise<void>;
+	toggleCombat: () => Promise<void>;
+
+	upsertClass: (
+		classId: string,
+		level: number,
+		order: number,
+		subclassId?: string | null,
+	) => Promise<void>;
+	removeClass: (classId: string) => Promise<void>;
+	addFeature: (feature: Omit<CharacterFeature, "id">) => Promise<void>;
+	removeFeature: (id: string) => Promise<void>;
+	addHpRoll: (roll: Omit<CharacterHpRoll, "id">) => Promise<void>;
+	upsertNote: (note: Omit<CharacterNote, "updatedAt">) => Promise<void>;
+	removeNote: (id: string) => Promise<void>;
+	saveSettings: (settings: CharacterSettings) => Promise<void>;
+	updateCompanionHp: (companionId: string, currentHp: number) => Promise<void>;
+	addQuickAccessPin: (pin: Omit<import("../types/character").QuickAccessPin, "id">) => Promise<void>;
+	removeQuickAccessPin: (pinId: string) => Promise<void>;
+}
+
+function computeLevel(classes: CharacterClass[]): number {
+	return classes.reduce((sum, c) => sum + c.level, 0);
+}
+
+function resolveAllEffects(
+	features: CharacterFeature[],
+	level: number,
+): ResolvedEffects {
+	const effects: MechanicalEffect[] = [];
+	for (const f of features) {
+		if (f.mechanicalEffectsOverride) {
+			effects.push(...f.mechanicalEffectsOverride);
+		}
+	}
+	return resolveMechanicalEffects(effects, level);
+}
+
+export const useCharacterStore = create<CharacterStore>((set, get) => ({
+	characters: [],
+	activeCharacterId: null,
+	activeCharacter: null,
+	activeState: null,
+	activeClasses: [],
+	activeFeatures: [],
+	activeHpRolls: [],
+	activeCompanions: [],
+	activeTransforms: [],
+	activeNotes: [],
+	activeSettings: {},
+	resolvedEffects: null,
+	effectiveScores: null,
+	computedMaxHp: 0,
+	characterLevel: 0,
+
+	loadCharacterList: async () => {
+		const characters = await charDb.getAllCharacters();
+		set({ characters });
+	},
+
+	loadCharacter: async (id) => {
+		const [character, state, classes, features, hpRolls, companions, transforms, notes, settings] =
+			await Promise.all([
+				charDb.getCharacter(id),
+				charDb.getCharacterState(id),
+				charDb.getCharacterClasses(id),
+				charDb.getCharacterFeatures(id),
+				charDb.getCharacterHpRolls(id),
+				charDb.getCharacterCompanions(id),
+				charDb.getCharacterTransforms(id),
+				charDb.getCharacterNotes(id),
+				charDb.getCharacterSettings(id),
+			]);
+
+		const level = computeLevel(classes);
+		const resolved = resolveAllEffects(features, level);
+		const scores = effectiveAbilityScores(character.baseAbilityScores, resolved);
+		const hp = maxHp(hpRolls, resolved);
+
+		set({
+			activeCharacterId: id,
+			activeCharacter: character,
+			activeState: state,
+			activeClasses: classes,
+			activeFeatures: features,
+			activeHpRolls: hpRolls,
+			activeCompanions: companions,
+			activeTransforms: transforms,
+			activeNotes: notes,
+			activeSettings: settings,
+			resolvedEffects: resolved,
+			effectiveScores: scores,
+			computedMaxHp: hp,
+			characterLevel: level,
+		});
+	},
+
+	clearActiveCharacter: () => {
+		set({
+			activeCharacterId: null,
+			activeCharacter: null,
+			activeState: null,
+			activeClasses: [],
+			activeFeatures: [],
+			activeHpRolls: [],
+			activeCompanions: [],
+			activeTransforms: [],
+			activeNotes: [],
+			activeSettings: {},
+			resolvedEffects: null,
+			effectiveScores: null,
+			computedMaxHp: 0,
+			characterLevel: 0,
+		});
+	},
+
+	createCharacter: async (input) => {
+		const character = await charDb.createCharacter(input);
+		await get().loadCharacterList();
+		return character;
+	},
+
+	deleteCharacter: async (id) => {
+		await charDb.deleteCharacter(id);
+		if (get().activeCharacterId === id) get().clearActiveCharacter();
+		await get().loadCharacterList();
+	},
+
+	updateIdentity: async (fields) => {
+		const id = get().activeCharacterId;
+		if (!id) return;
+		await charDb.updateCharacterIdentity(id, fields);
+		await get().loadCharacter(id);
+	},
+
+	saveState: async (state) => {
+		const id = get().activeCharacterId;
+		if (!id) return;
+		await charDb.saveCharacterState(id, state);
+		set({ activeState: state });
+	},
+
+	updateHp: async (currentHp, tempHp) => {
+		const state = get().activeState;
+		if (!state) return;
+		await get().saveState({ ...state, currentHp, tempHp: tempHp ?? state.tempHp });
+	},
+
+	updateInventory: async (inventory) => {
+		const state = get().activeState;
+		if (!state) return;
+		await get().saveState({ ...state, inventory });
+	},
+
+	updateSpellSlots: async (spellSlots) => {
+		const state = get().activeState;
+		if (!state) return;
+		await get().saveState({ ...state, spellSlots });
+	},
+
+	updateKnownSpells: async (knownSpells) => {
+		const state = get().activeState;
+		if (!state) return;
+		await get().saveState({ ...state, knownSpells });
+	},
+
+	updateConditions: async (conditions) => {
+		const state = get().activeState;
+		if (!state) return;
+		await get().saveState({ ...state, conditions });
+	},
+
+	updateResources: async (classResources) => {
+		const state = get().activeState;
+		if (!state) return;
+		await get().saveState({ ...state, classResources });
+	},
+
+	updateExhaustion: async (exhaustionLevel) => {
+		const state = get().activeState;
+		if (!state) return;
+		await get().saveState({ ...state, exhaustionLevel });
+	},
+
+	updateDeathSaves: async (successes, failures) => {
+		const state = get().activeState;
+		if (!state) return;
+		await get().saveState({ ...state, deathSaveSuccesses: successes, deathSaveFailures: failures });
+	},
+
+	toggleCombat: async () => {
+		const state = get().activeState;
+		if (!state) return;
+		await get().saveState({ ...state, inCombat: !state.inCombat });
+	},
+
+	upsertClass: async (classId, level, order, subclassId) => {
+		const id = get().activeCharacterId;
+		if (!id) return;
+		await charDb.upsertCharacterClass(id, classId, level, order, subclassId);
+		await get().loadCharacter(id);
+	},
+
+	removeClass: async (classId) => {
+		const id = get().activeCharacterId;
+		if (!id) return;
+		await charDb.removeCharacterClass(id, classId);
+		await get().loadCharacter(id);
+	},
+
+	addFeature: async (feature) => {
+		await charDb.addCharacterFeature(feature);
+		const id = get().activeCharacterId;
+		if (id) await get().loadCharacter(id);
+	},
+
+	removeFeature: async (featureId) => {
+		await charDb.removeCharacterFeature(featureId);
+		const id = get().activeCharacterId;
+		if (id) await get().loadCharacter(id);
+	},
+
+	addHpRoll: async (roll) => {
+		await charDb.addHpRoll(roll);
+		const id = get().activeCharacterId;
+		if (id) await get().loadCharacter(id);
+	},
+
+	upsertNote: async (note) => {
+		await charDb.upsertNote(note);
+		const id = get().activeCharacterId;
+		if (id) {
+			const notes = await charDb.getCharacterNotes(id);
+			set({ activeNotes: notes });
+		}
+	},
+
+	removeNote: async (noteId) => {
+		await charDb.removeNote(noteId);
+		const id = get().activeCharacterId;
+		if (id) {
+			const notes = await charDb.getCharacterNotes(id);
+			set({ activeNotes: notes });
+		}
+	},
+
+	saveSettings: async (settings) => {
+		const id = get().activeCharacterId;
+		if (!id) return;
+		await charDb.saveCharacterSettings(id, settings);
+		set({ activeSettings: settings });
+	},
+
+	updateCompanionHp: async (companionId, currentHp) => {
+		await charDb.updateCompanionHp(companionId, currentHp);
+		const companions = get().activeCompanions.map((c) =>
+			c.id === companionId ? { ...c, currentHp } : c,
+		);
+		set({ activeCompanions: companions });
+	},
+
+	addQuickAccessPin: async (pin) => {
+		const state = get().activeState;
+		if (!state) return;
+		const newPin = { ...pin, id: newId() };
+		await get().saveState({
+			...state,
+			quickAccessPins: [...state.quickAccessPins, newPin],
+		});
+	},
+
+	removeQuickAccessPin: async (pinId) => {
+		const state = get().activeState;
+		if (!state) return;
+		await get().saveState({
+			...state,
+			quickAccessPins: state.quickAccessPins.filter((p) => p.id !== pinId),
+		});
+	},
+}));

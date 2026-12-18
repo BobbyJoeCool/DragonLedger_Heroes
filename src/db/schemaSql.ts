@@ -2,6 +2,8 @@
  * Raw CREATE TABLE SQL for the heroes.db schema.
  * Kept in a separate file with no native dependencies so it can be imported
  * in Node-based tests (Jest + better-sqlite3) without mocking expo-sqlite.
+ *
+ * Design authority: DevNotes/DesignSessions/00-Consolidated-Design-Reference.md
  */
 
 export const CREATE_TABLES_SQL = `
@@ -9,20 +11,23 @@ export const CREATE_TABLES_SQL = `
 -- ─────────────────────────────────────────────────────────────────────────────
 -- CHARACTER IDENTITY
 -- Who the character is. Set at creation, changes rarely.
--- baseAbilityScores lives here because it is a creation value — all effective
--- scores are computed at runtime by the resolution layer from features.
+-- Level = SUM(characterClasses.level), computed not stored.
 -- ─────────────────────────────────────────────────────────────────────────────
 
 CREATE TABLE IF NOT EXISTS characters (
   id                TEXT PRIMARY KEY,
   name              TEXT NOT NULL,
   raceId            TEXT,
+  subraceId         TEXT,
   backgroundId      TEXT,
-  baseAbilityScores TEXT NOT NULL,  -- JSON: { str, dex, con, int, wis, cha }
+  baseAbilityScores TEXT NOT NULL,   -- JSON: {STR,DEX,CON,INT,WIS,CHA}
+  portraitUri       TEXT,            -- local file URI from OS picker
+  isDraft           INTEGER NOT NULL DEFAULT 0,
   createdAt         INTEGER NOT NULL,
-  lastPlayed        INTEGER NOT NULL,
-  lastSynced        INTEGER,         -- Unix ms timestamp of last personal sync
-  syncId            TEXT             -- stable ID used across devices for matching
+  updatedAt         INTEGER NOT NULL,
+  FOREIGN KEY (raceId)       REFERENCES contentRaces(id),
+  FOREIGN KEY (subraceId)    REFERENCES contentRaces(id),
+  FOREIGN KEY (backgroundId) REFERENCES contentBackgrounds(id)
 );
 
 -- One row per class the character has taken.
@@ -33,130 +38,157 @@ CREATE TABLE IF NOT EXISTS characterClasses (
   classId     TEXT NOT NULL,
   subclassId  TEXT,
   level       INTEGER NOT NULL DEFAULT 1,
-  FOREIGN KEY (characterId) REFERENCES characters(id)
-);
-
--- Master list of every feature this character has.
--- Both automatic features (from progression) and player-selected features
--- (feat choices, fighting style, expertise) live here.
--- Non-selected options are never written. Delete a row to remove a feature.
--- Feats are features with featureType = 'feat' — no separate feats table.
-CREATE TABLE IF NOT EXISTS characterFeatures (
-  id             TEXT PRIMARY KEY,
-  characterId    TEXT NOT NULL,
-  featureId      TEXT NOT NULL,
-  isAutomatic    INTEGER NOT NULL DEFAULT 1,  -- 1 = auto-granted, 0 = player-selected
-  grantSource    TEXT NOT NULL,               -- 'class'|'subclass'|'race'|'background'|'feat'|'item'
-  grantedById    TEXT,                        -- ID of the class/race/feat/etc. that granted this
-  grantedAtLevel INTEGER,
+  "order"     INTEGER NOT NULL DEFAULT 0,  -- 0 = original class
+  UNIQUE (characterId, classId),
   FOREIGN KEY (characterId) REFERENCES characters(id),
-  FOREIGN KEY (featureId)   REFERENCES contentFeatures(id)
+  FOREIGN KEY (classId)     REFERENCES contentClasses(id),
+  FOREIGN KEY (subclassId)  REFERENCES contentSubclasses(id)
 );
 
--- Stores the actual rolled HP value for each class level taken.
--- All other max HP contributions are computed by the resolution layer.
--- Max HP = SUM(rolledValue) + (characterLevel x conModifier) + flat feature bonuses.
--- UNIQUE constraint prevents duplicates; re-rolling updates the existing row.
+-- Every feature this character has been granted.
+-- Feats use grantSource = 'feat'. No separate feats table.
+CREATE TABLE IF NOT EXISTS characterFeatures (
+  id                       TEXT PRIMARY KEY,
+  characterId              TEXT NOT NULL,
+  grantSource              TEXT NOT NULL,  -- 'race'|'class'|'background'|'feat'|'manual'
+  sourceContentId          TEXT,           -- content row that granted it
+  grantedById              TEXT,           -- specific feature/trait id within that row
+  grantedAtLevel           INTEGER,
+  isAutomatic              INTEGER NOT NULL DEFAULT 1,
+  chosenOptions            TEXT,           -- JSON: player choices for effects with options
+  mechanicalEffectsOverride TEXT,          -- JSON: replaces content-derived effects for this instance
+  snapshot                 TEXT,           -- JSON: {name, text, mechanicalEffects} captured at grant time (DDR item 8)
+  name                     TEXT NOT NULL,  -- denormalized for display
+  description              TEXT,           -- denormalized for display
+  FOREIGN KEY (characterId) REFERENCES characters(id)
+);
+
+-- HP roll for each class level taken.
+-- Max HP = SUM(rollValue + conModifierSnapshot), computed not stored.
 CREATE TABLE IF NOT EXISTS characterHpRolls (
-  id          TEXT PRIMARY KEY,
-  characterId TEXT NOT NULL,
-  classId     TEXT NOT NULL,
-  classLevel  INTEGER NOT NULL,
-  hitDie      INTEGER NOT NULL,   -- die type: 6, 8, 10, or 12
-  rolledValue INTEGER NOT NULL,
-  description TEXT NOT NULL,      -- e.g. "Fighter Level 2: 1d10 rolled 7"
-  UNIQUE (characterId, classId, classLevel),
-  FOREIGN KEY (characterId) REFERENCES characters(id)
+  id                  TEXT PRIMARY KEY,
+  characterId         TEXT NOT NULL,
+  classId             TEXT NOT NULL,
+  characterLevel      INTEGER NOT NULL,  -- chronological ordering across multiclass
+  method              TEXT NOT NULL,      -- 'max'|'rolled'|'average'|'reroll'
+  rollValue           INTEGER NOT NULL,   -- before CON mod
+  conModifierSnapshot INTEGER NOT NULL,   -- CON mod at time of roll
+  FOREIGN KEY (characterId) REFERENCES characters(id),
+  FOREIGN KEY (classId)     REFERENCES contentClasses(id)
 );
 
--- Companions owned by this character (animal companions, familiars, etc.).
--- References a base monster stat block; customStats overrides level-scaled fields.
+-- Companions owned by this character (familiars, animal companions, etc.).
 CREATE TABLE IF NOT EXISTS characterCompanions (
-  id          TEXT PRIMARY KEY,
-  characterId TEXT NOT NULL,
-  monsterId   TEXT,
-  name        TEXT NOT NULL,
-  currentHp   INTEGER NOT NULL,
-  tempHp      INTEGER NOT NULL DEFAULT 0,
-  conditions  TEXT NOT NULL,  -- JSON: ActiveCondition[]
-  customStats TEXT,           -- JSON: partial stat overrides on top of base monster
-  FOREIGN KEY (characterId) REFERENCES characters(id)
+  id               TEXT PRIMARY KEY,
+  characterId      TEXT NOT NULL,
+  contentMonsterId TEXT NOT NULL,
+  customName       TEXT,
+  source           TEXT NOT NULL,     -- e.g. 'Find Familiar'
+  currentHp        INTEGER NOT NULL,
+  maxHpOverride    INTEGER,           -- null = use stat block HP
+  conditions       TEXT NOT NULL,     -- JSON: ConditionEntry[]
+  isActive         INTEGER NOT NULL DEFAULT 1,
+  FOREIGN KEY (characterId)      REFERENCES characters(id),
+  FOREIGN KEY (contentMonsterId) REFERENCES contentMonsters(id)
 );
 
--- Active transform state for Wild Shape, Polymorph, and similar effects.
--- One row while transformed; no row when not transformed.
--- The character's original state is NEVER modified during a transform —
--- this is a temporary overlay. Deleting the row reverts the character instantly.
-CREATE TABLE IF NOT EXISTS characterTransform (
-  characterId       TEXT PRIMARY KEY,
-  transformType     TEXT NOT NULL,    -- 'wildShape'|'polymorph'|'truePolymorph'
-  monsterId         TEXT,
-  formName          TEXT NOT NULL,
-  formMaxHp         INTEGER NOT NULL,
-  formCurrentHp     INTEGER NOT NULL,
-  formTempHp        INTEGER NOT NULL DEFAULT 0,
-  formConditions    TEXT NOT NULL,    -- JSON: ActiveCondition[]
-  retainMentalStats INTEGER NOT NULL, -- 1 = keep Int/Wis/Cha (Wild Shape), 0 = use form's (Polymorph)
-  retainFeatures    INTEGER NOT NULL, -- 1 = class features active (Wild Shape), 0 = suppressed (Polymorph)
-  FOREIGN KEY (characterId) REFERENCES characters(id)
+-- Catalog of available transform forms (Wild Shape, Polymorph, etc.).
+-- Uses-remaining tracked via characterState.classResources, not here.
+CREATE TABLE IF NOT EXISTS characterTransforms (
+  id               TEXT PRIMARY KEY,
+  characterId      TEXT NOT NULL,
+  contentMonsterId TEXT NOT NULL,
+  source           TEXT NOT NULL,     -- 'wildShape'|'polymorph'|'other'
+  FOREIGN KEY (characterId)      REFERENCES characters(id),
+  FOREIGN KEY (contentMonsterId) REFERENCES contentMonsters(id)
 );
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- CHARACTER STATE
--- The character's current situation. Changes constantly during play.
--- Effective ability scores, max HP, AC, and all derived stats are computed
--- at runtime by the resolution layer — they are never stored here.
+-- Mutable play state. Changes constantly during play.
+-- Derived stats (max HP, AC, effective scores) are computed at runtime.
 -- ─────────────────────────────────────────────────────────────────────────────
 
 CREATE TABLE IF NOT EXISTS characterState (
-  characterId    TEXT PRIMARY KEY,
-  currentHp      INTEGER NOT NULL,
-  tempHp         INTEGER NOT NULL DEFAULT 0,
-  inventory      TEXT NOT NULL,  -- JSON: Inventory
-  spellSlots     TEXT NOT NULL,  -- JSON: SpellSlots
-  knownSpells    TEXT NOT NULL,  -- JSON: KnownSpell[]
-  classResources TEXT NOT NULL,  -- JSON: ClassResource[] (current usage counts only)
-  conditions     TEXT NOT NULL,  -- JSON: ActiveCondition[]
-  loadouts       TEXT NOT NULL,  -- JSON: Loadout[] (saved equipment configurations)
-  stateVersion   INTEGER NOT NULL DEFAULT 1,
+  characterId          TEXT PRIMARY KEY,
+  currentHp            INTEGER NOT NULL,
+  tempHp               INTEGER NOT NULL DEFAULT 0,
+  exhaustionLevel      INTEGER NOT NULL DEFAULT 0,
+  inventory            TEXT NOT NULL,  -- JSON: InventoryEntry[]
+  spellSlots           TEXT NOT NULL,  -- JSON: {"1":{"current":2,"max":4},...}
+  knownSpells          TEXT NOT NULL,  -- JSON: KnownSpellEntry[]
+  classResources       TEXT NOT NULL,  -- JSON: keyed by resourceKey, {current,max}
+  conditions           TEXT NOT NULL,  -- JSON: ConditionEntry[]
+  loadouts             TEXT NOT NULL,  -- JSON: [{id,name,equippedItemIds[]}]
+  deathSaveSuccesses   INTEGER NOT NULL DEFAULT 0,
+  deathSaveFailures    INTEGER NOT NULL DEFAULT 0,
+  inCombat             INTEGER NOT NULL DEFAULT 0,
+  activeTransformId    TEXT,
+  transformTempHp      INTEGER,
+  skillAbilityOverrides TEXT,          -- JSON: {[skillKey]:AbilityKey} sparse
+  quickAccessPins      TEXT NOT NULL DEFAULT '[]',  -- JSON: QuickAccessPin[]
   FOREIGN KEY (characterId) REFERENCES characters(id)
 );
 
--- Per-character tracking toggles: trackCoinWeight, trackEncumbrance, etc.
--- JSON object matching the TrackingSettings interface.
+-- Per-character preferences (pane layout, quick access, card tint).
 CREATE TABLE IF NOT EXISTS characterSettings (
   characterId TEXT PRIMARY KEY,
-  settings    TEXT NOT NULL,
+  preferences TEXT NOT NULL,  -- JSON: {cardTint?,quickAccessItems?,paneLayout?}
   FOREIGN KEY (characterId) REFERENCES characters(id)
 );
 
--- Significant events during play: damage taken, rolls made, resources used, etc.
--- Capped per character by 'rollHistoryLimit' in appSettings (default 1000).
--- Oldest rows are pruned automatically on insert when the limit is exceeded.
-CREATE TABLE IF NOT EXISTS rollHistory (
+-- Freeform character notes (Ideals, Bonds, Flaws, Backstory, custom).
+CREATE TABLE IF NOT EXISTS characterNotes (
   id          TEXT PRIMARY KEY,
   characterId TEXT NOT NULL,
-  eventType   TEXT NOT NULL,
-  data        TEXT NOT NULL,  -- JSON: ActionRecord
-  timestamp   INTEGER NOT NULL,
+  title       TEXT NOT NULL,
+  body        TEXT NOT NULL,
+  sortOrder   INTEGER NOT NULL,
+  updatedAt   INTEGER NOT NULL,
+  FOREIGN KEY (characterId) REFERENCES characters(id)
+);
+
+-- Roll history feed. Display-only, never replayed to derive state.
+CREATE TABLE IF NOT EXISTS rollHistory (
+  id              TEXT PRIMARY KEY,
+  characterId     TEXT NOT NULL,
+  createdAt       INTEGER NOT NULL,
+  rollType        TEXT NOT NULL,  -- 'abilityCheck'|'savingThrow'|'attack'|'damage'|'deathSave'|'hitDie'|'custom'
+  label           TEXT NOT NULL,  -- e.g. "Longsword Attack"
+  components      TEXT NOT NULL,  -- JSON: [{label,formula,rolls:number[],subtotal}]
+  grandTotal      INTEGER,        -- shown only when one combined total is meaningful
+  advantageState   TEXT,           -- 'advantage'|'disadvantage'|null
+  rawD20Rolls     TEXT,           -- JSON: both d20 values
+  modifiers       TEXT,           -- JSON: [{label,amount}]
+  context         TEXT,           -- JSON
   FOREIGN KEY (characterId) REFERENCES characters(id)
 );
 
 -- ─────────────────────────────────────────────────────────────────────────────
--- APP-WIDE SETTINGS
--- Global preferences: colorTheme, role, sync config, rollHistoryLimit, etc.
+-- APP-WIDE SETTINGS (singleton row)
 -- ─────────────────────────────────────────────────────────────────────────────
 
 CREATE TABLE IF NOT EXISTS appSettings (
-  key   TEXT PRIMARY KEY,
-  value TEXT NOT NULL
+  id                        TEXT PRIMARY KEY,
+  hasPremiumUnlock          INTEGER NOT NULL DEFAULT 0,
+  syncEnabled               INTEGER NOT NULL DEFAULT 0,
+  syncAccountIdentifier     TEXT,
+  characterCapOverride      INTEGER,
+  theme                     TEXT DEFAULT 'parchment',
+  diceRollAnimationsEnabled INTEGER NOT NULL DEFAULT 1,
+  proTrialStart             INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS customThemes (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  basedOn     TEXT NOT NULL,
+  tokens      TEXT NOT NULL,
+  createdAt   INTEGER NOT NULL
 );
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- CONTENT SOURCES
--- Every compendium imported into the app.
--- Name is confirmed or entered by the user on import.
--- isDeletable = 0 protects the base SRD from accidental removal.
 -- ─────────────────────────────────────────────────────────────────────────────
 
 CREATE TABLE IF NOT EXISTS contentSources (
@@ -167,10 +199,7 @@ CREATE TABLE IF NOT EXISTS contentSources (
 );
 
 -- ─────────────────────────────────────────────────────────────────────────────
--- CONTENT: FEATURES
--- The atomic unit of mechanical effect. Feats ARE features — featureType
--- is the discriminator. The resolution layer reads mechanicalEffects to
--- compute all derived stats. Characters never store bonus values directly.
+-- CONTENT TABLES
 -- ─────────────────────────────────────────────────────────────────────────────
 
 CREATE TABLE IF NOT EXISTS contentFeatures (
@@ -179,15 +208,11 @@ CREATE TABLE IF NOT EXISTS contentFeatures (
   name              TEXT NOT NULL,
   featureType       TEXT NOT NULL,
   prerequisite      TEXT,
-  mechanicalEffects TEXT NOT NULL,
+  mechanicalEffects TEXT,  -- JSON: MechanicalEffect[]
   description       TEXT,
   extraData         TEXT,
   FOREIGN KEY (sourceId) REFERENCES contentSources(id)
 );
-
--- ─────────────────────────────────────────────────────────────────────────────
--- CONTENT: ACTIONS
--- ─────────────────────────────────────────────────────────────────────────────
 
 CREATE TABLE IF NOT EXISTS contentActions (
   id            TEXT PRIMARY KEY,
@@ -206,10 +231,6 @@ CREATE TABLE IF NOT EXISTS contentActions (
   FOREIGN KEY (sourceId) REFERENCES contentSources(id)
 );
 
--- ─────────────────────────────────────────────────────────────────────────────
--- CONTENT TABLES
--- ─────────────────────────────────────────────────────────────────────────────
-
 CREATE TABLE IF NOT EXISTS contentClasses (
   id                       TEXT PRIMARY KEY,
   sourceId                 TEXT NOT NULL,
@@ -217,6 +238,8 @@ CREATE TABLE IF NOT EXISTS contentClasses (
   hitDie                   INTEGER NOT NULL,
   primaryAbility           TEXT NOT NULL,
   savingThrowProficiencies TEXT NOT NULL,
+  casterType               TEXT,  -- 'FULL'|'HALF'|'THIRD'|'NONE'
+  spellcastingAbility      TEXT,  -- 'INT'|'WIS'|'CHA'|null
   progression              TEXT NOT NULL,
   description              TEXT,
   extraData                TEXT,
@@ -242,6 +265,7 @@ CREATE TABLE IF NOT EXISTS contentRaces (
   size        TEXT NOT NULL,
   speed       INTEGER NOT NULL,
   featureIds  TEXT NOT NULL,
+  traits      TEXT,  -- JSON: trait objects, may contain mechanicalEffects
   progression TEXT NOT NULL,
   description TEXT,
   extraData   TEXT,

@@ -1,0 +1,106 @@
+/**
+ * The 9-type mechanical effects system.
+ * Developer decided to pull this forward from deferred — all types designed upfront.
+ * Effects are stored as JSON arrays on content rows (contentFeatures.mechanicalEffects,
+ * nested in contentRaces.traits, etc.) and resolved at runtime by the engine.
+ *
+ * Design authority: Consolidated Design Reference §3
+ */
+
+export type AbilityKey = "STR" | "DEX" | "CON" | "INT" | "WIS" | "CHA";
+
+export interface BaseEffect {
+	type: string;
+	id: string;
+}
+
+export interface AbilityScoreBonusEffect extends BaseEffect {
+	type: "AbilityScoreBonus";
+	ability: AbilityKey | "CHOICE";
+	amount: number;
+	choiceCount?: number;
+}
+
+export interface ProficiencyGrantEffect extends BaseEffect {
+	type: "ProficiencyGrant";
+	category:
+		| "skill"
+		| "tool"
+		| "weapon"
+		| "armor"
+		| "savingThrow"
+		| "language";
+	options: string[];
+	count?: number;
+	proficiencyLevel?: "half" | "full" | "expertise";
+}
+
+export interface SpeedModifierEffect extends BaseEffect {
+	type: "SpeedModifier";
+	mode: "walk" | "fly" | "swim" | "climb" | "burrow";
+	amount: number;
+	operation: "set" | "add";
+	condition?: string;
+}
+
+export interface FlatBonusEffect extends BaseEffect {
+	type: "FlatBonus";
+	target:
+		| "maxHp"
+		| "initiative"
+		| "savingThrowAll"
+		| "skillCheck"
+		| "attackRoll"
+		| "damageRoll"
+		| "carryCapacity"
+		| "attunementSlots";
+	amount: number;
+	perLevel?: boolean;
+	skillKey?: string;
+}
+
+export interface DamageResistanceEffect extends BaseEffect {
+	type: "DamageResistance";
+	damageTypes: string[];
+	level: "resistance" | "immunity" | "vulnerability";
+}
+
+export interface ACEffect extends BaseEffect {
+	type: "AC";
+	mode: "formula" | "bonus";
+	formula?: string;
+	amount?: number;
+	requiresUnarmored?: boolean;
+}
+
+export interface SenseGrantEffect extends BaseEffect {
+	type: "SenseGrant";
+	sense: "darkvision" | "blindsight" | "tremorsense" | "truesight";
+	range: number;
+	operation: "set" | "add" | "max";
+}
+
+export interface ResourceGrantEffect extends BaseEffect {
+	type: "ResourceGrant";
+	resourceKey: string;
+	displayName: string;
+	maxFormula: string;
+	resetOn: "shortRest" | "longRest" | "dawn" | "never";
+	scaling?: { level: number; max: number }[];
+}
+
+export interface CustomEffect extends BaseEffect {
+	type: "Custom";
+	description: string;
+}
+
+export type MechanicalEffect =
+	| AbilityScoreBonusEffect
+	| ProficiencyGrantEffect
+	| SpeedModifierEffect
+	| FlatBonusEffect
+	| DamageResistanceEffect
+	| ACEffect
+	| SenseGrantEffect
+	| ResourceGrantEffect
+	| CustomEffect;

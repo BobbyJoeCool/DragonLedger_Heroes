@@ -1,0 +1,62 @@
+import React, { useEffect, useState } from "react";
+import { FlatList, Text, Pressable, StyleSheet } from "react-native";
+import { getAll } from "../../../db/contentDb";
+import type { ContentClass } from "../../../types/content";
+import { useTheme } from "../../../theme/ThemeContext";
+import { typography, spacing } from "../../../theme/tokens";
+import { Card } from "../../../components/shared/Card";
+import type { WizardState } from "../WizardState";
+
+interface Props {
+	state: WizardState;
+	update: (patch: Partial<WizardState>) => void;
+}
+
+export function ClassStep({ state, update }: Props) {
+	const t = useTheme();
+	const [classes, setClasses] = useState<ContentClass[]>([]);
+
+	useEffect(() => {
+		getAll<ContentClass>("contentClasses").then(setClasses);
+	}, []);
+
+	return (
+		<FlatList
+			data={classes}
+			keyExtractor={(c) => c.id}
+			contentContainerStyle={styles.list}
+			renderItem={({ item }) => {
+				const selected = state.classId === item.id;
+				return (
+					<Pressable onPress={() => update({ classId: item.id, subclassId: null })}>
+						<Card style={[styles.card, selected && { borderColor: t.accent, borderWidth: 2 }]}>
+							<Text style={[typography.body, { color: t.text, fontWeight: "600" }]}>
+								{item.name}
+							</Text>
+							<Text style={[typography.caption, { color: t.textMuted }]}>
+								Hit Die: d{item.hitDie} | Primary: {item.primaryAbility}
+								{item.casterType && item.casterType !== "NONE" ? ` | ${item.casterType} Caster` : ""}
+							</Text>
+							{item.description && (
+								<Text style={[typography.bodySmall, { color: t.textSecondary, marginTop: spacing.xs }]} numberOfLines={2}>
+									{item.description}
+								</Text>
+							)}
+						</Card>
+					</Pressable>
+				);
+			}}
+			ListEmptyComponent={
+				<Text style={[typography.body, styles.empty, { color: t.textMuted }]}>
+					Loading classes...
+				</Text>
+			}
+		/>
+	);
+}
+
+const styles = StyleSheet.create({
+	list: { padding: spacing.lg },
+	card: { marginBottom: spacing.sm },
+	empty: { textAlign: "center", marginTop: 32 },
+});
