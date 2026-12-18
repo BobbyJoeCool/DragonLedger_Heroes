@@ -43,7 +43,6 @@
   },
   "jest": {
     "preset": "jest-expo",
-    "passWithNoTests": true,
     "testPathIgnorePatterns": [
       "/node_modules/",
       "/src/tests/db/"
