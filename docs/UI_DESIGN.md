@@ -4,6 +4,8 @@ Dec 18, 2026 · @Robert
 
 ## Overview
 
+> Design images for every screen are in [designs/](designs/README.md). Each section below links its own, Parchment first, then Grimoire.
+
 This doc specifies every screen of Dragon Ledger Heroes, a local-first, tablet-first D&D 5e (2024) character app that starts from Fight Club 5e and reworks it. Each screen below has a matching sketch on the [Dragon Ledger UI sketches](https://claude.ai/artifact/A81s7skVxS2hky7JHTSnHM) canvas, in both themes (board numbers are given in each section).
 
 **Scope:** Home, the character sheet (5 panes), every popup, the Compendium and Settings tabs, the Character Builder, Level up, Import and empty states. Out of scope: DM mode, sync, accounts.
@@ -18,6 +20,19 @@ This doc specifies every screen of Dragon Ledger Heroes, a local-first, tablet-f
 - **One sheet, any screen.** The same panes rearrange for tablet and phone.
 
 ## Platforms and pane layout
+
+![Sheet tablet landscape](designs/parchment/02-sheet-tablet-landscape.webp)
+*Sheet tablet landscape: [Parchment](designs/parchment/02-sheet-tablet-landscape.webp) · [Grimoire](designs/grimoire/02-sheet-tablet-landscape.webp)*
+
+![Sheet tablet portrait](designs/parchment/03-sheet-tablet-portrait.webp)
+*Sheet tablet portrait: [Parchment](designs/parchment/03-sheet-tablet-portrait.webp)*
+
+![Sheet phone portrait](designs/parchment/04-sheet-phone-portrait.webp)
+*Sheet phone portrait: [Parchment](designs/parchment/04-sheet-phone-portrait.webp)*
+
+![Sheet phone landscape](designs/parchment/05-sheet-phone-landscape.webp)
+*Sheet phone landscape: [Parchment](designs/parchment/05-sheet-phone-landscape.webp)*
+
 
 The sheet is split into fixed panes; each pane shows one tab, and the player chooses which tab goes where. Sketches: boards 7–10.
 
@@ -94,6 +109,10 @@ Every element follows the same gesture rules. Sketches: boards 11, 12.
 
 ## Home screen
 
+![Home](designs/parchment/01-home.webp)
+*Home: [Parchment](designs/parchment/01-home.webp)*
+
+
 Home shows each character as a trading card in a 4-across grid (tablet landscape) that scrolls vertically. Sketch: board 1b; extras on board 25.
 
 **Top bar:** tabs Characters | Compendium | Settings (active tab underlined in accent). Search field and sort/filter on the Characters tab only.
@@ -140,6 +159,13 @@ The sheet is a header, an optional combat bar, the panes, and one bottom tab bar
 
 ## Character pane
 
+![Pane character](designs/parchment/10-pane-character.webp)
+*Pane character: [Parchment](designs/parchment/10-pane-character.webp) · [Grimoire](designs/grimoire/10-pane-character.webp)*
+
+![Popups rolls hit dice](designs/parchment/20-popups-rolls-hit-dice.webp)
+*Popups rolls hit dice: [Parchment](designs/parchment/20-popups-rolls-hit-dice.webp) · [Grimoire](designs/grimoire/20-popups-rolls-hit-dice.webp)*
+
+
 The Character pane holds everything used turn to turn, in five boxes. Sketch: Pane: Character; popups on board 11.
 
 **1. Hit Points**
@@ -171,6 +197,13 @@ Long press any stat: explanation and calculation. Frame, box and number colors a
 
 ## Stats pane
 
+![Pane stats](designs/parchment/11-pane-stats.webp)
+*Pane stats: [Parchment](designs/parchment/11-pane-stats.webp) · [Grimoire](designs/grimoire/11-pane-stats.webp)*
+
+![Popups skills](designs/parchment/21-popups-skills.webp)
+*Popups skills: [Parchment](designs/parchment/21-popups-skills.webp) · [Grimoire](designs/grimoire/21-popups-skills.webp)*
+
+
 The Stats pane holds proficiency, the six abilities and every check. Sketch: Pane: Stats; popups on board 12.
 
 **Proficiency Bonus** sits at the top in a double-framed bar. Long press: how it is figured.
@@ -193,6 +226,13 @@ The Stats pane holds proficiency, the six abilities and every check. Sketch: Pan
 **Custom skills:** same rows; **+ Add custom skill** asks name, ability, proficiency and description.
 
 ## Spells pane
+
+![Pane spells](designs/parchment/12-pane-spells.webp)
+*Pane spells: [Parchment](designs/parchment/12-pane-spells.webp) · [Grimoire](designs/grimoire/12-pane-spells.webp)*
+
+![Spellbook views](designs/parchment/22-spellbook-views.webp)
+*Spellbook views: [Parchment](designs/parchment/22-spellbook-views.webp) · [Grimoire](designs/grimoire/22-spellbook-views.webp)*
+
 
 The Spellbook groups spells by where they come from, each source with its own sticky header. Sketch: Pane: Spells; states on board 13.
 
@@ -218,6 +258,13 @@ Spells granted by features (Divine Smite, Find Steed, subclass spells) arrive as
 
 ## Inventory pane
 
+![Pane inventory](designs/parchment/13-pane-inventory.webp)
+*Pane inventory: [Parchment](designs/parchment/13-pane-inventory.webp) · [Grimoire](designs/grimoire/13-pane-inventory.webp)*
+
+![Popups inventory](designs/parchment/23-popups-inventory.webp)
+*Popups inventory: [Parchment](designs/parchment/23-popups-inventory.webp) · [Grimoire](designs/grimoire/23-popups-inventory.webp)*
+
+
 The Inventory pane runs money, load, equipment, containers and loose items, in that order. Sketch: Pane: Inventory; popups on board 14.
 
 **1. Money:** coins PP, GP, (EP), SP, CP as metal-colored discs with counts, an “≈ 67.38 gp in all” total, and **− Spend** / **+ Add**. Tapping a coin or a button opens Add/Spend: Add | Spend switch, a field per coin, a preview of change made and the purse after, an optional note. Every add or spend goes to a money log. Coin rules live in Settings (see Settings).
@@ -235,6 +282,13 @@ The Inventory pane runs money, load, equipment, containers and loose items, in t
 
 ## Notes pane
 
+![Pane notes](designs/parchment/14-pane-notes.webp)
+*Pane notes: [Parchment](designs/parchment/14-pane-notes.webp) · [Grimoire](designs/grimoire/14-pane-notes.webp)*
+
+![Popups notes](designs/parchment/24-popups-notes.webp)
+*Popups notes: [Parchment](designs/parchment/24-popups-notes.webp) · [Grimoire](designs/grimoire/24-popups-notes.webp)*
+
+
 The Notes pane holds features, proficiencies, character details and a journal. Sketch: Pane: Notes; popups on board 15.
 
 **1. Features & Traits:** grouped by source under sticky accent headers (class with subclass merged and **Oath** badges; species; background & feats). Each row: level gained (L1…L20), name, one-line summary, Resource chip when it has uses, chevron.
@@ -250,6 +304,13 @@ The Notes pane holds features, proficiencies, character details and a journal. S
 **4. Journal:** search, **+ New note**, tag filters (Session, NPC, Quest, Loot, Place, custom). Pinned notes on top, then newest first. A new note fills in date and session number. Notes open in the pane on tablet and full screen on phone; long press to pin, retag or delete.
 
 ## HP, rests, combat and dice
+
+![Hp death saves rests](designs/parchment/30-hp-death-saves-rests.webp)
+*Hp death saves rests: [Parchment](designs/parchment/30-hp-death-saves-rests.webp) · [Grimoire](designs/grimoire/30-hp-death-saves-rests.webp)*
+
+![Combat dice history](designs/parchment/31-combat-dice-history.webp)
+*Combat dice history: [Parchment](designs/parchment/31-combat-dice-history.webp) · [Grimoire](designs/grimoire/31-combat-dice-history.webp)*
+
 
 These popups and modes cover health, recovery and turn-by-turn play. Sketches: boards 11, 17, 18.
 
@@ -269,6 +330,13 @@ These popups and modes cover health, recovery and turn-by-turn play. Sketches: b
 
 ## Pickers and Compendium
 
+![Pickers](designs/parchment/32-pickers.webp)
+*Pickers: [Parchment](designs/parchment/32-pickers.webp) · [Grimoire](designs/grimoire/32-pickers.webp)*
+
+![Compendium](designs/parchment/33-compendium.webp)
+*Compendium: [Parchment](designs/parchment/33-compendium.webp) · [Grimoire](designs/grimoire/33-compendium.webp)*
+
+
 All “add” flows use pickers that share one detail card with the Compendium. Sketches: boards 19, 20.
 
 **Pickers**
@@ -287,6 +355,10 @@ All “add” flows use pickers that share one detail card with the Compendium. 
 Monster entries read like a stat block, and their attack lines can be tapped to roll. Bookmarks and recently viewed show when nothing is searched. Portrait shows list + entry; phone shows one at a time.
 
 ## Settings
+
+![Settings](designs/parchment/34-settings.webp)
+*Settings: [Parchment](designs/parchment/34-settings.webp) · [Grimoire](designs/grimoire/34-settings.webp)*
+
 
 Settings is one scrolling page with a section list on the left that jumps to each group. Sketch: board 21.
 
@@ -315,6 +387,16 @@ Settings is one scrolling page with a section list on the left that jumps to eac
 
 ## Builder, Level up and Import
 
+![Character builder](designs/parchment/35-character-builder.webp)
+*Character builder: [Parchment](designs/parchment/35-character-builder.webp) · [Grimoire](designs/grimoire/35-character-builder.webp)*
+
+![Level up](designs/parchment/36-level-up.webp)
+*Level up: [Parchment](designs/parchment/36-level-up.webp) · [Grimoire](designs/grimoire/36-level-up.webp)*
+
+![Import](designs/parchment/37-import.webp)
+*Import: [Parchment](designs/parchment/37-import.webp) · [Grimoire](designs/grimoire/37-import.webp)*
+
+
 All three are step-by-step flows with Back / Next and a draft saved automatically. Sketches: boards 22, 23, 24.
 
 **Character Builder** (full screen; top bar ✕ Cancel · New character · Save draft; a labeled progress bar; any finished step can be reopened without losing later steps)
@@ -342,6 +424,10 @@ All three are step-by-step flows with Back / Next and a draft saved automaticall
 4. Done: card preview, Back to Home / Open sheet. The original file is kept so the import can be redone.
 
 ## Empty states
+
+![Card color empty states](designs/parchment/38-card-color-empty-states.webp)
+*Card color empty states: [Parchment](designs/parchment/38-card-color-empty-states.webp) · [Grimoire](designs/grimoire/38-card-color-empty-states.webp)*
+
 
 Every list has an empty state: a dashed accent circle with an icon, a display-font title, one sentence, and the action that fills it. Sketch: board 25.
 
