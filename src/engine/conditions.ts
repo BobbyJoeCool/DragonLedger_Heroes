@@ -124,8 +124,9 @@ export function recoverExhaustion(
 }
 
 /**
- * Conditions after a rest: a short rest keeps them all; longer rests keep only
- * those that last until removed.
+ * Conditions after a rest: a short rest keeps them all; longer rests end
+ * timed conditions and keep those with no duration or "until removed"
+ * (conditions added by hand last until the player removes them).
  *
  * @param conditions - Active conditions.
  * @param restType - The rest taken.
@@ -136,8 +137,5 @@ export function clearConditionsOnRest(
 	restType: RestType,
 ): ConditionEntry[] {
 	if (restType === "short") return conditions;
-	return conditions.filter((c) => {
-		if (c.duration?.unit === "until_removed") return true;
-		return false;
-	});
+	return conditions.filter((c) => !c.duration || c.duration.unit === "until_removed");
 }

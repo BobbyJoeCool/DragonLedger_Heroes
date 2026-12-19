@@ -94,6 +94,13 @@ describe("takeRest", () => {
 		]);
 	});
 
+	it("keeps conditions with no duration or until removed", () => {
+		const kept = [{ conditionContentId: "petrified" }, { conditionContentId: "cursed", duration: { amount: 0, unit: "until_removed" as const } }];
+		const r = takeRest(state({ conditions: kept }), RestType.Long, resolved, 52);
+		expect(r.state.conditions).toEqual(kept);
+		expect(r.changes).not.toContain("Timed conditions end");
+	});
+
 	it("lists nothing when the character is already rested", () => {
 		expect(takeRest(state(), RestType.Long, resolved, 52).changes).toEqual([]);
 	});
