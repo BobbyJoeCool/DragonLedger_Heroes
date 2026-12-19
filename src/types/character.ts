@@ -160,6 +160,12 @@ export interface CharacterState {
 	transformTempHp: number | null;
 	skillAbilityOverrides: Record<string, AbilityKey>;
 	quickAccessPins: QuickAccessPin[];
+	/** Hit dice spent since they were last regained, keyed by die ("d10" → 2). */
+	hitDiceUsed: Record<string, number>;
+	/** Heroic Inspiration is held. */
+	inspiration: boolean;
+	/** A maximum HP set by hand, replacing the computed one; null when unset. */
+	maxHpOverride: number | null;
 }
 
 export interface QuickAccessPin {
@@ -256,6 +262,12 @@ export interface RollHistoryEntry {
 	context: unknown | null;
 }
 
+/**
+ * How critical-hit damage is rolled: roll the damage dice twice (2024 rules),
+ * the dice's maximum plus a normal roll, or one roll doubled.
+ */
+export type CritRule = "rollTwice" | "maxPlusRoll" | "double";
+
 export interface AppSettings {
 	id: string;
 	hasPremiumUnlock: boolean;
@@ -268,6 +280,10 @@ export interface AppSettings {
 	hapticsOnLongPress: boolean;
 	/** Each character keeps its own pane layout (Settings → Sheet). */
 	rememberPaneLayout: boolean;
+	/** How critical-hit damage is rolled (Settings → Rolling). */
+	critRule: CritRule;
+	/** Fast rolls apply advantage and disadvantage from conditions (Settings → Rolling). */
+	fastRollAutoAdvantage: boolean;
 	proTrialStart: number | null;
 }
 

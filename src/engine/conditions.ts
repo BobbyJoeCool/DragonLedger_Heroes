@@ -1,11 +1,25 @@
+/**
+ * Condition and Exhaustion rules: adding, removing and timing conditions, and
+ * what rests do to them. Pure functions.
+ */
+
 import type { ConditionEntry, RestType } from "../types/character";
 
+/** What each Exhaustion level does (2024 rules). */
 export const EXHAUSTION_EFFECTS = {
-	d20Penalty: (level: number) => Math.min(level, 6),
+	/** 2024 rules: d20 tests drop by 2 per level. */
+	d20Penalty: (level: number) => Math.min(level, 6) * 2,
 	speedReduction: (level: number) => Math.min(level, 6) * 5,
 	isLethal: (level: number) => level >= 6,
 } as const;
 
+/**
+ * Adds a condition, replacing an existing entry for the same condition.
+ *
+ * @param conditions - Active conditions.
+ * @param entry - The condition to add.
+ * @returns The new list.
+ */
 export function applyCondition(
 	conditions: ConditionEntry[],
 	entry: ConditionEntry,
@@ -21,6 +35,13 @@ export function applyCondition(
 	return [...conditions, entry];
 }
 
+/**
+ * Removes a condition.
+ *
+ * @param conditions - Active conditions.
+ * @param conditionContentId - The condition to remove.
+ * @returns The new list.
+ */
 export function removeCondition(
 	conditions: ConditionEntry[],
 	conditionContentId: string,
@@ -30,6 +51,13 @@ export function removeCondition(
 	);
 }
 
+/**
+ * Tells whether a condition is active.
+ *
+ * @param conditions - Active conditions.
+ * @param conditionContentId - The condition to look for.
+ * @returns True when active.
+ */
 export function hasCondition(
 	conditions: ConditionEntry[],
 	conditionContentId: string,
@@ -39,6 +67,13 @@ export function hasCondition(
 	);
 }
 
+/**
+ * Counts down conditions timed in the given unit, dropping those that run out.
+ *
+ * @param conditions - Active conditions.
+ * @param unit - The unit that passed.
+ * @returns The new list.
+ */
 export function tickDurations(
 	conditions: ConditionEntry[],
 	unit: "rounds" | "minutes" | "hours",
@@ -56,6 +91,12 @@ export function tickDurations(
 		.filter((c): c is ConditionEntry => c !== null);
 }
 
+/**
+ * Drops timed conditions whose duration has reached 0.
+ *
+ * @param conditions - Active conditions.
+ * @returns The new list.
+ */
 export function clearExpiredConditions(
 	conditions: ConditionEntry[],
 ): ConditionEntry[] {
@@ -66,6 +107,13 @@ export function clearExpiredConditions(
 	});
 }
 
+/**
+ * Exhaustion after a rest: a long rest removes one level, a full rest all of them.
+ *
+ * @param currentLevel - Current level.
+ * @param restType - The rest taken.
+ * @returns The new level.
+ */
 export function recoverExhaustion(
 	currentLevel: number,
 	restType: RestType,
@@ -75,6 +123,14 @@ export function recoverExhaustion(
 	return currentLevel;
 }
 
+/**
+ * Conditions after a rest: a short rest keeps them all; longer rests keep only
+ * those that last until removed.
+ *
+ * @param conditions - Active conditions.
+ * @param restType - The rest taken.
+ * @returns The new list.
+ */
 export function clearConditionsOnRest(
 	conditions: ConditionEntry[],
 	restType: RestType,

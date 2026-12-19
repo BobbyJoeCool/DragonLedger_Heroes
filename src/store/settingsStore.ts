@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { newId } from "../utils/uuid";
-import type { AppSettings } from "../types/character";
+import type { AppSettings, CritRule } from "../types/character";
 import type { ThemeTokens } from "../theme/tokens";
 import {
 	getAppSettings,
@@ -22,6 +22,10 @@ interface SettingsStore {
 	setHapticsOnLongPress: (enabled: boolean) => Promise<void>;
 	/** Turns per-character pane layout memory on or off and saves it. */
 	setRememberPaneLayout: (enabled: boolean) => Promise<void>;
+	/** Sets how critical-hit damage is rolled and saves it. */
+	setCritRule: (rule: CritRule) => Promise<void>;
+	/** Turns automatic advantage on fast rolls on or off and saves it. */
+	setFastRollAutoAdvantage: (enabled: boolean) => Promise<void>;
 	update: (fields: Partial<Omit<AppSettings, "id">>) => Promise<void>;
 	addCustomTheme: (
 		name: string,
@@ -68,6 +72,18 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
 		await updateAppSettings({ rememberPaneLayout: enabled });
 		const prev = get().settings;
 		if (prev) set({ settings: { ...prev, rememberPaneLayout: enabled } });
+	},
+
+	setCritRule: async (critRule) => {
+		await updateAppSettings({ critRule });
+		const prev = get().settings;
+		if (prev) set({ settings: { ...prev, critRule } });
+	},
+
+	setFastRollAutoAdvantage: async (enabled) => {
+		await updateAppSettings({ fastRollAutoAdvantage: enabled });
+		const prev = get().settings;
+		if (prev) set({ settings: { ...prev, fastRollAutoAdvantage: enabled } });
 	},
 
 	update: async (fields) => {

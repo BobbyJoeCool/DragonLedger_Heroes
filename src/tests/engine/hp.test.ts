@@ -1,12 +1,16 @@
 /**
  * Unit tests for hit point math in `src/engine/hp.ts`: damage through temp HP,
- * dropping to 0, instant death, healing caps, temp HP replacement and status bands.
+ * dropping to 0, instant death, healing caps, temp HP replacement and status
+ * bands, plus the Hit points popup's damage types, changes and max override.
  */
 
 import {
 	applyDamage,
 	applyHealing,
 	applyTempHp,
+	adjustForDamageType,
+	applyHpChange,
+	effectiveMaxHp,
 	hitDiceRemaining,
 	hpPercentage,
 	hpStatus,
@@ -84,5 +88,49 @@ describe("hitDiceRemaining", () => {
 	it("never goes below 0", () => {
 		expect(hitDiceRemaining(6, 2)).toBe(4);
 		expect(hitDiceRemaining(6, 9)).toBe(0);
+	});
+});
+
+describe("adjustForDamageType", () => {
+	const res = { fire: "resistance" as const, cold: "immunity" as const, radiant: "vulnerability" as const };
+
+	it("halves rounding down, doubles, or stops damage", () => {
+		expect(adjustForDamageType(9, "fire", res)).toEqual({ amount: 4, note: "Resistant to fire: halved" });
+		expect(adjustForDamageType(9, "cold", res)).toEqual({ amount: 0, note: "Immune to cold" });
+		expect(adjustForDamageType(9, "radiant", res)).toEqual({ amount: 18, note: "Vulnerable to radiant: doubled" });
+	});
+
+	it("leaves untyped or unresisted damage alone", () => {
+		expect(adjustForDamageType(9, null, res)).toEqual({ amount: 9, note: null });
+		expect(adjustForDamageType(9, "acid", res)).toEqual({ amount: 9, note: null });
+	});
+});
+
+describe("applyHpChange", () => {
+	const state = { currentHp: 40, tempHp: 5 };
+
+	it("takes damage off temp HP first and stops at 0", () => {
+		expect(applyHpChange(state, "damage", 12, 52)).toEqual({ currentHp: 33, tempHp: 0 });
+		expect(applyHpChange(state, "damage", 100, 52)).toEqual({ currentHp: 0, tempHp: 0 });
+	});
+
+	it("stops healing at the maximum", () => {
+		expect(applyHpChange(state, "heal", 50, 52)).toEqual({ currentHp: 52, tempHp: 5 });
+	});
+
+	it("replaces temp HP instead of stacking", () => {
+		expect(applyHpChange(state, "temp", 3, 52)).toEqual({ currentHp: 40, tempHp: 3 });
+	});
+
+	it("ignores negative amounts", () => {
+		expect(applyHpChange(state, "damage", -4, 52)).toEqual(state);
+	});
+});
+
+describe("effectiveMaxHp", () => {
+	it("uses the override when set, and is never below 1", () => {
+		expect(effectiveMaxHp(52, null)).toBe(52);
+		expect(effectiveMaxHp(52, 60)).toBe(60);
+		expect(effectiveMaxHp(0, undefined)).toBe(1);
 	});
 });

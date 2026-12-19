@@ -127,6 +127,9 @@ CREATE TABLE IF NOT EXISTS characterState (
   transformTempHp      INTEGER,
   skillAbilityOverrides TEXT,          -- JSON: {[skillKey]:AbilityKey} sparse
   quickAccessPins      TEXT NOT NULL DEFAULT '[]',  -- JSON: QuickAccessPin[]
+  hitDiceUsed          TEXT NOT NULL DEFAULT '{}',  -- v6, JSON: {"d10":2} spent per die
+  inspiration          INTEGER NOT NULL DEFAULT 0,  -- v6, Heroic Inspiration 0/1
+  maxHpOverride        INTEGER,                     -- v6, replaces computed max HP when set
   FOREIGN KEY (characterId) REFERENCES characters(id)
 );
 
@@ -178,6 +181,8 @@ CREATE TABLE IF NOT EXISTS appSettings (
   diceRollAnimationsEnabled INTEGER NOT NULL DEFAULT 1,
   hapticsOnLongPress        INTEGER NOT NULL DEFAULT 1,  -- v4
   rememberPaneLayout        INTEGER NOT NULL DEFAULT 1,  -- v5
+  critRule                  TEXT NOT NULL DEFAULT 'rollTwice',  -- v6: rollTwice|maxPlusRoll|double
+  fastRollAutoAdvantage     INTEGER NOT NULL DEFAULT 1,  -- v6
   proTrialStart             INTEGER
 );
 

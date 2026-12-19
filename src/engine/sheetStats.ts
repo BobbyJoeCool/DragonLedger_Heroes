@@ -1,0 +1,493 @@
+/**
+ * The numbers on the Character pane, each with the breakdown its long press
+ * shows: Armor Class, speed, weapon attacks and hit dice (docs/UI_DESIGN.md,
+ * "Character pane").
+ *
+ * Pure functions over the character's data and the content rows it uses.
+ */
+
+import type { AbilityScores, CharacterClass, InventoryEntry, Loadout } from "../types/character";
+import type { ContentClass, ContentItem } from "../types/content";
+import type { ResolvedEffects } from "./mechanicalEffects";
+import { abilityModifier, proficiencyBonus, skillAbility } from "./abilities";
+import type { AbilityKey } from "../types/mechanicalEffects";
+import { EXHAUSTION_EFFECTS } from "./conditions";
+import { parseDamageFormula, sumParts, type BonusPart, type DamageSpec } from "./rolls";
+
+/** A number with the parts that make it up. */
+export interface Breakdown {
+	total: number;
+	parts: BonusPart[];
+}
+
+/**
+ * Tells whether an item is a shield. The SRD lists the Shield under heavy
+ * armor with a base AC of 2, so it is recognized by name.
+ *
+ * @param item - The item.
+ * @returns True for shields.
+ */
+export function isShield(item: ContentItem): boolean {
+	return item.baseAc !== null && /\bshield\b/i.test(item.name);
+}
+
+/**
+ * Tells whether an item is body armor (light, medium or heavy, not a shield).
+ *
+ * @param item - The item.
+ * @returns True for body armor.
+ */
+export function isBodyArmor(item: ContentItem): boolean {
+	return item.baseAc !== null && item.armorType !== null && !isShield(item);
+}
+
+/**
+ * Works out Armor Class from equipped armor, shield and features.
+ *
+ * - No armor: 10 + Dexterity, or a feature's unarmored formula (e.g. Unarmored Defense) when higher.
+ * - Light armor: base + Dexterity. Medium: base + Dexterity up to the armor's cap (2). Heavy: base.
+ * - A shield adds its AC (+2). Feature AC bonuses add on top.
+ *
+ * @param scores - Effective ability scores.
+ * @param resolved - Resolved feature effects.
+ * @param equipped - Content rows of the equipped items.
+ * @returns AC and its breakdown.
+ */
+export function armorClass(scores: AbilityScores, resolved: ResolvedEffects, equipped: ContentItem[]): Breakdown {
+	const dex = abilityModifier(scores.DEX);
+	const armor = equipped.find(isBodyArmor);
+	const shield = equipped.find(isShield);
+	const parts: BonusPart[] = [];
+	if (armor) {
+		parts.push({ label: armor.name, amount: armor.baseAc ?? 10 });
+		const type = (armor.armorType ?? "").toLowerCase();
+		if (type === "light") parts.push({ label: "Dexterity modifier", amount: dex });
+		else if (type === "medium") {
+			const cap = armor.maxDexBonus ?? 2;
+			parts.push({ label: `Dexterity modifier (max ${cap})`, amount: Math.min(dex, cap) });
+		}
+	} else if (resolved.ac.baseFormula && resolved.ac.baseAmount > 10 + dex) {
+		parts.push({ label: resolved.ac.baseFormula, amount: resolved.ac.baseAmount });
+	} else {
+		parts.push({ label: "Base", amount: 10 }, { label: "Dexterity modifier", amount: dex });
+	}
+	if (shield) parts.push({ label: shield.name, amount: shield.baseAc ?? 2 });
+	if (resolved.ac.bonuses) parts.push({ label: "Features", amount: resolved.ac.bonuses });
+	return { total: sumParts(parts), parts };
+}
+
+/** Walking speed and any other movement modes. */
+export interface SpeedInfo {
+	/** Walking speed in feet after Exhaustion. */
+	walk: number;
+	/** The first other speed the character has, e.g. { mode: "fly", feet: 30 }. */
+	other: { mode: string; feet: number } | null;
+	parts: BonusPart[];
+}
+
+/**
+ * Works out speed: the species' speed (or a feature's walking speed when
+ * higher), less 5 ft per Exhaustion level (2024 rules).
+ *
+ * @param baseSpeed - The species' speed in feet (30 when unknown).
+ * @param resolved - Resolved feature effects.
+ * @param exhaustionLevel - Current Exhaustion level.
+ * @returns Speed, other movement and the breakdown.
+ */
+export function speed(baseSpeed: number, resolved: ResolvedEffects, exhaustionLevel: number): SpeedInfo {
+	const parts: BonusPart[] = [];
+	if (resolved.speeds.walk > baseSpeed) parts.push({ label: "Features", amount: resolved.speeds.walk });
+	else parts.push({ label: "Species", amount: baseSpeed });
+	const slow = EXHAUSTION_EFFECTS.speedReduction(exhaustionLevel);
+	if (slow > 0) parts.push({ label: `Exhaustion ${exhaustionLevel}`, amount: -slow });
+	const walk = Math.max(0, sumParts(parts));
+	const modes = ["fly", "swim", "climb", "burrow"] as const;
+	const mode = modes.find((m) => resolved.speeds[m] > 0);
+	return { walk, other: mode ? { mode, feet: resolved.speeds[mode] } : null, parts };
+}
+
+/** A weapon property as stored on an item (Open5e v2 shape). */
+interface StoredProperty {
+	property?: { name?: string; type?: string | null };
+	detail?: string | null;
+}
+
+/**
+ * Reads an item's weapon properties.
+ *
+ * @param item - The item.
+ * @returns Property names (with any detail, e.g. "Versatile (1d10)") and the mastery property's name.
+ */
+export function weaponProperties(item: ContentItem): { properties: string[]; mastery: string | null } {
+	let raw: unknown = [];
+	try {
+		raw = item.weaponProperties ? JSON.parse(item.weaponProperties) : [];
+	} catch {
+		raw = [];
+	}
+	const properties: string[] = [];
+	let mastery: string | null = null;
+	for (const p of Array.isArray(raw) ? (raw as (StoredProperty | string)[]) : []) {
+		const name = typeof p === "string" ? p : p.property?.name;
+		if (!name) continue;
+		if (typeof p !== "string" && p.property?.type === "Mastery") {
+			mastery = name;
+			continue;
+		}
+		const detail = typeof p !== "string" && p.detail ? ` (${p.detail})` : "";
+		properties.push(`${name}${detail}`);
+	}
+	return { properties, mastery };
+}
+
+/**
+ * Tells whether an item is a weapon (has damage dice).
+ *
+ * @param item - The item.
+ * @returns True for weapons.
+ */
+export function isWeapon(item: ContentItem): boolean {
+	return !!item.damageDice;
+}
+
+/** Weapon proficiency a class gives: simple, martial, or martial only with some properties. */
+interface WeaponTraining {
+	simple: boolean;
+	martial: boolean;
+	/** Martial weapons with any of these properties count (Monk: Light; Rogue: Finesse or Light). */
+	martialWith?: string[];
+}
+
+/** 2024 SRD weapon proficiencies by class name. */
+const CLASS_WEAPONS: Record<string, WeaponTraining> = {
+	barbarian: { simple: true, martial: true },
+	bard: { simple: true, martial: false },
+	cleric: { simple: true, martial: false },
+	druid: { simple: true, martial: false },
+	fighter: { simple: true, martial: true },
+	monk: { simple: true, martial: false, martialWith: ["Light"] },
+	paladin: { simple: true, martial: true },
+	ranger: { simple: true, martial: true },
+	rogue: { simple: true, martial: false, martialWith: ["Finesse", "Light"] },
+	sorcerer: { simple: true, martial: false },
+	warlock: { simple: true, martial: false },
+	wizard: { simple: true, martial: false },
+};
+
+/** Classes whose multiclass proficiencies include Martial weapons (2024 rules). */
+const MULTICLASS_MARTIAL = new Set(["barbarian", "fighter", "paladin", "ranger"]);
+
+/**
+ * Tells whether the character is proficient with a weapon: the first class
+ * gives its full weapon training, later classes give Martial weapons only for
+ * Barbarian, Fighter, Paladin and Ranger. Feature proficiencies (category
+ * "weapon", keyed by weapon name or "simple"/"martial") also count.
+ *
+ * @param item - The weapon.
+ * @param classes - The character's classes, with their content rows' names.
+ * @param resolved - Resolved feature effects.
+ * @returns True when proficient.
+ */
+export function isWeaponProficient(
+	item: ContentItem,
+	classes: { name: string; order: number }[],
+	resolved: ResolvedEffects,
+): boolean {
+	const simple = isSimpleWeapon(item);
+	const { properties } = weaponProperties(item);
+	const hasProp = (names: string[]) => names.some((n) => properties.some((p) => p.startsWith(n)));
+	for (const c of classes) {
+		const key = c.name.toLowerCase();
+		if (c.order === 0) {
+			const t = CLASS_WEAPONS[key] ?? { simple: true, martial: false };
+			if (simple ? t.simple : t.martial || (t.martialWith ? hasProp(t.martialWith) : false)) return true;
+		} else if (!simple && MULTICLASS_MARTIAL.has(key)) {
+			return true;
+		}
+	}
+	return resolved.proficiencies.some(
+		(p) =>
+			p.category === "weapon" &&
+			[item.name.toLowerCase(), item.id.toLowerCase(), simple ? "simple" : "martial"].includes(p.key.toLowerCase()),
+	);
+}
+
+/**
+ * Tells whether a weapon is simple, from the import's extraData.isSimple.
+ *
+ * @param item - The weapon.
+ * @returns True for simple weapons (martial when unknown is false).
+ */
+function isSimpleWeapon(item: ContentItem): boolean {
+	try {
+		return !!(item.extraData && (JSON.parse(item.extraData) as { isSimple?: boolean }).isSimple);
+	} catch {
+		return false;
+	}
+}
+
+/** One weapon's attack, ready for a HIT and a DAMAGE tile. */
+export interface WeaponAttack {
+	/** Inventory entry id. */
+	entryId: string;
+	name: string;
+	properties: string[];
+	mastery: string | null;
+	hit: Breakdown;
+	damage: DamageSpec;
+	/** Where the damage modifier comes from, for the damage breakdown. */
+	damageParts: BonusPart[];
+	/** The ability the attack uses. */
+	ability: "STR" | "DEX";
+}
+
+/**
+ * Works out a weapon's attack: ability (Strength; Dexterity for ranged
+ * weapons; the better of the two for Finesse), proficiency, and feature
+ * bonuses to attack and damage.
+ *
+ * @param entry - The inventory entry.
+ * @param item - Its content row (must be a weapon).
+ * @param scores - Effective ability scores.
+ * @param level - Character level.
+ * @param proficient - Whether the character is proficient with it.
+ * @param resolved - Resolved feature effects.
+ * @returns The attack, or null when the item has no usable damage dice.
+ */
+export function weaponAttack(
+	entry: InventoryEntry,
+	item: ContentItem,
+	scores: AbilityScores,
+	level: number,
+	proficient: boolean,
+	resolved: ResolvedEffects,
+): WeaponAttack | null {
+	const dice = parseDamageFormula(item.damageDice ?? "");
+	if (!dice) return null;
+	const { properties, mastery } = weaponProperties(item);
+	const has = (n: string) => properties.some((p) => p.startsWith(n));
+	const str = abilityModifier(scores.STR);
+	const dex = abilityModifier(scores.DEX);
+	const ranged = has("Ammunition");
+	const ability: "STR" | "DEX" = ranged || (has("Finesse") && dex > str) ? "DEX" : "STR";
+	const mod = ability === "DEX" ? dex : str;
+	const abilityLabel = ability === "DEX" ? "Dexterity modifier" : "Strength modifier";
+
+	const hitParts: BonusPart[] = [{ label: abilityLabel, amount: mod }];
+	if (proficient) hitParts.push({ label: "Proficiency", amount: proficiencyBonus(level) });
+	if (resolved.flatBonuses.attackRoll) hitParts.push({ label: "Features", amount: resolved.flatBonuses.attackRoll });
+
+	const damageParts: BonusPart[] = [{ label: abilityLabel, amount: mod }];
+	if (resolved.flatBonuses.damageRoll) damageParts.push({ label: "Features", amount: resolved.flatBonuses.damageRoll });
+
+	return {
+		entryId: entry.id,
+		name: entry.customName ?? item.name,
+		properties,
+		mastery,
+		hit: { total: sumParts(hitParts), parts: hitParts },
+		damage: { dice: dice.dice, modifier: dice.modifier + sumParts(damageParts), damageType: item.damageType },
+		damageParts,
+		ability,
+	};
+}
+
+/** A named group of weapons for the Attacks box. */
+export interface WeaponSet {
+	/** Loadout id, or "equipped" for the fallback set. */
+	id: string;
+	name: string;
+	/** Inventory entry ids in the set. */
+	entryIds: string[];
+	/** Every item in the set is equipped. */
+	equipped: boolean;
+}
+
+/**
+ * Lists weapon sets for the Attacks box: the saved loadouts, equipped one
+ * first, or — when there are none — one "Equipped" set of the equipped items.
+ *
+ * @param loadouts - The character's saved loadouts.
+ * @param inventory - The character's inventory.
+ * @returns The sets, the equipped set first.
+ */
+export function weaponSets(loadouts: Loadout[], inventory: InventoryEntry[]): WeaponSet[] {
+	if (loadouts.length === 0) {
+		const ids = inventory.filter((e) => e.equipped).map((e) => e.id);
+		return [{ id: "equipped", name: "Equipped", entryIds: ids, equipped: true }];
+	}
+	const equippedIds = new Set(inventory.filter((e) => e.equipped).map((e) => e.id));
+	const sets = loadouts.map((l) => ({
+		id: l.id,
+		name: l.name,
+		entryIds: l.equippedItemIds,
+		equipped: l.equippedItemIds.length > 0 && l.equippedItemIds.every((id) => equippedIds.has(id)),
+	}));
+	const first = sets.findIndex((s) => s.equipped);
+	if (first > 0) {
+		const [active] = sets.splice(first, 1);
+		sets.unshift(active);
+	}
+	return sets.map((s, i) => ({ ...s, equipped: s.equipped && i === 0 }));
+}
+
+/**
+ * Equips a weapon set: unequips the items of every other set, then equips
+ * this set's items. Items in no set keep their state.
+ *
+ * @param inventory - The character's inventory.
+ * @param sets - Every weapon set.
+ * @param setId - The set to equip.
+ * @returns The new inventory.
+ */
+export function equipWeaponSet(inventory: InventoryEntry[], sets: WeaponSet[], setId: string): InventoryEntry[] {
+	const target = sets.find((s) => s.id === setId);
+	if (!target) return inventory;
+	const keep = new Set(target.entryIds);
+	const others = new Set(sets.filter((s) => s.id !== setId).flatMap((s) => s.entryIds));
+	return inventory.map((e) => {
+		if (keep.has(e.id)) return { ...e, equipped: true };
+		if (others.has(e.id)) return { ...e, equipped: false };
+		return e;
+	});
+}
+
+/** One hit die size's pool. */
+export interface HitDicePool {
+	/** "d10". */
+	die: string;
+	sides: number;
+	total: number;
+	remaining: number;
+	/** Classes that give this die, e.g. ["Paladin"]. */
+	classNames: string[];
+}
+
+/**
+ * Groups the character's hit dice by size: one pool per die, with the classes
+ * that give it and how many are left.
+ *
+ * @param classes - The character's classes.
+ * @param content - Content rows by class id (for hitDie and name).
+ * @param used - Hit dice spent, keyed by die.
+ * @returns Pools from the largest die down.
+ */
+export function hitDicePools(
+	classes: CharacterClass[],
+	content: Record<string, Pick<ContentClass, "hitDie" | "name">>,
+	used: Record<string, number>,
+): HitDicePool[] {
+	const pools = new Map<number, HitDicePool>();
+	for (const c of classes) {
+		const row = content[c.classId];
+		if (!row) continue;
+		const die = `d${row.hitDie}`;
+		const pool = pools.get(row.hitDie) ?? { die, sides: row.hitDie, total: 0, remaining: 0, classNames: [] };
+		pool.total += c.level;
+		pool.classNames.push(row.name);
+		pools.set(row.hitDie, pool);
+	}
+	return [...pools.values()]
+		.map((p) => ({ ...p, remaining: Math.max(0, p.total - (used[p.die] ?? 0)) }))
+		.sort((a, b) => b.sides - a.sides);
+}
+
+/** The outcome of spending hit dice. */
+export interface HitDiceSpend {
+	rolls: number[];
+	/** HP regained: each die plus Constitution, at least 1 per die. */
+	healed: number;
+	conModifier: number;
+	/** The new hitDiceUsed map. */
+	used: Record<string, number>;
+}
+
+/**
+ * Spends hit dice of one size and rolls them (2024 rules: each die plus the
+ * Constitution modifier, at least 1 HP per die). The count is limited to the
+ * dice remaining.
+ *
+ * @param pool - The pool to spend from.
+ * @param count - How many to spend.
+ * @param conModifier - Constitution modifier.
+ * @param used - The current hitDiceUsed map.
+ * @param roll - Rolls one die of the given size (injectable for tests).
+ * @returns The rolls, HP regained and the new map; nothing rolled when none remain.
+ */
+export function spendHitDice(
+	pool: HitDicePool,
+	count: number,
+	conModifier: number,
+	used: Record<string, number>,
+	roll: (sides: number) => number,
+): HitDiceSpend {
+	const n = Math.max(0, Math.min(count, pool.remaining));
+	const rolls = Array.from({ length: n }, () => roll(pool.sides));
+	const healed = rolls.reduce((s, r) => s + Math.max(1, r + conModifier), 0);
+	return { rolls, healed, conModifier, used: n ? { ...used, [pool.die]: (used[pool.die] ?? 0) + n } : used };
+}
+
+/** Ability names for breakdown labels. */
+const ABILITY_NAMES: Record<string, string> = {
+	STR: "Strength",
+	DEX: "Dexterity",
+	CON: "Constitution",
+	INT: "Intelligence",
+	WIS: "Wisdom",
+	CHA: "Charisma",
+};
+
+/**
+ * The parts of a skill bonus: ability modifier, proficiency (half, full or
+ * expertise) and feature bonuses. Matches {@link skillBonus} in abilities.ts.
+ *
+ * @param skill - Skill key ("perception").
+ * @param scores - Effective ability scores.
+ * @param level - Character level.
+ * @param resolved - Resolved feature effects.
+ * @param overrides - Per-skill ability overrides.
+ * @returns The bonus and its parts.
+ */
+export function skillBreakdown(
+	skill: string,
+	scores: AbilityScores,
+	level: number,
+	resolved: ResolvedEffects,
+	overrides: Record<string, AbilityKey>,
+): Breakdown {
+	const ability = skillAbility(skill, overrides);
+	const parts: BonusPart[] = [{ label: `${ABILITY_NAMES[ability]} modifier`, amount: abilityModifier(scores[ability]) }];
+	const prof = resolved.proficiencies.find((p) => p.category === "skill" && p.key === skill);
+	if (prof) {
+		const mult = prof.level === "expertise" ? 2 : prof.level === "full" ? 1 : 0.5;
+		const label = prof.level === "expertise" ? "Expertise" : prof.level === "half" ? "Half proficiency" : "Proficiency";
+		parts.push({ label, amount: Math.floor(proficiencyBonus(level) * mult) });
+	}
+	const flat = resolved.flatBonuses.skillCheck + (resolved.flatBonuses.perSkill[skill] ?? 0);
+	if (flat) parts.push({ label: "Features", amount: flat });
+	return { total: sumParts(parts), parts };
+}
+
+/**
+ * A passive score: 10 plus the skill's bonus.
+ *
+ * @param skill - The skill's breakdown.
+ * @returns The passive score and its parts.
+ */
+export function passiveBreakdown(skill: Breakdown): Breakdown {
+	const parts = [{ label: "Base", amount: 10 }, ...skill.parts];
+	return { total: sumParts(parts), parts };
+}
+
+/**
+ * The parts of the Initiative bonus: Dexterity modifier and feature bonuses.
+ *
+ * @param scores - Effective ability scores.
+ * @param resolved - Resolved feature effects.
+ * @returns The bonus and its parts.
+ */
+export function initiativeBreakdown(scores: AbilityScores, resolved: ResolvedEffects): Breakdown {
+	const parts: BonusPart[] = [{ label: "Dexterity modifier", amount: abilityModifier(scores.DEX) }];
+	if (resolved.flatBonuses.initiative) parts.push({ label: "Features", amount: resolved.flatBonuses.initiative });
+	return { total: sumParts(parts), parts };
+}

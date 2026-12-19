@@ -32,7 +32,7 @@ function mockPage(label: string) {
 	const { Text: MockText } = require("react-native");
 	return () => <MockText>{label}</MockText>;
 }
-jest.mock("../../screens/sheet/SummaryScreen", () => ({ SummaryScreen: mockPage("Character page") }));
+jest.mock("../../screens/sheet/CharacterPane", () => ({ CharacterPane: mockPage("Character page") }));
 jest.mock("../../screens/sheet/AttributesScreen", () => ({ AttributesScreen: mockPage("Stats page") }));
 jest.mock("../../screens/sheet/SpellbookScreen", () => ({ SpellbookScreen: mockPage("Spells page") }));
 jest.mock("../../screens/sheet/InventoryScreen", () => ({ InventoryScreen: mockPage("Inventory page") }));

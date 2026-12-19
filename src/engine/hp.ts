@@ -1,6 +1,19 @@
+/**
+ * Hit point rules: maximum HP, damage through Temp HP, healing, status bands,
+ * hit dice, damage types and the Hit points popup's changes. Pure functions.
+ */
+
 import type { CharacterHpRoll, CharacterState } from "../types/character";
 import type { ResolvedEffects } from "./mechanicalEffects";
 
+/**
+ * Maximum HP from the HP roll records: each level's roll plus its Constitution
+ * snapshot, plus feature bonuses.
+ *
+ * @param hpRolls - One record per character level.
+ * @param resolved - Resolved feature effects (flatBonuses.maxHp).
+ * @returns Maximum HP, at least 1.
+ */
 export function maxHp(
 	hpRolls: CharacterHpRoll[],
 	resolved: ResolvedEffects,
@@ -12,6 +25,7 @@ export function maxHp(
 	return Math.max(1, base + resolved.flatBonuses.maxHp);
 }
 
+/** HP after damage, and whether it knocked the character out or killed them outright. */
 export interface DamageResult {
 	currentHp: number;
 	tempHp: number;
@@ -19,6 +33,15 @@ export interface DamageResult {
 	isInstantDeath: boolean;
 }
 
+/**
+ * Applies damage: Temp HP absorbs it first, HP stops at 0. Damage left over
+ * at 0 HP that equals the maximum or more is instant death.
+ *
+ * @param state - Current HP and Temp HP.
+ * @param damage - Damage taken.
+ * @param maxHpValue - Maximum HP.
+ * @returns The new HP and Temp HP, and the unconscious / instant-death flags.
+ */
 export function applyDamage(
 	state: Pick<CharacterState, "currentHp" | "tempHp">,
 	damage: number,
@@ -44,10 +67,19 @@ export function applyDamage(
 	return { currentHp, tempHp, isUnconscious, isInstantDeath };
 }
 
+/** HP after healing. */
 export interface HealResult {
 	currentHp: number;
 }
 
+/**
+ * Applies healing, stopping at the maximum.
+ *
+ * @param currentHp - Current HP.
+ * @param healing - HP regained.
+ * @param maxHpValue - Maximum HP.
+ * @returns The new HP.
+ */
 export function applyHealing(
 	currentHp: number,
 	healing: number,
@@ -56,15 +88,31 @@ export function applyHealing(
 	return { currentHp: Math.min(currentHp + healing, maxHpValue) };
 }
 
+/**
+ * Gains Temp HP the way most effects do when the player keeps the better
+ * value: the larger of current and new (they never add together).
+ *
+ * @param currentTempHp - Current Temp HP.
+ * @param newTempHp - Temp HP gained.
+ * @returns Temp HP to keep.
+ */
 export function applyTempHp(currentTempHp: number, newTempHp: number): number {
 	return Math.max(currentTempHp, newTempHp);
 }
 
+/**
+ * HP as a whole-number percentage of the maximum.
+ *
+ * @param currentHp - Current HP.
+ * @param maxHpValue - Maximum HP.
+ * @returns 0–100 (0 when the maximum is 0).
+ */
 export function hpPercentage(currentHp: number, maxHpValue: number): number {
 	if (maxHpValue <= 0) return 0;
 	return Math.round((currentHp / maxHpValue) * 100);
 }
 
+/** How hurt the character is, for colors and labels. */
 export type HpStatus =
 	| "healthy"
 	| "bloodied"
@@ -72,6 +120,15 @@ export type HpStatus =
 	| "unconscious"
 	| "dead";
 
+/**
+ * Classifies the character's health: dead at Exhaustion 6, unconscious at 0
+ * HP, critical at 25% or less, bloodied at 50% or less, otherwise healthy.
+ *
+ * @param currentHp - Current HP.
+ * @param maxHpValue - Maximum HP.
+ * @param exhaustionLevel - Exhaustion level.
+ * @returns The status.
+ */
 export function hpStatus(
 	currentHp: number,
 	maxHpValue: number,
@@ -85,6 +142,13 @@ export function hpStatus(
 	return "healthy";
 }
 
+/**
+ * Hit dice left after spending.
+ *
+ * @param totalHitDice - Hit dice the character has.
+ * @param hitDiceUsed - Hit dice spent.
+ * @returns Dice left, never below 0.
+ */
 export function hitDiceRemaining(
 	totalHitDice: number,
 	hitDiceUsed: number,
@@ -92,6 +156,74 @@ export function hitDiceRemaining(
 	return Math.max(0, totalHitDice - hitDiceUsed);
 }
 
+/**
+ * Hit dice regained on a long rest under the 2014 rules: half the total,
+ * at least 1. (The 2024 rules give all of them back; see Phase 9.7.)
+ *
+ * @param totalHitDice - Hit dice the character has.
+ * @returns Dice regained.
+ */
 export function hitDiceRegainedOnLongRest(totalHitDice: number): number {
 	return Math.max(1, Math.floor(totalHitDice / 2));
+}
+
+/** The three things the Hit points popup can do. */
+export type HpChangeMode = "damage" | "heal" | "temp";
+
+/**
+ * Applies a damage type's resistance, immunity or vulnerability (2024 order:
+ * resistance halves rounding down, vulnerability doubles, immunity stops it).
+ *
+ * @param amount - Damage before adjustment.
+ * @param damageType - The damage type ("fire"), or null for untyped damage.
+ * @param resistances - Resolved resistances by damage type.
+ * @returns The adjusted damage and a note ("Resistant to fire: halved"), or null when nothing applied.
+ */
+export function adjustForDamageType(
+	amount: number,
+	damageType: string | null,
+	resistances: ResolvedEffects["damageResistances"],
+): { amount: number; note: string | null } {
+	const level = damageType ? resistances[damageType.toLowerCase()] : undefined;
+	if (level === "immunity") return { amount: 0, note: `Immune to ${damageType}` };
+	if (level === "resistance") return { amount: Math.floor(amount / 2), note: `Resistant to ${damageType}: halved` };
+	if (level === "vulnerability") return { amount: amount * 2, note: `Vulnerable to ${damageType}: doubled` };
+	return { amount, note: null };
+}
+
+/**
+ * Works out HP after a change from the Hit points popup: damage comes off
+ * Temp HP first and stops at 0; healing stops at the maximum; Temp HP
+ * replaces the current Temp HP (they never stack).
+ *
+ * @param state - Current HP and Temp HP.
+ * @param mode - Damage, heal or temp.
+ * @param amount - The amount (already adjusted for damage type).
+ * @param maxHpValue - Maximum HP.
+ * @returns The new HP and Temp HP.
+ */
+export function applyHpChange(
+	state: Pick<CharacterState, "currentHp" | "tempHp">,
+	mode: HpChangeMode,
+	amount: number,
+	maxHpValue: number,
+): { currentHp: number; tempHp: number } {
+	const n = Math.max(0, Math.floor(amount));
+	if (mode === "damage") {
+		const r = applyDamage(state, n, maxHpValue);
+		return { currentHp: r.currentHp, tempHp: r.tempHp };
+	}
+	if (mode === "heal") return { currentHp: applyHealing(state.currentHp, n, maxHpValue).currentHp, tempHp: state.tempHp };
+	return { currentHp: state.currentHp, tempHp: n };
+}
+
+/**
+ * The maximum HP the sheet uses: the override when one is set, otherwise the computed value.
+ *
+ * @param computed - Maximum HP from HP rolls and features.
+ * @param override - A maximum set by hand, or null.
+ * @returns The maximum, at least 1.
+ */
+export function effectiveMaxHp(computed: number, override: number | null | undefined): number {
+	return Math.max(1, override ?? computed);
 }

@@ -3,7 +3,7 @@
  * panes, one bottom tab bar, the floating dice button and the ☰ menu.
  *
  * The panes show the existing sheet pages until the redesigned panes replace
- * them: Character (Summary), Stats (Attributes), Spells, Inventory and Notes.
+ * them: Character, Stats (Attributes), Spells, Inventory and Notes.
  * Pages that are not tabs (Combat, Resources, Features, Companions) open from
  * the menu's "More" group until they are folded into the panes.
  */
@@ -27,7 +27,7 @@ import { PanePicker } from "../../components/sheet/PanePicker";
 import { DiceButton } from "../../components/sheet/DiceButton";
 import { usePaneLayout } from "../../components/sheet/usePaneLayout";
 import { TAB_LABELS, paneNames, type TabId } from "../../components/sheet/paneLayout";
-import { SummaryScreen } from "./SummaryScreen";
+import { CharacterPane } from "./CharacterPane";
 import { AttributesScreen } from "./AttributesScreen";
 import { SpellbookScreen } from "./SpellbookScreen";
 import { InventoryScreen } from "./InventoryScreen";
@@ -37,7 +37,7 @@ type Props = NativeStackScreenProps<RootStackParamList, "CharacterSheet">;
 
 /** What each tab shows inside a pane. */
 const TAB_CONTENT: Record<TabId, React.ComponentType> = {
-	character: SummaryScreen,
+	character: CharacterPane,
 	stats: AttributesScreen,
 	spells: SpellbookScreen,
 	inventory: InventoryScreen,

@@ -66,6 +66,9 @@ function parseStateRow(row: Record<string, unknown>): CharacterState {
 		transformTempHp: (row.transformTempHp as number | null) ?? null,
 		skillAbilityOverrides: parseJson(row.skillAbilityOverrides, {}),
 		quickAccessPins: parseJson(row.quickAccessPins, []),
+		hitDiceUsed: parseJson(row.hitDiceUsed, {}),
+		inspiration: (row.inspiration as number | undefined) === 1,
+		maxHpOverride: (row.maxHpOverride as number | null | undefined) ?? null,
 	};
 }
 
@@ -274,7 +277,10 @@ export async function saveCharacterState(
        activeTransformId     = ?,
        transformTempHp       = ?,
        skillAbilityOverrides = ?,
-       quickAccessPins       = ?
+       quickAccessPins       = ?,
+       hitDiceUsed           = ?,
+       inspiration           = ?,
+       maxHpOverride         = ?
      WHERE characterId = ?`,
 		[
 			state.currentHp,
@@ -293,6 +299,9 @@ export async function saveCharacterState(
 			state.transformTempHp,
 			JSON.stringify(state.skillAbilityOverrides),
 			JSON.stringify(state.quickAccessPins),
+			JSON.stringify(state.hitDiceUsed ?? {}),
+			state.inspiration ? 1 : 0,
+			state.maxHpOverride ?? null,
 			id,
 		],
 	);

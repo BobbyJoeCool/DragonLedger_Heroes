@@ -1,0 +1,65 @@
+# Character pane (Phase 9.5): HP damage, a hit die, Initiative, Inspiration,
+# and an attack roll followed by its damage. Uses Elara (Wizard 2, Quarterstaff).
+appId: host.exp.Exponent
+name: Character pane
+---
+- runFlow: subflows/open-app.yaml
+
+- tapOn: "Elara Brightleaf.*"
+- assertVisible:
+    id: "hp-capsule"
+- assertVisible: "Hit points \\d+ of 12.*"
+
+# Tap HP: take 5 damage.
+- tapOn:
+    id: "hp-capsule"
+- assertVisible:
+    id: "hp-change"
+- tapOn:
+    id: "hp-add-5"
+- assertVisible:
+    id: "hp-preview"
+- tapOn:
+    id: "hp-apply"
+- assertNotVisible:
+    id: "hp-change"
+
+# Tap the hit die: spend one and heal.
+- tapOn:
+    id: "hit-die-d6"
+- assertVisible:
+    id: "hit-dice-result"
+- tapOn: "Done"
+
+# Initiative rolls; Inspiration toggles.
+- tapOn:
+    id: "stat-initiative"
+- assertVisible:
+    id: "initiative-result"
+- tapOn:
+    id: "initiative-result-close"
+- tapOn:
+    id: "stat-inspiration"
+- assertVisible: "Inspiration, on"
+- tapOn:
+    id: "stat-inspiration"
+
+# Attack with the Quarterstaff, then roll its damage.
+- scrollUntilVisible:
+    element:
+      id: "attack-seed-inv-1-hit"
+    direction: DOWN
+- tapOn:
+    id: "attack-seed-inv-1-hit"
+- assertVisible:
+    id: "attack-seed-inv-1-result"
+- tapOn: "Roll damage"
+- assertVisible:
+    id: "attack-seed-inv-1-damage-result"
+- tapOn:
+    id: "attack-seed-inv-1-damage-result-close"
+
+# Back to Home.
+- tapOn:
+    id: "sheet-home"
+- assertVisible: "Elara Brightleaf.*"

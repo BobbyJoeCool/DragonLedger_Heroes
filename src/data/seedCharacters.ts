@@ -26,6 +26,9 @@ const DEFAULT_STATE: CharacterState = {
 	transformTempHp: null,
 	skillAbilityOverrides: {},
 	quickAccessPins: [],
+	hitDiceUsed: {},
+	inspiration: false,
+	maxHpOverride: null,
 };
 
 /** One sample character's definition. */

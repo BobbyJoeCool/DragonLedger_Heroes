@@ -451,7 +451,7 @@ These are the decisions still open or made as best guesses; each needs a yes or 
 - [ ] Builder step order: Class → Background → Species (2024 order). The earlier worksheet decision was Race first.
 - [ ] Builder can start above level 1 (to enter an existing character by hand).
 - [ ] Combat is a bar over the panes turned on from ☰, not its own tab.
-- [ ] Fast rolls apply automatic advantage/disadvantage from conditions (setting, on by default).
+- [x] Fast rolls apply automatic advantage/disadvantage from conditions (setting, on by default). **Decided (Phase 9.5): yes, from the character's own 2024 conditions (Blinded, Frightened, Incapacitated, Invisible, Poisoned, Prone, Restrained); Exhaustion is a −2 per level penalty, not disadvantage. Features don't grant it yet.**
 - [ ] Settings has a 2024 / 2014 rules switch, 2024 default.
 - [ ] “Match the device” theme switching exists, off by default.
 - [ ] Over-capacity rule treats an overloaded pack as dragging (the 2024 rules only cap Speed while dragging, lifting or pushing).

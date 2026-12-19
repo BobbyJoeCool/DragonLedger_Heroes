@@ -1,0 +1,310 @@
+/**
+ * Tests for the Character pane's numbers: Armor Class, speed, weapon attacks,
+ * weapon sets, hit dice, and skill, passive and initiative breakdowns.
+ */
+
+import { resolveMechanicalEffects, type ResolvedEffects } from "../../engine/mechanicalEffects";
+import {
+	armorClass,
+	equipWeaponSet,
+	hitDicePools,
+	initiativeBreakdown,
+	isShield,
+	isWeaponProficient,
+	passiveBreakdown,
+	skillBreakdown,
+	speed,
+	spendHitDice,
+	weaponAttack,
+	weaponProperties,
+	weaponSets,
+} from "../../engine/sheetStats";
+import type { AbilityScores, CharacterClass, InventoryEntry } from "../../types/character";
+import type { ContentItem } from "../../types/content";
+
+const SCORES: AbilityScores = { STR: 18, DEX: 14, CON: 14, INT: 10, WIS: 12, CHA: 16 };
+
+/**
+ * Makes resolved effects with no features, with optional changes.
+ *
+ * @param change - Edits applied to the empty result.
+ * @returns The resolved effects.
+ */
+function resolved(change: (r: ResolvedEffects) => void = () => {}): ResolvedEffects {
+	const r = resolveMechanicalEffects([], 1);
+	change(r);
+	return r;
+}
+
+/**
+ * Makes an item row with only the fields a test sets.
+ *
+ * @param fields - Fields to set.
+ * @returns The item.
+ */
+function item(fields: Partial<ContentItem>): ContentItem {
+	return {
+		id: "x",
+		sourceId: "srd2024",
+		name: "Thing",
+		type: "weapon",
+		weight: 0,
+		cost: "0",
+		featureIds: null,
+		actionIds: null,
+		damageDice: null,
+		damageType: null,
+		weaponProperties: null,
+		weaponRange: null,
+		baseAc: null,
+		armorType: null,
+		stealthDisadvantage: null,
+		maxDexBonus: null,
+		requiresAttunement: null,
+		charges: null,
+		rechargeOn: null,
+		rarity: null,
+		description: null,
+		extraData: null,
+		...fields,
+	};
+}
+
+/**
+ * Makes an inventory entry.
+ *
+ * @param id - Entry id.
+ * @param equipped - Whether it's equipped.
+ * @returns The entry.
+ */
+function entry(id: string, equipped = true): InventoryEntry {
+	return { id, itemContentId: id, quantity: 1, equipped, attuned: false };
+}
+
+const prop = (name: string, type: string | null = null, detail: string | null = null) => ({ property: { name, type }, detail });
+
+const GREATAXE = item({
+	id: "srd-2024_greataxe",
+	name: "Greataxe",
+	damageDice: "1d12",
+	damageType: "slashing",
+	weaponProperties: JSON.stringify([prop("Cleave", "Mastery"), prop("Heavy"), prop("Two-Handed")]),
+	extraData: JSON.stringify({ isSimple: false }),
+});
+const RAPIER = item({
+	id: "srd-2024_rapier",
+	name: "Rapier",
+	damageDice: "1d8",
+	damageType: "piercing",
+	weaponProperties: JSON.stringify([prop("Vex", "Mastery"), prop("Finesse")]),
+	extraData: JSON.stringify({ isSimple: false }),
+});
+const LONGBOW = item({
+	name: "Longbow",
+	damageDice: "1d8",
+	weaponProperties: JSON.stringify([prop("Ammunition", null, "Range 150/600; Arrow"), prop("Heavy")]),
+	extraData: JSON.stringify({ isSimple: false }),
+});
+const SHIELD = item({ name: "Shield", baseAc: 2, armorType: "heavy" });
+const CHAIN_MAIL = item({ name: "Chain Mail", baseAc: 16, armorType: "heavy" });
+const SCALE = item({ name: "Scale Mail", baseAc: 14, armorType: "medium", maxDexBonus: 2 });
+const LEATHER = item({ name: "Leather Armor", baseAc: 11, armorType: "light" });
+
+describe("armorClass", () => {
+	it("is 10 + Dexterity with no armor", () => {
+		expect(armorClass(SCORES, resolved(), []).total).toBe(12);
+	});
+
+	it("uses heavy armor's base without Dexterity, plus a shield", () => {
+		const ac = armorClass(SCORES, resolved(), [CHAIN_MAIL, SHIELD]);
+		expect(ac.total).toBe(18);
+		expect(ac.parts).toEqual([
+			{ label: "Chain Mail", amount: 16 },
+			{ label: "Shield", amount: 2 },
+		]);
+	});
+
+	it("caps Dexterity for medium armor and adds it all for light", () => {
+		expect(armorClass({ ...SCORES, DEX: 18 }, resolved(), [SCALE]).total).toBe(16);
+		expect(armorClass({ ...SCORES, DEX: 18 }, resolved(), [LEATHER]).total).toBe(15);
+	});
+
+	it("uses a better unarmored formula and adds feature bonuses", () => {
+		const r = resolved((x) => {
+			x.ac = { baseFormula: "Unarmored Defense", baseAmount: 15, bonuses: 1, requiresUnarmored: true };
+		});
+		expect(armorClass(SCORES, r, []).total).toBe(16);
+		expect(armorClass(SCORES, r, [CHAIN_MAIL]).total).toBe(17);
+	});
+
+	it("recognizes the SRD Shield even though it's listed as heavy armor", () => {
+		expect(isShield(SHIELD)).toBe(true);
+		expect(isShield(CHAIN_MAIL)).toBe(false);
+	});
+});
+
+describe("speed", () => {
+	it("uses the species speed, less 5 ft per Exhaustion level", () => {
+		expect(speed(30, resolved(), 0).walk).toBe(30);
+		expect(speed(30, resolved(), 2).walk).toBe(20);
+		expect(speed(10, resolved(), 6).walk).toBe(0);
+	});
+
+	it("shows another movement mode", () => {
+		const r = resolved((x) => {
+			x.speeds.fly = 30;
+		});
+		expect(speed(25, r, 0).other).toEqual({ mode: "fly", feet: 30 });
+	});
+});
+
+describe("weaponProperties", () => {
+	it("separates mastery and keeps details", () => {
+		expect(weaponProperties(LONGBOW)).toEqual({ properties: ["Ammunition (Range 150/600; Arrow)", "Heavy"], mastery: null });
+		expect(weaponProperties(GREATAXE).mastery).toBe("Cleave");
+	});
+
+	it("copes with missing or broken property data", () => {
+		expect(weaponProperties(item({ weaponProperties: "not json" }))).toEqual({ properties: [], mastery: null });
+	});
+});
+
+describe("isWeaponProficient", () => {
+	it("follows the first class's weapon training", () => {
+		expect(isWeaponProficient(GREATAXE, [{ name: "Paladin", order: 0 }], resolved())).toBe(true);
+		expect(isWeaponProficient(GREATAXE, [{ name: "Wizard", order: 0 }], resolved())).toBe(false);
+		expect(isWeaponProficient(RAPIER, [{ name: "Rogue", order: 0 }], resolved())).toBe(true);
+		expect(isWeaponProficient(GREATAXE, [{ name: "Rogue", order: 0 }], resolved())).toBe(false);
+	});
+
+	it("gives Martial weapons from a later Fighter class but not a later Rogue", () => {
+		expect(isWeaponProficient(GREATAXE, [{ name: "Wizard", order: 0 }, { name: "Fighter", order: 1 }], resolved())).toBe(true);
+		expect(isWeaponProficient(RAPIER, [{ name: "Wizard", order: 0 }, { name: "Rogue", order: 1 }], resolved())).toBe(false);
+	});
+
+	it("counts weapon proficiencies from features", () => {
+		const r = resolved((x) => {
+			x.proficiencies.push({ key: "greataxe", category: "weapon", level: "full" });
+		});
+		expect(isWeaponProficient(GREATAXE, [{ name: "Wizard", order: 0 }], r)).toBe(true);
+	});
+});
+
+describe("weaponAttack", () => {
+	it("uses Strength and proficiency for a melee weapon", () => {
+		const a = weaponAttack(entry("srd-2024_greataxe"), GREATAXE, SCORES, 5, true, resolved())!;
+		expect(a.hit.total).toBe(7);
+		expect(a.damage).toEqual({ dice: [{ count: 1, sides: 12 }], modifier: 4, damageType: "slashing" });
+		expect(a.mastery).toBe("Cleave");
+	});
+
+	it("uses the better of Strength and Dexterity for Finesse, and Dexterity for ranged", () => {
+		const dexy = { ...SCORES, STR: 10, DEX: 18 };
+		expect(weaponAttack(entry("r"), RAPIER, dexy, 1, true, resolved())!.ability).toBe("DEX");
+		expect(weaponAttack(entry("r"), RAPIER, SCORES, 1, true, resolved())!.ability).toBe("STR");
+		expect(weaponAttack(entry("b"), LONGBOW, SCORES, 1, false, resolved())!.hit.total).toBe(2);
+	});
+
+	it("adds feature bonuses and returns null without damage dice", () => {
+		const r = resolved((x) => {
+			x.flatBonuses.attackRoll = 1;
+			x.flatBonuses.damageRoll = 2;
+		});
+		const a = weaponAttack(entry("a"), GREATAXE, SCORES, 1, true, r)!;
+		expect(a.hit.total).toBe(4 + 2 + 1);
+		expect(a.damage.modifier).toBe(6);
+		expect(weaponAttack(entry("n"), item({ damageDice: "special" }), SCORES, 1, true, r)).toBeNull();
+	});
+});
+
+describe("weaponSets and equipWeaponSet", () => {
+	const inv = [entry("axe"), entry("sword", false), entry("shield", false), entry("rope", false)];
+
+	it("falls back to one Equipped set without loadouts", () => {
+		expect(weaponSets([], inv)).toEqual([{ id: "equipped", name: "Equipped", entryIds: ["axe"], equipped: true }]);
+	});
+
+	it("puts the equipped loadout first", () => {
+		const sets = weaponSets(
+			[
+				{ id: "a", name: "Sword and board", equippedItemIds: ["sword", "shield"] },
+				{ id: "b", name: "Big axe", equippedItemIds: ["axe"] },
+			],
+			inv,
+		);
+		expect(sets.map((s) => [s.id, s.equipped])).toEqual([
+			["b", true],
+			["a", false],
+		]);
+	});
+
+	it("equips one set and unequips the others, leaving other items alone", () => {
+		const loadouts = [
+			{ id: "a", name: "A", equippedItemIds: ["sword", "shield"] },
+			{ id: "b", name: "B", equippedItemIds: ["axe"] },
+		];
+		const next = equipWeaponSet([...inv, entry("ring")], weaponSets(loadouts, inv), "a");
+		expect(next.filter((e) => e.equipped).map((e) => e.id)).toEqual(["sword", "shield", "ring"]);
+		expect(equipWeaponSet(inv, [], "missing")).toBe(inv);
+	});
+});
+
+describe("hit dice", () => {
+	const classes: CharacterClass[] = [
+		{ id: "1", characterId: "c", classId: "pal", subclassId: null, level: 5, order: 0 },
+		{ id: "2", characterId: "c", classId: "fig", subclassId: null, level: 2, order: 1 },
+		{ id: "3", characterId: "c", classId: "wiz", subclassId: null, level: 1, order: 2 },
+	];
+	const content = { pal: { hitDie: 10, name: "Paladin" }, fig: { hitDie: 10, name: "Fighter" }, wiz: { hitDie: 6, name: "Wizard" } };
+
+	it("groups by die size, largest first, less those spent", () => {
+		expect(hitDicePools(classes, content, { d10: 3 })).toEqual([
+			{ die: "d10", sides: 10, total: 7, remaining: 4, classNames: ["Paladin", "Fighter"] },
+			{ die: "d6", sides: 6, total: 1, remaining: 1, classNames: ["Wizard"] },
+		]);
+	});
+
+	it("skips classes whose content is missing", () => {
+		expect(hitDicePools(classes, {}, {})).toEqual([]);
+	});
+
+	it("rolls each die plus Constitution, at least 1 each, up to what's left", () => {
+		const pool = hitDicePools(classes, content, { d10: 5 })[0];
+		const faces = [7, 1, 9];
+		const spend = spendHitDice(pool, 3, -1, { d10: 5 }, () => faces.shift()!);
+		expect(spend.rolls).toEqual([7, 1]);
+		expect(spend.healed).toBe(6 + 1);
+		expect(spend.used).toEqual({ d10: 7 });
+	});
+
+	it("spends nothing when none are left", () => {
+		const pool = hitDicePools(classes, content, { d6: 1 })[1];
+		const spend = spendHitDice(pool, 2, 2, { d6: 1 }, () => 6);
+		expect(spend).toEqual({ rolls: [], healed: 0, conModifier: 2, used: { d6: 1 } });
+	});
+});
+
+describe("skill, passive and initiative breakdowns", () => {
+	it("adds proficiency and expertise", () => {
+		const r = resolved((x) => {
+			x.proficiencies.push({ key: "perception", category: "skill", level: "expertise" });
+		});
+		const b = skillBreakdown("perception", SCORES, 5, r, {});
+		expect(b.parts).toEqual([
+			{ label: "Wisdom modifier", amount: 1 },
+			{ label: "Expertise", amount: 6 },
+		]);
+		expect(passiveBreakdown(b).total).toBe(17);
+	});
+
+	it("follows a skill's ability override", () => {
+		expect(skillBreakdown("insight", SCORES, 1, resolved(), { insight: "CHA" }).total).toBe(3);
+	});
+
+	it("adds feature bonuses to initiative", () => {
+		const r = resolved((x) => {
+			x.flatBonuses.initiative = 5;
+		});
+		expect(initiativeBreakdown(SCORES, r).total).toBe(7);
+	});
+});

@@ -8,7 +8,7 @@
  */
 
 import { getDb } from "./schema";
-import type { AppSettings } from "../types/character";
+import type { AppSettings, CritRule } from "../types/character";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -163,8 +163,20 @@ export async function getAppSettings(): Promise<AppSettings> {
 		diceRollAnimationsEnabled: (row.diceRollAnimationsEnabled as number) !== 0,
 		hapticsOnLongPress: (row.hapticsOnLongPress as number | undefined) !== 0,
 		rememberPaneLayout: (row.rememberPaneLayout as number | undefined) !== 0,
+		critRule: parseCritRule(row.critRule),
+		fastRollAutoAdvantage: (row.fastRollAutoAdvantage as number | undefined) !== 0,
 		proTrialStart: (row.proTrialStart as number | null) ?? null,
 	};
+}
+
+/**
+ * Reads a stored crit rule, falling back to the 2024 default for a missing or unknown value.
+ *
+ * @param raw - The critRule column's value.
+ * @returns A valid crit rule.
+ */
+function parseCritRule(raw: unknown): CritRule {
+	return raw === "maxPlusRoll" || raw === "double" || raw === "rollTwice" ? raw : "rollTwice";
 }
 
 // ─── Custom Themes ────────────────────────────────────────────────────────
@@ -235,6 +247,14 @@ export async function updateAppSettings(
 	if (fields.rememberPaneLayout !== undefined) {
 		sets.push("rememberPaneLayout = ?");
 		params.push(fields.rememberPaneLayout ? 1 : 0);
+	}
+	if (fields.critRule !== undefined) {
+		sets.push("critRule = ?");
+		params.push(fields.critRule);
+	}
+	if (fields.fastRollAutoAdvantage !== undefined) {
+		sets.push("fastRollAutoAdvantage = ?");
+		params.push(fields.fastRollAutoAdvantage ? 1 : 0);
 	}
 	if (fields.proTrialStart !== undefined) {
 		sets.push("proTrialStart = ?");
