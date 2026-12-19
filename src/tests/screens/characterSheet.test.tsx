@@ -62,7 +62,9 @@ function Capture() {
  */
 function seedStores({ remember = true, saved }: { remember?: boolean; saved?: Record<string, unknown> } = {}) {
 	useCharacterStore.setState({
+		activeCharacterId: "c1",
 		activeCharacter: { id: "c1", name: "Drake" } as never,
+		activeState: {} as never,
 		characterLevel: 6,
 		activeClasses: [
 			{ id: "k2", characterId: "c1", classId: "srd_fighter", subclassId: null, level: 1, order: 1 },
@@ -247,6 +249,33 @@ describe("tablet landscape", () => {
 		fireEvent.press(screen.getByTestId("sheet-tab-notes"));
 		expect(paneTitle(0)).toBe("Notes");
 		expect(saveSettings).not.toHaveBeenCalled();
+	});
+});
+
+describe("loading", () => {
+	it("mounts no pane page until the character has loaded", () => {
+		mockWindow = { width: 1366, height: 1024, scale: 2, fontScale: 1 };
+		seedStores();
+		useCharacterStore.setState({ activeCharacterId: null, activeState: null } as never);
+		renderSheet();
+		expect(screen.getByTestId("sheet-pane-0-loading")).toBeTruthy();
+		expect(screen.getByTestId("sheet-pane-2-loading")).toBeTruthy();
+		expect(screen.queryByText("Stats page")).toBeNull();
+
+		act(() => {
+			useCharacterStore.setState({ activeCharacterId: "c1", activeState: {} } as never);
+		});
+		expect(screen.getByText("Stats page")).toBeTruthy();
+		expect(screen.queryByTestId("sheet-pane-0-loading")).toBeNull();
+	});
+
+	it("does not show another character still in the store", () => {
+		mockWindow = { width: 390, height: 844, scale: 2, fontScale: 1 };
+		seedStores();
+		useCharacterStore.setState({ activeCharacterId: "someone-else" } as never);
+		renderSheet();
+		expect(screen.queryByText("Character page")).toBeNull();
+		expect(screen.getByTestId("sheet-pane-0-loading")).toBeTruthy();
 	});
 });
 

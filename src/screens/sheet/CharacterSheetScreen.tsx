@@ -9,7 +9,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../../navigation/types";
 import { useCharacterStore } from "../../store/characterStore";
@@ -49,7 +49,8 @@ const TAB_CONTENT: Record<TabId, React.ComponentType> = {
  *
  * Side effects: loads the character and its roll history into the stores on
  * mount and clears the active character on unmount; layout changes may save
- * the character's settings (see usePaneLayout).
+ * the character's settings (see usePaneLayout). Pane pages mount only once
+ * this character has loaded; until then each pane shows a spinner.
  *
  * @param props.route - Carries the character id.
  * @param props.navigation - Root stack navigation (Home, Level up, menu pages).
@@ -65,6 +66,8 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 	const name = useCharacterStore((s) => s.activeCharacter?.name ?? "");
 	const level = useCharacterStore((s) => s.characterLevel);
 	const classes = useCharacterStore((s) => s.activeClasses);
+	// Pane pages read the loaded character; mounting them before it arrives breaks their hook order.
+	const loaded = useCharacterStore((s) => s.activeCharacterId === characterId && s.activeState !== null);
 	const layout = usePaneLayout();
 	const [menuOpen, setMenuOpen] = useState(false);
 	const closePicker = useRef<(() => void) | null>(null);
@@ -187,7 +190,11 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 							onActivate={layout.setActivePane}
 							onDropTab={layout.placeTab}
 						>
-							<Content key={tab} />
+							{loaded ? (
+								<Content key={tab} />
+							) : (
+								<ActivityIndicator style={styles.loading} color={t.accent} testID={`sheet-pane-${i}-loading`} />
+							)}
 						</Pane>
 					);
 				})}
@@ -229,4 +236,5 @@ const styles = StyleSheet.create({
 	screen: { flex: 1 },
 	panes: { flex: 1, flexDirection: "row", gap: spacing.md, padding: spacing.md },
 	note: { fontSize: 17 },
+	loading: { flex: 1 },
 });
