@@ -107,15 +107,27 @@ describe("resolveCustomTheme", () => {
 
 	it("translates token names saved before the redesign", () => {
 		const theme = resolveCustomTheme(
-			JSON.stringify({ bg: "#111111", bgCard: "#222222", text: "#333333", tabBarBg: "#444444", hpBar: "#555555" }),
+			JSON.stringify({ bg: "#111111", bgCard: "#222222", text: "#333333", hpBar: "#555555" }),
 			"parchment",
 			"Old save",
 		);
 		expect(theme.background).toBe("#111111");
 		expect(theme.card).toBe("#222222");
 		expect(theme.ink).toBe("#333333");
-		expect(theme.chrome).toBe("#444444");
 		expect(theme).not.toHaveProperty("hpBar");
+	});
+
+	it("keeps the base theme's whole chrome palette for an old light tab bar", () => {
+		// An unchanged clone of the pre-redesign Parchment theme.
+		const theme = resolveCustomTheme(
+			JSON.stringify({ tabBarBg: "#E8E0D0", tabBarActive: "#8B4513", tabBarInactive: "#8C7E6A" }),
+			"parchment",
+			"Old Parchment clone",
+		);
+		expect(theme.chrome).toBe(PARCHMENT.chrome);
+		expect(theme.chromeInk).toBe(PARCHMENT.chromeInk);
+		expect(theme.chromeMuted).toBe(PARCHMENT.chromeMuted);
+		expect(theme.chromeActive).toBe(PARCHMENT.chromeActive);
 	});
 
 	it("prefers a current key over a legacy key for the same slot", () => {

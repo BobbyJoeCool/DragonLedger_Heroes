@@ -188,6 +188,12 @@ export const EDITABLE_TOKEN_KEYS: ColorTokenKey[] = [
  * Token keys from before the Phase 9 redesign, mapped to the key that replaced
  * them. Custom themes saved with the old keys are read through this map; old
  * keys with no replacement are dropped and fall back to the base theme.
+ *
+ * The old tab bar colors (`tabBarBg`, `tabBarActive`, `tabBarInactive`) are
+ * deliberately not carried over: the old Parchment tab bar was light, while the
+ * new chrome is dark in every theme and the status bar is always light. Mixing
+ * an old light tab bar with the new chrome text would make it unreadable, so
+ * old themes take the whole chrome palette from their base theme.
  */
 const LEGACY_TOKEN_KEYS: Record<string, ColorTokenKey> = {
 	bg: "background",
@@ -195,7 +201,6 @@ const LEGACY_TOKEN_KEYS: Record<string, ColorTokenKey> = {
 	bgElevated: "surface",
 	text: "ink",
 	textMuted: "muted",
-	tabBarBg: "chrome",
 };
 
 const HEX_RE = /^#[0-9A-Fa-f]{6}$/;
