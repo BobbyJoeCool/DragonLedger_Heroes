@@ -5,11 +5,13 @@
  * picker) and every standard skill (what it's used for).
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { ResolvedEffects } from "../../engine/mechanicalEffects";
+import { withContentProficiencies } from "../../engine/skills";
 import { getAll, getById } from "../../db/contentDb";
 import { useCharacterStore } from "../../store/characterStore";
 import { useContentStore } from "../../store/contentStore";
-import type { ContentClass, ContentCondition, ContentItem, ContentRace, ContentSkill } from "../../types/content";
+import type { ContentBackground, ContentClass, ContentCondition, ContentItem, ContentRace, ContentSkill } from "../../types/content";
 
 /** Content rows for the active character. */
 export interface CharacterContent {
@@ -17,6 +19,8 @@ export interface CharacterContent {
 	classes: Record<string, ContentClass>;
 	/** The species row, or null when unknown. */
 	race: ContentRace | null;
+	/** The background row (skill and tool proficiencies), or null when unknown. */
+	background: ContentBackground | null;
 	/** Item rows by item content id, for items in the inventory. */
 	items: Record<string, ContentItem>;
 	/** Every condition, sorted by name. */
@@ -27,11 +31,11 @@ export interface CharacterContent {
 	loaded: boolean;
 }
 
-const EMPTY: CharacterContent = { classes: {}, race: null, items: {}, conditions: [], skills: {}, loaded: false };
+const EMPTY: CharacterContent = { classes: {}, race: null, background: null, items: {}, conditions: [], skills: {}, loaded: false };
 
 /**
  * Loads content for the active character, reloading when its classes,
- * species or inventory items change, and after each content import (so rows
+ * species, background or inventory items change, and after each content import (so rows
  * that arrive while the sheet is open show up).
  *
  * Side effect: reads the content tables.
@@ -41,6 +45,7 @@ const EMPTY: CharacterContent = { classes: {}, race: null, items: {}, conditions
  */
 export function useCharacterContent(): CharacterContent {
 	const raceId = useCharacterStore((s) => s.activeCharacter?.raceId ?? null);
+	const backgroundId = useCharacterStore((s) => s.activeCharacter?.backgroundId ?? null);
 	const classKey = useCharacterStore((s) => s.activeClasses.map((c) => c.classId).join("|"));
 	const itemKey = useCharacterStore((s) =>
 		[...new Set((s.activeState?.inventory ?? []).map((e) => e.itemContentId))].sort().join("|"),
@@ -59,11 +64,13 @@ export function useCharacterContent(): CharacterContent {
 			Promise.all(itemIds.map((id) => safe(getById<ContentItem>("contentItems", id)))),
 			getAll<ContentCondition>("contentConditions").catch(() => [] as ContentCondition[]),
 			getAll<ContentSkill>("contentSkills").catch(() => [] as ContentSkill[]),
-		]).then(([classRows, race, itemRows, conditions, skillRows]) => {
+			backgroundId ? safe(getById<ContentBackground>("contentBackgrounds", backgroundId)) : Promise.resolve(null),
+		]).then(([classRows, race, itemRows, conditions, skillRows, background]) => {
 			if (cancelled) return;
 			setContent({
 				classes: byId(classRows),
 				race,
+				background,
 				items: byId(itemRows),
 				conditions: [...conditions].sort((a, b) => a.name.localeCompare(b.name)),
 				skills: byId(skillRows),
@@ -73,7 +80,7 @@ export function useCharacterContent(): CharacterContent {
 		return () => {
 			cancelled = true;
 		};
-	}, [raceId, classKey, itemKey, revision]);
+	}, [raceId, backgroundId, classKey, itemKey, revision]);
 
 	return content;
 }
@@ -88,4 +95,20 @@ function byId<T extends { id: string }>(rows: (T | null)[]): Record<string, T> {
 	const out: Record<string, T> = {};
 	for (const r of rows) if (r) out[r.id] = r;
 	return out;
+}
+
+/**
+ * The active character's resolved effects plus the proficiencies its content
+ * gives (first class's saves, background skills and tool), for the panes'
+ * saves, skills and passive scores.
+ *
+ * @param classes - Class rows by id (from {@link useCharacterContent}).
+ * @param background - The background row, or null.
+ * @returns The effects, or null before the character loads.
+ */
+export function useSheetEffects(classes: Record<string, ContentClass>, background: ContentBackground | null): ResolvedEffects | null {
+	const resolved = useCharacterStore((s) => s.resolvedEffects);
+	const firstClassId = useCharacterStore((s) => [...s.activeClasses].sort((a, b) => a.order - b.order)[0]?.classId ?? null);
+	const firstClass = firstClassId ? classes[firstClassId] ?? null : null;
+	return useMemo(() => (resolved ? withContentProficiencies(resolved, firstClass, background) : null), [resolved, firstClass, background]);
 }

@@ -8,6 +8,7 @@ import {
 	abilityCheckBreakdown,
 	addCustomSkill,
 	applySkillSettings,
+	contentProficiencies,
 	contentSkillId,
 	customRows,
 	isTool,
@@ -18,11 +19,12 @@ import {
 	skillRows,
 	toolAbility,
 	toolRows,
+	withContentProficiencies,
 	type SkillContext,
 	type SkillRow,
 } from "../../engine/skills";
 import type { AbilityScores, SkillEntry } from "../../types/character";
-import type { ContentItem } from "../../types/content";
+import type { ContentBackground, ContentClass, ContentItem } from "../../types/content";
 
 const SCORES: AbilityScores = { STR: 18, DEX: 14, CON: 14, INT: 11, WIS: 9, CHA: 16 };
 
@@ -257,5 +259,41 @@ describe("applySkillSettings", () => {
 			ability: "CHA",
 			proficiency: "half",
 		});
+	});
+});
+
+describe("proficiencies from content", () => {
+	const wizard = { savingThrowProficiencies: JSON.stringify(["intelligence", "wisdom"]) } as ContentClass;
+	const sage = {
+		skillProficiencies: JSON.stringify(["Arcana and History"]),
+		toolProficiencies: JSON.stringify(["Calligrapher's Supplies"]),
+	} as ContentBackground;
+
+	it("gives the first class's saves and the background's skills and tool", () => {
+		expect(contentProficiencies(wizard, sage)).toEqual([
+			{ key: "INT", category: "savingThrow", level: "full" },
+			{ key: "WIS", category: "savingThrow", level: "full" },
+			{ key: "arcana", category: "skill", level: "full" },
+			{ key: "history", category: "skill", level: "full" },
+			{ key: "Calligrapher's Supplies", category: "tool", level: "full" },
+		]);
+	});
+
+	it("skips a tool the player has to choose, and bad or missing rows", () => {
+		const soldier = {
+			skillProficiencies: JSON.stringify(["Athletics and Intimidation"]),
+			toolProficiencies: JSON.stringify(["Choose one kind of Gaming Set"]),
+		} as ContentBackground;
+		expect(contentProficiencies(null, soldier).map((p) => p.key)).toEqual(["athletics", "intimidation"]);
+		expect(contentProficiencies({ savingThrowProficiencies: "not json" } as ContentClass, null)).toEqual([]);
+	});
+
+	it("feeds saves, skills and the tool into the rows", () => {
+		const r = withContentProficiencies(resolved(), wizard, sage);
+		expect(saveBreakdown("INT", SCORES, 5, r).proficient).toBe(true);
+		expect(row(skillRows(ctx([], r)), "arcana").proficiency).toBe("full");
+		const callig = tool("cal", "Calligrapher's Supplies", "Ability: Dexterity.");
+		expect(row(toolRows(ctx([], r), [callig]), "cal").proficiency).toBe("full");
+		expect(withContentProficiencies(resolved(), null, null).proficiencies).toEqual([]);
 	});
 });

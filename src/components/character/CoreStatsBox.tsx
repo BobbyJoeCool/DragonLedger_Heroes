@@ -17,7 +17,8 @@ import { useCharacterStore } from "../../store/characterStore";
 import { armorClass, initiativeBreakdown, passiveBreakdown, speed, type Breakdown } from "../../engine/sheetStats";
 import { skillBreakdown } from "../../engine/skills";
 import { signed } from "../../engine/rolls";
-import type { ContentItem, ContentRace } from "../../types/content";
+import type { ContentBackground, ContentClass, ContentItem, ContentRace } from "../../types/content";
+import { useSheetEffects } from "./useCharacterContent";
 import { BreakdownTable, PopupText } from "../rolls/RollViews";
 import { useRoller } from "../rolls/useRoller";
 
@@ -39,16 +40,28 @@ interface StatCell {
  *
  * @param props.items - Item content rows by id (equipped armor and shields count toward AC).
  * @param props.race - The species row (base speed), or null.
+ * @param props.classes - Class rows by id (the first class's saves count as proficiencies).
+ * @param props.background - The background row (its skills count toward passive scores), or null.
  * @returns The box, or nothing before the character loads.
  */
-export function CoreStatsBox({ items, race }: { items: Record<string, ContentItem>; race: ContentRace | null }) {
+export function CoreStatsBox({
+	items,
+	race,
+	classes,
+	background,
+}: {
+	items: Record<string, ContentItem>;
+	race: ContentRace | null;
+	classes: Record<string, ContentClass>;
+	background: ContentBackground | null;
+}) {
 	const t = useTheme();
 	const popup = usePopup();
 	const roller = useRoller();
 	const { width } = useWindowDimensions();
 	const state = useCharacterStore((s) => s.activeState);
 	const scores = useCharacterStore((s) => s.effectiveScores);
-	const resolved = useCharacterStore((s) => s.resolvedEffects);
+	const resolved = useSheetEffects(classes, background);
 	const level = useCharacterStore((s) => s.characterLevel);
 	const saveState = useCharacterStore((s) => s.saveState);
 	if (!state || !scores || !resolved) return null;

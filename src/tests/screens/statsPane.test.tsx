@@ -32,8 +32,16 @@ const mockSkills: Partial<ContentSkill>[] = [
 	{ id: "athletics", name: "Athletics", ability: "STR", description: "Jump farther than normal, stay afloat in rough water, or break something." },
 ];
 
+const mockWizard = { id: "srd-2024_wizard", name: "Wizard", savingThrowProficiencies: JSON.stringify(["intelligence", "wisdom"]) };
+const mockSage = { id: "srd-2024_sage", name: "Sage", skillProficiencies: JSON.stringify(["Arcana and History"]), toolProficiencies: "[]" };
+
 jest.mock("../../db/contentDb", () => ({
-	getById: jest.fn(async (table: string, id: string) => (table === "contentItems" ? mockItems[id] ?? null : null)),
+	getById: jest.fn(async (table: string, id: string) => {
+		if (table === "contentItems") return mockItems[id] ?? null;
+		if (table === "contentClasses") return id === mockWizard.id ? mockWizard : null;
+		if (table === "contentBackgrounds") return id === mockSage.id ? mockSage : null;
+		return null;
+	}),
 	getAll: jest.fn(async (table: string) => (table === "contentSkills" ? mockSkills : [])),
 	updateAppSettings: jest.fn(async () => {}),
 }));
@@ -290,5 +298,20 @@ describe("tools and custom skills", () => {
 		fireEvent.press(screen.getByTestId("add-custom-skill"));
 		fireEvent.press(screen.getByText("Add skill"));
 		expect(entries()).toEqual([]);
+	});
+});
+
+describe("proficiencies from content", () => {
+	it("counts the first class's saves and the background's skills", async () => {
+		seed();
+		useCharacterStore.setState({
+			activeCharacter: { id: "c1", name: "Elara", raceId: null, backgroundId: "srd-2024_sage" } as never,
+			activeClasses: [{ id: "k1", characterId: "c1", classId: "srd-2024_wizard", subclassId: null, level: 5, order: 0 }],
+		});
+		await renderPane();
+		expect(await screen.findByLabelText("Intelligence save +2, proficient")).toBeTruthy();
+		expect(screen.getByLabelText("Arcana, Intelligence, proficient")).toBeTruthy();
+		expect(screen.getByLabelText("History (INT) +2, roll")).toBeTruthy();
+		expect(screen.getByLabelText("Strength save +4")).toBeTruthy();
 	});
 });

@@ -12,10 +12,10 @@
 
 import type { AbilityScores, ProficiencyChoice, SkillEntry, SkillOrder } from "../types/character";
 import { ABILITY_KEYS } from "../types/character";
-import type { ContentItem } from "../types/content";
+import type { ContentBackground, ContentClass, ContentItem } from "../types/content";
 import type { AbilityKey } from "../types/mechanicalEffects";
 import { SKILLS, abilityModifier, proficiencyBonus } from "./abilities";
-import type { ResolvedEffects } from "./mechanicalEffects";
+import type { ResolvedEffects, ResolvedProficiency } from "./mechanicalEffects";
 import { sumParts, type BonusPart } from "./rolls";
 import { ABILITY_NAMES, type Breakdown } from "./sheetStats";
 
@@ -95,16 +95,79 @@ export function proficiencyBreakdown(level: number): Breakdown {
  * @param resolved - Resolved feature effects.
  * @param category - "skill", "tool" or "savingThrow".
  * @param keys - Keys to match (compared case-insensitively).
+ * @param inText - Also match a proficiency whose key is text containing one of the keys
+ *   (a background's tool line, "Calligrapher's Supplies").
  * @returns The best level found, or "none".
  */
-function featureProficiency(resolved: ResolvedEffects, category: string, keys: string[]): ProficiencyChoice {
+function featureProficiency(resolved: ResolvedEffects, category: string, keys: string[], inText = false): ProficiencyChoice {
 	const wanted = keys.map((k) => k.toLowerCase());
 	const rank: Record<ProficiencyChoice, number> = { none: 0, half: 1, full: 2, expertise: 3 };
 	let best: ProficiencyChoice = "none";
 	for (const p of resolved.proficiencies) {
-		if (p.category === category && wanted.includes(p.key.toLowerCase()) && rank[p.level] > rank[best]) best = p.level;
+		if (p.category !== category) continue;
+		const key = p.key.toLowerCase();
+		const hit = wanted.includes(key) || (inText && wanted.some((w) => w.length > 2 && key.includes(w)));
+		if (hit && rank[p.level] > rank[best]) best = p.level;
 	}
 	return best;
+}
+
+/**
+ * Reads a JSON list of strings from a content column.
+ *
+ * @param raw - The column's text.
+ * @returns The strings; empty when missing or not a list.
+ */
+function stringList(raw: string | null | undefined): string[] {
+	try {
+		const parsed: unknown = raw ? JSON.parse(raw) : [];
+		return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * The proficiencies a character's content gives before any feature: the first
+ * class's saving throws (2024 multiclassing grants saves only from the first
+ * class) and the background's skills and tool. Class skill choices aren't
+ * stored yet, so they come from skill settings.
+ *
+ * @param firstClass - The character's first class row, or null.
+ * @param background - The background row, or null.
+ * @returns Full proficiencies: saves by ability key, skills by skill key, the tool line as written.
+ */
+export function contentProficiencies(firstClass: ContentClass | null, background: ContentBackground | null): ResolvedProficiency[] {
+	const out: ResolvedProficiency[] = [];
+	for (const name of stringList(firstClass?.savingThrowProficiencies)) {
+		const ability = ABILITY_KEYS.find((k) => ABILITY_NAMES[k].toLowerCase() === name.toLowerCase() || k === name.toUpperCase());
+		if (ability) out.push({ key: ability, category: "savingThrow", level: "full" });
+	}
+	const skillText = stringList(background?.skillProficiencies).join(" ").toLowerCase();
+	for (const [key, name] of Object.entries(SKILL_NAMES)) {
+		if (skillText.includes(name.toLowerCase())) out.push({ key, category: "skill", level: "full" });
+	}
+	for (const line of stringList(background?.toolProficiencies)) {
+		if (!/^choose/i.test(line.trim())) out.push({ key: line.trim(), category: "tool", level: "full" });
+	}
+	return out;
+}
+
+/**
+ * Feature effects with the content proficiencies added (see {@link contentProficiencies}).
+ *
+ * @param resolved - Resolved feature effects.
+ * @param firstClass - The character's first class row, or null.
+ * @param background - The background row, or null.
+ * @returns A copy of the effects with the extra proficiencies.
+ */
+export function withContentProficiencies(
+	resolved: ResolvedEffects,
+	firstClass: ContentClass | null,
+	background: ContentBackground | null,
+): ResolvedEffects {
+	const extra = contentProficiencies(firstClass, background);
+	return extra.length ? { ...resolved, proficiencies: [...resolved.proficiencies, ...extra] } : resolved;
 }
 
 /** The proficiency bonus multiplier for each level. */
@@ -289,7 +352,7 @@ export function toolRows(ctx: SkillContext, tools: ContentItem[]): SkillRow[] {
 	const build = (item: ContentItem, entry: SkillEntry | undefined): SkillRow => {
 		const defaultAbility = toolAbility(item.description);
 		const ability = entry?.ability ?? defaultAbility;
-		const featureProf = featureProficiency(resolved, "tool", [item.id, item.name]);
+		const featureProf = featureProficiency(resolved, "tool", [item.id, item.name], true);
 		const proficiency = entry?.proficiency ?? featureProf;
 		return {
 			id: entry?.id ?? item.id,

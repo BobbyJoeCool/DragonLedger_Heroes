@@ -12,7 +12,7 @@ import { useTheme } from "../../theme/ThemeContext";
 import { FONTS, radii } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
 import { useSettingsStore } from "../../store/settingsStore";
-import { useCharacterContent } from "../../components/character/useCharacterContent";
+import { useCharacterContent, useSheetEffects } from "../../components/character/useCharacterContent";
 import { useRoller } from "../../components/rolls/useRoller";
 import { BreakdownTable, PopupText } from "../../components/rolls/RollViews";
 import { AbilityGrid } from "../../components/stats/AbilityGrid";
@@ -78,7 +78,7 @@ export function StatsPane() {
 	const content = useCharacterContent();
 	const state = useCharacterStore((s) => s.activeState);
 	const scores = useCharacterStore((s) => s.effectiveScores);
-	const resolved = useCharacterStore((s) => s.resolvedEffects);
+	const resolved = useSheetEffects(content.classes, content.background);
 	const level = useCharacterStore((s) => s.characterLevel);
 	const saveState = useCharacterStore((s) => s.saveState);
 	const order = useSettingsStore((s) => s.settings?.skillOrder ?? "alphabetical");

@@ -11,6 +11,8 @@ name: Stats pane
 - assertVisible:
     id: "stats-pane"
 - assertVisible: "Proficiency bonus \\+2"
+# Wizard saves (Intelligence, Wisdom) and Sage skills (Arcana, History) count as proficient.
+- assertVisible: "Intelligence save \\+5, proficient"
 
 # Tap the SAV half of Intelligence: a fast saving throw.
 - tapOn:
@@ -31,6 +33,10 @@ name: Stats pane
 - tapOn:
     id: "skill-proficiency-expertise"
 - tapOn: "Save"
+- assertNotVisible:
+    id: "skill-settings"
+- waitForAnimationToEnd:
+    timeout: 3000
 - assertVisible: "Athletics, Strength, expertise"
 
 # Group the skills by ability, then back to A–Z.
