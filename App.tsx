@@ -18,6 +18,8 @@ import { RootStackNavigator } from "./src/navigation/RootStackNavigator";
 import { useAppFonts } from "./src/theme/fonts";
 import { PageTexture } from "./src/components/shared/PageTexture";
 import { PopupProvider } from "./src/components/ui/Popup";
+import { DragProvider } from "./src/components/gestures/DragProvider";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 /**
  * Runs startup (database, settings, purchases, seeding) and font loading, then
@@ -73,16 +75,18 @@ function AppContent() {
 	}
 
 	return (
-		<View style={styles.root}>
-			<PopupProvider>
-				<NavigationContainer>
-					{/* App chrome is dark in both themes, so status bar content is always light. */}
-					<StatusBar style="light" />
-					<RootStackNavigator />
-				</NavigationContainer>
-			</PopupProvider>
+		<GestureHandlerRootView style={styles.root}>
+			<DragProvider>
+				<PopupProvider>
+					<NavigationContainer>
+						{/* App chrome is dark in both themes, so status bar content is always light. */}
+						<StatusBar style="light" />
+						<RootStackNavigator />
+					</NavigationContainer>
+				</PopupProvider>
+			</DragProvider>
 			<PageTexture />
-		</View>
+		</GestureHandlerRootView>
 	);
 }
 

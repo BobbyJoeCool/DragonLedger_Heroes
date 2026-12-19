@@ -1,7 +1,8 @@
 /** Hit point capsule: textured green bar with "current / max" on it. */
 
 import React from "react";
-import { Image, View, Text, Pressable, StyleSheet } from "react-native";
+import { Image, View, Text, StyleSheet } from "react-native";
+import { Touchable } from "../gestures/Touchable";
 import { useTheme } from "../../theme/ThemeContext";
 import { FIXED_COLORS, FONTS } from "../../theme/tokens";
 import { PAPER_GRAIN } from "../../theme/textures";
@@ -53,15 +54,15 @@ export function HpBar({ current, max, temp, onPress, onLongPress }: HpBarProps) 
 
 	if (onPress || onLongPress) {
 		return (
-			<Pressable
-				accessibilityRole="button"
+			<Touchable
 				accessibilityLabel={`Hit points ${current} of ${max}${temp > 0 ? `, ${temp} temporary` : ""}`}
+				longPressLabel="Show hit point maximum"
 				onPress={onPress}
 				onLongPress={onLongPress}
 				style={styles.wrap}
 			>
 				{content}
-			</Pressable>
+			</Touchable>
 		);
 	}
 	return <View style={styles.wrap} accessibilityLabel={`Hit points ${current} of ${max}`}>{content}</View>;

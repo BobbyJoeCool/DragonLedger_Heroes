@@ -123,6 +123,7 @@ export async function getAppSettings(): Promise<AppSettings> {
 		characterCapOverride: (row.characterCapOverride as number | null) ?? null,
 		theme: (row.theme as "parchment" | "grimoire") ?? "parchment",
 		diceRollAnimationsEnabled: (row.diceRollAnimationsEnabled as number) !== 0,
+		hapticsOnLongPress: (row.hapticsOnLongPress as number | undefined) !== 0,
 		proTrialStart: (row.proTrialStart as number | null) ?? null,
 	};
 }
@@ -187,6 +188,10 @@ export async function updateAppSettings(
 	if (fields.diceRollAnimationsEnabled !== undefined) {
 		sets.push("diceRollAnimationsEnabled = ?");
 		params.push(fields.diceRollAnimationsEnabled ? 1 : 0);
+	}
+	if (fields.hapticsOnLongPress !== undefined) {
+		sets.push("hapticsOnLongPress = ?");
+		params.push(fields.hapticsOnLongPress ? 1 : 0);
 	}
 	if (fields.proTrialStart !== undefined) {
 		sets.push("proTrialStart = ?");

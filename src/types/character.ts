@@ -257,6 +257,8 @@ export interface AppSettings {
 	characterCapOverride: number | null;
 	theme: string;
 	diceRollAnimationsEnabled: boolean;
+	/** Vibrate briefly when a long press is recognized (Settings → Sheet). */
+	hapticsOnLongPress: boolean;
 	proTrialStart: number | null;
 }
 

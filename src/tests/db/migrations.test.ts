@@ -1,0 +1,72 @@
+/**
+ * @jest-environment node
+ *
+ * Tests the schema migrations in `src/db/migrations.ts` against a real
+ * in-memory SQLite database (better-sqlite3), through a small adapter that
+ * gives it expo-sqlite's async method shape.
+ */
+
+import Database from "better-sqlite3";
+import { hasColumn, hasTable, migrateV3ToV4, type MigrationDb } from "../../db/migrations";
+import { CREATE_TABLES_SQL } from "../../db/schemaSql";
+
+/**
+ * Wraps a better-sqlite3 database in the async interface the migrations use.
+ *
+ * @param db - Open better-sqlite3 database.
+ * @returns An adapter whose methods run synchronously and resolve at once.
+ */
+function adapt(db: Database.Database): MigrationDb {
+	return {
+		getFirstAsync: async <T,>(sql: string) => (db.prepare(sql).get() as T | undefined) ?? null,
+		execAsync: async (sql: string) => {
+			db.exec(sql);
+		},
+	};
+}
+
+/** The appSettings table as it was at schema v3, before the haptics column. */
+const V3_APP_SETTINGS = `
+	CREATE TABLE appSettings (
+		id TEXT PRIMARY KEY DEFAULT 'settings',
+		theme TEXT NOT NULL DEFAULT 'parchment',
+		diceRollAnimationsEnabled INTEGER NOT NULL DEFAULT 1
+	)`;
+
+describe("migrateV3ToV4", () => {
+	let db: Database.Database;
+
+	beforeEach(() => {
+		db = new Database(":memory:");
+	});
+
+	afterEach(() => db.close());
+
+	it("adds hapticsOnLongPress to a v3 appSettings table, on for the existing row", async () => {
+		db.exec(V3_APP_SETTINGS);
+		db.prepare(`INSERT INTO appSettings (id, theme) VALUES ('settings', 'grimoire')`).run();
+
+		await migrateV3ToV4(adapt(db));
+
+		const row = db.prepare("SELECT * FROM appSettings").get() as { theme: string; hapticsOnLongPress: number };
+		expect(row.hapticsOnLongPress).toBe(1);
+		expect(row.theme).toBe("grimoire");
+	});
+
+	it("is safe to run twice", async () => {
+		db.exec(V3_APP_SETTINGS);
+		await migrateV3ToV4(adapt(db));
+		await expect(migrateV3ToV4(adapt(db))).resolves.toBeUndefined();
+	});
+
+	it("does nothing on a new database that already has the column", async () => {
+		db.exec(CREATE_TABLES_SQL);
+		await expect(migrateV3ToV4(adapt(db))).resolves.toBeUndefined();
+		expect(await hasColumn(adapt(db), "appSettings", "hapticsOnLongPress")).toBe(true);
+	});
+
+	it("does nothing when there is no appSettings table", async () => {
+		await migrateV3ToV4(adapt(db));
+		expect(await hasTable(adapt(db), "appSettings")).toBe(false);
+	});
+});

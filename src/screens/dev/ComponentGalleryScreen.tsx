@@ -29,6 +29,7 @@ import { HpBar } from "../../components/shared/HpBar";
 import { SectionHeader } from "../../components/shared/SectionHeader";
 import { StatBox } from "../../components/shared/StatBox";
 import { Icon } from "../../components/icons/Icon";
+import { Draggable, DropZone, Touchable } from "../../components/gestures";
 
 const STAT_FRAMES: { kind: FrameKind; label: string; value: string }[] = [
 	{ kind: "armorClass", label: "Armor Class", value: "17" },
@@ -87,6 +88,8 @@ function GalleryBody({
 	const [view, setView] = useState<"source" | "all">("source");
 	const [crit, setCrit] = useState<"twice" | "max" | "double">("twice");
 	const [overCapacity, setOverCapacity] = useState(true);
+	const [gestureLog, setGestureLog] = useState("Tap or long press the box.");
+	const [itemIn, setItemIn] = useState<"pack" | "bag">("pack");
 
 	/** Opens a sample popup with a primary and a secondary action. */
 	const openSample = () =>
@@ -217,6 +220,34 @@ function GalleryBody({
 			</DoubleFrame>
 			<TaperedDivider />
 
+			<SectionHeader title="Gestures" />
+			<Touchable
+				onPress={() => setGestureLog("Tap: acts (rolls, toggles, opens).")}
+				onLongPress={() => setGestureLog("Long press: explains, with options (haptic if on).")}
+				longPressLabel="Explain"
+				style={[styles.gestureBox, { borderColor: t.accent, backgroundColor: t.surface }]}
+				testID="gallery-touchable"
+			>
+				<Text style={ink}>{gestureLog}</Text>
+			</Touchable>
+			<Text style={[ink, { color: t.muted }]}>Drag the potion between containers:</Text>
+			<View style={styles.row}>
+				{(["pack", "bag"] as const).map((zone) => (
+					<DropZone<string> key={zone} id={`gallery-${zone}`} onDrop={() => setItemIn(zone)} style={styles.zoneWrap}>
+						{(isOver) => (
+							<View style={[styles.zone, { borderColor: t.accent, backgroundColor: isOver ? t.card : t.surface }]}>
+								<Text style={[ink, styles.bold]}>{zone === "pack" ? "Backpack" : "Bag of Holding"}</Text>
+								{itemIn === zone ? (
+									<Draggable payload="potion">
+										<Chip label="Potion of Healing" variant="filled" size="md" />
+									</Draggable>
+								) : null}
+							</View>
+						)}
+					</DropZone>
+				))}
+			</View>
+
 			<SectionHeader title="Popup and empty state" />
 			<Button label="Open sample popup" onPress={openSample} />
 			<EmptyState
@@ -238,4 +269,7 @@ const styles = StyleSheet.create({
 	cell: { width: "33%", alignItems: "center", gap: 2 },
 	frameValue: { fontFamily: FONTS.bodyBold, fontSize: 26 },
 	frameLabel: { fontSize: 12, textAlign: "center" },
+	gestureBox: { borderWidth: 1.5, borderRadius: 6, padding: spacing.lg },
+	zoneWrap: { flex: 1 },
+	zone: { minHeight: 90, borderWidth: 1.5, borderStyle: "dashed", borderRadius: 6, padding: spacing.sm, gap: spacing.sm },
 });

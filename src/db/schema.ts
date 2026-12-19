@@ -1,8 +1,10 @@
 import * as SQLite from "expo-sqlite";
 import { newId } from "../utils/uuid";
 import { CREATE_TABLES_SQL } from "./schemaSql";
+import { migrateV3ToV4 } from "./migrations";
 
-export const SCHEMA_VERSION = 3;
+/** Current schema version. v4 added appSettings.hapticsOnLongPress. */
+export const SCHEMA_VERSION = 4;
 
 const DB_NAME = "heroes.db";
 
@@ -12,12 +14,23 @@ export function getDb(): SQLite.SQLiteDatabase {
 	return db;
 }
 
+/**
+ * Opens the database for use: turns on foreign keys and WAL, runs pending
+ * migrations, creates any missing tables, and makes sure the settings row
+ * exists. Safe to call on every launch.
+ *
+ * Side effects: may alter or create tables and insert the settings row.
+ *
+ * @returns Resolves when the database is ready.
+ * @throws When a migration or table creation fails (the transaction is rolled back).
+ */
 export async function initializeDatabase(): Promise<void> {
 	await db.execAsync("PRAGMA foreign_keys = ON;");
 	await db.execAsync("PRAGMA journal_mode = WAL;");
 	await db.withTransactionAsync(async () => {
 		await dropV1TablesIfNeeded();
 		await migrateV2ToV3();
+		await migrateV3ToV4(db);
 		await db.execAsync(CREATE_TABLES_SQL);
 		await ensureAppSettings();
 	});

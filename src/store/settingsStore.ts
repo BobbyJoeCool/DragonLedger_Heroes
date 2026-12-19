@@ -18,6 +18,8 @@ interface SettingsStore {
 	hydrate: () => Promise<void>;
 	setTheme: (theme: string) => Promise<void>;
 	setDiceAnimations: (enabled: boolean) => Promise<void>;
+	/** Turns long-press haptics on or off and saves it. */
+	setHapticsOnLongPress: (enabled: boolean) => Promise<void>;
 	update: (fields: Partial<Omit<AppSettings, "id">>) => Promise<void>;
 	addCustomTheme: (
 		name: string,
@@ -52,6 +54,12 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
 		const prev = get().settings;
 		if (prev)
 			set({ settings: { ...prev, diceRollAnimationsEnabled: enabled } });
+	},
+
+	setHapticsOnLongPress: async (enabled) => {
+		await updateAppSettings({ hapticsOnLongPress: enabled });
+		const prev = get().settings;
+		if (prev) set({ settings: { ...prev, hapticsOnLongPress: enabled } });
 	},
 
 	update: async (fields) => {
