@@ -93,15 +93,15 @@ export const CHARACTER_CONTENT_TYPES: readonly ContentType[] = ["races", "backgr
 
 /**
  * Content the sheet's panes read for the sample characters (their weapons
- * and armor, the conditions picker, and the skill descriptions). Imported right after
+ * and armor, the conditions picker, the skill descriptions and the spellbook). Imported right after
  * {@link CHARACTER_CONTENT_TYPES} and before the samples are seeded, so a
  * sample's sheet is complete the first time it opens. Seeding doesn't wait
  * for these to succeed.
  */
-export const SHEET_CONTENT_TYPES: readonly ContentType[] = ["items", "conditions", "skills"];
+export const SHEET_CONTENT_TYPES: readonly ContentType[] = ["items", "conditions", "skills", "spells"];
 
 /** Every other content type, imported after the sample characters are seeded. */
-export const REMAINING_CONTENT_TYPES: readonly ContentType[] = ["spells", "feats", "monsters"];
+export const REMAINING_CONTENT_TYPES: readonly ContentType[] = ["feats", "monsters"];
 
 /**
  * Imports the given content types that have no cached rows, in order. A type

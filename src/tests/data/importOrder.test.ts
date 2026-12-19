@@ -43,7 +43,7 @@ beforeEach(() => {
 describe("content import order", () => {
 	it("puts the sample characters' race, background and class content first, and covers every type once", () => {
 		expect(CHARACTER_CONTENT_TYPES).toEqual(["races", "backgrounds", "classes"]);
-		expect(SHEET_CONTENT_TYPES).toEqual(["items", "conditions", "skills"]);
+		expect(SHEET_CONTENT_TYPES).toEqual(["items", "conditions", "skills", "spells"]);
 		const all = [...CHARACTER_CONTENT_TYPES, ...SHEET_CONTENT_TYPES, ...REMAINING_CONTENT_TYPES];
 		expect(all).toHaveLength(9);
 		expect(new Set(all).size).toBe(9);
@@ -53,13 +53,14 @@ describe("content import order", () => {
 	it("imports types in the order given", async () => {
 		await seedAllIfEmpty();
 		const tables = isCachedMock.mock.calls.map((c) => c[0]);
-		expect(tables.slice(0, 6)).toEqual([
+		expect(tables.slice(0, 7)).toEqual([
 			"contentRaces",
 			"contentBackgrounds",
 			"contentClasses",
 			"contentItems",
 			"contentConditions",
 			"contentSkills",
+			"contentSpells",
 		]);
 		// Feats are checked by their own feature types, not by the shared contentFeatures table.
 		expect(tables).toHaveLength(8);

@@ -1,0 +1,623 @@
+/**
+ * The Spells pane's model (docs/UI_DESIGN.md, "Spells pane"): spell sources
+ * (each class with its subclass merged in, and the species), each with its
+ * casting stats and prepared count, and the spells in each, grouped by level
+ * with a state icon (not prepared, prepared, always prepared).
+ *
+ * Spells granted by content are worked out here and never stored: the rows
+ * of a subclass's spell table up to the class level, and class features whose
+ * text says "you always have the *X* spell prepared".
+ *
+ * Pure functions over the character's data and the content rows it uses.
+ */
+
+import type { AbilityScores, CharacterClass, KnownSpellEntry } from "../types/character";
+import type { ContentClass, ContentFeature, ContentSpell, ContentSubclass } from "../types/content";
+import type { AbilityKey } from "../types/mechanicalEffects";
+import { abilityModifier, proficiencyBonus } from "./abilities";
+import { effectiveCasterLevel, highestSpellLevelAvailable } from "./spells";
+
+/** Classes that prepare from their whole class list, so All shows that list (2024). */
+const FULL_LIST_CLASSES = new Set(["cleric", "druid", "paladin"]);
+
+/**
+ * Spellcasting ability by class (2024). Open5e's class records have none, so
+ * the stored value is only a guess from the caster type.
+ */
+export const SPELLCASTING_ABILITY: Record<string, AbilityKey> = {
+	bard: "CHA",
+	cleric: "WIS",
+	druid: "WIS",
+	paladin: "CHA",
+	ranger: "WIS",
+	sorcerer: "CHA",
+	warlock: "CHA",
+	wizard: "INT",
+};
+
+/** How many unprepared spells a level shows before collapsing the rest. */
+export const UNPREPARED_SHOWN = 3;
+
+/** A spell's state icon. */
+export type SpellState = "unprepared" | "prepared" | "always";
+
+/** The list filter. */
+export type SpellFilter = "all" | "prepared" | "known";
+
+/** One place spells come from: a class (with its subclass) or the species. */
+export interface SpellSource {
+	/** The class id, or "species". */
+	id: string;
+	kind: "class" | "species";
+	/** "Paladin", or the species name. */
+	name: string;
+	/** The subclass name ("Oath of Devotion"), or null. */
+	subclassName: string | null;
+	/** Short badge for subclass spells ("Oath"), or null. */
+	subclassBadge: string | null;
+	ability: AbilityKey;
+	saveDc: number;
+	attackBonus: number;
+	/** Prepared count and limit for a class with a Prepared Spells column; null otherwise. */
+	prepared: { count: number; max: number } | null;
+	/** Prepares from the whole class list (Cleric, Druid, Paladin). */
+	fullList: boolean;
+	/** The highest spell level this source can cast (0 for cantrips only). */
+	maxLevel: number;
+}
+
+/** One spell row. */
+export interface SpellRow {
+	spell: ContentSpell;
+	sourceId: string;
+	state: SpellState;
+	/** In the character's known spells (learned or added). */
+	known: boolean;
+	/** The feature that grants it ("Paladin's Smite"), or null. */
+	grantedBy: string | null;
+	/** Granted by the subclass spell table (shows the subclass badge). */
+	fromSubclass: boolean;
+	/** The known-spell entry, when there is one. */
+	entry: KnownSpellEntry | null;
+}
+
+/** Spells of one level within a source. */
+export interface SpellLevelGroup {
+	level: number;
+	rows: SpellRow[];
+	/** Unprepared rows left out of `rows` until expanded. */
+	hidden: SpellRow[];
+}
+
+/** A source and its spells. */
+export interface SourceSpells {
+	source: SpellSource;
+	levels: SpellLevelGroup[];
+}
+
+/** Everything the model needs. */
+export interface SpellbookInput {
+	known: KnownSpellEntry[];
+	classes: CharacterClass[];
+	classRows: Record<string, ContentClass>;
+	subclassRows: Record<string, ContentSubclass>;
+	/** Feature rows by id (class and subclass features, and the Prepared Spells column). */
+	features: Record<string, ContentFeature>;
+	/** Every spell row. */
+	spells: ContentSpell[];
+	scores: AbilityScores;
+	level: number;
+	speciesName: string | null;
+}
+
+/**
+ * Reads a class table column's value at a level from a feature's extraData.
+ *
+ * @param feature - The CLASS_TABLE_DATA feature ("Prepared Spells"), or undefined.
+ * @param level - Class level.
+ * @returns The number at that level (or the closest lower level), or null.
+ */
+export function classTableValue(feature: ContentFeature | undefined, level: number): number | null {
+	if (!feature?.extraData) return null;
+	try {
+		const rows = (JSON.parse(feature.extraData) as { classTableData?: { level: number; column_value: string }[] }).classTableData ?? [];
+		const at = rows.filter((r) => r.level <= level).sort((a, b) => b.level - a.level)[0];
+		const n = at ? parseInt(at.column_value, 10) : NaN;
+		return Number.isFinite(n) ? n : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Spell names in a subclass spell table ("|3|Protection from Evil and Good, Shield of Faith|") up to a level.
+ *
+ * @param description - The feature text with the table.
+ * @param classLevel - The class level.
+ * @returns The spell names gained so far.
+ */
+export function subclassTableSpells(description: string | null, classLevel: number): string[] {
+	const names: string[] = [];
+	for (const line of (description ?? "").split("\n")) {
+		const m = line.match(/^\s*\|\s*(\d+)\s*\|\s*([^|]+)\|/);
+		if (!m || parseInt(m[1], 10) > classLevel) continue;
+		names.push(...m[2].split(",").map((n) => n.replace(/\*/g, "").trim()).filter(Boolean));
+	}
+	return names;
+}
+
+/**
+ * Spell names a feature's text says are always prepared ("You always have the *Divine Smite* spell prepared").
+ *
+ * @param description - The feature text.
+ * @returns The spell names (empty when there are none).
+ */
+export function alwaysPreparedSpells(description: string | null): string[] {
+	const names: string[] = [];
+	for (const m of (description ?? "").matchAll(/always have the ((?:\*[^*]+\*(?:,\s*|\s+and\s+)?)+) spells? prepared/gi)) {
+		names.push(...[...m[1].matchAll(/\*([^*]+)\*/g)].map((x) => x[1].trim()));
+	}
+	return names;
+}
+
+/**
+ * A short badge for a subclass's spells ("Oath of Devotion" → "Oath", "Life Domain" → "Domain").
+ *
+ * @param name - The subclass name.
+ * @returns The badge.
+ */
+export function subclassBadgeFor(name: string): string {
+	const first = name.match(/^(Oath|Circle|College|Path|Way|School|Order)\b/i);
+	if (first) return first[1][0].toUpperCase() + first[1].slice(1).toLowerCase();
+	const last = name.match(/\b(Domain|Patron|Archetype|Conclave|Tradition|Origin)$/i);
+	return last ? last[1][0].toUpperCase() + last[1].slice(1).toLowerCase() : "Subclass";
+}
+
+/**
+ * The class's short key ("srd-2024_paladin" → "paladin").
+ *
+ * @param classId - Class content id.
+ * @returns The key.
+ */
+function classKey(classId: string): string {
+	return classId.replace(/^.*?_/, "").toLowerCase();
+}
+
+/**
+ * Parses a JSON list of strings, empty on bad input.
+ *
+ * @param raw - The text.
+ * @returns The list.
+ */
+function list(raw: string | null | undefined): string[] {
+	try {
+		const v: unknown = raw ? JSON.parse(raw) : [];
+		return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * Feature ids gained up to a level, from a class or subclass progression.
+ *
+ * @param progression - The progression JSON ([{level, featureId}]).
+ * @param level - Class level.
+ * @returns The feature ids.
+ */
+function featuresUpTo(progression: string | null | undefined, level: number): string[] {
+	try {
+		const rows = JSON.parse(progression ?? "[]") as { level: number; featureId: string }[];
+		return rows.filter((r) => r.level <= level).map((r) => r.featureId);
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * Tells whether a spell is on a class's list.
+ *
+ * @param spell - The spell.
+ * @param classId - Class content id.
+ * @returns True when the spell's classes include it.
+ */
+export function onClassList(spell: ContentSpell, classId: string): boolean {
+	return list(spell.classes).includes(classId);
+}
+
+/**
+ * The best of Intelligence, Wisdom and Charisma (species spells with no chosen ability).
+ *
+ * @param scores - Ability scores.
+ * @returns The ability.
+ */
+function bestMental(scores: AbilityScores): AbilityKey {
+	return (["INT", "WIS", "CHA"] as AbilityKey[]).reduce((best, a) => (scores[a] > scores[best] ? a : best), "CHA" as AbilityKey);
+}
+
+/**
+ * Builds the spellbook: one entry per source with its spells by level, filtered.
+ *
+ * @param input - The character's spells, classes and content rows.
+ * @param filter - All, Prepared or Known.
+ * @returns The sources in class order, species last; sources with nothing to show are left out.
+ */
+export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): SourceSpells[] {
+	const { known, classes, classRows, subclassRows, features, spells, scores, level } = input;
+	const prof = proficiencyBonus(level);
+	const byId = new Map(spells.map((s) => [s.id, s]));
+	const byName = new Map(spells.map((s) => [s.name.toLowerCase(), s]));
+	const out: SourceSpells[] = [];
+
+	for (const cc of [...classes].sort((a, b) => a.order - b.order)) {
+		const row = classRows[cc.classId];
+		if (!row) continue;
+		const sub = cc.subclassId ? subclassRows[cc.subclassId] ?? null : null;
+		const ability =
+			SPELLCASTING_ABILITY[classKey(cc.classId)] ??
+			(row.casterType && row.casterType !== "NONE" ? ((row.spellcastingAbility?.toUpperCase() as AbilityKey | undefined) ?? null) : null);
+		const entries = known.filter((k) => k.source === "class" && k.sourceClassId === cc.classId);
+
+		// Granted spells: feature prose, then the subclass spell table.
+		const grants = new Map<string, { by: string; fromSubclass: boolean }>();
+		for (const fid of featuresUpTo(row.progression, cc.level)) {
+			const f = features[fid];
+			for (const name of alwaysPreparedSpells(f?.description ?? null)) {
+				const sp = byName.get(name.toLowerCase());
+				if (sp) grants.set(sp.id, { by: f!.name, fromSubclass: false });
+			}
+		}
+		for (const fid of featuresUpTo(sub?.progression, cc.level)) {
+			const f = features[fid];
+			for (const name of [...subclassTableSpells(f?.description ?? null, cc.level), ...alwaysPreparedSpells(f?.description ?? null)]) {
+				const sp = byName.get(name.toLowerCase());
+				if (sp) grants.set(sp.id, { by: f!.name, fromSubclass: true });
+			}
+		}
+		if (!ability && entries.length === 0 && grants.size === 0) continue;
+
+		// Pact Magic: slots reach level 5 at Warlock 9, one level per two Warlock levels (2024 table).
+		const slotLevel =
+			(row.casterType as string) === "PACT"
+				? Math.min(5, Math.ceil(cc.level / 2))
+				: highestSpellLevelAvailable(effectiveCasterLevel([{ classLevel: cc.level, casterType: row.casterType ?? "NONE" }]));
+		const maxLevel = Math.max(slotLevel, ...entries.map((e) => byId.get(e.contentId)?.level ?? 0));
+		const fullList = FULL_LIST_CLASSES.has(classKey(cc.classId));
+		const mod = ability ? abilityModifier(scores[ability]) : 0;
+
+		const rows = new Map<string, SpellRow>();
+		/**
+		 * Adds a species spell row (always on; free casts come from its entry).
+		 *
+		 * @param spell - The spell.
+		 * @param entry - Its known-spell entry, or null.
+		 */
+		const add = (spell: ContentSpell, entry: KnownSpellEntry | null) => {
+			const grant = grants.get(spell.id) ?? null;
+			const state: SpellState =
+				spell.level === 0 || grant || entry?.alwaysPrepared ? "always" : entry?.isPrepared ? "prepared" : "unprepared";
+			rows.set(spell.id, {
+				spell,
+				sourceId: cc.classId,
+				state,
+				known: !!entry,
+				grantedBy: grant?.by ?? null,
+				fromSubclass: grant?.fromSubclass ?? false,
+				entry,
+			});
+		};
+		for (const e of entries) {
+			const sp = byId.get(e.contentId);
+			if (sp) add(sp, e);
+		}
+		for (const id of grants.keys()) {
+			const sp = byId.get(id);
+			if (sp && !rows.has(id)) add(sp, null);
+		}
+		if (fullList && filter === "all") {
+			for (const sp of spells) {
+				if (!rows.has(sp.id) && sp.level > 0 && sp.level <= maxLevel && onClassList(sp, cc.classId)) add(sp, null);
+			}
+		}
+
+		const all = [...rows.values()];
+		const preparedMax = classTableValue(features[`${cc.classId}_prepared-spells`], cc.level);
+		const source: SpellSource = {
+			id: cc.classId,
+			kind: "class",
+			name: row.name,
+			subclassName: sub?.name ?? null,
+			subclassBadge: sub ? subclassBadgeFor(sub.name) : null,
+			ability: ability ?? "INT",
+			saveDc: 8 + prof + mod,
+			attackBonus: prof + mod,
+			prepared: preparedMax === null ? null : { count: all.filter((r) => r.state === "prepared").length, max: preparedMax },
+			fullList,
+			maxLevel,
+		};
+		const levels = groupByLevel(all.filter((r) => passes(r, filter)), filter);
+		if (levels.length || ability) out.push({ source, levels });
+	}
+
+	const species = known.filter((k) => k.source === "racial");
+	if (species.length) {
+		const ability = species.find((e) => e.castingAbility)?.castingAbility ?? bestMental(scores);
+		const mod = abilityModifier(scores[ability]);
+		const rows: SpellRow[] = [];
+		for (const e of species) {
+			const spell = byId.get(e.contentId);
+			if (spell) rows.push({ spell, sourceId: "species", state: "always", known: true, grantedBy: null, fromSubclass: false, entry: e });
+		}
+		out.push({
+			source: {
+				id: "species",
+				kind: "species",
+				name: input.speciesName ?? "Species",
+				subclassName: null,
+				subclassBadge: null,
+				ability,
+				saveDc: 8 + prof + mod,
+				attackBonus: prof + mod,
+				prepared: null,
+				fullList: false,
+				maxLevel: Math.max(0, ...rows.map((r) => r.spell.level)),
+			},
+			levels: groupByLevel(rows.filter((r) => passes(r, filter)), filter),
+		});
+	}
+	return out;
+}
+
+/**
+ * Whether a row shows under a filter.
+ *
+ * @param row - The row.
+ * @param filter - The filter.
+ * @returns True to show it.
+ */
+function passes(row: SpellRow, filter: SpellFilter): boolean {
+	if (filter === "prepared") return row.state !== "unprepared";
+	if (filter === "known") return row.known || row.state === "always";
+	return true;
+}
+
+/**
+ * Groups rows by level, A–Z, keeping the first few unprepared rows visible
+ * and the rest in `hidden` (only under All, where full class lists are long).
+ *
+ * @param rows - Rows to group.
+ * @param filter - The filter (collapsing only applies to All).
+ * @returns Levels in order, empty ones left out.
+ */
+function groupByLevel(rows: SpellRow[], filter: SpellFilter): SpellLevelGroup[] {
+	const levels = [...new Set(rows.map((r) => r.spell.level))].sort((a, b) => a - b);
+	return levels.map((level) => {
+		const at = rows.filter((r) => r.spell.level === level).sort((a, b) => a.spell.name.localeCompare(b.spell.name));
+		if (filter !== "all") return { level, rows: at, hidden: [] };
+		const ready = at.filter((r) => r.state !== "unprepared" || r.known);
+		const extra = at.filter((r) => r.state === "unprepared" && !r.known);
+		const shown = extra.slice(0, UNPREPARED_SHOWN);
+		const keep = new Set([...ready, ...shown]);
+		return { level, rows: at.filter((r) => keep.has(r)), hidden: extra.slice(UNPREPARED_SHOWN) };
+	});
+}
+
+/**
+ * The All together view: every shown row from every source in one list by level.
+ *
+ * @param book - The spellbook.
+ * @returns Levels with rows from all sources, A–Z (nothing hidden).
+ */
+export function allTogether(book: SourceSpells[]): SpellLevelGroup[] {
+	const rows = book.flatMap((b) => b.levels.flatMap((l) => [...l.rows, ...l.hidden]));
+	const levels = [...new Set(rows.map((r) => r.spell.level))].sort((a, b) => a - b);
+	return levels.map((level) => ({
+		level,
+		rows: rows.filter((r) => r.spell.level === level).sort((a, b) => a.spell.name.localeCompare(b.spell.name) || a.sourceId.localeCompare(b.sourceId)),
+		hidden: [],
+	}));
+}
+
+/** What tapping a state icon did. */
+export type PrepareResult = { known: KnownSpellEntry[]; blocked: false } | { known: KnownSpellEntry[]; blocked: true; note: string };
+
+/**
+ * Taps a row's state icon: prepares an unprepared spell (blocked at the limit) or unprepares a prepared one.
+ * Always-prepared spells don't change.
+ *
+ * @param known - Current known spells.
+ * @param row - The row tapped.
+ * @param source - Its source.
+ * @returns The new known spells, or the same list with a note when blocked.
+ */
+export function togglePrepared(known: KnownSpellEntry[], row: SpellRow, source: SpellSource): PrepareResult {
+	if (row.state === "always") return { known, blocked: false };
+	if (row.state === "unprepared") {
+		if (source.prepared && source.prepared.count >= source.prepared.max) {
+			return { known, blocked: true, note: `${source.prepared.count} of ${source.prepared.max} spells prepared` };
+		}
+		if (row.entry) return { known: known.map((k) => (sameEntry(k, row.entry) ? { ...k, isPrepared: true } : k)), blocked: false };
+		return { known: [...known, newEntry(row, source, { isPrepared: true })], blocked: false };
+	}
+	// Prepared → unprepared. A full-list caster doesn't need to keep it; others keep it in their spellbook.
+	if (source.fullList && row.entry && !row.entry.alwaysPrepared) return { known: known.filter((k) => !sameEntry(k, row.entry)), blocked: false };
+	return { known: known.map((k) => (sameEntry(k, row.entry) ? { ...k, isPrepared: false } : k)), blocked: false };
+}
+
+/**
+ * Long-presses a row's state icon: a circle becomes always prepared (by hand); a
+ * hand-set star goes back to a circle. Stars granted by features and cantrips don't change.
+ *
+ * @param known - Current known spells.
+ * @param row - The row.
+ * @param source - Its source.
+ * @returns The new known spells (the same list when nothing changes).
+ */
+export function toggleAlwaysPrepared(known: KnownSpellEntry[], row: SpellRow, source: SpellSource): KnownSpellEntry[] {
+	if (row.grantedBy || row.spell.level === 0 || source.kind === "species") return known;
+	if (row.state === "always") {
+		if (!row.entry) return known;
+		if (source.fullList) return known.filter((k) => !sameEntry(k, row.entry));
+		return known.map((k) => (sameEntry(k, row.entry) ? { ...k, alwaysPrepared: false, isPrepared: false } : k));
+	}
+	if (row.entry) return known.map((k) => (sameEntry(k, row.entry) ? { ...k, alwaysPrepared: true, isPrepared: false } : k));
+	return [...known, newEntry(row, source, { alwaysPrepared: true })];
+}
+
+/**
+ * A new known-spell entry for a row.
+ *
+ * @param row - The row.
+ * @param source - Its source.
+ * @param fields - Extra fields.
+ * @returns The entry.
+ */
+function newEntry(row: SpellRow, source: SpellSource, fields: Partial<KnownSpellEntry>): KnownSpellEntry {
+	return {
+		contentId: row.spell.id,
+		isPrepared: false,
+		source: source.kind === "species" ? "racial" : "class",
+		sourceClassId: source.kind === "class" ? source.id : undefined,
+		usesSlot: row.spell.level > 0,
+		...fields,
+	};
+}
+
+/**
+ * Adds a spell to a source (the Add spell picker). Species spells above cantrips get one free cast per long rest.
+ *
+ * @param known - Current known spells.
+ * @param spell - The spell.
+ * @param source - Where it goes.
+ * @returns The new known spells (unchanged when it's already there).
+ */
+export function addSpell(known: KnownSpellEntry[], spell: ContentSpell, source: Pick<SpellSource, "id" | "kind">): KnownSpellEntry[] {
+	if (isKnownIn(known, spell.id, source)) return known;
+	const species = source.kind === "species";
+	return [
+		...known,
+		{
+			contentId: spell.id,
+			isPrepared: false,
+			source: species ? "racial" : "class",
+			sourceClassId: species ? undefined : source.id,
+			usesSlot: !species && spell.level > 0,
+			...(species && spell.level > 0 ? { freeCasts: { used: 0, max: 1 } } : {}),
+		},
+	];
+}
+
+/**
+ * Removes a spell from a source.
+ *
+ * @param known - Current known spells.
+ * @param spellId - The spell's content id.
+ * @param source - The source.
+ * @returns The new known spells.
+ */
+export function removeSpell(known: KnownSpellEntry[], spellId: string, source: Pick<SpellSource, "id" | "kind">): KnownSpellEntry[] {
+	return known.filter((k) => !(k.contentId === spellId && matchesSource(k, source)));
+}
+
+/**
+ * Tells whether a spell is already in a source's known spells.
+ *
+ * @param known - Known spells.
+ * @param spellId - The spell's content id.
+ * @param source - The source.
+ * @returns True when it's there.
+ */
+export function isKnownIn(known: KnownSpellEntry[], spellId: string, source: Pick<SpellSource, "id" | "kind">): boolean {
+	return known.some((k) => k.contentId === spellId && matchesSource(k, source));
+}
+
+/**
+ * Whether two known-spell entries are the same spell for the same source, so
+ * a list re-read from the store still matches the row it was built from.
+ *
+ * @param a - An entry in the current list.
+ * @param b - The row's entry, or null.
+ * @returns True when they name the same spell, source kind and class.
+ */
+function sameEntry(a: KnownSpellEntry, b: KnownSpellEntry | null): boolean {
+	return !!b && a.contentId === b.contentId && a.source === b.source && (a.sourceClassId ?? null) === (b.sourceClassId ?? null);
+}
+
+/**
+ * Whether a known-spell entry belongs to a source.
+ *
+ * @param k - The entry.
+ * @param source - The source.
+ * @returns True for a racial entry and the species source, or a class entry of that class.
+ */
+function matchesSource(k: KnownSpellEntry, source: Pick<SpellSource, "id" | "kind">): boolean {
+	return source.kind === "species" ? k.source === "racial" : k.source === "class" && k.sourceClassId === source.id;
+}
+
+/**
+ * Sets how many free casts of a species spell are used.
+ *
+ * @param known - Current known spells.
+ * @param entry - The spell's entry.
+ * @param used - Uses spent (clamped to 0…max).
+ * @returns The new known spells.
+ */
+export function setFreeCastsUsed(known: KnownSpellEntry[], entry: KnownSpellEntry, used: number): KnownSpellEntry[] {
+	if (!entry.freeCasts) return known;
+	const n = Math.max(0, Math.min(entry.freeCasts.max, used));
+	return known.map((k) => (sameEntry(k, entry) ? { ...k, freeCasts: { ...entry.freeCasts!, used: n } } : k));
+}
+
+/**
+ * Gives back every free cast (long rest).
+ *
+ * @param known - Current known spells.
+ * @returns The new known spells, and whether any were used.
+ */
+export function recoverFreeCasts(known: KnownSpellEntry[]): { known: KnownSpellEntry[]; changed: boolean } {
+	let changed = false;
+	const next = known.map((k) => {
+		if (!k.freeCasts?.used) return k;
+		changed = true;
+		return { ...k, freeCasts: { ...k.freeCasts, used: 0 } };
+	});
+	return { known: next, changed };
+}
+
+/**
+ * A school's display name ("evocation" → "Evocation").
+ *
+ * @param key - School key.
+ * @returns The name.
+ */
+export function schoolName(key: string): string {
+	return key ? key[0].toUpperCase() + key.slice(1).toLowerCase() : "";
+}
+
+/**
+ * The components line ("V, S, M").
+ *
+ * @param raw - The components JSON ({v, s, m, mDesc}).
+ * @returns The letters, and the material description or null.
+ */
+export function componentsOf(raw: string): { short: string; material: string | null } {
+	try {
+		const c = JSON.parse(raw) as { v?: boolean; s?: boolean; m?: boolean; mDesc?: string | null };
+		const parts = [c.v && "V", c.s && "S", c.m && "M"].filter(Boolean) as string[];
+		return { short: parts.join(", "), material: c.m ? c.mDesc ?? null : null };
+	} catch {
+		return { short: "", material: null };
+	}
+}
+
+/**
+ * A level's heading ("Cantrip", "1st Level").
+ *
+ * @param level - Spell level.
+ * @returns The heading.
+ */
+export function levelName(level: number): string {
+	if (level === 0) return "Cantrip";
+	const suffix = level === 1 ? "st" : level === 2 ? "nd" : level === 3 ? "rd" : "th";
+	return `${level}${suffix} Level`;
+}

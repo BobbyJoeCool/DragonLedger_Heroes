@@ -9,6 +9,7 @@ import type { ResolvedEffects } from "./mechanicalEffects";
 import { clearConditionsOnRest, recoverExhaustion } from "./conditions";
 import { recoverResources, resourcesForRestType } from "./resources";
 import { recoverSpellSlots } from "./spells";
+import { recoverFreeCasts } from "./spellbook";
 
 /** The state after a rest and a line per thing it changed, for the popup. */
 export interface RestOutcome {
@@ -22,7 +23,8 @@ export interface RestOutcome {
  * - Short rest: resources that reset on a short rest come back. (Spending hit
  *   dice is done from the Hit Points box.)
  * - Long rest (2024 rules): HP to the maximum, Temp HP gone, all hit dice and
- *   spell slots back, every short- and long-rest resource back, Exhaustion −1,
+ *   spell slots back, species free casts back, every short- and long-rest
+ *   resource back, Exhaustion −1,
  *   timed conditions end, death saves reset.
  *
  * @param state - The character's state.
@@ -55,6 +57,9 @@ export function takeRest(
 	if (spent > 0) changes.push(`All hit dice back (${spent} regained)`);
 	const slots = recoverSpellSlots(state.spellSlots, RestType.Long);
 	if (Object.values(state.spellSlots).some((s) => s.current < s.max)) changes.push("Spell slots recover");
+	// A state saved before knownSpells existed has none; leave it as it is.
+	const freeCasts = recoverFreeCasts(state.knownSpells ?? []);
+	if (freeCasts.changed) changes.push("Free casts recover");
 	const exhaustion = recoverExhaustion(state.exhaustionLevel, RestType.Long);
 	if (exhaustion < state.exhaustionLevel) changes.push(`Exhaustion ${state.exhaustionLevel} → ${exhaustion}`);
 	const conditions = clearConditionsOnRest(state.conditions, RestType.Long);
@@ -68,6 +73,7 @@ export function takeRest(
 			tempHp: 0,
 			hitDiceUsed: {},
 			spellSlots: slots,
+			knownSpells: freeCasts.changed ? freeCasts.known : state.knownSpells,
 			classResources: resources,
 			exhaustionLevel: exhaustion,
 			conditions,

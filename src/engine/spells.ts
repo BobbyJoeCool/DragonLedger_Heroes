@@ -35,6 +35,13 @@ interface ClassCasterInfo {
 	casterType: CasterType;
 }
 
+/**
+ * The multiclass spellcaster level (2024): full casters count every level,
+ * half casters half rounded up, third casters a third rounded down; at most 20.
+ *
+ * @param classes - Each class's level and caster type.
+ * @returns The caster level for the shared slot table.
+ */
 export function effectiveCasterLevel(classes: ClassCasterInfo[]): number {
 	let total = 0;
 	for (const c of classes) {
@@ -43,7 +50,8 @@ export function effectiveCasterLevel(classes: ClassCasterInfo[]): number {
 				total += c.classLevel;
 				break;
 			case "HALF":
-				total += Math.floor(c.classLevel / 2);
+				// 2024: half your Paladin and Ranger levels, rounded up (2014 rounded down).
+				total += Math.ceil(c.classLevel / 2);
 				break;
 			case "THIRD":
 				total += Math.floor(c.classLevel / 3);

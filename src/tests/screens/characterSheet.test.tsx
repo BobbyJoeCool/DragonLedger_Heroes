@@ -34,7 +34,7 @@ function mockPage(label: string) {
 }
 jest.mock("../../screens/sheet/CharacterPane", () => ({ CharacterPane: mockPage("Character page") }));
 jest.mock("../../screens/sheet/StatsPane", () => ({ StatsPane: mockPage("Stats page") }));
-jest.mock("../../screens/sheet/SpellbookScreen", () => ({ SpellbookScreen: mockPage("Spells page") }));
+jest.mock("../../screens/sheet/SpellsPane", () => ({ SpellsPane: mockPage("Spells page") }));
 jest.mock("../../screens/sheet/InventoryScreen", () => ({ InventoryScreen: mockPage("Inventory page") }));
 jest.mock("../../screens/sheet/more/NotesScreen", () => ({ NotesScreen: mockPage("Notes page") }));
 

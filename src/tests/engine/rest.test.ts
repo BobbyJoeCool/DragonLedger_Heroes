@@ -105,6 +105,17 @@ describe("takeRest", () => {
 		expect(takeRest(state(), RestType.Long, resolved, 52).changes).toEqual([]);
 	});
 
+	it("long rest brings back species free casts; a short rest doesn't", () => {
+		const knownSpells = [
+			{ contentId: "hellish-rebuke", isPrepared: false, source: "racial" as const, usesSlot: false, freeCasts: { used: 1, max: 1 } },
+		];
+		const short = takeRest(state({ knownSpells }), RestType.Short, resolved, 52);
+		expect(short.state.knownSpells).toEqual(knownSpells);
+		const long = takeRest(state({ knownSpells }), RestType.Long, resolved, 52);
+		expect(long.state.knownSpells[0].freeCasts).toEqual({ used: 0, max: 1 });
+		expect(long.changes).toContain("Free casts recover");
+	});
+
 	it("keeps HP above the maximum (from an override change) rather than lowering it", () => {
 		expect(takeRest(state({ currentHp: 60 }), RestType.Long, resolved, 52).state.currentHp).toBe(60);
 	});

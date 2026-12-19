@@ -1,0 +1,307 @@
+/**
+ * Component tests for the Spells pane: the source header and its stats,
+ * spell states, preparing and unpreparing (with the limit), starring by long
+ * press, the detail card and Remove, the View and Filter switches, the
+ * "+ N more" control, slot pips, species free casts, the empty state, and
+ * adding a spell through the picker. Content tables are mocked; the stores
+ * are real.
+ */
+
+import React from "react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
+import { PopupProvider } from "../../components/ui/Popup";
+import { SpellsPane } from "../../screens/sheet/SpellsPane";
+import { useCharacterStore } from "../../store/characterStore";
+import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
+import type { CharacterClass, CharacterState, KnownSpellEntry } from "../../types/character";
+import type { ContentSpell } from "../../types/content";
+
+jest.mock("../../db/characterDb", () => ({
+	saveCharacterState: jest.fn(async () => {}),
+	addRollHistoryEntry: jest.fn(async () => "roll-id"),
+	getRollHistory: jest.fn(async () => []),
+}));
+
+const PALADIN = "srd-2024_paladin";
+
+/**
+ * A spell row for the mocked content table.
+ *
+ * @param id - Spell id.
+ * @param name - Name.
+ * @param level - Spell level.
+ * @param classes - Class ids whose list has it.
+ * @returns The spell.
+ */
+function mockSpell(id: string, name: string, level: number, classes: string[] = ["srd-2024_paladin"]): ContentSpell {
+	return {
+		id,
+		sourceId: "srd2024",
+		name,
+		level,
+		school: "evocation",
+		castingTime: "1 action",
+		range: "60 feet",
+		duration: "Instantaneous",
+		concentration: false,
+		ritual: false,
+		components: JSON.stringify({ v: true, s: true, m: false, mDesc: null }),
+		classes: JSON.stringify(classes),
+		description: `${name} text.`,
+		extraData: null,
+	};
+}
+
+const mockSpells = [
+	mockSpell("bless", "Bless", 1),
+	mockSpell("command", "Command", 1),
+	mockSpell("cure-wounds", "Cure Wounds", 1),
+	mockSpell("heroism", "Heroism", 1),
+	mockSpell("searing-smite", "Searing Smite", 1),
+	mockSpell("divine-smite", "Divine Smite", 1),
+	mockSpell("aid", "Aid", 2),
+	mockSpell("fire-bolt", "Fire Bolt", 0, ["srd-2024_wizard"]),
+	mockSpell("hellish-rebuke", "Hellish Rebuke", 1, []),
+];
+
+const mockPaladin = {
+	id: "srd-2024_paladin",
+	name: "Paladin",
+	casterType: "HALF",
+	savingThrowProficiencies: "[]",
+	progression: JSON.stringify([{ level: 2, featureId: "smite" }]),
+};
+
+const mockFeatures: Record<string, unknown> = {
+	smite: { id: "smite", name: "Paladin's Smite", description: "You always have the *Divine Smite* spell prepared.", extraData: null },
+	"srd-2024_paladin_prepared-spells": {
+		id: "srd-2024_paladin_prepared-spells",
+		name: "Prepared Spells",
+		description: null,
+		extraData: JSON.stringify({ classTableData: [{ level: 3, column_value: "2" }] }),
+	},
+};
+
+jest.mock("../../db/contentDb", () => ({
+	getById: jest.fn(async (table: string, id: string) => {
+		if (table === "contentClasses") return id === mockPaladin.id ? mockPaladin : null;
+		if (table === "contentFeatures") return mockFeatures[id] ?? null;
+		if (table === "contentRaces") return id === "tiefling" ? { id, name: "Tiefling" } : null;
+		return null;
+	}),
+	getAll: jest.fn(async (table: string) => (table === "contentSpells" ? mockSpells : [])),
+}));
+
+const PALADIN_CLASS: CharacterClass = { id: "k1", characterId: "c1", classId: PALADIN, subclassId: null, level: 3, order: 0 };
+
+/**
+ * A known class spell for the Paladin.
+ *
+ * @param id - Spell id.
+ * @param prepared - Whether it's prepared.
+ * @returns The entry.
+ */
+function paladinSpell(id: string, prepared = false): KnownSpellEntry {
+	return { contentId: id, isPrepared: prepared, source: "class", sourceClassId: PALADIN, usesSlot: true };
+}
+
+/**
+ * Puts a Paladin 3 Tiefling (CHA 16, proficiency +2) in the store.
+ *
+ * @param change - State fields to override.
+ * @param classes - Classes (default: Paladin 3).
+ */
+function seed(change: Partial<CharacterState> = {}, classes: CharacterClass[] = [PALADIN_CLASS]) {
+	useCharacterStore.setState({
+		activeCharacterId: "c1",
+		activeCharacter: { id: "c1", name: "Theron", raceId: "tiefling" } as never,
+		activeState: {
+			currentHp: 30,
+			tempHp: 0,
+			exhaustionLevel: 0,
+			inventory: [],
+			spellSlots: { "1": { current: 3, max: 3 } },
+			knownSpells: [paladinSpell("bless", true)],
+			classResources: {},
+			conditions: [],
+			loadouts: [],
+			deathSaveSuccesses: 0,
+			deathSaveFailures: 0,
+			inCombat: false,
+			activeTransformId: null,
+			transformTempHp: null,
+			skillEntries: [],
+			quickAccessPins: [],
+			hitDiceUsed: {},
+			inspiration: false,
+			maxHpOverride: null,
+			...change,
+		},
+		activeClasses: classes,
+		resolvedEffects: resolveMechanicalEffects([], 3),
+		effectiveScores: { STR: 16, DEX: 10, CON: 14, INT: 8, WIS: 12, CHA: 16 },
+		characterLevel: 3,
+	});
+}
+
+/**
+ * Renders the pane in a popup host and waits for its content to load.
+ */
+async function renderPane() {
+	render(
+		<PopupProvider>
+			<SpellsPane />
+		</PopupProvider>,
+	);
+	await screen.findByTestId("spells-pane");
+}
+
+/** The known spells in the store. */
+const known = (): KnownSpellEntry[] => useCharacterStore.getState().activeState!.knownSpells;
+
+/** Queries that see under an open popup. */
+const hidden = { includeHiddenElements: true };
+
+beforeEach(() => {
+	jest.clearAllMocks();
+	seed();
+});
+
+describe("the Paladin source", () => {
+	it("shows the header stats and the prepared count", async () => {
+		await renderPane();
+		const header = screen.getByTestId(`spell-source-${PALADIN}`);
+		expect(within(header).getByText("Paladin")).toBeTruthy();
+		expect(within(header).getByText("CHA")).toBeTruthy();
+		expect(within(header).getByText("Save DC 13")).toBeTruthy();
+		expect(within(header).getByText("Attack +5")).toBeTruthy();
+		expect(within(header).getByText("Prepared 1 / 2")).toBeTruthy();
+	});
+
+	it("shows states: prepared, always (granted) and unprepared class-list spells", async () => {
+		await renderPane();
+		expect(screen.getByLabelText("Bless, prepared")).toBeTruthy();
+		expect(screen.getByLabelText("Divine Smite, always prepared")).toBeTruthy();
+		expect(screen.getByLabelText("Command, not prepared")).toBeTruthy();
+		// Paladin 3 casts up to 1st level; Fire Bolt isn't on the Paladin list.
+		expect(screen.queryByTestId(`spell-${PALADIN}-aid`)).toBeNull();
+		expect(screen.queryByTestId(`spell-${PALADIN}-fire-bolt`)).toBeNull();
+	});
+
+	it("collapses extra unprepared spells behind + N more", async () => {
+		await renderPane();
+		// Command, Cure Wounds, Heroism show; Searing Smite is hidden.
+		expect(screen.queryByTestId(`spell-${PALADIN}-searing-smite`)).toBeNull();
+		fireEvent.press(screen.getByTestId(`spell-more-${PALADIN}-1`));
+		expect(screen.getByTestId(`spell-${PALADIN}-searing-smite`)).toBeTruthy();
+	});
+
+	it("prepares and unprepares with a tap", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId(`spell-${PALADIN}-command-state`));
+		await waitFor(() => expect(known()).toContainEqual(paladinSpell("command", true)));
+		expect(await screen.findByText("Prepared 2 / 2")).toBeTruthy();
+		fireEvent.press(screen.getByTestId(`spell-${PALADIN}-command-state`));
+		await waitFor(() => expect(known().map((k) => k.contentId)).toEqual(["bless"]));
+	});
+
+	it("explains the limit instead of preparing past it", async () => {
+		seed({ knownSpells: [paladinSpell("bless", true), paladinSpell("command", true)] });
+		await renderPane();
+		fireEvent.press(screen.getByTestId(`spell-${PALADIN}-heroism-state`));
+		expect(await screen.findByTestId("spell-limit")).toBeTruthy();
+		expect(screen.getByText(/2 of 2 spells prepared/)).toBeTruthy();
+		expect(known()).toHaveLength(2);
+	});
+
+	it("stars a spell with a long press, outside the prepared count", async () => {
+		await renderPane();
+		fireEvent(screen.getByTestId(`spell-${PALADIN}-bless-state`), "longPress");
+		await waitFor(() => expect(known()[0]).toMatchObject({ contentId: "bless", alwaysPrepared: true, isPrepared: false }));
+		expect(await screen.findByText("Prepared 0 / 2")).toBeTruthy();
+		expect(screen.getByLabelText("Bless, always prepared")).toBeTruthy();
+	});
+
+	it("opens the detail card from the name, and Remove takes the spell off", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId(`spell-${PALADIN}-bless-name`));
+		expect(await screen.findByTestId("spell-detail")).toBeTruthy();
+		expect(screen.getByText("Bless text.")).toBeTruthy();
+		fireEvent.press(screen.getByText("Remove"));
+		await waitFor(() => expect(known()).toEqual([]));
+	});
+
+	it("notes where a granted spell comes from, with no Remove", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId(`spell-${PALADIN}-divine-smite-name`));
+		expect(await screen.findByText(/Always prepared: Paladin's Smite/i)).toBeTruthy();
+		expect(screen.queryByText("Remove")).toBeNull();
+	});
+
+	it("spends a slot from the level line", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId(`spell-slots-${PALADIN}-1-2`));
+		await waitFor(() => expect(useCharacterStore.getState().activeState!.spellSlots["1"]).toEqual({ current: 2, max: 3 }));
+	});
+});
+
+describe("views and filters", () => {
+	it("Prepared shows only prepared and always-prepared spells", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("spells-filter-prepared"));
+		expect(screen.getByTestId(`spell-${PALADIN}-bless`)).toBeTruthy();
+		expect(screen.getByTestId(`spell-${PALADIN}-divine-smite`)).toBeTruthy();
+		expect(screen.queryByTestId(`spell-${PALADIN}-command`)).toBeNull();
+	});
+
+	it("All together pins the stats and labels each row with its source", async () => {
+		seed({
+			knownSpells: [
+				paladinSpell("bless", true),
+				{ contentId: "hellish-rebuke", isPrepared: false, source: "racial", usesSlot: false, freeCasts: { used: 0, max: 1 } },
+			],
+		});
+		await renderPane();
+		fireEvent.press(screen.getByTestId("spells-view-together"));
+		expect(screen.getByTestId("spells-pinned")).toBeTruthy();
+		expect(screen.queryByTestId(`spell-source-${PALADIN}`)).toBeNull();
+		const rebuke = screen.getByTestId("spell-species-hellish-rebuke");
+		expect(within(rebuke).getByText("Tiefling")).toBeTruthy();
+	});
+});
+
+describe("species spells", () => {
+	it("shows the species source and spends its free cast", async () => {
+		seed({
+			knownSpells: [{ contentId: "hellish-rebuke", isPrepared: false, source: "racial", usesSlot: false, freeCasts: { used: 0, max: 1 } }],
+		});
+		await renderPane();
+		expect(screen.getByTestId("spell-source-species")).toBeTruthy();
+		expect(screen.getByText("1 free cast per long rest")).toBeTruthy();
+		fireEvent.press(screen.getByTestId("spell-species-hellish-rebuke-free-0"));
+		await waitFor(() => expect(known()[0].freeCasts).toEqual({ used: 1, max: 1 }));
+	});
+});
+
+describe("empty and adding", () => {
+	it("shows the empty state for a character with no spellcasting", async () => {
+		seed({ knownSpells: [] }, []);
+		await renderPane();
+		expect(screen.getByTestId("spells-empty")).toBeTruthy();
+		expect(screen.getByText("No spells yet")).toBeTruthy();
+	});
+
+	it("adds a spell from the picker", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("spells-add"));
+		expect(await screen.findByTestId("add-spell")).toBeTruthy();
+		fireEvent.changeText(screen.getByTestId("add-spell-search"), "hero");
+		expect(screen.queryByTestId("add-spell-row-bless")).toBeNull();
+		fireEvent.press(screen.getByTestId("add-spell-row-heroism-add"));
+		await waitFor(() => expect(known()).toContainEqual(paladinSpell("heroism")));
+		expect(await screen.findByTestId("add-spell-row-heroism-known")).toBeTruthy();
+		fireEvent.press(screen.getByTestId("add-spell-close"));
+		await waitFor(() => expect(screen.queryByTestId("add-spell")).toBeNull());
+		expect(screen.getByTestId(`spell-${PALADIN}-heroism`, hidden)).toBeTruthy();
+	});
+});

@@ -76,6 +76,12 @@ export interface KnownSpellEntry {
 	source: "class" | "racial";
 	sourceClassId?: string;
 	usesSlot: boolean;
+	/** Starred by hand (long press): always prepared, not counted toward the limit. */
+	alwaysPrepared?: boolean;
+	/** Free casts without a slot (species spells): used so far and the most; all come back on a long rest. */
+	freeCasts?: { used: number; max: number };
+	/** Casting ability for species spells (chosen with the species); unset uses the best of INT, WIS and CHA. */
+	castingAbility?: AbilityKey;
 }
 
 export interface ConditionEntry {
