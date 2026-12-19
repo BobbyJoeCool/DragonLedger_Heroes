@@ -22,4 +22,10 @@ appId: host.exp.Exponent
       - tapOn: "Continue"
 - extendedWaitUntil:
     visible: "Elara Brightleaf"
-    timeout: 600000
+    timeout: 300000
+# The developer menu can also appear late, after the check above.
+- runFlow:
+    when:
+      visible: "Continue"
+    commands:
+      - tapOn: "Continue"

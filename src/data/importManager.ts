@@ -62,23 +62,53 @@ const PRIMARY_TABLE: Record<ContentType, ContentTableName> = {
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 /**
+ * Content the sample characters refer to by foreign key (race, background,
+ * class). Imported first so the samples can be seeded without waiting for
+ * the large types such as monsters.
+ */
+export const CHARACTER_CONTENT_TYPES: readonly ContentType[] = ["races", "backgrounds", "classes"];
+
+/** Every other content type, imported after the sample characters are seeded. */
+export const REMAINING_CONTENT_TYPES: readonly ContentType[] = [
+	"spells",
+	"items",
+	"feats",
+	"conditions",
+	"monsters",
+];
+
+/**
+ * Imports the given content types that have no cached rows, in order. A type
+ * that fails is logged and skipped, so one bad type does not stop the rest.
+ *
+ * Side effects: network calls to Open5e and writes to the content tables.
+ *
+ * @param types - Content types to import, in order.
+ * @returns True when every type imported (or was already cached).
+ */
+export async function seedTypesIfEmpty(types: readonly ContentType[]): Promise<boolean> {
+	let ok = true;
+	for (const type of types) {
+		try {
+			await fetchAndCache(type);
+		} catch (e) {
+			ok = false;
+			console.warn(`Content import failed for ${type}:`, e instanceof Error ? e.message : e);
+		}
+	}
+	return ok;
+}
+
+/**
  * Seeds all content types that have no cached rows.
  * Safe to call on every app launch — no-ops if already seeded.
+ *
+ * Side effects: network calls to Open5e and writes to the content tables.
+ *
+ * @returns Resolves when every type has been tried.
  */
 export async function seedAllIfEmpty(): Promise<void> {
-	const types: ContentType[] = [
-		"feats",
-		"spells",
-		"conditions",
-		"items",
-		"races",
-		"backgrounds",
-		"classes",
-		"monsters",
-	];
-	for (const type of types) {
-		await fetchAndCache(type);
-	}
+	await seedTypesIfEmpty([...CHARACTER_CONTENT_TYPES, ...REMAINING_CONTENT_TYPES]);
 }
 
 /**

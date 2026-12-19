@@ -8,7 +8,11 @@ import { View, Text, ActivityIndicator, StyleSheet } from "react-native";
 import { NavigationContainer } from "@react-navigation/native";
 import { StatusBar } from "expo-status-bar";
 import { initializeDatabase } from "./src/db/schema";
-import { seedAllIfEmpty } from "./src/data/importManager";
+import {
+	CHARACTER_CONTENT_TYPES,
+	REMAINING_CONTENT_TYPES,
+	seedTypesIfEmpty,
+} from "./src/data/importManager";
 import { seedCharactersIfEmpty } from "./src/data/seedCharacters";
 import { useSettingsStore } from "./src/store/settingsStore";
 import { useCharacterStore } from "./src/store/characterStore";
@@ -25,14 +29,37 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { lockPhoneToPortrait } from "./src/platform/orientation";
 
 /**
+ * Fills a new install in the background: imports the content the sample
+ * characters refer to (races, backgrounds, classes), seeds the sample
+ * characters and refreshes Home's list, then imports the rest of the content.
+ * Failures are logged, never thrown.
+ *
+ * Side effects: network calls to Open5e, writes to the content and character
+ * tables, reloads the character list in the store.
+ *
+ * @returns Resolves when everything has been tried.
+ */
+async function seedStartupData(): Promise<void> {
+	const ready = await seedTypesIfEmpty(CHARACTER_CONTENT_TYPES);
+	if (ready) {
+		try {
+			await seedCharactersIfEmpty();
+			await useCharacterStore.getState().loadCharacterList();
+		} catch (e) {
+			console.warn("Seeding sample characters failed:", e instanceof Error ? e.message : e);
+		}
+	}
+	await seedTypesIfEmpty(REMAINING_CONTENT_TYPES);
+}
+
+/**
  * Runs startup (database, settings, purchases, seeding) and font loading, then
  * renders the app. Shows a spinner until both are done and an error screen if
  * startup fails. A font that fails to load does not block the app; text falls
  * back to the system font.
  *
  * Side effects: creates or migrates the SQLite database, seeds content and
- * sample characters when empty (after the content import they depend on,
- * then refreshes Home's list), initializes RevenueCat, registers fonts,
+ * sample characters when empty (see seedStartupData), initializes RevenueCat, registers fonts,
  * and locks phones to portrait.
  *
  * @returns The startup screen or the navigation tree.
@@ -53,12 +80,7 @@ function AppContent() {
 				await hydrateSettings();
 				initializePurchases();
 				await refreshEntitlements();
-				// Sample characters refer to imported content (races, classes, backgrounds),
-				// so they are seeded after the import; then Home's list is refreshed.
-				seedAllIfEmpty()
-					.then(() => seedCharactersIfEmpty())
-					.then(() => useCharacterStore.getState().loadCharacterList())
-					.catch(() => {});
+				void seedStartupData();
 				setReady(true);
 			} catch (e: unknown) {
 				setError(e instanceof Error ? e.message : String(e));
