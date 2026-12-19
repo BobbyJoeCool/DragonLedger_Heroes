@@ -42,6 +42,7 @@ jest.mock("../../screens/sheet/more/NotesScreen", () => ({ NotesScreen: mockPage
 type TestNode = ReturnType<typeof screen.getByText>;
 
 const navigate = jest.fn();
+const popTo = jest.fn();
 const saveSettings = jest.fn(async (settings: CharacterSettings) => {
 	useCharacterStore.setState({ activeSettings: settings });
 });
@@ -88,7 +89,7 @@ function renderSheet() {
 				<Capture />
 				<CharacterSheetScreen
 					route={{ key: "sheet", name: "CharacterSheet", params: { characterId: "c1" } }}
-					navigation={{ navigate } as never}
+					navigation={{ navigate, popTo } as never}
 				/>
 			</PopupProvider>
 		</DragProvider>,
@@ -118,6 +119,7 @@ function touchPane(index: number): void {
 
 beforeEach(() => {
 	navigate.mockClear();
+	popTo.mockClear();
 	saveSettings.mockClear();
 });
 
@@ -150,10 +152,11 @@ describe("phone", () => {
 		expect(screen.queryByTestId("pane-picker")).toBeNull();
 	});
 
-	it("goes back to Home from the logo", () => {
+	it("goes back to the existing Home from the logo instead of pushing another", () => {
 		renderSheet();
 		fireEvent.press(screen.getByTestId("sheet-home"));
-		expect(navigate).toHaveBeenCalledWith("CharacterList");
+		expect(popTo).toHaveBeenCalledWith("CharacterList");
+		expect(navigate).not.toHaveBeenCalled();
 	});
 });
 

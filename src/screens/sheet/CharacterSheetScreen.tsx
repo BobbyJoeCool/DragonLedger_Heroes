@@ -169,7 +169,8 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 				level={level}
 				primaryClassId={primaryClassId}
 				showWordmark={layout.kind !== "phone"}
-				onHome={() => navigation.navigate("CharacterList")}
+				// Go back to the existing Home (navigate would push a second one and leave this sheet mounted).
+				onHome={() => navigation.popTo("CharacterList")}
 				onMenu={() => setMenuOpen(true)}
 			/>
 			<View style={[styles.panes, { backgroundColor: t.background }]}>
