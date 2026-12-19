@@ -311,6 +311,8 @@ export interface WeaponSet {
 /**
  * Lists weapon sets for the Attacks box: the saved loadouts, equipped one
  * first, or — when there are none — one "Equipped" set of the equipped items.
+ * The equipped set is the one whose items match the equipped set items
+ * exactly, or else the largest set whose items are all equipped.
  *
  * @param loadouts - The character's saved loadouts.
  * @param inventory - The character's inventory.
@@ -322,18 +324,17 @@ export function weaponSets(loadouts: Loadout[], inventory: InventoryEntry[]): We
 		return [{ id: "equipped", name: "Equipped", entryIds: ids, equipped: true }];
 	}
 	const equippedIds = new Set(inventory.filter((e) => e.equipped).map((e) => e.id));
-	const sets = loadouts.map((l) => ({
-		id: l.id,
-		name: l.name,
-		entryIds: l.equippedItemIds,
-		equipped: l.equippedItemIds.length > 0 && l.equippedItemIds.every((id) => equippedIds.has(id)),
-	}));
-	const first = sets.findIndex((s) => s.equipped);
-	if (first > 0) {
-		const [active] = sets.splice(first, 1);
-		sets.unshift(active);
-	}
-	return sets.map((s, i) => ({ ...s, equipped: s.equipped && i === 0 }));
+	// Only items that belong to some set decide which set is active; a ring worn all day doesn't.
+	const managed = new Set(loadouts.flatMap((l) => l.equippedItemIds));
+	const equippedManaged = [...managed].filter((id) => equippedIds.has(id));
+	const sets = loadouts.map((l) => ({ id: l.id, name: l.name, entryIds: l.equippedItemIds, equipped: false }));
+	const fullyEquipped = sets.filter((s) => s.entryIds.length > 0 && s.entryIds.every((id) => equippedIds.has(id)));
+	// The active set is the one matching the equipped set items exactly; otherwise the largest fully equipped
+	// one, so a set that contains another (sword, and sword + dagger) isn't mistaken for the smaller one.
+	const exact = fullyEquipped.find((s) => s.entryIds.length === equippedManaged.length);
+	const active = exact ?? [...fullyEquipped].sort((a, b) => b.entryIds.length - a.entryIds.length)[0];
+	if (!active) return sets;
+	return [{ ...active, equipped: true }, ...sets.filter((s) => s !== active)];
 }
 
 /**

@@ -12,6 +12,7 @@ import { PopupProvider } from "../../components/ui/Popup";
 import { CharacterPane } from "../../screens/sheet/CharacterPane";
 import { useCharacterStore } from "../../store/characterStore";
 import { useSettingsStore } from "../../store/settingsStore";
+import { useContentStore } from "../../store/contentStore";
 import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
 import type { AppSettings, CharacterState, InventoryEntry, Loadout } from "../../types/character";
 import type { ContentClass, ContentCondition, ContentItem, ContentRace } from "../../types/content";
@@ -209,6 +210,18 @@ describe("what the pane shows", () => {
 		expect(screen.getByText("EQUIPPED")).toBeTruthy();
 		expect(screen.getByLabelText("Greataxe attack, +7")).toBeTruthy();
 		expect(screen.getByLabelText("Greataxe damage, 1d12 + 4 slashing")).toBeTruthy();
+	});
+
+	it("picks up items that finish importing while the sheet is open", async () => {
+		seed({ inventory: [inv("handaxe")] });
+		await renderPane();
+		expect(screen.getByTestId("attacks-none")).toBeTruthy();
+		mockItems.handaxe = { ...mockItems.longsword, id: "handaxe", name: "Handaxe", damageDice: "1d6" };
+		await act(async () => {
+			useContentStore.getState().bump();
+		});
+		expect(await screen.findByLabelText("Handaxe attack, +7")).toBeTruthy();
+		delete mockItems.handaxe;
 	});
 
 	it("says so when no weapon is equipped", async () => {

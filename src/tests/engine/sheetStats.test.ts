@@ -259,6 +259,27 @@ describe("weaponSets and equipWeaponSet", () => {
 		]);
 	});
 
+	it("picks the larger set when one set contains another", () => {
+		const loadouts = [
+			{ id: "s", name: "Sword", equippedItemIds: ["sword"] },
+			{ id: "sd", name: "Sword and dagger", equippedItemIds: ["sword", "dagger"] },
+		];
+		const both = [entry("sword"), entry("dagger"), entry("ring")];
+		expect(weaponSets(loadouts, both).map((s) => [s.id, s.equipped])).toEqual([
+			["sd", true],
+			["s", false],
+		]);
+		const swordOnly = [entry("sword"), entry("dagger", false)];
+		expect(weaponSets(loadouts, swordOnly)[0]).toMatchObject({ id: "s", equipped: true });
+		const sets = weaponSets(loadouts, swordOnly);
+		expect(weaponSets(loadouts, equipWeaponSet(swordOnly, sets, "sd"))[0]).toMatchObject({ id: "sd", equipped: true });
+	});
+
+	it("marks no set equipped when none is fully equipped", () => {
+		const sets = weaponSets([{ id: "a", name: "A", equippedItemIds: ["x", "y"] }], [entry("x"), entry("y", false)]);
+		expect(sets).toEqual([{ id: "a", name: "A", entryIds: ["x", "y"], equipped: false }]);
+	});
+
 	it("equips one set and unequips the others, leaving other items alone", () => {
 		const loadouts = [
 			{ id: "a", name: "A", equippedItemIds: ["sword", "shield"] },

@@ -20,6 +20,7 @@ import {
 	upsertSource,
 	type ContentTableName,
 } from "../db/contentDb";
+import { useContentStore } from "../store/contentStore";
 import {
 	isSrd,
 	SRD_SOURCE_ID,
@@ -115,6 +116,9 @@ export async function seedTypesIfEmpty(types: readonly ContentType[]): Promise<b
 		} catch (e) {
 			ok = false;
 			console.warn(`Content import failed for ${type}:`, e instanceof Error ? e.message : e);
+		} finally {
+			// Even a failed import may have saved some rows (mundane items before magic items).
+			useContentStore.getState().bump();
 		}
 	}
 	return ok;

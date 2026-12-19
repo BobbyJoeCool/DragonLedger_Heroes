@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import { getAll, getById } from "../../db/contentDb";
 import { useCharacterStore } from "../../store/characterStore";
+import { useContentStore } from "../../store/contentStore";
 import type { ContentClass, ContentCondition, ContentItem, ContentRace } from "../../types/content";
 
 /** Content rows for the active character. */
@@ -27,7 +28,8 @@ const EMPTY: CharacterContent = { classes: {}, race: null, items: {}, conditions
 
 /**
  * Loads content for the active character, reloading when its classes,
- * species or inventory items change.
+ * species or inventory items change, and after each content import (so rows
+ * that arrive while the sheet is open show up).
  *
  * Side effect: reads the content tables.
  *
@@ -40,6 +42,7 @@ export function useCharacterContent(): CharacterContent {
 	const itemKey = useCharacterStore((s) =>
 		[...new Set((s.activeState?.inventory ?? []).map((e) => e.itemContentId))].sort().join("|"),
 	);
+	const revision = useContentStore((s) => s.revision);
 	const [content, setContent] = useState<CharacterContent>(EMPTY);
 
 	useEffect(() => {
@@ -65,7 +68,7 @@ export function useCharacterContent(): CharacterContent {
 		return () => {
 			cancelled = true;
 		};
-	}, [raceId, classKey, itemKey]);
+	}, [raceId, classKey, itemKey, revision]);
 
 	return content;
 }
