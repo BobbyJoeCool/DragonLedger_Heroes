@@ -67,6 +67,10 @@ name: Character pane
 - assertVisible:
     id: "rest"
 - tapOn: "Rest"
+- scrollUntilVisible:
+    element:
+      id: "hp-capsule"
+    direction: UP
 - assertVisible: "Hit points 12 of 12.*"
 
 # Back to Home.

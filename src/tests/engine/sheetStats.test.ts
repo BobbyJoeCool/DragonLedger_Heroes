@@ -174,6 +174,8 @@ describe("speed", () => {
 			x.speeds.fly = 30;
 		});
 		expect(speed(25, r, 0).other).toEqual({ mode: "fly", feet: 30 });
+		expect(speed(25, r, 2).other).toEqual({ mode: "fly", feet: 20 });
+		expect(speed(25, r, 6).other).toEqual({ mode: "fly", feet: 0 });
 	});
 });
 

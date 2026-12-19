@@ -88,7 +88,8 @@ export interface SpeedInfo {
 /**
  * Works out speed: the species' speed (or a speed a feature sets, when
  * higher), plus feature bonuses, less 5 ft per Exhaustion level (2024 rules).
- * Other movement modes are shown as the features resolve them.
+ * Other movement modes come from features and lose the same 5 ft per
+ * Exhaustion level, never below 0.
  *
  * @param baseSpeed - The species' speed in feet (30 when unknown).
  * @param resolved - Resolved feature effects.
@@ -106,7 +107,8 @@ export function speed(baseSpeed: number, resolved: ResolvedEffects, exhaustionLe
 	const walkFeet = Math.max(0, sumParts(parts));
 	const modes = ["fly", "swim", "climb", "burrow"] as const;
 	const mode = modes.find((m) => resolved.speeds[m] > 0);
-	return { walk: walkFeet, other: mode ? { mode, feet: resolved.speeds[mode] } : null, parts };
+	const other = mode ? { mode, feet: Math.max(0, resolved.speeds[mode] - slow) } : null;
+	return { walk: walkFeet, other, parts };
 }
 
 /** A weapon property as stored on an item (Open5e v2 shape). */

@@ -161,10 +161,7 @@ export function AttacksBox({ items, classes }: { items: Record<string, ContentIt
 								<Text style={[styles.weapon, { color: t.accent, fontFamily: t.fontDisplay }]} numberOfLines={2}>
 									{title}
 								</Text>
-								<Text style={[styles.setName, { color: t.muted }]}>
-									{set.name.toUpperCase()}
-									{set.equipped ? " · EQUIPPED" : ""}
-								</Text>
+								<Text style={[styles.setName, { color: t.muted }]}>{setCaption(set)}</Text>
 							</View>
 							{props ? <Text style={[styles.props, { color: t.muted }]}>{props}</Text> : null}
 							<View style={styles.tiles}>
@@ -216,6 +213,18 @@ export function AttacksBox({ items, classes }: { items: Record<string, ContentIt
 			)}
 		</SubBox>
 	);
+}
+
+/**
+ * The caption at a card's top right: "BIG AXE · EQUIPPED" for a saved set,
+ * just "EQUIPPED" for the fallback set of equipped weapons.
+ *
+ * @param set - The card's weapon set.
+ * @returns The caption.
+ */
+export function setCaption(set: WeaponSet): string {
+	if (set.id === "equipped") return "EQUIPPED";
+	return set.equipped ? `${set.name.toUpperCase()} · EQUIPPED` : set.name.toUpperCase();
 }
 
 const styles = StyleSheet.create({

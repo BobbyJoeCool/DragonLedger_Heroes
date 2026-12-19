@@ -206,6 +206,7 @@ describe("what the pane shows", () => {
 		expect(screen.getByText("Lay on Hands")).toBeTruthy();
 		expect(screen.getByText("Greataxe")).toBeTruthy();
 		expect(screen.getByText("Heavy · Mastery: Cleave")).toBeTruthy();
+		expect(screen.getByText("EQUIPPED")).toBeTruthy();
 		expect(screen.getByLabelText("Greataxe attack, +7")).toBeTruthy();
 		expect(screen.getByLabelText("Greataxe damage, 1d12 + 4 slashing")).toBeTruthy();
 	});
