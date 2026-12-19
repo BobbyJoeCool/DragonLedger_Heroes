@@ -237,6 +237,14 @@ describe("applySkillSettings", () => {
 		const str: SkillEntry = { id: "intimidation@STR", kind: "skill", baseKey: "intimidation", name: null, ability: "STR", proficiency: null, description: null };
 		const wis: SkillEntry = { ...str, id: "intimidation@WIS", ability: "WIS" };
 		expect(applySkillSettings([str], row(base([str]), "intimidation@STR"), { ability: "CHA", proficiency: "none", mode: "move" })).toEqual([]);
+		expect(applySkillSettings([str], row(base([str]), "intimidation@STR"), { ability: "CHA", proficiency: "expertise", mode: "move" })).toEqual([
+			{ id: "intimidation", kind: "skill", baseKey: "intimidation", name: null, ability: "CHA", proficiency: "expertise", description: null },
+		]);
+		const moved: SkillEntry = { ...str, id: "intimidation", ability: "WIS" };
+		const copyOfMoved: SkillEntry = { ...str, id: "intimidation@STR" };
+		expect(
+			applySkillSettings([moved, copyOfMoved], row(base([moved, copyOfMoved]), "intimidation@STR"), { ability: "WIS", proficiency: "half", mode: "move" }),
+		).toEqual([{ ...moved, proficiency: "half" }]);
 		const next = applySkillSettings([str, wis], row(base([str, wis]), "intimidation@STR"), { ability: "WIS", proficiency: "half", mode: "move" });
 		expect(next).toEqual([{ ...wis, proficiency: "half" }]);
 	});

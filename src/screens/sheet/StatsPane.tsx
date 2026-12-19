@@ -160,7 +160,9 @@ export function StatsPane() {
 			{groups.map((g) => (
 				<View key={g.ability ?? "all"} testID={`skill-group-${g.ability ?? "all"}`}>
 					{g.ability ? (
-						<Text style={[styles.group, { color: t.muted, fontFamily: t.fontDisplay }]}>{ABILITY_NAMES[g.ability]}</Text>
+						<Text testID={`skill-group-${g.ability}-title`} style={[styles.group, { color: t.muted, fontFamily: t.fontDisplay }]}>
+							{ABILITY_NAMES[g.ability]}
+						</Text>
 					) : null}
 					{g.rows.map(renderRow)}
 				</View>

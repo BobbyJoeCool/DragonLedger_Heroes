@@ -384,7 +384,8 @@ export interface SkillSettingsChange {
  * - Same ability, or "move": the row itself changes. A standard skill or tool
  *   that ends up with its usual ability and its features' proficiency loses
  *   its entry (back to defaults). A copy moved onto the original's ability
- *   merges into the original; one moved onto another copy's ability replaces it.
+ *   merges into the original, which takes the chosen proficiency; one moved
+ *   onto another copy's ability replaces it.
  * - "copy" with a new ability: the row stays as it was and a copy with the new
  *   ability and proficiency is added (or replaces a copy with that ability).
  *   Copying onto the original's own ability does nothing.
@@ -416,8 +417,11 @@ export function applySkillSettings(entries: readonly SkillEntry[], row: SkillRow
 	}
 	if (row.isCopy) {
 		const rest = entries.filter((e) => e.id !== row.id && e.id !== copyId);
-		// A copy moved onto the original's ability merges into the original.
-		return change.ability === baseAbility ? rest : [...rest, copy];
+		if (change.ability !== baseAbility) return [...rest, copy];
+		// A copy moved onto the original's ability merges into the original, which takes the chosen proficiency.
+		const others = rest.filter((e) => e.id !== base);
+		if (baseAbility === row.defaultAbility && proficiency === null) return others;
+		return [...others, { id: base, kind, baseKey: base, name: null, ability: baseAbility, proficiency, description: null }];
 	}
 	const rest = entries.filter((e) => e.id !== base && e.id !== copyId);
 	if (change.ability === row.defaultAbility && proficiency === null) return rest;

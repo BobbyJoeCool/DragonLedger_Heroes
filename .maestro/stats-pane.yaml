@@ -36,12 +36,18 @@ name: Stats pane
 # Group the skills by ability, then back to A–Z.
 - tapOn:
     id: "skill-order-byAbility"
-- assertVisible:
-    id: "skill-group-STR"
+- scrollUntilVisible:
+    element:
+      id: "skill-group-STR-title"
+    direction: UP
+- scrollUntilVisible:
+    element:
+      id: "skill-order-alphabetical"
+    direction: UP
 - tapOn:
     id: "skill-order-alphabetical"
-- assertVisible:
-    id: "skill-group-all"
+- assertNotVisible:
+    id: "skill-group-STR-title"
 
 # Add a custom skill.
 - scrollUntilVisible:
