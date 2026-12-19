@@ -82,6 +82,44 @@ export async function getById<T>(
  * Returns true if the table has at least one row for the given sourceId.
  * If sourceId is omitted, checks for any row at all.
  */
+/**
+ * Tells whether contentFeatures has rows of any of the given feature types from
+ * a source. Feats share contentFeatures with class, race and background
+ * features, so the table alone cannot say whether feats were imported.
+ *
+ * @param sourceId - Content source id.
+ * @param featureTypes - Feature types to look for (must not be empty).
+ * @returns True when at least one matching row exists.
+ */
+export async function isFeatureTypeCached(sourceId: string, featureTypes: readonly string[]): Promise<boolean> {
+	const db = getDb();
+	const placeholders = featureTypes.map(() => "?").join(", ");
+	const row = await db.getFirstAsync<{ count: number }>(
+		`SELECT COUNT(*) as count FROM contentFeatures WHERE sourceId = ? AND featureType IN (${placeholders})`,
+		[sourceId, ...featureTypes],
+	);
+	return (row?.count ?? 0) > 0;
+}
+
+/**
+ * Deletes a source's contentFeatures rows of the given feature types, leaving
+ * other types' features in place.
+ *
+ * Side effect: deletes rows from contentFeatures.
+ *
+ * @param sourceId - Content source id.
+ * @param featureTypes - Feature types to delete (must not be empty).
+ * @returns Resolves when done.
+ */
+export async function deleteFeaturesByType(sourceId: string, featureTypes: readonly string[]): Promise<void> {
+	const db = getDb();
+	const placeholders = featureTypes.map(() => "?").join(", ");
+	await db.runAsync(
+		`DELETE FROM contentFeatures WHERE sourceId = ? AND featureType IN (${placeholders})`,
+		[sourceId, ...featureTypes],
+	);
+}
+
 export async function isCached(
 	table: ContentTableName,
 	sourceId?: string,

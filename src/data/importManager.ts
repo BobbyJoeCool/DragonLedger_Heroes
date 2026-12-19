@@ -12,7 +12,9 @@
 
 import {
 	deleteBySource,
+	deleteFeaturesByType,
 	isCached,
+	isFeatureTypeCached,
 	upsertMany,
 	upsertSource,
 	type ContentTableName,
@@ -57,6 +59,21 @@ const PRIMARY_TABLE: Record<ContentType, ContentTableName> = {
 	monsters: "contentMonsters",
 	conditions: "contentConditions",
 	feats: "contentFeatures",
+};
+
+/**
+ * The contentFeatures rows each content type owns, by featureType. Several
+ * types write to contentFeatures, so caching and clearing go by these.
+ */
+const FEATURE_TYPES: Record<ContentType, string[]> = {
+	classes: ["CLASS", "SUBCLASS"],
+	races: ["RACE_TRAIT"],
+	backgrounds: ["BACKGROUND", "BACKGROUND_ASI"],
+	monsters: ["MONSTER_TRAIT"],
+	feats: ["FEAT", "FEAT_ORIGIN", "FEAT_FIGHTING_STYLE", "FEAT_EPIC_BOON", "FEAT_CLASS"],
+	spells: [],
+	items: [],
+	conditions: [],
 };
 
 // ─── Public API ───────────────────────────────────────────────────────────────
@@ -112,11 +129,23 @@ export async function seedAllIfEmpty(): Promise<void> {
 }
 
 /**
- * Fetches one content type from Open5e and stores it.
- * No-op if the primary table already has srd2024 rows.
+ * Fetches one content type from Open5e and stores it. Does nothing when the
+ * type's rows from the SRD source are already cached (for feats, rows with a
+ * feat featureType; for other types, rows in the type's primary table).
+ *
+ * Side effects: network calls to Open5e and writes to the content tables.
+ *
+ * @param type - The content type.
+ * @returns Resolves when stored or skipped.
+ * @throws When the network request or a database write fails.
  */
 export async function fetchAndCache(type: ContentType): Promise<void> {
-	if (await isCached(PRIMARY_TABLE[type], SRD_SOURCE_ID)) return;
+	// Feats share contentFeatures with other types' features, so check their own rows.
+	const cached =
+		type === "feats"
+			? await isFeatureTypeCached(SRD_SOURCE_ID, FEATURE_TYPES.feats)
+			: await isCached(PRIMARY_TABLE[type], SRD_SOURCE_ID);
+	if (cached) return;
 	await ensureSource();
 	await seedType(type);
 }
@@ -168,36 +197,16 @@ async function clearType(type: ContentType): Promise<void> {
 		items: ["contentItems"],
 		monsters: ["contentMonsters", "contentActions"],
 		conditions: ["contentConditions"],
-		feats: ["contentFeatures"],
+		// Feats live in contentFeatures with other features; they are removed by featureType below.
+		feats: [],
 	};
 	for (const table of tables[type]) {
 		await deleteBySource(table, SRD_SOURCE_ID);
 	}
 
-	const featureTypes: Record<ContentType, string[]> = {
-		classes: ["CLASS", "SUBCLASS"],
-		races: ["RACE_TRAIT"],
-		backgrounds: ["BACKGROUND", "BACKGROUND_ASI"],
-		monsters: ["MONSTER_TRAIT"],
-		feats: [
-			"FEAT",
-			"FEAT_ORIGIN",
-			"FEAT_FIGHTING_STYLE",
-			"FEAT_EPIC_BOON",
-			"FEAT_CLASS",
-		],
-		spells: [],
-		items: [],
-		conditions: [],
-	};
-	const featureTypesToClear = featureTypes[type];
+	const featureTypesToClear = FEATURE_TYPES[type];
 	if (featureTypesToClear.length > 0) {
-		const placeholders = featureTypesToClear.map(() => "?").join(", ");
-		const { getDb } = await import("../db/schema");
-		await getDb().runAsync(
-			`DELETE FROM contentFeatures WHERE sourceId = ? AND featureType IN (${placeholders})`,
-			[SRD_SOURCE_ID, ...featureTypesToClear],
-		);
+		await deleteFeaturesByType(SRD_SOURCE_ID, featureTypesToClear);
 	}
 }
 

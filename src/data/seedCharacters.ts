@@ -1,3 +1,10 @@
+/**
+ * Sample characters added to a new install, so Home is not empty and the app
+ * can be tried straight away. Their race, background and class ids refer to
+ * the imported 2024 SRD content (keys like "srd-2024_elf"), so they are seeded
+ * after that content is imported.
+ */
+
 import * as charDb from "../db/characterDb";
 import type { AbilityScores, CharacterState, InventoryEntry, KnownSpellEntry } from "../types/character";
 
@@ -20,7 +27,8 @@ const DEFAULT_STATE: CharacterState = {
 	quickAccessPins: [],
 };
 
-interface SeedDef {
+/** One sample character's definition. */
+export interface SeedDef {
 	name: string;
 	raceId: string;
 	backgroundId: string;
@@ -33,40 +41,41 @@ interface SeedDef {
 	classResources: Record<string, { current: number; max: number }>;
 }
 
-const SEEDS: SeedDef[] = [
+/** The sample characters. Exported for tests. */
+export const SEEDS: SeedDef[] = [
 	{
 		name: "Elara Brightleaf",
-		raceId: "srd_elf",
-		backgroundId: "srd_sage",
+		raceId: "srd-2024_elf",
+		backgroundId: "srd-2024_sage",
 		scores: { STR: 8, DEX: 14, CON: 13, INT: 16, WIS: 12, CHA: 10 },
-		classes: [{ classId: "srd_wizard", level: 2 }],
+		classes: [{ classId: "srd-2024_wizard", level: 2 }],
 		hp: 14,
 		inventory: [
-			{ id: "seed-inv-1", itemContentId: "srd_quarterstaff", quantity: 1, equipped: true, attuned: false },
-			{ id: "seed-inv-2", itemContentId: "srd_component-pouch", quantity: 1, equipped: true, attuned: false },
+			{ id: "seed-inv-1", itemContentId: "srd-2024_quarterstaff", quantity: 1, equipped: true, attuned: false },
+			{ id: "seed-inv-2", itemContentId: "srd-2024_component-pouch", quantity: 1, equipped: true, attuned: false },
 		],
 		knownSpells: [
-			{ contentId: "srd_fire-bolt", isPrepared: true, source: "class", sourceClassId: "srd_wizard", usesSlot: false },
-			{ contentId: "srd_mage-hand", isPrepared: true, source: "class", sourceClassId: "srd_wizard", usesSlot: false },
-			{ contentId: "srd_shield", isPrepared: true, source: "class", sourceClassId: "srd_wizard", usesSlot: true },
-			{ contentId: "srd_magic-missile", isPrepared: true, source: "class", sourceClassId: "srd_wizard", usesSlot: true },
-			{ contentId: "srd_detect-magic", isPrepared: true, source: "class", sourceClassId: "srd_wizard", usesSlot: true },
+			{ contentId: "srd-2024_fire-bolt", isPrepared: true, source: "class", sourceClassId: "srd-2024_wizard", usesSlot: false },
+			{ contentId: "srd-2024_mage-hand", isPrepared: true, source: "class", sourceClassId: "srd-2024_wizard", usesSlot: false },
+			{ contentId: "srd-2024_shield", isPrepared: true, source: "class", sourceClassId: "srd-2024_wizard", usesSlot: true },
+			{ contentId: "srd-2024_magic-missile", isPrepared: true, source: "class", sourceClassId: "srd-2024_wizard", usesSlot: true },
+			{ contentId: "srd-2024_detect-magic", isPrepared: true, source: "class", sourceClassId: "srd-2024_wizard", usesSlot: true },
 		],
 		spellSlots: { "1": { current: 3, max: 3 } },
 		classResources: { arcaneRecovery: { current: 1, max: 1 } },
 	},
 	{
 		name: "Borin Stonehammer",
-		raceId: "srd_dwarf",
-		backgroundId: "srd_soldier",
+		raceId: "srd-2024_dwarf",
+		backgroundId: "srd-2024_soldier",
 		scores: { STR: 16, DEX: 12, CON: 16, INT: 8, WIS: 13, CHA: 10 },
-		classes: [{ classId: "srd_fighter", level: 8 }],
+		classes: [{ classId: "srd-2024_fighter", level: 8 }],
 		hp: 76,
 		inventory: [
-			{ id: "seed-inv-3", itemContentId: "srd_longsword", quantity: 1, equipped: true, attuned: false },
-			{ id: "seed-inv-4", itemContentId: "srd_chain-mail", quantity: 1, equipped: true, attuned: false },
-			{ id: "seed-inv-5", itemContentId: "srd_shield", quantity: 1, equipped: true, attuned: false },
-			{ id: "seed-inv-6", itemContentId: "srd_handaxe", quantity: 2, equipped: false, attuned: false },
+			{ id: "seed-inv-3", itemContentId: "srd-2024_longsword", quantity: 1, equipped: true, attuned: false },
+			{ id: "seed-inv-4", itemContentId: "srd-2024_chain-mail", quantity: 1, equipped: true, attuned: false },
+			{ id: "seed-inv-5", itemContentId: "srd-2024_shield", quantity: 1, equipped: true, attuned: false },
+			{ id: "seed-inv-6", itemContentId: "srd-2024_handaxe", quantity: 2, equipped: false, attuned: false },
 		],
 		knownSpells: [],
 		spellSlots: {},
@@ -77,45 +86,45 @@ const SEEDS: SeedDef[] = [
 	},
 	{
 		name: "Lyra Shadowmere",
-		raceId: "srd_half-elf",
-		backgroundId: "srd_criminal",
+		raceId: "srd-2024_tiefling",
+		backgroundId: "srd-2024_criminal",
 		scores: { STR: 10, DEX: 16, CON: 12, INT: 13, WIS: 8, CHA: 16 },
 		classes: [
-			{ classId: "srd_rogue", level: 5 },
-			{ classId: "srd_warlock", level: 3 },
+			{ classId: "srd-2024_rogue", level: 5 },
+			{ classId: "srd-2024_warlock", level: 3 },
 		],
 		hp: 52,
 		inventory: [
-			{ id: "seed-inv-7", itemContentId: "srd_rapier", quantity: 1, equipped: true, attuned: false },
-			{ id: "seed-inv-8", itemContentId: "srd_leather-armor", quantity: 1, equipped: true, attuned: false },
-			{ id: "seed-inv-9", itemContentId: "srd_dagger", quantity: 2, equipped: true, attuned: false },
-			{ id: "seed-inv-10", itemContentId: "srd_thieves-tools", quantity: 1, equipped: false, attuned: false },
+			{ id: "seed-inv-7", itemContentId: "srd-2024_rapier", quantity: 1, equipped: true, attuned: false },
+			{ id: "seed-inv-8", itemContentId: "srd-2024_leather-armor", quantity: 1, equipped: true, attuned: false },
+			{ id: "seed-inv-9", itemContentId: "srd-2024_dagger", quantity: 2, equipped: true, attuned: false },
+			{ id: "seed-inv-10", itemContentId: "srd-2024_thieves-tools", quantity: 1, equipped: false, attuned: false },
 		],
 		knownSpells: [
-			{ contentId: "srd_eldritch-blast", isPrepared: true, source: "class", sourceClassId: "srd_warlock", usesSlot: false },
-			{ contentId: "srd_hex", isPrepared: true, source: "class", sourceClassId: "srd_warlock", usesSlot: true },
-			{ contentId: "srd_misty-step", isPrepared: true, source: "class", sourceClassId: "srd_warlock", usesSlot: true },
+			{ contentId: "srd-2024_eldritch-blast", isPrepared: true, source: "class", sourceClassId: "srd-2024_warlock", usesSlot: false },
+			{ contentId: "srd-2024_hex", isPrepared: true, source: "class", sourceClassId: "srd-2024_warlock", usesSlot: true },
+			{ contentId: "srd-2024_misty-step", isPrepared: true, source: "class", sourceClassId: "srd-2024_warlock", usesSlot: true },
 		],
 		spellSlots: { pact: { current: 2, max: 2 } },
 		classResources: { sneakAttack: { current: 1, max: 1 } },
 	},
 	{
 		name: "Theron Dawnforge",
-		raceId: "srd_human",
-		backgroundId: "srd_acolyte",
+		raceId: "srd-2024_human",
+		backgroundId: "srd-2024_acolyte",
 		scores: { STR: 16, DEX: 10, CON: 14, INT: 8, WIS: 15, CHA: 13 },
-		classes: [{ classId: "srd_paladin", level: 17 }],
+		classes: [{ classId: "srd-2024_paladin", level: 17 }],
 		hp: 148,
 		inventory: [
-			{ id: "seed-inv-11", itemContentId: "srd_greatsword", quantity: 1, equipped: true, attuned: false },
-			{ id: "seed-inv-12", itemContentId: "srd_plate-armor", quantity: 1, equipped: true, attuned: false },
-			{ id: "seed-inv-13", itemContentId: "srd_holy-symbol", quantity: 1, equipped: true, attuned: false },
+			{ id: "seed-inv-11", itemContentId: "srd-2024_greatsword", quantity: 1, equipped: true, attuned: false },
+			{ id: "seed-inv-12", itemContentId: "srd-2024_plate-armor", quantity: 1, equipped: true, attuned: false },
+			{ id: "seed-inv-13", itemContentId: "srd-2024_holy-symbol-emblem", quantity: 1, equipped: true, attuned: false },
 		],
 		knownSpells: [
-			{ contentId: "srd_cure-wounds", isPrepared: true, source: "class", sourceClassId: "srd_paladin", usesSlot: true },
-			{ contentId: "srd_bless", isPrepared: true, source: "class", sourceClassId: "srd_paladin", usesSlot: true },
-			{ contentId: "srd_revivify", isPrepared: true, source: "class", sourceClassId: "srd_paladin", usesSlot: true },
-			{ contentId: "srd_banishment", isPrepared: true, source: "class", sourceClassId: "srd_paladin", usesSlot: true },
+			{ contentId: "srd-2024_cure-wounds", isPrepared: true, source: "class", sourceClassId: "srd-2024_paladin", usesSlot: true },
+			{ contentId: "srd-2024_bless", isPrepared: true, source: "class", sourceClassId: "srd-2024_paladin", usesSlot: true },
+			{ contentId: "srd-2024_revivify", isPrepared: true, source: "class", sourceClassId: "srd-2024_paladin", usesSlot: true },
+			{ contentId: "srd-2024_banishment", isPrepared: true, source: "class", sourceClassId: "srd-2024_paladin", usesSlot: true },
 		],
 		spellSlots: {
 			"1": { current: 4, max: 4 },
@@ -132,6 +141,14 @@ const SEEDS: SeedDef[] = [
 	},
 ];
 
+/**
+ * Adds the sample characters when there are no characters at all.
+ *
+ * Side effect: writes characters, their classes and state to the database.
+ *
+ * @returns Resolves when done (or nothing was needed).
+ * @throws When a write fails, e.g. a foreign key to content not yet imported.
+ */
 export async function seedCharactersIfEmpty(): Promise<void> {
 	const existing = await charDb.getAllCharacters();
 	if (existing.length > 0) return;
