@@ -117,12 +117,12 @@ export function CreateWizardScreen({ navigation }: RootStackProps<"CreateWizard"
 	}, [step, state, update]);
 
 	return (
-		<View style={[styles.container, { backgroundColor: t.bg }]}>
+		<View style={[styles.container, { backgroundColor: t.background }]}>
 			<View style={[styles.header, { borderBottomColor: t.border }]}>
-				<Text style={[typography.caption, { color: t.textMuted }]}>
+				<Text style={[typography.caption, { color: t.muted }]}>
 					Step {step + 1} of {WIZARD_STEPS.length}
 				</Text>
-				<Text style={[typography.h3, { color: t.text }]}>{WIZARD_STEPS[step]}</Text>
+				<Text style={[typography.h3, { color: t.ink }]}>{WIZARD_STEPS[step]}</Text>
 				<View style={styles.progress}>
 					{WIZARD_STEPS.map((_, i) => (
 						<View
@@ -140,7 +140,7 @@ export function CreateWizardScreen({ navigation }: RootStackProps<"CreateWizard"
 
 			<View style={[styles.footer, { borderTopColor: t.border }]}>
 				<Pressable style={[styles.footerBtn, { borderColor: t.border, borderWidth: 1 }]} onPress={handleBack}>
-					<Text style={[typography.body, { color: t.textSecondary }]}>
+					<Text style={[typography.body, { color: t.muted }]}>
 						{step === 0 ? "Cancel" : "Back"}
 					</Text>
 				</Pressable>
@@ -150,7 +150,7 @@ export function CreateWizardScreen({ navigation }: RootStackProps<"CreateWizard"
 						onPress={handleNext}
 						disabled={!canAdvance}
 					>
-						<Text style={[typography.body, { color: canAdvance ? t.accentText : t.textMuted, fontWeight: "600" }]}>
+						<Text style={[typography.body, { color: canAdvance ? t.surface : t.muted, fontWeight: "600" }]}>
 							Next
 						</Text>
 					</Pressable>
@@ -160,7 +160,7 @@ export function CreateWizardScreen({ navigation }: RootStackProps<"CreateWizard"
 						onPress={handleCreate}
 						disabled={!canAdvance}
 					>
-						<Text style={[typography.body, { color: canAdvance ? "#fff" : t.textMuted, fontWeight: "600" }]}>
+						<Text style={[typography.body, { color: canAdvance ? "#fff" : t.muted, fontWeight: "600" }]}>
 							Create
 						</Text>
 					</Pressable>

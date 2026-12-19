@@ -68,7 +68,7 @@ export function CombatScreen() {
 	const isDown = state.currentHp <= 0 && state.exhaustionLevel < 6;
 
 	return (
-		<ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={styles.content}>
+		<ScrollView style={{ backgroundColor: t.background }} contentContainerStyle={styles.content}>
 			<View style={styles.topRow}>
 				<StatBox label="AC" value={ac} />
 				<Pressable onPress={handleInitiative}>
@@ -91,7 +91,7 @@ export function CombatScreen() {
 						</Text>
 					</View>
 					<Pressable style={[styles.rollBtn, { backgroundColor: t.accent }]} onPress={handleDeathSave}>
-						<Text style={[typography.body, { color: t.accentText, fontWeight: "600" }]}>
+						<Text style={[typography.body, { color: t.surface, fontWeight: "600" }]}>
 							Roll Death Save
 						</Text>
 					</Pressable>
@@ -108,14 +108,14 @@ export function CombatScreen() {
 							return (
 								<Pressable
 									key={label}
-									style={[styles.econBtn, { borderColor: used ? t.textMuted : t.accent }]}
+									style={[styles.econBtn, { borderColor: used ? t.muted : t.accent }]}
 									onPress={() => {
 										if (label === "Action") setEconomy(useAction(economy));
 										else if (label === "Bonus") setEconomy(useBonusAction(economy));
 										else setEconomy(useReaction(economy));
 									}}
 								>
-									<Text style={[typography.bodySmall, { color: used ? t.textMuted : t.accent, textDecorationLine: used ? "line-through" : "none" }]}>
+									<Text style={[typography.bodySmall, { color: used ? t.muted : t.accent, textDecorationLine: used ? "line-through" : "none" }]}>
 										{label}
 									</Text>
 								</Pressable>
@@ -135,12 +135,12 @@ export function CombatScreen() {
 
 			{!economy && state.inCombat && (
 				<Pressable style={[styles.rollBtn, { backgroundColor: t.accent }]} onPress={() => startTurn(false)}>
-					<Text style={[typography.body, { color: t.accentText, fontWeight: "600" }]}>Start Turn</Text>
+					<Text style={[typography.body, { color: t.surface, fontWeight: "600" }]}>Start Turn</Text>
 				</Pressable>
 			)}
 			{economy && (
 				<Pressable style={[styles.rollBtn, { borderColor: t.border, borderWidth: 1, marginTop: spacing.sm }]} onPress={endTurn}>
-					<Text style={[typography.body, { color: t.textSecondary }]}>End Turn</Text>
+					<Text style={[typography.body, { color: t.muted }]}>End Turn</Text>
 				</Pressable>
 			)}
 

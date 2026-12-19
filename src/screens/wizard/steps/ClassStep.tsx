@@ -30,15 +30,15 @@ export function ClassStep({ state, update }: Props) {
 				return (
 					<Pressable onPress={() => update({ classId: item.id, subclassId: null })}>
 						<Card style={[styles.card, selected && { borderColor: t.accent, borderWidth: 2 }]}>
-							<Text style={[typography.body, { color: t.text, fontWeight: "600" }]}>
+							<Text style={[typography.body, { color: t.ink, fontWeight: "600" }]}>
 								{item.name}
 							</Text>
-							<Text style={[typography.caption, { color: t.textMuted }]}>
+							<Text style={[typography.caption, { color: t.muted }]}>
 								Hit Die: d{item.hitDie} | Primary: {item.primaryAbility}
 								{item.casterType && item.casterType !== "NONE" ? ` | ${item.casterType} Caster` : ""}
 							</Text>
 							{item.description && (
-								<Text style={[typography.bodySmall, { color: t.textSecondary, marginTop: spacing.xs }]} numberOfLines={2}>
+								<Text style={[typography.bodySmall, { color: t.muted, marginTop: spacing.xs }]} numberOfLines={2}>
 									{item.description}
 								</Text>
 							)}
@@ -47,7 +47,7 @@ export function ClassStep({ state, update }: Props) {
 				);
 			}}
 			ListEmptyComponent={
-				<Text style={[typography.body, styles.empty, { color: t.textMuted }]}>
+				<Text style={[typography.body, styles.empty, { color: t.muted }]}>
 					Loading classes...
 				</Text>
 			}

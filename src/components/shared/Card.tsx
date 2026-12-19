@@ -14,7 +14,7 @@ export function Card({ children, style }: CardProps) {
 		<View
 			style={[
 				styles.card,
-				{ backgroundColor: t.bgCard, borderColor: t.border },
+				{ backgroundColor: t.card, borderColor: t.border },
 				style,
 			]}
 		>

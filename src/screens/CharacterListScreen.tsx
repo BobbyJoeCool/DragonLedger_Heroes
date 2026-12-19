@@ -75,25 +75,25 @@ export function CharacterListScreen({
 			<Pressable
 				style={[
 					styles.card,
-					{ backgroundColor: t.bgCard, borderColor: t.border },
+					{ backgroundColor: t.card, borderColor: t.border },
 				]}
 				onPress={() => handleOpen(item)}
 				onLongPress={() => handleDelete(item)}
 			>
 				<View style={styles.cardContent}>
-					<Text style={[typography.h3, { color: t.text }]}>{item.name}</Text>
-					<Text style={[typography.bodySmall, { color: t.textSecondary }]}>
+					<Text style={[typography.h3, { color: t.ink }]}>{item.name}</Text>
+					<Text style={[typography.bodySmall, { color: t.muted }]}>
 						Level {level || 1}
 						{item.isDraft ? " (Draft)" : ""}
 					</Text>
 				</View>
-				<Text style={[typography.body, { color: t.textMuted }]}>{">"}</Text>
+				<Text style={[typography.body, { color: t.muted }]}>{">"}</Text>
 			</Pressable>
 		);
 	};
 
 	return (
-		<View style={[styles.container, { backgroundColor: t.bg }]}>
+		<View style={[styles.container, { backgroundColor: t.background }]}>
 			<FlatList
 				data={characters}
 				keyExtractor={(c) => c.id}
@@ -104,7 +104,7 @@ export function CharacterListScreen({
 						style={[
 							typography.body,
 							styles.empty,
-							{ color: t.textMuted },
+							{ color: t.muted },
 						]}
 					>
 						No characters yet. Tap + to create one.
@@ -115,7 +115,7 @@ export function CharacterListScreen({
 				style={[styles.fab, { backgroundColor: t.accent }]}
 				onPress={handleCreate}
 			>
-				<Text style={[styles.fabText, { color: t.accentText }]}>+</Text>
+				<Text style={[styles.fabText, { color: t.surface }]}>+</Text>
 			</Pressable>
 		</View>
 	);

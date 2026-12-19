@@ -112,7 +112,7 @@ export function AbilityScoresStep({ state, update }: Props) {
 						]}
 						onPress={() => setMethod(m)}
 					>
-						<Text style={[typography.caption, { color: state.abilityMethod === m ? t.accent : t.textMuted }]}>
+						<Text style={[typography.caption, { color: state.abilityMethod === m ? t.accent : t.muted }]}>
 							{METHOD_LABELS[m]}
 						</Text>
 					</Pressable>
@@ -120,13 +120,13 @@ export function AbilityScoresStep({ state, update }: Props) {
 			</View>
 
 			{state.abilityMethod === "standard" && unassigned.length > 0 && (
-				<Text style={[typography.bodySmall, { color: t.textSecondary, textAlign: "center", marginBottom: spacing.md }]}>
+				<Text style={[typography.bodySmall, { color: t.muted, textAlign: "center", marginBottom: spacing.md }]}>
 					Tap an ability to assign: {unassigned.join(", ")}
 				</Text>
 			)}
 
 			{state.abilityMethod === "pointBuy" && (
-				<Text style={[typography.bodySmall, { color: t.textSecondary, textAlign: "center", marginBottom: spacing.md }]}>
+				<Text style={[typography.bodySmall, { color: t.muted, textAlign: "center", marginBottom: spacing.md }]}>
 					Points: {pointsSpent} / {POINT_BUY_TOTAL}
 				</Text>
 			)}
@@ -143,10 +143,10 @@ export function AbilityScoresStep({ state, update }: Props) {
 									else if (state.abilityMethod === "roll") handleRoll(ability);
 								}}
 							>
-								<Text style={[typography.caption, { color: t.textMuted, textAlign: "center" }]}>
+								<Text style={[typography.caption, { color: t.muted, textAlign: "center" }]}>
 									{ability}
 								</Text>
-								<Text style={[typography.stat, { color: t.text, textAlign: "center" }]}>
+								<Text style={[typography.stat, { color: t.ink, textAlign: "center" }]}>
 									{score}
 								</Text>
 								<Text style={[typography.bodySmall, { color: t.accent, textAlign: "center" }]}>
@@ -175,7 +175,7 @@ export function AbilityScoresStep({ state, update }: Props) {
 			</View>
 
 			{state.abilityMethod === "roll" && (
-				<Text style={[typography.caption, { color: t.textMuted, textAlign: "center", marginTop: spacing.md }]}>
+				<Text style={[typography.caption, { color: t.muted, textAlign: "center", marginTop: spacing.md }]}>
 					Tap each ability to roll 4d6 drop lowest
 				</Text>
 			)}

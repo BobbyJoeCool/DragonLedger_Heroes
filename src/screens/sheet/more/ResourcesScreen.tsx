@@ -26,10 +26,10 @@ export function ResourcesScreen() {
 	);
 
 	return (
-		<ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={styles.content}>
+		<ScrollView style={{ backgroundColor: t.background }} contentContainerStyle={styles.content}>
 			<SectionHeader title="CLASS RESOURCES" />
 			{entries.length === 0 && (
-				<Text style={[typography.body, styles.empty, { color: t.textMuted }]}>
+				<Text style={[typography.body, styles.empty, { color: t.muted }]}>
 					No class resources tracked.
 				</Text>
 			)}
@@ -37,17 +37,17 @@ export function ResourcesScreen() {
 				<Card key={key} style={styles.card}>
 					<View style={styles.row}>
 						<View style={{ flex: 1 }}>
-							<Text style={[typography.body, { color: t.text, fontWeight: "600" }]}>{key}</Text>
+							<Text style={[typography.body, { color: t.ink, fontWeight: "600" }]}>{key}</Text>
 							<Text style={[typography.mono, { color: pool.current > 0 ? t.accent : t.danger }]}>
 								{pool.current} / {pool.max}
 							</Text>
 						</View>
 						<Pressable
-							style={[styles.useBtn, { borderColor: pool.current > 0 ? t.accent : t.textMuted }]}
+							style={[styles.useBtn, { borderColor: pool.current > 0 ? t.accent : t.muted }]}
 							onPress={() => handleUse(key)}
 							disabled={pool.current <= 0}
 						>
-							<Text style={[typography.bodySmall, { color: pool.current > 0 ? t.accent : t.textMuted }]}>
+							<Text style={[typography.bodySmall, { color: pool.current > 0 ? t.accent : t.muted }]}>
 								Use
 							</Text>
 						</Pressable>
@@ -58,7 +58,7 @@ export function ResourcesScreen() {
 								key={i}
 								style={[
 									styles.pip,
-									{ backgroundColor: i < pool.current ? t.accent : t.bgCard, borderColor: t.border },
+									{ backgroundColor: i < pool.current ? t.accent : t.card, borderColor: t.border },
 								]}
 							/>
 						))}

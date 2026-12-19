@@ -54,7 +54,7 @@ export function EquipmentStep({ state, update }: Props) {
 			keyExtractor={(i) => i.id}
 			contentContainerStyle={styles.list}
 			ListHeaderComponent={
-				<Text style={[typography.bodySmall, { color: t.textSecondary, marginBottom: spacing.md }]}>
+				<Text style={[typography.bodySmall, { color: t.muted, marginBottom: spacing.md }]}>
 					Select starting equipment ({state.equipment.length} selected)
 				</Text>
 			}
@@ -65,8 +65,8 @@ export function EquipmentStep({ state, update }: Props) {
 						<Card style={[styles.card, selected && { borderColor: t.accent, borderWidth: 2 }]}>
 							<View style={styles.row}>
 								<View style={{ flex: 1 }}>
-									<Text style={[typography.body, { color: t.text }]}>{item.name}</Text>
-									<Text style={[typography.caption, { color: t.textMuted }]}>
+									<Text style={[typography.body, { color: t.ink }]}>{item.name}</Text>
+									<Text style={[typography.caption, { color: t.muted }]}>
 										{item.type}{item.cost ? ` | ${item.cost}` : ""}
 									</Text>
 								</View>
@@ -77,7 +77,7 @@ export function EquipmentStep({ state, update }: Props) {
 				);
 			}}
 			ListEmptyComponent={
-				<Text style={[typography.body, styles.empty, { color: t.textMuted }]}>
+				<Text style={[typography.body, styles.empty, { color: t.muted }]}>
 					Loading items...
 				</Text>
 			}

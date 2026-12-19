@@ -1,22 +1,33 @@
+/**
+ * Theme context: provides the active theme's tokens to every screen.
+ *
+ * The active theme name comes from app settings. Built-in names give the
+ * Parchment or Grimoire tokens; any other name is looked up among the saved
+ * custom themes and resolved onto its base theme.
+ */
+
 import React, { createContext, useContext, useMemo } from "react";
-import { type ThemeTokens, getTheme, isBuiltIn } from "./tokens";
+import { type ThemeTokens, getTheme, isBuiltIn, resolveCustomTheme } from "./tokens";
 import { useSettingsStore } from "../store/settingsStore";
 
 const ThemeContext = createContext<ThemeTokens>(getTheme("parchment"));
 
+/**
+ * Supplies the active theme to its children. Re-renders them when the theme
+ * setting or the saved custom themes change.
+ *
+ * @param props.children - The app tree that reads the theme with {@link useTheme}.
+ * @returns The provider element.
+ */
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
 	const themeName = useSettingsStore((s) => s.settings?.theme ?? "parchment");
 	const customThemes = useSettingsStore((s) => s.customThemes);
 
 	const theme = useMemo(() => {
 		if (isBuiltIn(themeName)) return getTheme(themeName);
-		const custom = customThemes.find((t) => t.id === themeName);
+		const custom = customThemes.find((ct) => ct.id === themeName);
 		if (!custom) return getTheme("parchment");
-		try {
-			return JSON.parse(custom.tokens) as ThemeTokens;
-		} catch {
-			return getTheme("parchment");
-		}
+		return resolveCustomTheme(custom.tokens, custom.basedOn, custom.name);
 	}, [themeName, customThemes]);
 
 	return (
@@ -24,6 +35,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 	);
 }
 
+/**
+ * Reads the active theme's tokens.
+ *
+ * @returns The tokens of the theme chosen in Settings (Parchment outside a provider).
+ */
 export function useTheme(): ThemeTokens {
 	return useContext(ThemeContext);
 }

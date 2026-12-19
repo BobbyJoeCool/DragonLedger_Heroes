@@ -58,30 +58,30 @@ export function NotesScreen() {
 	);
 
 	return (
-		<ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={styles.content}>
+		<ScrollView style={{ backgroundColor: t.background }} contentContainerStyle={styles.content}>
 			{editingId ? (
 				<Card>
 					<TextInput
-						style={[typography.h3, styles.titleInput, { color: t.text, borderColor: t.border }]}
+						style={[typography.h3, styles.titleInput, { color: t.ink, borderColor: t.border }]}
 						value={editTitle}
 						onChangeText={setEditTitle}
 						placeholder="Title"
-						placeholderTextColor={t.textMuted}
+						placeholderTextColor={t.muted}
 					/>
 					<TextInput
-						style={[typography.body, styles.bodyInput, { color: t.text, borderColor: t.border }]}
+						style={[typography.body, styles.bodyInput, { color: t.ink, borderColor: t.border }]}
 						value={editBody}
 						onChangeText={setEditBody}
 						placeholder="Write your note..."
-						placeholderTextColor={t.textMuted}
+						placeholderTextColor={t.muted}
 						multiline
 					/>
 					<View style={styles.editActions}>
 						<Pressable style={[styles.btn, { backgroundColor: t.accent }]} onPress={handleSave}>
-							<Text style={[typography.bodySmall, { color: t.accentText, fontWeight: "600" }]}>Save</Text>
+							<Text style={[typography.bodySmall, { color: t.surface, fontWeight: "600" }]}>Save</Text>
 						</Pressable>
 						<Pressable style={[styles.btn, { borderColor: t.border, borderWidth: 1 }]} onPress={() => setEditingId(null)}>
-							<Text style={[typography.bodySmall, { color: t.textSecondary }]}>Cancel</Text>
+							<Text style={[typography.bodySmall, { color: t.muted }]}>Cancel</Text>
 						</Pressable>
 					</View>
 				</Card>
@@ -94,9 +94,9 @@ export function NotesScreen() {
 			{notes.map((note) => (
 				<Pressable key={note.id} onPress={() => handleEdit(note)} onLongPress={() => handleDelete(note.id, note.title)}>
 					<Card style={styles.noteCard}>
-						<Text style={[typography.body, { color: t.text, fontWeight: "600" }]}>{note.title}</Text>
+						<Text style={[typography.body, { color: t.ink, fontWeight: "600" }]}>{note.title}</Text>
 						{note.body.length > 0 && (
-							<Text style={[typography.bodySmall, { color: t.textSecondary, marginTop: spacing.xs }]} numberOfLines={3}>
+							<Text style={[typography.bodySmall, { color: t.muted, marginTop: spacing.xs }]} numberOfLines={3}>
 								{note.body}
 							</Text>
 						)}
@@ -105,7 +105,7 @@ export function NotesScreen() {
 			))}
 
 			{notes.length === 0 && !editingId && (
-				<Text style={[typography.body, styles.empty, { color: t.textMuted }]}>
+				<Text style={[typography.body, styles.empty, { color: t.muted }]}>
 					No notes yet. Tap + to add one.
 				</Text>
 			)}

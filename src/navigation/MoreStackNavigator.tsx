@@ -17,9 +17,9 @@ export function MoreStackNavigator() {
 	return (
 		<Stack.Navigator
 			screenOptions={{
-				headerStyle: { backgroundColor: t.bgElevated },
-				headerTintColor: t.text,
-				headerTitleStyle: { color: t.text },
+				headerStyle: { backgroundColor: t.chrome },
+				headerTintColor: t.chromeInk,
+				headerTitleStyle: { color: t.chromeInk, fontFamily: t.fontDisplay },
 			}}
 		>
 			<Stack.Screen name="MoreMenu" component={MoreMenuScreen} options={{ title: "More" }} />

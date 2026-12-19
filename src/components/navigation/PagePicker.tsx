@@ -67,7 +67,7 @@ export function PagePicker({ state, descriptors, navigation }: BottomTabBarProps
 	);
 
 	return (
-		<View style={[styles.container, { backgroundColor: t.tabBarBg, borderTopColor: t.border }]}>
+		<View style={[styles.container, { backgroundColor: t.chrome, borderTopColor: t.chromeActive }]}>
 			<ScrollView
 				ref={scrollRef}
 				horizontal
@@ -82,7 +82,7 @@ export function PagePicker({ state, descriptors, navigation }: BottomTabBarProps
 						descriptors[route.key].options.tabBarLabel ??
 						descriptors[route.key].options.title ??
 						route.name;
-					const color = isFocused ? t.tabBarActive : t.tabBarInactive;
+					const color = isFocused ? t.chromeInk : t.chromeMuted;
 					const iconName = TAB_ICONS[route.name] ?? "_none";
 
 					return (
@@ -126,7 +126,7 @@ export function PagePicker({ state, descriptors, navigation }: BottomTabBarProps
 					<View
 						style={[
 							styles.dropdown,
-							{ backgroundColor: t.bgElevated, borderColor: t.border },
+							{ backgroundColor: t.surface, borderColor: t.border },
 						]}
 					>
 						{routes.map((route, idx) => {
@@ -152,13 +152,13 @@ export function PagePicker({ state, descriptors, navigation }: BottomTabBarProps
 										category="menu"
 										name={iconName}
 										size={20}
-										color={isFocused ? t.tabBarActive : t.text}
+										color={isFocused ? t.accent : t.ink}
 									/>
 									<Text
 										style={[
 											typography.body,
 											{
-												color: isFocused ? t.tabBarActive : t.text,
+												color: isFocused ? t.accent : t.ink,
 												marginLeft: spacing.md,
 											},
 										]}
