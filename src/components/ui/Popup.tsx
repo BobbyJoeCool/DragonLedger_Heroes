@@ -137,6 +137,8 @@ interface OpenPopup {
  * Hosts popups for the app. Place once at the root, around the navigation
  * tree. Draws open popups as a stack (newest on top), each over a dimmed
  * backdrop that closes it when tapped. Android back closes the top popup.
+ * While any popup is open, the screen and every popup but the top one are
+ * hidden from screen readers on both iOS and Android.
  *
  * @param props.children - The app tree.
  * @returns The children with the popup layer above them.
@@ -202,13 +204,34 @@ export function PopupProvider({ children }: { children: React.ReactNode }) {
 		[open, closeTop, closeAll, stack.length],
 	);
 
+	const anyOpen = stack.length > 0;
+	const topId = stack[stack.length - 1]?.id;
+
 	return (
 		<PopupContext.Provider value={controller}>
-			{children}
+			{/* While a popup is open, the screen behind it is hidden from screen readers
+			    (accessibilityViewIsModal on the popup only works on iOS; this covers Android). */}
+			<View
+				style={styles.fill}
+				testID="popup-underlay"
+				importantForAccessibility={anyOpen ? "no-hide-descendants" : "auto"}
+				accessibilityElementsHidden={anyOpen}
+			>
+				{children}
+			</View>
 			{stack.map(({ id, options }) => {
 				const { onDismiss: _ignored, ...props } = options;
+				// Only the top popup is reachable by screen readers; lower ones are hidden like the screen.
+				const covered = id !== topId;
 				return (
-					<View key={id} style={StyleSheet.absoluteFill} pointerEvents="box-none">
+					<View
+						key={id}
+						style={StyleSheet.absoluteFill}
+						pointerEvents="box-none"
+						testID={`popup-layer-${covered ? "covered" : "top"}`}
+						importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
+						accessibilityElementsHidden={covered}
+					>
 						<Pressable
 							accessibilityLabel="Close popup"
 							testID="popup-backdrop"
@@ -238,6 +261,7 @@ export function usePopup(): PopupController {
 }
 
 const styles = StyleSheet.create({
+	fill: { flex: 1 },
 	backdrop: { backgroundColor: "rgba(0,0,0,0.45)" },
 	center: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", padding: spacing.lg },
 	popup: {

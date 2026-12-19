@@ -129,6 +129,27 @@ describe("PopupProvider", () => {
 		expect(screen.queryByText("Equip set?")).toBeNull();
 	});
 
+	it("hides the screen and lower popups from screen readers while a popup is open", () => {
+		const host = renderHost();
+		const underlay = () => screen.getByTestId("popup-underlay", { includeHiddenElements: true });
+		expect(underlay().props.importantForAccessibility).toBe("auto");
+		expect(underlay().props.accessibilityElementsHidden).toBe(false);
+
+		act(() => {
+			host.current.open({ title: "Lower" });
+			host.current.open({ title: "Upper" });
+		});
+		expect(underlay().props.importantForAccessibility).toBe("no-hide-descendants");
+		expect(underlay().props.accessibilityElementsHidden).toBe(true);
+		const covered = screen.getByTestId("popup-layer-covered", { includeHiddenElements: true });
+		expect(covered.props.importantForAccessibility).toBe("no-hide-descendants");
+		expect(covered.props.accessibilityElementsHidden).toBe(true);
+		expect(screen.getByTestId("popup-layer-top").props.importantForAccessibility).toBe("auto");
+
+		act(() => host.current.closeAll());
+		expect(underlay().props.importantForAccessibility).toBe("auto");
+	});
+
 	it("closeTop with nothing open does nothing", () => {
 		const host = renderHost();
 		expect(() => act(() => host.current.closeTop())).not.toThrow();
