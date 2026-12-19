@@ -244,6 +244,19 @@ describe("attack rolls", () => {
 		expect(screen.getByTestId("attack-greataxe-total")).toHaveTextContent("13");
 	});
 
+	it("explains a chosen advantage cancelling Poisoned", async () => {
+		seed({ conditions: [{ conditionContentId: "srd-2024_poisoned" }] });
+		await renderPane();
+		fireEvent(screen.getByTestId("attack-greataxe-hit"), "longPress");
+		rollFaces(20, 11);
+		fireEvent.press(screen.getByRole("button", { name: "Roll with Advantage" }));
+		expect(screen.getByTestId("attack-greataxe-reason")).toHaveTextContent(
+			"Advantage and disadvantage cancel: your choice, Poisoned.",
+		);
+		expect(screen.getByText("ATTACK ROLL")).toBeTruthy();
+		expect(screen.getByTestId("attack-greataxe-total")).toHaveTextContent("18");
+	});
+
 	it("skips automatic disadvantage when the setting is off", async () => {
 		seed({ conditions: [{ conditionContentId: "srd-2024_poisoned" }] }, { fastRollAutoAdvantage: false });
 		await renderPane();

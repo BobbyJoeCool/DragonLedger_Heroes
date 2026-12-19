@@ -129,7 +129,10 @@ export function useRoller(): Roller {
 			const sources = useAuto ? conditionAdvantage(conditionsNow(), req.kind, req.saveAbility) : [];
 			const parts = [...req.parts, ...exhaustionParts(exhaustionNow())];
 			const result: D20TestResult = rollD20Test(parts, chosen, sources);
-			const reason = describeAdvantage(sources);
+			// Explain automatic sources together with the player's choice, so a cancelled roll says so.
+			const reason = sources.length
+				? describeAdvantage(chosen ? [{ state: chosen, reason: "your choice" }, ...sources] : sources)
+				: null;
 			void recordRoll({
 				rollType: req.rollType,
 				label: `${req.title} ${req.kindLabel.toLowerCase()}`,
