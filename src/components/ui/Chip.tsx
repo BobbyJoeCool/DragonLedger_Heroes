@@ -1,7 +1,8 @@
 /** Small rounded labels: ability, source, Oath, Resource, Worn, Attuned, conditions. */
 
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { Touchable } from "../gestures/Touchable";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS, radii } from "../../theme/tokens";
 
@@ -55,16 +56,9 @@ export function Chip({ label, variant = "outline", size = "sm", onPress, onLongP
 	);
 	if (!onPress && !onLongPress) return body;
 	return (
-		<Pressable
-			accessibilityRole="button"
-			accessibilityLabel={label}
-			onPress={onPress}
-			onLongPress={onLongPress}
-			testID={testID}
-			style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
-		>
+		<Touchable accessibilityLabel={label} onPress={onPress} onLongPress={onLongPress} testID={testID}>
 			{body}
-		</Pressable>
+		</Touchable>
 	);
 }
 

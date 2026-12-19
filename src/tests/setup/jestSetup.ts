@@ -30,3 +30,13 @@ jest.mock("expo-sqlite", () => ({
 		withTransactionAsync: mockUnavailable("withTransactionAsync"),
 	}),
 }));
+
+// Gesture handler and Reanimated ship their own Jest setups for running without native code.
+require("react-native-gesture-handler/jestSetup");
+jest.mock("react-native-reanimated", () => require("react-native-reanimated/mock"));
+
+// Haptics have no native module in tests; individual tests spy on impactAsync.
+jest.mock("expo-haptics", () => ({
+	impactAsync: jest.fn(() => Promise.resolve()),
+	ImpactFeedbackStyle: { Light: "light", Medium: "medium", Heavy: "heavy" },
+}));

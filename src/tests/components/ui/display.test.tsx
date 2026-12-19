@@ -18,6 +18,7 @@ import {
 	TaperedDivider,
 	type FrameKind,
 } from "../../../components/ui";
+import { DragProvider } from "../../../components/gestures";
 import { Badge } from "../../../components/shared/Badge";
 import { HpBar, hpFraction } from "../../../components/shared/HpBar";
 import { SectionHeader } from "../../../components/shared/SectionHeader";
@@ -171,9 +172,11 @@ describe("rebuilt shared components", () => {
 describe("ComponentGalleryScreen", () => {
 	it("renders in Parchment, switches to Grimoire, and opens a popup", () => {
 		render(
-			<PopupProvider>
-				<ComponentGalleryScreen />
-			</PopupProvider>,
+			<DragProvider>
+				<PopupProvider>
+					<ComponentGalleryScreen />
+				</PopupProvider>
+			</DragProvider>,
 		);
 		expect(screen.getByText("Greataxe")).toBeTruthy();
 		fireEvent.press(screen.getByRole("tab", { name: "Grimoire" }));

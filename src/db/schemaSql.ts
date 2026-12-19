@@ -176,6 +176,7 @@ CREATE TABLE IF NOT EXISTS appSettings (
   characterCapOverride      INTEGER,
   theme                     TEXT DEFAULT 'parchment',
   diceRollAnimationsEnabled INTEGER NOT NULL DEFAULT 1,
+  hapticsOnLongPress        INTEGER NOT NULL DEFAULT 1,  -- v4
   proTrialStart             INTEGER
 );
 
