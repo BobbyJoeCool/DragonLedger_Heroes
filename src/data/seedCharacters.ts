@@ -144,7 +144,8 @@ export const SEEDS: SeedDef[] = [
 /**
  * Adds the sample characters when there are no characters at all.
  *
- * Side effect: writes characters, their classes and state to the database.
+ * Side effect: writes characters, their classes and state to the database,
+ * and marks each one complete (not a draft).
  *
  * @returns Resolves when done (or nothing was needed).
  * @throws When a write fails, e.g. a foreign key to content not yet imported.
@@ -175,5 +176,7 @@ export async function seedCharactersIfEmpty(): Promise<void> {
 			classResources: seed.classResources,
 		};
 		await charDb.saveCharacterState(character.id, state);
+		// Characters start as drafts (for the wizard); samples are complete, so Home opens their sheet.
+		await charDb.updateCharacterIdentity(character.id, { isDraft: false });
 	}
 }
