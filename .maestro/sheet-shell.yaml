@@ -23,7 +23,7 @@ name: Sheet shell
 - tapOn:
     id: "sheet-menu-button"
 - assertVisible: "Rest"
-- assertVisible: "Short rest, coming soon"
+- assertVisible: "Roll history, coming soon"
 - tapOn:
     id: "menu-combat"
 - assertVisible: "Combat"

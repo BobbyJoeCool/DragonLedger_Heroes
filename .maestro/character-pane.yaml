@@ -1,5 +1,5 @@
 # Character pane (Phase 9.5): HP damage, a hit die, Initiative, Inspiration,
-# and an attack roll followed by its damage. Uses Elara (Wizard 2, Quarterstaff).
+# an attack roll followed by its damage, and a long rest. Uses Elara (Wizard 2, Quarterstaff).
 appId: host.exp.Exponent
 name: Character pane
 ---
@@ -58,6 +58,16 @@ name: Character pane
     id: "attack-seed-inv-1-damage-result"
 - tapOn:
     id: "attack-seed-inv-1-damage-result-close"
+
+# ☰ → Long rest restores HP and hit dice.
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-long-rest"
+- assertVisible:
+    id: "rest"
+- tapOn: "Rest"
+- assertVisible: "Hit points 12 of 12.*"
 
 # Back to Home.
 - tapOn:

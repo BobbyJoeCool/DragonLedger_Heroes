@@ -157,14 +157,13 @@ export function hitDiceRemaining(
 }
 
 /**
- * Hit dice regained on a long rest under the 2014 rules: half the total,
- * at least 1. (The 2024 rules give all of them back; see Phase 9.7.)
+ * Hit dice regained on a long rest. The 2024 rules give all of them back.
  *
  * @param totalHitDice - Hit dice the character has.
- * @returns Dice regained.
+ * @returns Dice regained (all of them).
  */
 export function hitDiceRegainedOnLongRest(totalHitDice: number): number {
-	return Math.max(1, Math.floor(totalHitDice / 2));
+	return Math.max(0, totalHitDice);
 }
 
 /** The three things the Hit points popup can do. */

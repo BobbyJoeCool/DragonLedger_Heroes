@@ -11,6 +11,7 @@ import { initializeDatabase } from "./src/db/schema";
 import {
 	CHARACTER_CONTENT_TYPES,
 	REMAINING_CONTENT_TYPES,
+	SHEET_CONTENT_TYPES,
 	seedTypesIfEmpty,
 } from "./src/data/importManager";
 import { seedCharactersIfEmpty } from "./src/data/seedCharacters";
@@ -30,8 +31,9 @@ import { lockPhoneToPortrait } from "./src/platform/orientation";
 
 /**
  * Fills a new install in the background: imports the content the sample
- * characters refer to (races, backgrounds, classes), seeds the sample
- * characters and refreshes Home's list, then imports the rest of the content.
+ * characters refer to (races, backgrounds, classes), then the content their
+ * sheets read (items, conditions), seeds the sample characters and refreshes
+ * Home's list, then imports the rest of the content.
  * Failures are logged, never thrown.
  *
  * Side effects: network calls to Open5e, writes to the content and character
@@ -41,6 +43,7 @@ import { lockPhoneToPortrait } from "./src/platform/orientation";
  */
 async function seedStartupData(): Promise<void> {
 	const ready = await seedTypesIfEmpty(CHARACTER_CONTENT_TYPES);
+	await seedTypesIfEmpty(SHEET_CONTENT_TYPES);
 	if (ready) {
 		try {
 			await seedCharactersIfEmpty();

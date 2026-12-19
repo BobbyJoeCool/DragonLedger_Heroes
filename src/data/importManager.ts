@@ -85,14 +85,17 @@ const FEATURE_TYPES: Record<ContentType, string[]> = {
  */
 export const CHARACTER_CONTENT_TYPES: readonly ContentType[] = ["races", "backgrounds", "classes"];
 
+/**
+ * Content the Character pane reads for the sample characters (their weapons
+ * and armor, and the conditions picker). Imported right after
+ * {@link CHARACTER_CONTENT_TYPES} and before the samples are seeded, so a
+ * sample's sheet is complete the first time it opens. Seeding doesn't wait
+ * for these to succeed.
+ */
+export const SHEET_CONTENT_TYPES: readonly ContentType[] = ["items", "conditions"];
+
 /** Every other content type, imported after the sample characters are seeded. */
-export const REMAINING_CONTENT_TYPES: readonly ContentType[] = [
-	"spells",
-	"items",
-	"feats",
-	"conditions",
-	"monsters",
-];
+export const REMAINING_CONTENT_TYPES: readonly ContentType[] = ["spells", "feats", "monsters"];
 
 /**
  * Imports the given content types that have no cached rows, in order. A type
@@ -125,7 +128,7 @@ export async function seedTypesIfEmpty(types: readonly ContentType[]): Promise<b
  * @returns Resolves when every type has been tried.
  */
 export async function seedAllIfEmpty(): Promise<void> {
-	await seedTypesIfEmpty([...CHARACTER_CONTENT_TYPES, ...REMAINING_CONTENT_TYPES]);
+	await seedTypesIfEmpty([...CHARACTER_CONTENT_TYPES, ...SHEET_CONTENT_TYPES, ...REMAINING_CONTENT_TYPES]);
 }
 
 /**
@@ -212,16 +215,58 @@ async function clearType(type: ContentType): Promise<void> {
 
 // ─── Fetch helpers ────────────────────────────────────────────────────────────
 
+/** One page of an Open5e list endpoint. */
+interface Open5ePage {
+	results: unknown[];
+	next: string | null;
+}
+
+/**
+ * Fetches one Open5e page, retrying when the server answers with an error
+ * status or something that isn't JSON (an HTML error page during long
+ * imports). Waits a little longer before each retry.
+ *
+ * Side effect: network requests.
+ *
+ * @param url - The page URL.
+ * @param attempts - Tries before giving up (default 3).
+ * @param wait - Waits the given milliseconds; injectable for tests.
+ * @returns The parsed page.
+ * @throws The last error when every attempt fails.
+ */
+export async function fetchPageWithRetry(
+	url: string,
+	attempts = 3,
+	wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<Open5ePage> {
+	let lastError: unknown = null;
+	for (let i = 0; i < attempts; i++) {
+		if (i > 0) await wait(1000 * i);
+		try {
+			const res = await fetch(url);
+			if (!res.ok) throw new Error(`Open5e HTTP ${res.status}: ${url}`);
+			return (await res.json()) as Open5ePage;
+		} catch (e) {
+			lastError = e;
+		}
+	}
+	throw lastError;
+}
+
+/**
+ * Fetches every page of an Open5e list endpoint.
+ *
+ * Side effect: network requests.
+ *
+ * @param endpoint - Endpoint name ("items").
+ * @returns Every result, in page order.
+ * @throws When a page still fails after its retries.
+ */
 async function fetchAllPages(endpoint: string): Promise<unknown[]> {
 	const all: unknown[] = [];
 	let next: string | null = API_ROOT + endpoint + "/";
 	while (next) {
-		const res = await fetch(next);
-		if (!res.ok) throw new Error(`Open5e HTTP ${res.status}: ${next}`);
-		const data = (await res.json()) as {
-			results: unknown[];
-			next: string | null;
-		};
+		const data = await fetchPageWithRetry(next);
 		all.push(...(data.results ?? []));
 		next = data.next ?? null;
 	}

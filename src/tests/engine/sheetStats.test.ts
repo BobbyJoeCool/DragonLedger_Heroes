@@ -150,6 +150,25 @@ describe("speed", () => {
 		expect(speed(10, resolved(), 6).walk).toBe(0);
 	});
 
+	it("adds feature bonuses to the species speed, and uses a higher set speed", () => {
+		const fast = resolveMechanicalEffects([{ type: "SpeedModifier", mode: "walk", amount: 10, operation: "add" } as never], 1);
+		expect(speed(30, fast, 0).walk).toBe(40);
+		expect(speed(30, fast, 1).parts).toEqual([
+			{ label: "Species", amount: 30 },
+			{ label: "Features", amount: 10 },
+			{ label: "Exhaustion 1", amount: -5 },
+		]);
+		const set = resolveMechanicalEffects(
+			[
+				{ type: "SpeedModifier", mode: "walk", amount: 40, operation: "set" },
+				{ type: "SpeedModifier", mode: "walk", amount: 5, operation: "add" },
+			] as never,
+			1,
+		);
+		expect(speed(30, set, 0).walk).toBe(45);
+		expect(speed(50, set, 0).walk).toBe(55);
+	});
+
 	it("shows another movement mode", () => {
 		const r = resolved((x) => {
 			x.speeds.fly = 30;
