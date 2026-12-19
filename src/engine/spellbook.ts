@@ -62,7 +62,11 @@ export interface SpellSource {
 	prepared: { count: number; max: number } | null;
 	/** Prepares from the whole class list (Cleric, Druid, Paladin). */
 	fullList: boolean;
-	/** The highest spell level this source can cast (0 for cantrips only). */
+	/**
+	 * The highest spell level this source's slots reach (0 for cantrips only). Spells the
+	 * character added above it still show, but don't raise it: it limits the full class list,
+	 * which entries may be dropped, and which slot levels show.
+	 */
 	maxLevel: number;
 }
 
@@ -281,7 +285,7 @@ export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): Sour
 			(row.casterType as string) === "PACT"
 				? Math.min(5, Math.ceil(cc.level / 2))
 				: highestSpellLevelAvailable(effectiveCasterLevel([{ classLevel: cc.level, casterType: row.casterType ?? "NONE" }]));
-		const maxLevel = Math.max(slotLevel, ...entries.map((e) => byId.get(e.contentId)?.level ?? 0));
+		const maxLevel = slotLevel;
 		const fullList = FULL_LIST_CLASSES.has(classKey(cc.classId));
 		const mod = ability ? abilityModifier(scores[ability]) : 0;
 

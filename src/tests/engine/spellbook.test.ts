@@ -379,6 +379,18 @@ describe("preparing", () => {
 		expect(toggleAlwaysPrepared([starred], rowOf(b2, "Magic Missile"), b2.source)).toEqual([known("magic-missile", { alwaysPrepared: false })]);
 	});
 
+	it("doesn't widen the class list for an added higher-level spell, and keeps that spell when unprepared", () => {
+		// Paladin 2 reaches 1st-level spells; Revivify (3rd) was added from the picker.
+		const entry = known("revivify", { isPrepared: true });
+		const b = buildSpellbook(input([entry], 2), "all")[0];
+		expect(b.source.maxLevel).toBe(1);
+		const names = b.levels.flatMap((l) => [...l.rows, ...l.hidden]).map((r) => r.spell.name);
+		expect(names).toContain("Revivify");
+		expect(names).not.toContain("Aid");
+		const row = b.levels.flatMap((l) => l.rows).find((r) => r.spell.name === "Revivify")!;
+		expect(togglePrepared([entry], row, b.source).known).toEqual([known("revivify")]);
+	});
+
 	it("keeps an unprepared spell in a Wizard's spellbook", () => {
 		const wiz: CharacterClass = { id: "k2", characterId: "c", classId: WIZARD, subclassId: null, level: 1, order: 1 };
 		const entries = [known("magic-missile", { sourceClassId: WIZARD, isPrepared: true })];
