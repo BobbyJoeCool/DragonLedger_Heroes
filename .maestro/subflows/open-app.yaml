@@ -1,5 +1,5 @@
 # Opens the app in Expo Go from the local Metro server and waits for Home.
-# Dismisses the iOS "Open in Expo Go?" prompt and Expo Go's first-run developer menu.
+# Dismisses the iOS "Open in Expo Go?" prompt and Expo Go's developer menu.
 # On a fresh install the sample characters appear after part of the Open5e import.
 # Home's cards read as one element ("Elara Brightleaf, Level 2, >"), so text checks use patterns.
 appId: host.exp.Exponent
@@ -13,13 +13,26 @@ appId: host.exp.Exponent
 - extendedWaitUntil:
     visible: "Elara Brightleaf.*"
     timeout: 600000
-# Expo Go's developer menu is a bottom sheet in its own window, outside Maestro's view hierarchy,
-# so tap its Continue button by position. With no menu showing, that point is empty space below
-# Home's list (the + button is bottom right).
 - waitForAnimationToEnd:
     timeout: 5000
-- tapOn:
-    point: "50%, 91%"
-- waitForAnimationToEnd:
-    timeout: 5000
+# Expo Go opens its developer menu as a bottom sheet on first run. Its buttons are not in
+# Maestro's view hierarchy, but the sheet is ("Bottom Sheet"), so swipe it down until it is gone.
+- repeat:
+    while:
+      visible: "Bottom Sheet"
+    times: 4
+    commands:
+      - swipe:
+          start: "50%, 52%"
+          end: "50%, 99%"
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+# Close any alert left behind (e.g. "Copied ... to the clipboard").
+- runFlow:
+    when:
+      visible: "OK"
+    commands:
+      - tapOn: "OK"
+- assertNotVisible: "Bottom Sheet"
 - assertVisible: "Elara Brightleaf.*"
