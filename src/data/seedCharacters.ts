@@ -6,7 +6,8 @@
  */
 
 import * as charDb from "../db/characterDb";
-import type { AbilityScores, CharacterState, InventoryEntry, KnownSpellEntry } from "../types/character";
+import type { AbilityScores, CharacterHpRoll, CharacterState, InventoryEntry, KnownSpellEntry } from "../types/character";
+import { abilityModifier } from "../engine/abilities";
 
 const DEFAULT_STATE: CharacterState = {
 	currentHp: 0,
@@ -34,11 +35,62 @@ export interface SeedDef {
 	backgroundId: string;
 	scores: AbilityScores;
 	classes: { classId: string; level: number }[];
-	hp: number;
 	inventory: InventoryEntry[];
 	knownSpells: KnownSpellEntry[];
 	spellSlots: Record<string, { current: number; max: number }>;
 	classResources: Record<string, { current: number; max: number }>;
+}
+
+/** Hit die size of each class the samples use. */
+const SAMPLE_HIT_DIE: Record<string, number> = {
+	"srd-2024_wizard": 6,
+	"srd-2024_rogue": 8,
+	"srd-2024_warlock": 8,
+	"srd-2024_fighter": 10,
+	"srd-2024_paladin": 10,
+};
+
+/**
+ * Builds a sample character's hit point rolls, class by class in order: the
+ * maximum of the hit die at character level 1, the fixed average
+ * (half the die + 1) after that, each with the CON modifier. Maximum HP is
+ * derived from these rolls, so a sample without them would have 1 max HP.
+ *
+ * @param seed - The sample character.
+ * @returns One roll per character level, without the character id.
+ * @throws Error when a class has no known hit die.
+ */
+export function sampleHpRolls(seed: SeedDef): Omit<CharacterHpRoll, "id" | "characterId">[] {
+	const con = abilityModifier(seed.scores.CON);
+	const rolls: Omit<CharacterHpRoll, "id" | "characterId">[] = [];
+	for (const cls of seed.classes) {
+		const die = SAMPLE_HIT_DIE[cls.classId];
+		if (!die) throw new Error(`No hit die for sample class ${cls.classId}`);
+		for (let i = 0; i < cls.level; i++) {
+			const characterLevel = rolls.length + 1;
+			const first = characterLevel === 1;
+			rolls.push({
+				classId: cls.classId,
+				characterLevel,
+				method: first ? "max" : "average",
+				rollValue: first ? die : die / 2 + 1,
+				conModifierSnapshot: con,
+			});
+		}
+	}
+	return rolls;
+}
+
+/**
+ * The samples to add to a new install: all of them in development builds,
+ * only the first (Elara) in release builds, so a free install still has room
+ * for the player's own characters under the free-tier limit.
+ *
+ * @param dev - Whether this is a development build.
+ * @returns The samples to seed.
+ */
+export function samplesFor(dev: boolean): SeedDef[] {
+	return dev ? SEEDS : SEEDS.slice(0, 1);
 }
 
 /** The sample characters. Exported for tests. */
@@ -49,7 +101,6 @@ export const SEEDS: SeedDef[] = [
 		backgroundId: "srd-2024_sage",
 		scores: { STR: 8, DEX: 14, CON: 13, INT: 16, WIS: 12, CHA: 10 },
 		classes: [{ classId: "srd-2024_wizard", level: 2 }],
-		hp: 14,
 		inventory: [
 			{ id: "seed-inv-1", itemContentId: "srd-2024_quarterstaff", quantity: 1, equipped: true, attuned: false },
 			{ id: "seed-inv-2", itemContentId: "srd-2024_component-pouch", quantity: 1, equipped: true, attuned: false },
@@ -70,7 +121,6 @@ export const SEEDS: SeedDef[] = [
 		backgroundId: "srd-2024_soldier",
 		scores: { STR: 16, DEX: 12, CON: 16, INT: 8, WIS: 13, CHA: 10 },
 		classes: [{ classId: "srd-2024_fighter", level: 8 }],
-		hp: 76,
 		inventory: [
 			{ id: "seed-inv-3", itemContentId: "srd-2024_longsword", quantity: 1, equipped: true, attuned: false },
 			{ id: "seed-inv-4", itemContentId: "srd-2024_chain-mail", quantity: 1, equipped: true, attuned: false },
@@ -93,7 +143,6 @@ export const SEEDS: SeedDef[] = [
 			{ classId: "srd-2024_rogue", level: 5 },
 			{ classId: "srd-2024_warlock", level: 3 },
 		],
-		hp: 52,
 		inventory: [
 			{ id: "seed-inv-7", itemContentId: "srd-2024_rapier", quantity: 1, equipped: true, attuned: false },
 			{ id: "seed-inv-8", itemContentId: "srd-2024_leather-armor", quantity: 1, equipped: true, attuned: false },
@@ -114,7 +163,6 @@ export const SEEDS: SeedDef[] = [
 		backgroundId: "srd-2024_acolyte",
 		scores: { STR: 16, DEX: 10, CON: 14, INT: 8, WIS: 15, CHA: 13 },
 		classes: [{ classId: "srd-2024_paladin", level: 17 }],
-		hp: 148,
 		inventory: [
 			{ id: "seed-inv-11", itemContentId: "srd-2024_greatsword", quantity: 1, equipped: true, attuned: false },
 			{ id: "seed-inv-12", itemContentId: "srd-2024_plate-armor", quantity: 1, equipped: true, attuned: false },
@@ -142,9 +190,11 @@ export const SEEDS: SeedDef[] = [
 ];
 
 /**
- * Adds the sample characters when there are no characters at all.
+ * Adds the sample characters when there are no characters at all: all four
+ * in development builds, only Elara in release builds (see samplesFor), each
+ * with HP rolls for its levels, at full health, and marked complete.
  *
- * Side effect: writes characters, their classes and state to the database,
+ * Side effect: writes characters, their classes, HP rolls and state to the database,
  * and marks each one complete (not a draft).
  *
  * @returns Resolves when done (or nothing was needed).
@@ -154,7 +204,7 @@ export async function seedCharactersIfEmpty(): Promise<void> {
 	const existing = await charDb.getAllCharacters();
 	if (existing.length > 0) return;
 
-	for (const seed of SEEDS) {
+	for (const seed of samplesFor(__DEV__)) {
 		const character = await charDb.createCharacter({
 			name: seed.name,
 			baseAbilityScores: seed.scores,
@@ -167,9 +217,15 @@ export async function seedCharactersIfEmpty(): Promise<void> {
 			await charDb.upsertCharacterClass(character.id, cls.classId, cls.level, i);
 		}
 
+		const hpRolls = sampleHpRolls(seed);
+		for (const roll of hpRolls) {
+			await charDb.addHpRoll({ ...roll, characterId: character.id });
+		}
+
 		const state: CharacterState = {
 			...DEFAULT_STATE,
-			currentHp: seed.hp,
+			// Start at full health: the maximum the rolls give (no sample has max HP features).
+			currentHp: hpRolls.reduce((sum, r) => sum + r.rollValue + r.conModifierSnapshot, 0),
 			inventory: seed.inventory,
 			knownSpells: seed.knownSpells,
 			spellSlots: seed.spellSlots,
