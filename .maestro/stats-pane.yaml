@@ -40,16 +40,25 @@ name: Stats pane
 - assertVisible: "Athletics, Strength, expertise"
 
 # Group the skills by ability, then back to A–Z.
+# Scroll the switch fully into view first: after the scroll to Athletics it can sit under the pane's title bar.
+- scrollUntilVisible:
+    element:
+      id: "skill-order-byAbility"
+    direction: UP
+    visibilityPercentage: 100
+    centerElement: true
 - tapOn:
     id: "skill-order-byAbility"
 - scrollUntilVisible:
     element:
       id: "skill-group-STR-title"
-    direction: UP
+    direction: DOWN
 - scrollUntilVisible:
     element:
       id: "skill-order-alphabetical"
     direction: UP
+    visibilityPercentage: 100
+    centerElement: true
 - tapOn:
     id: "skill-order-alphabetical"
 - assertNotVisible:
