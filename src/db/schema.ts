@@ -1,10 +1,10 @@
 import * as SQLite from "expo-sqlite";
 import { newId } from "../utils/uuid";
 import { CREATE_TABLES_SQL } from "./schemaSql";
-import { migrateV3ToV4 } from "./migrations";
+import { migrateV3ToV4, migrateV4ToV5 } from "./migrations";
 
 /** Current schema version. v4 added appSettings.hapticsOnLongPress. */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 const DB_NAME = "heroes.db";
 
@@ -31,6 +31,7 @@ export async function initializeDatabase(): Promise<void> {
 		await dropV1TablesIfNeeded();
 		await migrateV2ToV3();
 		await migrateV3ToV4(db);
+		await migrateV4ToV5(db);
 		await db.execAsync(CREATE_TABLES_SQL);
 		await ensureAppSettings();
 	});

@@ -1,0 +1,3 @@
+# Maestro workspace config: run every flow in this folder (subflows are only run from other flows).
+flows:
+  - "*.yaml"

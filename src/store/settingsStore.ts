@@ -20,6 +20,8 @@ interface SettingsStore {
 	setDiceAnimations: (enabled: boolean) => Promise<void>;
 	/** Turns long-press haptics on or off and saves it. */
 	setHapticsOnLongPress: (enabled: boolean) => Promise<void>;
+	/** Turns per-character pane layout memory on or off and saves it. */
+	setRememberPaneLayout: (enabled: boolean) => Promise<void>;
 	update: (fields: Partial<Omit<AppSettings, "id">>) => Promise<void>;
 	addCustomTheme: (
 		name: string,
@@ -60,6 +62,12 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
 		await updateAppSettings({ hapticsOnLongPress: enabled });
 		const prev = get().settings;
 		if (prev) set({ settings: { ...prev, hapticsOnLongPress: enabled } });
+	},
+
+	setRememberPaneLayout: async (enabled) => {
+		await updateAppSettings({ rememberPaneLayout: enabled });
+		const prev = get().settings;
+		if (prev) set({ settings: { ...prev, rememberPaneLayout: enabled } });
 	},
 
 	update: async (fields) => {

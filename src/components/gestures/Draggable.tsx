@@ -99,20 +99,26 @@ export function Draggable<P>({
 
 	const base = Gesture.Pan().enabled(!disabled);
 	const pan = (activation === "longPress" ? base.activateAfterLongPress(LONG_PRESS_MS) : base.minDistance(DRAG_START_DISTANCE))
+		// Explicit worklets: the conditional chain above hides these callbacks from the
+		// Reanimated Babel plugin's automatic detection.
 		.onStart(() => {
+			"worklet";
 			lifted.value = 1;
 			runOnJS(start)();
 		})
 		.onUpdate((e) => {
+			"worklet";
 			tx.value = e.translationX;
 			ty.value = e.translationY;
 			runOnJS(move)(e.absoluteX, e.absoluteY);
 		})
 		.onEnd((e, success) => {
+			"worklet";
 			if (success) runOnJS(end)(e.absoluteX, e.absoluteY);
 			else runOnJS(cancel)();
 		})
 		.onFinalize(() => {
+			"worklet";
 			tx.value = withSpring(0);
 			ty.value = withSpring(0);
 			lifted.value = 0;

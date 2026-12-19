@@ -43,6 +43,8 @@ The sheet is split into fixed panes; each pane shows one tab, and the player cho
 | Phone | Portrait | 1 | Character |
 | Phone | Landscape | 2 | Character · Stats |
 
+Phones are locked to portrait (decided in Phase 9.4), so the phone landscape row and its design image are not used.
+
 **Tabs:** Character, Stats, Spells, Inventory, Notes. There is ONE tab bar, at the bottom of the screen.
 
 - Tap a pane to make it the active pane (accent outline and filled title bar).
@@ -443,8 +445,8 @@ Every list has an empty state: a dashed accent circle with an icon, a display-fo
 
 These are the decisions still open or made as best guesses; each needs a yes or a change before building.
 
-- [ ] Phone landscape: 2 panes or 1?
-- [ ] Opening a tab that is already in another pane: do the two panes swap?
+- [x] Phone landscape: 2 panes or 1? **Decided (Phase 9.4): phones are locked to portrait, so there is no phone landscape layout.**
+- [x] Opening a tab that is already in another pane: do the two panes swap? **Decided (Phase 9.4): yes, the two panes swap.**
 - [ ] Proficiency bonus for Drake: +4 (Fight Club data) or +3 (level 6 rules)? Changing it lowers proficient skills, saves and attacks by 1.
 - [ ] Builder step order: Class → Background → Species (2024 order). The earlier worksheet decision was Race first.
 - [ ] Builder can start above level 1 (to enter an existing character by hand).

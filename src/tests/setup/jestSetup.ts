@@ -40,3 +40,12 @@ jest.mock("expo-haptics", () => ({
 	impactAsync: jest.fn(() => Promise.resolve()),
 	ImpactFeedbackStyle: { Light: "light", Medium: "medium", Heavy: "heavy" },
 }));
+
+// Safe area insets: the library's own mock gives zero insets without a native provider.
+jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
+
+// Screen orientation has no native module in tests; tests check lockAsync calls.
+jest.mock("expo-screen-orientation", () => ({
+	lockAsync: jest.fn(() => Promise.resolve()),
+	OrientationLock: { PORTRAIT_UP: 2, DEFAULT: 0 },
+}));
