@@ -78,15 +78,15 @@ export function Draggable<P>({
 	const move = useCallback((x: number, y: number) => drag.moveDrag({ x, y }), [drag]);
 
 	/**
-	 * Ends the drag on the JS thread.
+	 * Ends the drag on the JS thread. The drop completes once zone
+	 * measurements are in, even if the finger lifted before they finished.
 	 *
 	 * @param x - Window x where the finger lifted.
 	 * @param y - Window y where the finger lifted.
 	 */
 	const end = useCallback(
 		(x: number, y: number) => {
-			const zone = drag.endDrag({ x, y });
-			onDragEnd?.(zone);
+			void drag.endDrag({ x, y }).then((zone) => onDragEnd?.(zone));
 		},
 		[drag, onDragEnd],
 	);

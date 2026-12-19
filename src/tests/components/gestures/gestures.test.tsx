@@ -118,6 +118,22 @@ describe("Touchable", () => {
 describe("DragProvider and DropZone", () => {
 	let drag: DragController;
 
+	/**
+	 * Finds the native view instance behind a drop zone, whose measureInWindow
+	 * the zone calls.
+	 *
+	 * @param id - The zone's testID.
+	 * @returns The native view instance.
+	 */
+	function nativeViewOf(id: string): { measureInWindow: unknown } {
+		const [node] = screen.UNSAFE_root.findAll(
+			(n: TestNode) =>
+				n.props.testID === id &&
+				typeof (n.instance as { measureInWindow?: unknown } | null)?.measureInWindow === "function",
+		);
+		return node.instance as { measureInWindow: unknown };
+	}
+
 	/** Captures the drag controller so tests can drive a drag directly. */
 	function Capture() {
 		drag = useDrag();
@@ -149,14 +165,8 @@ describe("DragProvider and DropZone", () => {
 		};
 		// The test renderer has no layout: give each zone's native view a fixed window rectangle.
 		for (const id of Object.keys(rects)) {
-			const [nativeView] = screen.UNSAFE_root.findAll(
-				(node: TestNode) =>
-					node.props.testID === id &&
-					typeof (node.instance as { measureInWindow?: unknown } | null)?.measureInWindow === "function",
-			);
-			(nativeView.instance as { measureInWindow: unknown }).measureInWindow = (
-				cb: (x: number, y: number, w: number, h: number) => void,
-			) => cb(...rects[id]);
+			nativeViewOf(id).measureInWindow = (cb: (x: number, y: number, w: number, h: number) => void) =>
+				cb(...rects[id]);
 		}
 	}
 
@@ -177,8 +187,8 @@ describe("DragProvider and DropZone", () => {
 		expect(screen.getByText("bag idle")).toBeTruthy();
 
 		let dropped: string | null = null;
-		act(() => {
-			dropped = drag.endDrag({ x: 50, y: 150 });
+		await act(async () => {
+			dropped = await drag.endDrag({ x: 50, y: 150 });
 		});
 		expect(dropped).toBe("bag");
 		expect(onBag).toHaveBeenCalledWith("item:potion");
@@ -194,8 +204,8 @@ describe("DragProvider and DropZone", () => {
 		await act(() => drag.beginDrag("tab:spells"));
 		act(() => drag.moveDrag({ x: 50, y: 150 }));
 		expect(screen.getByText("bag idle")).toBeTruthy();
-		act(() => {
-			drag.endDrag({ x: 50, y: 150 });
+		await act(async () => {
+			await drag.endDrag({ x: 50, y: 150 });
 		});
 		expect(onPane).toHaveBeenCalledWith("tab:spells");
 		expect(onBag).not.toHaveBeenCalled();
@@ -207,26 +217,83 @@ describe("DragProvider and DropZone", () => {
 		renderZones(onPane, onBag);
 		await act(() => drag.beginDrag("item:potion"));
 		let dropped: string | null = "x";
-		act(() => {
-			dropped = drag.endDrag({ x: 900, y: 900 });
+		await act(async () => {
+			dropped = await drag.endDrag({ x: 900, y: 900 });
 		});
 		expect(dropped).toBeNull();
 
 		await act(() => drag.beginDrag("item:potion"));
 		act(() => drag.cancelDrag());
-		act(() => {
-			dropped = drag.endDrag({ x: 50, y: 150 });
+		await act(async () => {
+			dropped = await drag.endDrag({ x: 50, y: 150 });
 		});
 		expect(dropped).toBeNull();
 		expect(onPane).not.toHaveBeenCalled();
 		expect(onBag).not.toHaveBeenCalled();
 	});
 
-	it("ignores moves and ends when no drag is in progress", () => {
+	it("ignores moves and ends when no drag is in progress", async () => {
 		renderZones(jest.fn(), jest.fn());
 		act(() => drag.moveDrag({ x: 50, y: 150 }));
 		expect(screen.getByText("bag idle")).toBeTruthy();
-		expect(drag.endDrag({ x: 50, y: 150 })).toBeNull();
+		await expect(drag.endDrag({ x: 50, y: 150 })).resolves.toBeNull();
+	});
+
+	it("completes a quick release that arrives before zone measurements finish", async () => {
+		const onPane = jest.fn();
+		const onBag = jest.fn();
+		renderZones(onPane, onBag);
+		// Hold the bag's measurement back until after the finger lifts.
+		const bagView = nativeViewOf("bag");
+		let finishMeasure: () => void = () => {};
+		bagView.measureInWindow = (cb: (x: number, y: number, w: number, h: number) => void) => {
+			finishMeasure = () => cb(20, 100, 200, 100);
+		};
+
+		let begun!: Promise<void>;
+		act(() => {
+			begun = drag.beginDrag("item:potion");
+		});
+		let ended!: Promise<string | null>;
+		act(() => {
+			ended = drag.endDrag({ x: 50, y: 150 });
+		});
+		// A second release for the same drag drops nothing.
+		await expect(drag.endDrag({ x: 50, y: 150 })).resolves.toBeNull();
+		expect(onBag).not.toHaveBeenCalled();
+
+		let dropped: string | null = null;
+		await act(async () => {
+			finishMeasure();
+			await begun;
+			dropped = await ended;
+		});
+		expect(dropped).toBe("bag");
+		expect(onBag).toHaveBeenCalledTimes(1);
+		expect(onPane).not.toHaveBeenCalled();
+	});
+
+	it("drops nothing when cancelled while measurements are pending", async () => {
+		const onBag = jest.fn();
+		renderZones(jest.fn(), onBag);
+		const bagView = nativeViewOf("bag");
+		let finishMeasure: () => void = () => {};
+		bagView.measureInWindow = (cb: (x: number, y: number, w: number, h: number) => void) => {
+			finishMeasure = () => cb(20, 100, 200, 100);
+		};
+		let ended!: Promise<string | null>;
+		act(() => {
+			void drag.beginDrag("item:potion");
+			ended = drag.endDrag({ x: 50, y: 150 });
+			drag.cancelDrag();
+		});
+		let dropped: string | null = "x";
+		await act(async () => {
+			finishMeasure();
+			dropped = await ended;
+		});
+		expect(dropped).toBeNull();
+		expect(onBag).not.toHaveBeenCalled();
 	});
 
 	it("throws a clear error outside a provider", () => {

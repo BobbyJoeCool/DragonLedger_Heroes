@@ -33,10 +33,12 @@ export interface DragController {
 	moveDrag: (point: Point) => void;
 	/**
 	 * Ends the drag at a window point and drops on the zone there, if any.
+	 * Waits for the zone measurements begun by beginDrag when a quick release
+	 * arrives before they finish, so the drop is never lost.
 	 *
 	 * @returns The id of the zone dropped on, or null.
 	 */
-	endDrag: (point: Point) => string | null;
+	endDrag: (point: Point) => Promise<string | null>;
 	/** Abandons the drag without dropping. */
 	cancelDrag: () => void;
 	/** Id of the zone under the finger, or null. */
@@ -58,6 +60,10 @@ export function DragProvider({ children }: { children: React.ReactNode }) {
 	const rects = useRef(new Map<string, Rect>());
 	const payloadRef = useRef<unknown>(undefined);
 	const draggingRef = useRef(false);
+	// Bumped by every begin, end and cancel, so a release waiting on measurements can tell the drag it belongs to is gone.
+	const tokenRef = useRef(0);
+	// The zone measurements of the current drag, while they are in flight.
+	const measuringRef = useRef<Promise<void>>(Promise.resolve());
 	const [hoverId, setHoverId] = useState<string | null>(null);
 	const [isDragging, setIsDragging] = useState(false);
 
@@ -82,17 +88,22 @@ export function DragProvider({ children }: { children: React.ReactNode }) {
 		[],
 	);
 
-	const beginDrag = useCallback(async (payload: unknown) => {
+	const beginDrag = useCallback((payload: unknown) => {
+		const token = ++tokenRef.current;
 		payloadRef.current = payload;
 		draggingRef.current = true;
 		setIsDragging(true);
 		rects.current.clear();
 		const entries = [...zones.current.values()];
-		const measured = await Promise.all(entries.map((z) => z.measure().catch(() => null)));
-		entries.forEach((z, i) => {
-			const rect = measured[i];
-			if (rect) rects.current.set(z.id, rect);
+		measuringRef.current = Promise.all(entries.map((z) => z.measure().catch(() => null))).then((measured) => {
+			// A newer drag has started: its own measurements own the cache.
+			if (tokenRef.current !== token) return;
+			entries.forEach((z, i) => {
+				const rect = measured[i];
+				if (rect) rects.current.set(z.id, rect);
+			});
 		});
+		return measuringRef.current;
 	}, []);
 
 	const moveDrag = useCallback(
@@ -104,8 +115,9 @@ export function DragProvider({ children }: { children: React.ReactNode }) {
 		[measuredZones],
 	);
 
-	/** Clears the drag state. */
+	/** Clears the drag state and invalidates any release still waiting on measurements. */
 	const reset = useCallback(() => {
+		tokenRef.current++;
 		draggingRef.current = false;
 		payloadRef.current = undefined;
 		setIsDragging(false);
@@ -113,9 +125,15 @@ export function DragProvider({ children }: { children: React.ReactNode }) {
 	}, []);
 
 	const endDrag = useCallback(
-		(point: Point) => {
+		async (point: Point) => {
 			if (!draggingRef.current) return null;
+			const token = tokenRef.current;
 			const payload = payloadRef.current;
+			// Stop tracking moves now; a second release for the same drag drops nothing.
+			draggingRef.current = false;
+			await measuringRef.current;
+			// Cancelled, or replaced by a new drag, while waiting.
+			if (tokenRef.current !== token) return null;
 			const id = findDropZone(point, measuredZones(), payload);
 			reset();
 			if (id) zones.current.get(id)?.onDrop(payload);
