@@ -65,9 +65,12 @@ name: Stats pane
     id: "skill-group-STR-title"
 
 # Add a custom skill.
+# Center the button: at the bottom edge of the pane a tap can land on the tab bar.
 - scrollUntilVisible:
     element:
       id: "add-custom-skill"
+    visibilityPercentage: 100
+    centerElement: true
 - tapOn:
     id: "add-custom-skill"
 - assertVisible:
