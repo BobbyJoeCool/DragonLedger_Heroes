@@ -1,0 +1,90 @@
+# Spells pane (Phase 9.6b): unprepare and prepare a spell, star one with a long
+# press, the Known filter, All together, and adding a spell from the picker.
+# Uses Elara (Wizard 2: Fire Bolt and Mage Hand, plus Shield, Magic Missile and
+# Detect Magic prepared).
+appId: host.exp.Exponent
+name: Spells pane
+---
+- runFlow: subflows/open-app.yaml
+
+- tapOn: "Elara Brightleaf.*"
+- tapOn:
+    id: "sheet-tab-spells"
+- assertVisible:
+    id: "spells-pane"
+- assertVisible:
+    id: "spell-source-srd-2024_wizard"
+- assertVisible: "Prepared 3 / .*"
+- assertVisible: "Fire Bolt, always prepared"
+
+# Tap Shield's state icon: unprepared, then prepared again.
+- scrollUntilVisible:
+    element:
+      id: "spell-srd-2024_wizard-srd-2024_shield-state"
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "spell-srd-2024_wizard-srd-2024_shield-state"
+- assertVisible: "Shield, not prepared"
+- assertVisible: "Prepared 2 / .*"
+- tapOn:
+    id: "spell-srd-2024_wizard-srd-2024_shield-state"
+- assertVisible: "Shield, prepared"
+
+# Long press stars it: always prepared, outside the count.
+- longPressOn:
+    id: "spell-srd-2024_wizard-srd-2024_shield-state"
+- assertVisible: "Shield, always prepared"
+- assertVisible: "Prepared 2 / .*"
+
+# The Known filter, then All together with its pinned stats bar.
+- scrollUntilVisible:
+    element:
+      id: "spells-filter-known"
+    direction: UP
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "spells-filter-known"
+- assertVisible: "Magic Missile, prepared"
+- tapOn:
+    id: "spells-view-together"
+- assertVisible:
+    id: "spells-pinned"
+- tapOn:
+    id: "spells-view-bySource"
+- tapOn:
+    id: "spells-filter-all"
+
+# Add Sleep from the picker.
+- scrollUntilVisible:
+    element:
+      id: "spells-add"
+    direction: UP
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "spells-add"
+- assertVisible:
+    id: "add-spell"
+- tapOn:
+    id: "add-spell-search"
+- inputText: "Sleep"
+# Return closes the keyboard. (hideKeyboard taps the screen, and once landed on the Ritual chip.)
+- pressKey: Enter
+- assertVisible:
+    id: "add-spell-row-srd-2024_sleep"
+- tapOn:
+    id: "add-spell-row-srd-2024_sleep-add"
+- assertVisible:
+    id: "add-spell-row-srd-2024_sleep-known"
+- tapOn:
+    id: "add-spell-close"
+- assertNotVisible:
+    id: "add-spell"
+- waitForAnimationToEnd:
+    timeout: 3000
+- scrollUntilVisible:
+    element:
+      id: "spell-srd-2024_wizard-srd-2024_sleep"
+- assertVisible: "Sleep, not prepared"

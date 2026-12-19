@@ -1,0 +1,482 @@
+/**
+ * The Spells pane (docs/UI_DESIGN.md, "Spells pane"): the Spellbook, grouped
+ * by where spells come from, each source under a sticky header with its
+ * casting stats, then by spell level with slot pips; or All together, one
+ * list by level under a pinned bar of source stats.
+ */
+
+import React, { useState } from "react";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
+import { EmptyState, Pips, SegmentedControl, TaperedDivider, usePopup, type SegmentOption } from "../../components/ui";
+import { Touchable } from "../../components/gestures";
+import { useTheme } from "../../theme/ThemeContext";
+import { FONTS, radii } from "../../theme/tokens";
+import { useCharacterStore } from "../../store/characterStore";
+import { useCharacterContent } from "../../components/character/useCharacterContent";
+import { useSpellContent } from "../../components/spells/useSpellContent";
+import { SpellLegend, SpellRowView } from "../../components/spells/SpellRowView";
+import { openAddSpellPicker, openPrepareLimit, openSpellDetail } from "../../components/spells/spellPopups";
+import {
+	allTogether,
+	buildSpellbook,
+	levelName,
+	removeSpell,
+	setFreeCastsUsed,
+	slotLevelsFor,
+	usesPactSlots,
+	withSlotLevels,
+	toggleAlwaysPrepared,
+	togglePrepared,
+	type SourceSpells,
+	type SpellFilter,
+	type SpellLevelGroup,
+	type SpellRow,
+	type SpellSource,
+} from "../../engine/spellbook";
+import { signed } from "../../engine/rolls";
+
+/** The view switch. */
+const VIEW_OPTIONS: SegmentOption<"bySource" | "together">[] = [
+	{ value: "bySource", label: "By source" },
+	{ value: "together", label: "All together" },
+];
+
+/** The filter switch. */
+const FILTER_OPTIONS: SegmentOption<SpellFilter>[] = [
+	{ value: "all", label: "All" },
+	{ value: "prepared", label: "Prepared" },
+	{ value: "known", label: "Known" },
+];
+
+/**
+ * A source's sticky header: name, kind chip and stat chips.
+ *
+ * @param props.source - The source.
+ * @param props.speciesName - The species name, for the SPECIES chip.
+ * @returns The header.
+ */
+function SourceHeader({ source, speciesName }: { source: SpellSource; speciesName: string | null }) {
+	const t = useTheme();
+	const title = source.subclassName ? `${source.name} · ${source.subclassName}` : source.name;
+	const kind = source.kind === "class" ? "CLASS" : `SPECIES${speciesName ? ` · ${speciesName.toUpperCase()}` : ""}`;
+	/**
+	 * One outlined stat chip.
+	 *
+	 * @param label - Its text.
+	 * @param key - React key.
+	 * @returns The chip.
+	 */
+	const chip = (label: string, key: string) => (
+		<View key={key} style={[styles.statChip, { borderColor: t.surface }]}>
+			<Text style={[styles.statChipText, { color: t.surface }]}>{label}</Text>
+		</View>
+	);
+	return (
+		<View style={[styles.sourceHeader, { backgroundColor: t.accent }]} testID={`spell-source-${source.id}`}>
+			<View style={styles.sourceTitleRow}>
+				<Text style={[styles.sourceTitle, { color: t.surface, fontFamily: t.fontDisplay }]} accessibilityRole="header">
+					{title}
+				</Text>
+				<View style={[styles.kindChip, { borderColor: t.surface }]}>
+					<Text style={[styles.kindText, { color: t.surface }]}>{kind}</Text>
+				</View>
+			</View>
+			<View style={styles.statChips}>
+				{chip(source.ability, "ability")}
+				{chip(`Save DC ${source.saveDc}`, "dc")}
+				{chip(`Attack ${signed(source.attackBonus)}`, "attack")}
+				{source.prepared ? (
+					<View style={[styles.statChip, { borderColor: t.surface }]} testID={`spell-source-${source.id}-prepared`}>
+						<Text style={[styles.statChipText, { color: t.surface }]}>{`Prepared ${source.prepared.count} / ${source.prepared.max}`}</Text>
+					</View>
+				) : null}
+			</View>
+		</View>
+	);
+}
+
+/**
+ * Renders the Spells pane for the active character.
+ *
+ * Side effects: loads content rows; preparing, starring, adding, removing and
+ * spending slots or free casts save the character's state.
+ *
+ * @returns The pane, or a spinner until the character and its content load.
+ */
+export function SpellsPane() {
+	const t = useTheme();
+	const popup = usePopup();
+	const content = useCharacterContent();
+	const spellContent = useSpellContent(content.classes);
+	const state = useCharacterStore((s) => s.activeState);
+	const classes = useCharacterStore((s) => s.activeClasses);
+	const scores = useCharacterStore((s) => s.effectiveScores);
+	const level = useCharacterStore((s) => s.characterLevel);
+	const updateKnownSpells = useCharacterStore((s) => s.updateKnownSpells);
+	const updateSpellSlots = useCharacterStore((s) => s.updateSpellSlots);
+	const [view, setView] = useState<"bySource" | "together">("bySource");
+	const [filter, setFilter] = useState<SpellFilter>("all");
+	const [expanded, setExpanded] = useState<Set<string>>(new Set());
+
+	if (!state || !scores || !content.loaded || !spellContent.loaded) {
+		return (
+			<View style={styles.center}>
+				<ActivityIndicator color={t.accent} testID="spells-pane-loading" />
+			</View>
+		);
+	}
+
+	const speciesName = content.race?.name ?? null;
+	const book = buildSpellbook(
+		{
+			known: state.knownSpells,
+			classes,
+			classRows: content.classes,
+			subclassRows: spellContent.subclasses,
+			features: spellContent.features,
+			spells: spellContent.spells,
+			scores,
+			level,
+			speciesName,
+		},
+		filter,
+	);
+	const sources = book.map((b) => b.source);
+	// The picker can always add species spells, even for a character with no spellcasting class.
+	const pickerSources: SpellSource[] = sources.some((s) => s.kind === "species")
+		? sources
+		: [...sources, { ...speciesSourceStub(speciesName) }];
+	/**
+	 * The latest known spells from the store (not the render-time copy, so quick taps don't undo each other).
+	 *
+	 * @returns The known spells.
+	 */
+	const known = () => useCharacterStore.getState().activeState?.knownSpells ?? [];
+
+	/**
+	 * Tap on a state icon: prepares or unprepares, or explains the limit.
+	 *
+	 * Side effects: saves the known spells, or opens the limit popup.
+	 * @param row - The row.
+	 * @param source - Its source.
+	 */
+	const toggle = (row: SpellRow, source: SpellSource) => {
+		const res = togglePrepared(known(), row, source);
+		if (res.blocked) openPrepareLimit(popup, res.note, row.spell.name);
+		else if (res.known !== known()) void updateKnownSpells(res.known);
+	};
+	/**
+	 * Long press on a state icon: stars or unstars; a granted spell shows where it comes from.
+	 *
+	 * Side effects: saves the known spells, or opens the detail card.
+	 * @param row - The row.
+	 * @param source - Its source.
+	 */
+	const longToggle = (row: SpellRow, source: SpellSource) => {
+		if (row.grantedBy) {
+			openSpellDetail(popup, row.spell, { note: `Always prepared: ${row.grantedBy}` });
+			return;
+		}
+		const next = toggleAlwaysPrepared(known(), row, source);
+		if (next !== known()) void updateKnownSpells(next);
+	};
+	/**
+	 * Opens a spell's detail card, with Remove for spells the character added.
+	 *
+	 * Side effects: opens a popup; Remove saves the known spells.
+	 * @param row - The row.
+	 * @param source - Its source.
+	 */
+	const detail = (row: SpellRow, source: SpellSource) =>
+		openSpellDetail(popup, row.spell, {
+			note: row.grantedBy ? `Always prepared: ${row.grantedBy}` : undefined,
+			onRemove: row.entry && !row.grantedBy ? () => void updateKnownSpells(removeSpell(known(), row.spell.id, source)) : undefined,
+		});
+	/**
+	 * The source a row belongs to.
+	 *
+	 * @param row - The row.
+	 * @returns Its source.
+	 */
+	const sourceOf = (row: SpellRow) => sources.find((s) => s.id === row.sourceId)!;
+
+	/**
+	 * Renders one spell row wired to the pane's actions.
+	 *
+	 * @param row - The row.
+	 * @param badge - The badge text, or null.
+	 * @returns The row.
+	 */
+	const renderRow = (row: SpellRow, badge: string | null) => {
+		const source = sourceOf(row);
+		const entry = row.entry;
+		return (
+			<SpellRowView
+				key={`${row.sourceId}-${row.spell.id}`}
+				row={row}
+				badge={badge}
+				onToggle={() => toggle(row, source)}
+				onLongToggle={() => longToggle(row, source)}
+				onDetail={() => detail(row, source)}
+				onFreeCasts={
+					entry?.freeCasts ? (left) => void updateKnownSpells(setFreeCastsUsed(known(), entry, entry.freeCasts!.max - left)) : undefined
+				}
+			/>
+		);
+	};
+
+	/**
+	 * The right side of a level line: slot pips for class spells, or a note for species spells.
+	 *
+	 * @param source - The source (null in All together, where slots are shared).
+	 * @param group - The level.
+	 * @returns The element, or null.
+	 */
+	const levelRight = (source: SpellSource | null, group: SpellLevelGroup) => {
+		if (source?.kind === "species") {
+			const text = group.level === 0 ? "at will" : "1 free cast per long rest";
+			return <Text style={[styles.levelNote, { color: t.muted }]}>{text}</Text>;
+		}
+		if (group.level === 0) return <Text style={[styles.levelNote, { color: t.muted }]}>at will</Text>;
+		const key = source && usesPactSlots(source) ? "pact" : String(group.level);
+		return slotPips(key, `${levelName(group.level)} slots`, `spell-slots-${source?.id ?? "all"}-${group.level}`);
+	};
+
+	/**
+	 * Pips for one slot pool; tapping one spends or restores a slot.
+	 *
+	 * Side effects: saves the character's slots.
+	 *
+	 * @param key - The pool's key in spellSlots ("1"…"9" or "pact").
+	 * @param label - Accessibility label.
+	 * @param testID - Test id prefix for the pips.
+	 * @returns The pips, or null when the pool is empty.
+	 */
+	const slotPips = (key: string, label: string, testID: string) => {
+		const slot = state.spellSlots[key];
+		if (!slot || slot.max === 0) return null;
+		return (
+			<Pips
+				current={slot.current}
+				max={slot.max}
+				size={16}
+				label={label}
+				onChange={(current) => {
+					const slots = useCharacterStore.getState().activeState?.spellSlots ?? {};
+					void updateSpellSlots({ ...slots, [key]: { ...slots[key], current } });
+				}}
+				testID={testID}
+			/>
+		);
+	};
+
+	/**
+	 * Renders a level: its line (name and slots or note), its rows and the "+ N more" control.
+	 *
+	 * @param group - The level group.
+	 * @param source - The source, or null in All together.
+	 * @param badgeFor - The badge for each row.
+	 * @returns The block.
+	 */
+	const levelBlock = (group: SpellLevelGroup, source: SpellSource | null, badgeFor: (r: SpellRow) => string | null) => {
+		const key = `${source?.id ?? "all"}-${group.level}`;
+		const open = expanded.has(key);
+		const rows = open ? [...group.rows, ...group.hidden] : group.rows;
+		return (
+			<View key={key} testID={`spell-level-${key}`}>
+				<View style={styles.levelLine}>
+					<Text style={[styles.levelTitle, { color: t.accent, fontFamily: t.fontDisplay }]}>{levelName(group.level)}</Text>
+					{levelRight(source, group)}
+				</View>
+				<View style={[styles.levelRule, { backgroundColor: t.accent }]} />
+				{rows.map((r) => renderRow(r, badgeFor(r)))}
+				{!open && group.hidden.length ? (
+					<Touchable
+						testID={`spell-more-${key}`}
+						accessibilityLabel={`Show ${group.hidden.length} more`}
+						onPress={() => setExpanded(new Set(expanded).add(key))}
+						style={styles.more}
+					>
+						<Text style={[styles.moreText, { color: t.accent }]}>
+							{`+ ${group.hidden.length} more ${levelName(group.level).replace(" Level", "-level")} ${source?.name ?? ""} spells`}
+						</Text>
+					</Touchable>
+				) : null}
+			</View>
+		);
+	};
+
+	// Children of the ScrollView; sticky ones are recorded by index.
+	const children: React.ReactElement[] = [];
+	const sticky: number[] = [];
+	children.push(
+		<View key="top" style={styles.top}>
+			<View style={styles.titleRow}>
+				<Text style={[styles.title, { color: t.accent, fontFamily: t.fontDisplay }]} accessibilityRole="header">
+					Spellbook
+				</Text>
+				<Touchable
+					testID="spells-add"
+					accessibilityLabel="Add spell"
+					onPress={() => openAddSpellPicker(popup, spellContent.spells, pickerSources)}
+					style={styles.plus}
+				>
+					<Text style={[styles.plusText, { color: t.accent }]}>+</Text>
+				</Touchable>
+			</View>
+			<TaperedDivider />
+			<View style={styles.switches}>
+				<SegmentedControl options={VIEW_OPTIONS} value={view} onChange={setView} testID="spells-view" />
+				<SegmentedControl options={FILTER_OPTIONS} value={filter} onChange={setFilter} testID="spells-filter" />
+			</View>
+		</View>,
+	);
+
+	const hasRows = book.some((b) => b.levels.length > 0);
+	if (book.length === 0) {
+		children.push(
+			<EmptyState
+				key="empty"
+				title="No spells yet"
+				message="Spells from your class, subclass or species show up here."
+				actions={[{ label: "+ Add a spell", onPress: () => openAddSpellPicker(popup, spellContent.spells, pickerSources) }]}
+				testID="spells-empty"
+			/>,
+		);
+	} else if (view === "bySource") {
+		for (const b of book) {
+			const levels = withSlotLevels(b.levels, slotLevelsFor(b.source, state.spellSlots));
+			sticky.push(children.length);
+			children.push(<SourceHeader key={`h-${b.source.id}`} source={b.source} speciesName={speciesName} />);
+			children.push(
+				<View key={`b-${b.source.id}`} style={styles.body}>
+					{levels.length ? (
+						levels.map((g) => levelBlock(g, b.source, (r) => (r.fromSubclass ? b.source.subclassBadge : null)))
+					) : (
+						<Text style={[styles.none, { color: t.muted }]}>{filter === "all" ? "No spells yet." : "None match this filter."}</Text>
+					)}
+				</View>,
+			);
+		}
+	} else {
+		sticky.push(children.length);
+		children.push(
+			<PinnedBar
+				key="pinned"
+				book={book}
+				pactPips={(source) => (usesPactSlots(source) ? slotPips("pact", "Pact slots", "spell-slots-pact") : null)}
+			/>,
+		);
+		children.push(
+			<View key="together" style={styles.body}>
+				{withSlotLevels(allTogether(book), slotLevelsFor(null, state.spellSlots)).map((g) =>
+					levelBlock(g, null, (r) => {
+						const s = sourceOf(r);
+						return s.kind === "species" ? speciesName ?? s.name : r.fromSubclass && s.subclassBadge ? `${s.name} · ${s.subclassBadge}` : s.name;
+					}),
+				)}
+				{!hasRows ? <Text style={[styles.none, { color: t.muted }]}>None match this filter.</Text> : null}
+			</View>,
+		);
+	}
+	children.push(<SpellLegend key="legend" />);
+
+	return (
+		<ScrollView testID="spells-pane" stickyHeaderIndices={sticky} contentContainerStyle={styles.content}>
+			{children}
+		</ScrollView>
+	);
+}
+
+/**
+ * The All together view's pinned bar: one stats line per source.
+ *
+ * Pact Magic slots don't belong to a spell level, so a Warlock's pact pips sit on its line here.
+ *
+ * @param props.book - The spellbook.
+ * @param props.pactPips - The pact slot pips for a source, or null.
+ * @returns The bar.
+ */
+function PinnedBar({ book, pactPips }: { book: SourceSpells[]; pactPips: (source: SpellSource) => React.ReactNode }) {
+	const t = useTheme();
+	return (
+		<View style={[styles.pinned, { backgroundColor: t.accent }]} testID="spells-pinned">
+			{book.map(({ source }) => {
+				const pips = pactPips(source);
+				const parts = [
+					source.ability,
+					`DC ${source.saveDc}`,
+					signed(source.attackBonus),
+					source.prepared ? `Prepared ${source.prepared.count}/${source.prepared.max}` : null,
+					source.kind === "species" ? "free casts" : source.subclassName,
+				].filter(Boolean);
+				return (
+					<View key={source.id} style={styles.pinnedLine}>
+						<View style={[styles.pinnedBadge, { borderColor: t.surface, backgroundColor: t.surface }]}>
+							<Text style={[styles.pinnedBadgeText, { color: t.accent }]}>{source.name}</Text>
+						</View>
+						<Text style={[styles.pinnedText, { color: t.surface }]} numberOfLines={1}>
+							{parts.join(" · ")}
+						</Text>
+						{pips ? <View style={[styles.pinnedPips, { backgroundColor: t.surface }]}>{pips}</View> : null}
+					</View>
+				);
+			})}
+		</View>
+	);
+}
+
+/**
+ * A species source for the picker when the character has no species spells yet.
+ *
+ * @param speciesName - The species name, or null.
+ * @returns The source (its stats are unused by the picker).
+ */
+function speciesSourceStub(speciesName: string | null): SpellSource {
+	return {
+		id: "species",
+		kind: "species",
+		name: speciesName ?? "Species",
+		subclassName: null,
+		subclassBadge: null,
+		ability: "CHA",
+		saveDc: 0,
+		attackBonus: 0,
+		prepared: null,
+		fullList: false,
+		maxLevel: 9,
+	};
+}
+
+const styles = StyleSheet.create({
+	center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
+	content: { paddingBottom: 32 },
+	top: { paddingHorizontal: 12, paddingTop: 12 },
+	titleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+	title: { fontSize: 24 },
+	plus: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
+	plusText: { fontSize: 32, lineHeight: 36 },
+	switches: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8, marginVertical: 8 },
+	sourceHeader: { paddingHorizontal: 12, paddingVertical: 8, gap: 6 },
+	sourceTitleRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
+	sourceTitle: { fontSize: 20 },
+	kindChip: { borderWidth: 1, borderRadius: radii.full, paddingHorizontal: 8 },
+	kindText: { fontFamily: FONTS.bodySemiBold, fontSize: 11, letterSpacing: 1 },
+	statChips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+	statChip: { borderWidth: 1, borderRadius: radii.full, paddingHorizontal: 10, paddingVertical: 1 },
+	statChipText: { fontFamily: FONTS.bodySemiBold, fontSize: 14 },
+	body: { paddingHorizontal: 12, paddingBottom: 8 },
+	levelLine: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 12 },
+	levelTitle: { fontSize: 18 },
+	levelNote: { fontFamily: FONTS.bodyItalic, fontSize: 14 },
+	levelRule: { height: 1.5, marginTop: 2 },
+	more: { paddingVertical: 10, paddingLeft: 48 },
+	moreText: { fontFamily: FONTS.bodyItalic, fontSize: 16 },
+	none: { fontFamily: FONTS.body, fontSize: 15, paddingVertical: 8 },
+	pinned: { paddingHorizontal: 12, paddingVertical: 6, gap: 4 },
+	pinnedLine: { flexDirection: "row", alignItems: "center", gap: 8 },
+	pinnedBadge: { borderWidth: 1, borderRadius: radii.full, paddingHorizontal: 8 },
+	pinnedBadgeText: { fontFamily: FONTS.bodyBold, fontSize: 12 },
+	pinnedPips: { borderRadius: radii.full, paddingHorizontal: 6, paddingVertical: 3 },
+	pinnedText: { flex: 1, fontFamily: FONTS.bodySemiBold, fontSize: 14 },
+});

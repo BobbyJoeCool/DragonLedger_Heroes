@@ -31,7 +31,7 @@ import { CharacterPane } from "./CharacterPane";
 import { openRestPopup } from "../../components/character/restPopup";
 import { RestType } from "../../types/character";
 import { StatsPane } from "./StatsPane";
-import { SpellbookScreen } from "./SpellbookScreen";
+import { SpellsPane } from "./SpellsPane";
 import { InventoryScreen } from "./InventoryScreen";
 import { NotesScreen } from "./more/NotesScreen";
 
@@ -41,7 +41,7 @@ type Props = NativeStackScreenProps<RootStackParamList, "CharacterSheet">;
 const TAB_CONTENT: Record<TabId, React.ComponentType> = {
 	character: CharacterPane,
 	stats: StatsPane,
-	spells: SpellbookScreen,
+	spells: SpellsPane,
 	inventory: InventoryScreen,
 	notes: NotesScreen,
 };
