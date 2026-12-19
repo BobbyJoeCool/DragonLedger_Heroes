@@ -1,5 +1,6 @@
 # Opens the app in Expo Go from the local Metro server and waits for Home.
 # Dismisses the iOS "Open in Expo Go?" prompt and Expo Go's first-run developer menu when they appear.
+# On a fresh install the sample characters appear after the Open5e content import, which can take minutes.
 appId: host.exp.Exponent
 ---
 - openLink: exp://127.0.0.1:8081
@@ -8,6 +9,12 @@ appId: host.exp.Exponent
       visible: "Open"
     commands:
       - tapOn: "Open"
+# Home's title shows once the bundle has loaded; the developer menu pops up over it on first run.
+- extendedWaitUntil:
+    visible: "DragonLedger Heroes"
+    timeout: 300000
+- waitForAnimationToEnd:
+    timeout: 5000
 - runFlow:
     when:
       visible: "Continue"
@@ -15,4 +22,4 @@ appId: host.exp.Exponent
       - tapOn: "Continue"
 - extendedWaitUntil:
     visible: "Elara Brightleaf"
-    timeout: 180000
+    timeout: 600000

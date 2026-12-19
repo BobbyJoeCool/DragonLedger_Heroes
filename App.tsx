@@ -11,6 +11,7 @@ import { initializeDatabase } from "./src/db/schema";
 import { seedAllIfEmpty } from "./src/data/importManager";
 import { seedCharactersIfEmpty } from "./src/data/seedCharacters";
 import { useSettingsStore } from "./src/store/settingsStore";
+import { useCharacterStore } from "./src/store/characterStore";
 import { useEntitlementStore } from "./src/store/entitlementStore";
 import { initialize as initializePurchases } from "./src/purchases/purchaseManager";
 import { ThemeProvider, useTheme } from "./src/theme/ThemeContext";
@@ -30,7 +31,8 @@ import { lockPhoneToPortrait } from "./src/platform/orientation";
  * back to the system font.
  *
  * Side effects: creates or migrates the SQLite database, seeds content and
- * sample characters when empty, initializes RevenueCat, registers fonts,
+ * sample characters when empty (after the content import they depend on,
+ * then refreshes Home's list), initializes RevenueCat, registers fonts,
  * and locks phones to portrait.
  *
  * @returns The startup screen or the navigation tree.
@@ -51,8 +53,12 @@ function AppContent() {
 				await hydrateSettings();
 				initializePurchases();
 				await refreshEntitlements();
-				seedAllIfEmpty().catch(() => {});
-				seedCharactersIfEmpty().catch(() => {});
+				// Sample characters refer to imported content (races, classes, backgrounds),
+				// so they are seeded after the import; then Home's list is refreshed.
+				seedAllIfEmpty()
+					.then(() => seedCharactersIfEmpty())
+					.then(() => useCharacterStore.getState().loadCharacterList())
+					.catch(() => {});
 				setReady(true);
 			} catch (e: unknown) {
 				setError(e instanceof Error ? e.message : String(e));

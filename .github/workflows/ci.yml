@@ -62,6 +62,8 @@ jobs:
           echo "Booting $UDID"
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
+          # Skip Expo Go's first-run developer menu (the flow also dismisses it if it still shows).
+          xcrun simctl spawn "$UDID" defaults write host.exp.Exponent EXDevMenuIsOnboardingFinished -bool YES || true
 
       - name: Start Metro and open the app in Expo Go
         env:
