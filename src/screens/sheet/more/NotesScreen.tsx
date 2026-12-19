@@ -1,11 +1,22 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback } from "react";
 import { newId } from "../../../utils/uuid";
 import { View, Text, ScrollView, Pressable, TextInput, StyleSheet, Alert } from "react-native";
 import { useCharacterStore } from "../../../store/characterStore";
 import { useTheme } from "../../../theme/ThemeContext";
 import { typography, spacing, radii } from "../../../theme/tokens";
 import { Card } from "../../../components/shared/Card";
+import { useNoteDraftStore } from "../../../store/noteDraftStore";
 
+/**
+ * Lists the character's notes and edits one at a time. The note being edited
+ * lives in the note draft store, so it survives switching tabs or moving the
+ * Notes tab between panes.
+ *
+ * Side effects: saving writes the note to the database; a long press on a
+ * note offers to delete it.
+ *
+ * @returns The notes page, or nothing when no character is loaded.
+ */
 export function NotesScreen() {
 	const t = useTheme();
 	const charId = useCharacterStore((s) => s.activeCharacterId);
@@ -13,39 +24,41 @@ export function NotesScreen() {
 	const upsertNote = useCharacterStore((s) => s.upsertNote);
 	const removeNote = useCharacterStore((s) => s.removeNote);
 
-	const [editingId, setEditingId] = useState<string | null>(null);
-	const [editTitle, setEditTitle] = useState("");
-	const [editBody, setEditBody] = useState("");
-
-	if (!charId) return null;
+	const storedDraft = useNoteDraftStore((s) => s.draft);
+	const startDraft = useNoteDraftStore((s) => s.start);
+	const updateDraft = useNoteDraftStore((s) => s.update);
+	const clearDraft = useNoteDraftStore((s) => s.clear);
+	// A draft left from another character is not shown here.
+	const draft = storedDraft && storedDraft.characterId === charId ? storedDraft : null;
+	const editingId = draft?.noteId ?? null;
+	const editTitle = draft?.title ?? "";
+	const editBody = draft?.body ?? "";
 
 	const handleNew = useCallback(() => {
-		const id = newId();
-		setEditingId(id);
-		setEditTitle("");
-		setEditBody("");
-	}, []);
+		if (!charId) return;
+		startDraft({ characterId: charId, noteId: newId(), title: "", body: "" });
+	}, [charId, startDraft]);
 
 	const handleEdit = useCallback(
 		(note: (typeof notes)[number]) => {
-			setEditingId(note.id);
-			setEditTitle(note.title);
-			setEditBody(note.body);
+			if (!charId) return;
+			startDraft({ characterId: charId, noteId: note.id, title: note.title, body: note.body });
 		},
-		[],
+		[charId, startDraft],
 	);
 
 	const handleSave = useCallback(() => {
-		if (!editingId) return;
+		if (!editingId || !charId) return;
+		const existing = notes.find((n) => n.id === editingId);
 		upsertNote({
 			id: editingId,
 			characterId: charId,
 			title: editTitle || "Untitled",
 			body: editBody,
-			sortOrder: notes.length,
+			sortOrder: existing?.sortOrder ?? notes.length,
 		});
-		setEditingId(null);
-	}, [editingId, editTitle, editBody, charId, notes.length, upsertNote]);
+		clearDraft();
+	}, [editingId, editTitle, editBody, charId, notes, upsertNote, clearDraft]);
 
 	const handleDelete = useCallback(
 		(id: string, title: string) => {
@@ -57,6 +70,8 @@ export function NotesScreen() {
 		[removeNote],
 	);
 
+	if (!charId) return null;
+
 	return (
 		<ScrollView style={{ backgroundColor: t.background }} contentContainerStyle={styles.content}>
 			{editingId ? (
@@ -64,14 +79,14 @@ export function NotesScreen() {
 					<TextInput
 						style={[typography.h3, styles.titleInput, { color: t.ink, borderColor: t.border }]}
 						value={editTitle}
-						onChangeText={setEditTitle}
+						onChangeText={(title) => updateDraft({ title })}
 						placeholder="Title"
 						placeholderTextColor={t.muted}
 					/>
 					<TextInput
 						style={[typography.body, styles.bodyInput, { color: t.ink, borderColor: t.border }]}
 						value={editBody}
-						onChangeText={setEditBody}
+						onChangeText={(body) => updateDraft({ body })}
 						placeholder="Write your note..."
 						placeholderTextColor={t.muted}
 						multiline
@@ -80,7 +95,7 @@ export function NotesScreen() {
 						<Pressable style={[styles.btn, { backgroundColor: t.accent }]} onPress={handleSave}>
 							<Text style={[typography.bodySmall, { color: t.surface, fontWeight: "600" }]}>Save</Text>
 						</Pressable>
-						<Pressable style={[styles.btn, { borderColor: t.border, borderWidth: 1 }]} onPress={() => setEditingId(null)}>
+						<Pressable style={[styles.btn, { borderColor: t.border, borderWidth: 1 }]} onPress={clearDraft}>
 							<Text style={[typography.bodySmall, { color: t.muted }]}>Cancel</Text>
 						</Pressable>
 					</View>

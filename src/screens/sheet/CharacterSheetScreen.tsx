@@ -65,8 +65,6 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 	const name = useCharacterStore((s) => s.activeCharacter?.name ?? "");
 	const level = useCharacterStore((s) => s.characterLevel);
 	const classes = useCharacterStore((s) => s.activeClasses);
-	const themeName = useSettingsStore((s) => s.settings?.theme ?? "parchment");
-	const setTheme = useSettingsStore((s) => s.setTheme);
 	const layout = usePaneLayout();
 	const [menuOpen, setMenuOpen] = useState(false);
 	const closePicker = useRef<(() => void) | null>(null);
@@ -109,23 +107,8 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 
 	/** Opens the theme chooser. */
 	const openThemePicker = useCallback(() => {
-		popup.open({
-			title: "Theme",
-			children: (
-				<SegmentedControl
-					grow
-					options={[
-						{ value: "parchment", label: "Parchment" },
-						{ value: "grimoire", label: "Grimoire" },
-					]}
-					value={themeName === "grimoire" ? "grimoire" : "parchment"}
-					onChange={(value) => void setTheme(value)}
-					testID="theme-choice"
-				/>
-			),
-			actions: [{ label: "Done" }],
-		});
-	}, [popup, themeName, setTheme]);
+		popup.open({ title: "Theme", children: <ThemeChoice />, actions: [{ label: "Done" }] });
+	}, [popup]);
 
 	/** Says the dice roller is on its way (it arrives with the HP and dice work). */
 	const openDice = useCallback(() => {
@@ -212,6 +195,32 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 			<SheetTabBar tabs={layout.tabs} activePane={layout.activePane} onOpen={layout.openTab} onPickPane={pickPane} />
 			<SheetMenu open={menuOpen} groups={groups} onClose={() => setMenuOpen(false)} />
 		</View>
+	);
+}
+
+/**
+ * The Parchment / Grimoire choice in the Theme popup. Reads the theme from the
+ * settings store itself, because the popup keeps the element it was opened
+ * with: the selection must follow changes made while it is open.
+ *
+ * Side effect: choosing a theme saves it to app settings.
+ *
+ * @returns The segmented control.
+ */
+function ThemeChoice() {
+	const themeName = useSettingsStore((s) => s.settings?.theme ?? "parchment");
+	const setTheme = useSettingsStore((s) => s.setTheme);
+	return (
+		<SegmentedControl
+			grow
+			options={[
+				{ value: "parchment", label: "Parchment" },
+				{ value: "grimoire", label: "Grimoire" },
+			]}
+			value={themeName === "grimoire" ? "grimoire" : "parchment"}
+			onChange={(value) => void setTheme(value)}
+			testID="theme-choice"
+		/>
 	);
 }
 

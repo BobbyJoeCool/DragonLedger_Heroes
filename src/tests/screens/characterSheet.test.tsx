@@ -296,14 +296,21 @@ describe("sheet menu and dice button", () => {
 		expect(screen.queryByText("Rest")).toBeNull();
 	});
 
-	it("switches the theme from the menu", () => {
-		const setTheme = jest.fn(async () => {});
+	it("switches the theme from the menu, and back again while the popup stays open", () => {
+		const setTheme = jest.fn(async (theme: string) => {
+			const prev = useSettingsStore.getState().settings as AppSettings;
+			useSettingsStore.setState({ settings: { ...prev, theme } });
+		});
 		useSettingsStore.setState({ setTheme } as never);
 		renderSheet();
 		fireEvent.press(screen.getByTestId("sheet-menu-button"));
 		fireEvent.press(screen.getByTestId("menu-theme"));
 		fireEvent.press(screen.getByTestId("theme-choice-grimoire"));
-		expect(setTheme).toHaveBeenCalledWith("grimoire");
+		expect(setTheme).toHaveBeenLastCalledWith("grimoire");
+		expect(screen.getByTestId("theme-choice-grimoire").props.accessibilityState).toMatchObject({ selected: true });
+		fireEvent.press(screen.getByTestId("theme-choice-parchment"));
+		expect(setTheme).toHaveBeenLastCalledWith("parchment");
+		expect(screen.getByTestId("theme-choice-parchment").props.accessibilityState).toMatchObject({ selected: true });
 	});
 
 	it("opens the dice popup from the floating button", () => {
