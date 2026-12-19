@@ -7,7 +7,7 @@
  */
 
 import Database from "better-sqlite3";
-import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, type MigrationDb } from "../../db/migrations";
+import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, type MigrationDb } from "../../db/migrations";
 import { CREATE_TABLES_SQL } from "../../db/schemaSql";
 
 /**
@@ -107,6 +107,42 @@ describe("migrateV4ToV5", () => {
 		const empty = new Database(":memory:");
 		await migrateV4ToV5(adapt(empty));
 		expect(await hasTable(adapt(empty), "appSettings")).toBe(false);
+		empty.close();
+	});
+});
+
+describe("migrateV5ToV6", () => {
+	let db: Database.Database;
+
+	beforeEach(() => {
+		db = new Database(":memory:");
+	});
+
+	afterEach(() => db.close());
+
+	it("adds the Character pane columns with their defaults to existing rows", async () => {
+		db.exec(`CREATE TABLE characterState (characterId TEXT PRIMARY KEY, currentHp INTEGER NOT NULL)`);
+		db.exec(V3_APP_SETTINGS);
+		db.prepare(`INSERT INTO characterState VALUES ('c1', 12)`).run();
+		db.prepare(`INSERT INTO appSettings (id) VALUES ('settings')`).run();
+
+		await migrateV5ToV6(adapt(db));
+
+		const state = db.prepare("SELECT * FROM characterState").get() as Record<string, unknown>;
+		expect(state).toMatchObject({ currentHp: 12, hitDiceUsed: "{}", inspiration: 0, maxHpOverride: null });
+		const settings = db.prepare("SELECT * FROM appSettings").get() as Record<string, unknown>;
+		expect(settings).toMatchObject({ critRule: "rollTwice", fastRollAutoAdvantage: 1 });
+	});
+
+	it("is safe to run twice, on a new database, or with no tables", async () => {
+		db.exec(CREATE_TABLES_SQL);
+		await migrateV5ToV6(adapt(db));
+		await expect(migrateV5ToV6(adapt(db))).resolves.toBeUndefined();
+		expect(await hasColumn(adapt(db), "characterState", "maxHpOverride")).toBe(true);
+
+		const empty = new Database(":memory:");
+		await migrateV5ToV6(adapt(empty));
+		expect(await hasTable(adapt(empty), "characterState")).toBe(false);
 		empty.close();
 	});
 });

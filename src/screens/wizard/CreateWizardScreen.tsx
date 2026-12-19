@@ -97,6 +97,9 @@ export function CreateWizardScreen({ navigation }: RootStackProps<"CreateWizard"
 			transformTempHp: null,
 			skillAbilityOverrides: {},
 			quickAccessPins: [],
+			hitDiceUsed: {},
+			inspiration: false,
+			maxHpOverride: null,
 		};
 		await charDb.saveCharacterState(character.id, charState);
 

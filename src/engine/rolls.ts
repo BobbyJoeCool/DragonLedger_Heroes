@@ -1,0 +1,389 @@
+/**
+ * The roll engine behind every roll popup (docs/UI_DESIGN.md, "Interaction
+ * rules → Rolls"): d20 tests with advantage and disadvantage, automatic
+ * advantage from the character's own conditions, Exhaustion's penalty, and
+ * damage rolls under each critical-hit rule.
+ *
+ * Pure functions. Dice come from {@link rollDie}, which uses Math.random.
+ */
+
+import type { CritRule } from "../types/character";
+import { rollDie, type AdvantageState } from "./dice";
+import { EXHAUSTION_EFFECTS } from "./conditions";
+
+/** What kind of d20 test is being rolled; decides which conditions apply. */
+export type D20TestKind = "attack" | "check" | "save" | "initiative";
+
+/** One labelled part of a bonus, shown in breakdowns ("Strength modifier +4"). */
+export interface BonusPart {
+	label: string;
+	amount: number;
+}
+
+/** Advantage or disadvantage from one source, with the reason shown to the player. */
+export interface AdvantageSource {
+	state: Exclude<AdvantageState, null>;
+	reason: string;
+}
+
+/** What a condition does to the character's own d20 tests (2024 rules). */
+interface ConditionRule {
+	/** Condition name shown in reasons. */
+	name: string;
+	/** d20 test kinds it gives advantage on. */
+	advantage?: D20TestKind[];
+	/** d20 test kinds it gives disadvantage on. */
+	disadvantage?: D20TestKind[];
+	/** Saving throw abilities it gives disadvantage on. */
+	saveDisadvantage?: string[];
+}
+
+/**
+ * The 2024 conditions that change the character's own rolls. Initiative is a
+ * Dexterity check, so conditions that affect checks affect initiative too.
+ * Conditions that only change rolls against the character (or make saves fail
+ * outright) aren't listed.
+ */
+const CONDITION_RULES: Record<string, ConditionRule> = {
+	blinded: { name: "Blinded", disadvantage: ["attack"] },
+	frightened: { name: "Frightened", disadvantage: ["attack", "check", "initiative"] },
+	incapacitated: { name: "Incapacitated", disadvantage: ["initiative"] },
+	invisible: { name: "Invisible", advantage: ["attack", "initiative"] },
+	poisoned: { name: "Poisoned", disadvantage: ["attack", "check", "initiative"] },
+	prone: { name: "Prone", disadvantage: ["attack"] },
+	restrained: { name: "Restrained", disadvantage: ["attack"], saveDisadvantage: ["DEX"] },
+};
+
+/**
+ * Turns a condition content id into its rules key: "poisoned" and
+ * "srd-2024_poisoned" both give "poisoned".
+ *
+ * @param conditionId - The condition's content id.
+ * @returns The lowercase key after any source prefix.
+ */
+export function conditionKey(conditionId: string): string {
+	const parts = conditionId.toLowerCase().split("_");
+	return parts[parts.length - 1];
+}
+
+/**
+ * Lists the advantage and disadvantage the character's conditions give a d20 test.
+ *
+ * @param conditionIds - Content ids of the character's active conditions.
+ * @param kind - The kind of test being rolled.
+ * @param saveAbility - For saves, the ability ("DEX"), so Restrained can apply.
+ * @returns One source per condition that applies, in the order given.
+ */
+export function conditionAdvantage(
+	conditionIds: string[],
+	kind: D20TestKind,
+	saveAbility?: string,
+): AdvantageSource[] {
+	const sources: AdvantageSource[] = [];
+	for (const id of conditionIds) {
+		const rule = CONDITION_RULES[conditionKey(id)];
+		if (!rule) continue;
+		if (rule.advantage?.includes(kind)) sources.push({ state: "advantage", reason: rule.name });
+		const dis =
+			rule.disadvantage?.includes(kind) ||
+			(kind === "save" && saveAbility !== undefined && rule.saveDisadvantage?.includes(saveAbility));
+		if (dis) sources.push({ state: "disadvantage", reason: rule.name });
+	}
+	return sources;
+}
+
+/**
+ * Combines advantage sources by the rules: any advantage and any
+ * disadvantage cancel out, however many of each there are.
+ *
+ * @param sources - Every source that applies.
+ * @returns The resulting state, or null for a straight roll.
+ */
+export function combineAdvantage(sources: AdvantageSource[]): AdvantageState {
+	const adv = sources.some((s) => s.state === "advantage");
+	const dis = sources.some((s) => s.state === "disadvantage");
+	if (adv && !dis) return "advantage";
+	if (dis && !adv) return "disadvantage";
+	return null;
+}
+
+/**
+ * Writes the sentence a roll popup shows about automatic advantage, e.g.
+ * "Rolled with disadvantage: Poisoned." or, when sources cancel,
+ * "Advantage and disadvantage cancel: Invisible, Poisoned."
+ *
+ * @param sources - The sources that applied.
+ * @returns The sentence, or null when there were none.
+ */
+export function describeAdvantage(sources: AdvantageSource[]): string | null {
+	if (sources.length === 0) return null;
+	const reasons = sources.map((s) => s.reason).join(", ");
+	const state = combineAdvantage(sources);
+	if (state === null) return `Advantage and disadvantage cancel: ${reasons}.`;
+	return `Rolled with ${state}: ${reasons}.`;
+}
+
+/**
+ * The bonus parts Exhaustion adds to a d20 test (2024: −2 per level).
+ *
+ * @param exhaustionLevel - Current Exhaustion level, 0–6.
+ * @returns One "Exhaustion" part, or none at level 0.
+ */
+export function exhaustionParts(exhaustionLevel: number): BonusPart[] {
+	const penalty = EXHAUSTION_EFFECTS.d20Penalty(exhaustionLevel);
+	return penalty > 0 ? [{ label: `Exhaustion ${exhaustionLevel}`, amount: -penalty }] : [];
+}
+
+/** The outcome of a d20 test. */
+export interface D20TestResult {
+	/** Both d20s for advantage or disadvantage, otherwise one. */
+	dice: number[];
+	/** Index into dice of the one that counts. */
+	keptIndex: number;
+	/** The d20 that counts. */
+	natural: number;
+	/** Sum of every bonus part. */
+	bonus: number;
+	/** Natural roll plus bonus. */
+	total: number;
+	/** The bonus parts, for breakdowns and Roll history. */
+	parts: BonusPart[];
+	/** Advantage state the roll used. */
+	advantage: AdvantageState;
+	/** Automatic sources that were applied, for the popup's reason line. */
+	sources: AdvantageSource[];
+	isNat20: boolean;
+	isNat1: boolean;
+}
+
+/**
+ * Rolls a d20 test.
+ *
+ * @param parts - Bonus parts to add (modifier, proficiency, Exhaustion...).
+ * @param chosen - Advantage the player chose (long press), or null.
+ * @param sources - Automatic sources (from conditions) to combine with the choice.
+ * @returns The result.
+ */
+export function rollD20Test(
+	parts: BonusPart[],
+	chosen: AdvantageState = null,
+	sources: AdvantageSource[] = [],
+): D20TestResult {
+	const all: AdvantageSource[] = chosen ? [{ state: chosen, reason: "Chosen" }, ...sources] : sources;
+	const advantage = combineAdvantage(all);
+	const dice = advantage ? [rollDie(20), rollDie(20)] : [rollDie(20)];
+	let keptIndex = 0;
+	if (advantage === "advantage") keptIndex = dice[1] > dice[0] ? 1 : 0;
+	if (advantage === "disadvantage") keptIndex = dice[1] < dice[0] ? 1 : 0;
+	const natural = dice[keptIndex];
+	const bonus = sumParts(parts);
+	return {
+		dice,
+		keptIndex,
+		natural,
+		bonus,
+		total: natural + bonus,
+		parts,
+		advantage,
+		sources,
+		isNat20: natural === 20,
+		isNat1: natural === 1,
+	};
+}
+
+/**
+ * Adds up bonus parts.
+ *
+ * @param parts - The parts.
+ * @returns Their sum.
+ */
+export function sumParts(parts: BonusPart[]): number {
+	return parts.reduce((sum, p) => sum + p.amount, 0);
+}
+
+/**
+ * Formats a bonus with its sign: 3 → "+3", −1 → "−1", 0 → "+0".
+ *
+ * @param n - The bonus.
+ * @returns The signed text (with a true minus sign).
+ */
+export function signed(n: number): string {
+	return n < 0 ? `−${Math.abs(n)}` : `+${n}`;
+}
+
+/** Dice in a damage roll: count of one die size. */
+export interface DiceTerm {
+	count: number;
+	sides: number;
+}
+
+/** A damage roll before it is rolled: "1d12 + 4 slashing". */
+export interface DamageSpec {
+	dice: DiceTerm[];
+	modifier: number;
+	damageType: string | null;
+}
+
+/**
+ * Reads a dice formula such as "1d12", "2d6+3" or "1d8 + 1d6 - 1".
+ *
+ * @param formula - The formula.
+ * @returns Its dice and flat modifier, or null when it isn't a dice formula.
+ */
+export function parseDamageFormula(formula: string): { dice: DiceTerm[]; modifier: number } | null {
+	const compact = formula.replace(/\s+/g, "").replace(/−/g, "-");
+	if (!/^[+-]?(\d*d\d+|\d+)([+-](\d*d\d+|\d+))*$/i.test(compact)) return null;
+	const dice: DiceTerm[] = [];
+	let modifier = 0;
+	for (const term of compact.match(/[+-]?[^+-]+/g) ?? []) {
+		const sign = term.startsWith("-") ? -1 : 1;
+		const body = term.replace(/^[+-]/, "");
+		const m = body.match(/^(\d*)d(\d+)$/i);
+		if (m) {
+			if (sign < 0) return null;
+			dice.push({ count: m[1] ? parseInt(m[1], 10) : 1, sides: parseInt(m[2], 10) });
+		} else {
+			modifier += sign * parseInt(body, 10);
+		}
+	}
+	return { dice, modifier };
+}
+
+/**
+ * Writes dice terms as text: [{1,12}] → "1d12".
+ *
+ * @param dice - The dice.
+ * @returns The formula, or "0" when there are none.
+ */
+export function formatDice(dice: DiceTerm[]): string {
+	return dice.length ? dice.map((d) => `${d.count}d${d.sides}`).join(" + ") : "0";
+}
+
+/**
+ * Writes a damage spec as text: "1d12 + 4 slashing".
+ *
+ * @param spec - The damage.
+ * @returns The formula with its type.
+ */
+export function formatDamage(spec: DamageSpec): string {
+	let text = formatDice(spec.dice);
+	if (spec.modifier > 0) text += ` + ${spec.modifier}`;
+	if (spec.modifier < 0) text += ` − ${Math.abs(spec.modifier)}`;
+	return spec.damageType ? `${text} ${spec.damageType}` : text;
+}
+
+/** One die in a damage result. */
+export interface DamageDie {
+	sides: number;
+	value: number;
+	/** Set to its maximum by the Max dice + roll crit rule (shown in gold). */
+	maxed: boolean;
+}
+
+/** The outcome of a damage roll. */
+export interface DamageResult {
+	dice: DamageDie[];
+	/** Sum of the dice before any doubling. */
+	diceTotal: number;
+	modifier: number;
+	total: number;
+	/** The crit rule used, or null for normal damage. */
+	crit: CritRule | null;
+	/** The formula as rolled, e.g. "Max dice + roll: 12 + 1d12 + 4". */
+	formula: string;
+	/** How the total was reached, e.g. "12 (max) + (7) + 4 slashing". */
+	breakdown: string;
+	damageType: string | null;
+}
+
+/**
+ * Rolls damage, as a critical hit when a crit rule is given.
+ *
+ * - rollTwice (2024): the damage dice are rolled twice, the modifier once.
+ * - maxPlusRoll: each die counts its maximum once, plus a normal roll.
+ * - double: one roll of the dice, doubled, plus the modifier.
+ *
+ * @param spec - The damage to roll.
+ * @param crit - The crit rule, or null for normal damage.
+ * @returns The result. The total is never below 0.
+ */
+export function rollDamage(spec: DamageSpec, crit: CritRule | null = null): DamageResult {
+	const rollAll = (): DamageDie[] =>
+		spec.dice.flatMap((d) =>
+			Array.from({ length: d.count }, () => ({ sides: d.sides, value: rollDie(d.sides), maxed: false })),
+		);
+	const maxAll = (): DamageDie[] =>
+		spec.dice.flatMap((d) =>
+			Array.from({ length: d.count }, () => ({ sides: d.sides, value: d.sides, maxed: true })),
+		);
+	const type = spec.damageType ? ` ${spec.damageType}` : "";
+	const mod = spec.modifier === 0 ? "" : spec.modifier > 0 ? ` + ${spec.modifier}` : ` − ${Math.abs(spec.modifier)}`;
+	const dieList = (dice: DamageDie[]) => dice.map((d) => d.value).join(" + ");
+	const doubled: DiceTerm[] = spec.dice.map((d) => ({ count: d.count * 2, sides: d.sides }));
+
+	let dice: DamageDie[];
+	let total: number;
+	let formula: string;
+	let breakdown: string;
+	if (crit === "rollTwice") {
+		dice = [...rollAll(), ...rollAll()];
+		total = sum(dice) + spec.modifier;
+		formula = `Roll dice twice: ${formatDice(doubled)}${mod}`;
+		breakdown = `(${dieList(dice)})${mod}${type}`;
+	} else if (crit === "maxPlusRoll") {
+		const maxed = maxAll();
+		const rolled = rollAll();
+		dice = [...maxed, ...rolled];
+		total = sum(dice) + spec.modifier;
+		formula = `Max dice + roll: ${sum(maxed)} + ${formatDice(spec.dice)}${mod}`;
+		breakdown = `${sum(maxed)} (max) + (${dieList(rolled)})${mod}${type}`;
+	} else if (crit === "double") {
+		dice = rollAll();
+		total = sum(dice) * 2 + spec.modifier;
+		formula = `Roll once and double: (${formatDice(spec.dice)} × 2)${mod}`;
+		breakdown = `(${dieList(dice)}) × 2${mod}${type}`;
+	} else {
+		dice = rollAll();
+		total = sum(dice) + spec.modifier;
+		formula = formatDamage(spec);
+		breakdown = `(${dieList(dice)})${mod}${type}`;
+	}
+	return {
+		dice,
+		diceTotal: sum(dice),
+		modifier: spec.modifier,
+		total: Math.max(0, total),
+		crit,
+		formula,
+		breakdown,
+		damageType: spec.damageType,
+	};
+}
+
+/**
+ * Describes a crit rule for the Critical hits setting, using a damage spec as
+ * the example ("Critical: 2d12 + 4").
+ *
+ * @param rule - The crit rule.
+ * @param example - Damage to describe it with.
+ * @returns The example text.
+ */
+export function describeCritRule(rule: CritRule, example: DamageSpec): string {
+	const mod = example.modifier ? ` + ${example.modifier}` : "";
+	const maxDice = example.dice.reduce((s, d) => s + d.count * d.sides, 0);
+	if (rule === "rollTwice") {
+		return `Critical: ${formatDice(example.dice.map((d) => ({ count: d.count * 2, sides: d.sides })))}${mod}`;
+	}
+	if (rule === "maxPlusRoll") return `Critical: ${maxDice} + ${formatDice(example.dice)}${mod}`;
+	return `Critical: (${formatDice(example.dice)} × 2)${mod}`;
+}
+
+/**
+ * Adds up dice values.
+ *
+ * @param dice - The dice.
+ * @returns Their sum.
+ */
+function sum(dice: DamageDie[]): number {
+	return dice.reduce((s, d) => s + d.value, 0);
+}

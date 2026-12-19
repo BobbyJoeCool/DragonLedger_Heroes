@@ -1,0 +1,538 @@
+/**
+ * Component tests for the Character pane (CharacterPane and its five boxes):
+ * what each box shows, the roll popups (fast roll, automatic disadvantage,
+ * roll options, damage, crits and the crit rule), the Hit points and maximum
+ * HP popups, hit dice, conditions, Exhaustion, Inspiration, resources and
+ * weapon sets. Content and character tables are mocked; the stores are real.
+ */
+
+import React from "react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
+import { PopupProvider } from "../../components/ui/Popup";
+import { CharacterPane } from "../../screens/sheet/CharacterPane";
+import { useCharacterStore } from "../../store/characterStore";
+import { useSettingsStore } from "../../store/settingsStore";
+import { useContentStore } from "../../store/contentStore";
+import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
+import type { AppSettings, CharacterState, InventoryEntry, Loadout } from "../../types/character";
+import type { ContentClass, ContentCondition, ContentItem, ContentRace } from "../../types/content";
+import * as charDb from "../../db/characterDb";
+import * as contentDb from "../../db/contentDb";
+
+jest.mock("../../db/characterDb", () => ({
+	saveCharacterState: jest.fn(async () => {}),
+	addRollHistoryEntry: jest.fn(async () => "roll-id"),
+	getRollHistory: jest.fn(async () => []),
+}));
+
+const mockClasses: Record<string, Partial<ContentClass>> = {
+	"srd-2024_paladin": { id: "srd-2024_paladin", name: "Paladin", hitDie: 10 },
+};
+const mockRace: Partial<ContentRace> = { id: "srd-2024_human", name: "Human", speed: 30 };
+const mockProp = (name: string, type: string | null = null) => ({ property: { name, type }, detail: null });
+const mockItems: Record<string, Partial<ContentItem>> = {
+	greataxe: {
+		id: "greataxe",
+		name: "Greataxe",
+		damageDice: "1d12",
+		damageType: "slashing",
+		weaponProperties: JSON.stringify([mockProp("Cleave", "Mastery"), mockProp("Heavy")]),
+		extraData: JSON.stringify({ isSimple: false }),
+		baseAc: null,
+	},
+	longsword: {
+		id: "longsword",
+		name: "Longsword",
+		damageDice: "1d8",
+		damageType: "slashing",
+		weaponProperties: JSON.stringify([mockProp("Sap", "Mastery")]),
+		extraData: JSON.stringify({ isSimple: false }),
+		baseAc: null,
+	},
+	"chain-mail": { id: "chain-mail", name: "Chain Mail", baseAc: 16, armorType: "heavy", damageDice: null },
+	shield: { id: "shield", name: "Shield", baseAc: 2, armorType: "heavy", damageDice: null },
+};
+const mockConditions: Partial<ContentCondition>[] = [
+	{ id: "srd-2024_poisoned", name: "Poisoned", description: "You have Disadvantage on attack rolls and ability checks." },
+	{ id: "srd-2024_prone", name: "Prone", description: "Prone rules." },
+	{ id: "srd-2024_exhaustion", name: "Exhaustion", description: "Exhaustion rules." },
+];
+
+jest.mock("../../db/contentDb", () => ({
+	getById: jest.fn(async (table: string, id: string) => {
+		if (table === "contentClasses") return mockClasses[id] ?? null;
+		if (table === "contentRaces") return id === "srd-2024_human" ? mockRace : null;
+		if (table === "contentItems") return mockItems[id] ?? null;
+		return null;
+	}),
+	getAll: jest.fn(async () => mockConditions),
+	updateAppSettings: jest.fn(async () => {}),
+}));
+
+/**
+ * Makes an inventory entry for one of the test items.
+ *
+ * @param id - Item id (also the entry id).
+ * @param equipped - Whether it's equipped.
+ * @returns The entry.
+ */
+function inv(id: string, equipped = true): InventoryEntry {
+	return { id, itemContentId: id, quantity: 1, equipped, attuned: false };
+}
+
+/**
+ * Builds the test character's state.
+ *
+ * @param change - Fields to override.
+ * @returns The state.
+ */
+function makeState(change: Partial<CharacterState> = {}): CharacterState {
+	return {
+		currentHp: 40,
+		tempHp: 0,
+		exhaustionLevel: 0,
+		inventory: [inv("greataxe"), inv("chain-mail"), inv("shield", false)],
+		spellSlots: {},
+		knownSpells: [],
+		classResources: { channelDivinity: { current: 2, max: 2 } },
+		conditions: [],
+		loadouts: [],
+		deathSaveSuccesses: 0,
+		deathSaveFailures: 0,
+		inCombat: false,
+		activeTransformId: null,
+		transformTempHp: null,
+		skillAbilityOverrides: {},
+		quickAccessPins: [],
+		hitDiceUsed: {},
+		inspiration: false,
+		maxHpOverride: null,
+		...change,
+	};
+}
+
+/**
+ * Puts the test character (a level 5 Paladin with a Greataxe and Chain Mail)
+ * and app settings in the stores.
+ *
+ * @param change - State fields to override.
+ * @param settings - App settings to override.
+ */
+function seed(change: Partial<CharacterState> = {}, settings: Partial<AppSettings> = {}) {
+	const resolved = resolveMechanicalEffects([], 5);
+	resolved.resources = [
+		{ resourceKey: "channelDivinity", displayName: "Channel Divinity", maxFormula: "2", resetOn: "shortRest", scaling: undefined },
+		{ resourceKey: "layOnHands", displayName: "Lay on Hands", maxFormula: "25", resetOn: "longRest", scaling: undefined },
+	];
+	resolved.damageResistances = { fire: "resistance" };
+	useCharacterStore.setState({
+		activeCharacterId: "c1",
+		activeCharacter: { id: "c1", name: "Drake", raceId: "srd-2024_human" } as never,
+		activeState: makeState(change),
+		activeClasses: [{ id: "k1", characterId: "c1", classId: "srd-2024_paladin", subclassId: null, level: 5, order: 0 }],
+		activeHpRolls: [
+			{ id: "h1", characterId: "c1", classId: "srd-2024_paladin", characterLevel: 1, method: "max", rollValue: 10, conModifierSnapshot: 2 },
+		],
+		resolvedEffects: resolved,
+		effectiveScores: { STR: 18, DEX: 10, CON: 14, INT: 8, WIS: 12, CHA: 16 },
+		computedMaxHp: 52,
+		characterLevel: 5,
+	});
+	useSettingsStore.setState({
+		settings: { critRule: "rollTwice", fastRollAutoAdvantage: true, hapticsOnLongPress: false, ...settings } as AppSettings,
+	});
+}
+
+/**
+ * Makes Math.random roll the given faces in order for a die size.
+ *
+ * @param sides - Die size.
+ * @param faces - Faces, in order.
+ */
+function rollFaces(sides: number, ...faces: number[]) {
+	const spy = jest.spyOn(Math, "random");
+	for (const f of faces) spy.mockReturnValueOnce((f - 1) / sides + 0.0001);
+}
+
+/**
+ * Renders the pane in a popup host and waits for its content to load.
+ */
+async function renderPane() {
+	render(
+		<PopupProvider>
+			<CharacterPane />
+		</PopupProvider>,
+	);
+	await screen.findByTestId("character-pane");
+}
+
+/** The current character state in the store. */
+const current = () => useCharacterStore.getState().activeState!;
+
+/** The last Roll history entry written. */
+const lastRoll = () => (charDb.addRollHistoryEntry as jest.Mock).mock.calls.at(-1)[0];
+
+beforeEach(() => {
+	jest.clearAllMocks();
+	seed();
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+describe("what the pane shows", () => {
+	it("shows a spinner until content loads", async () => {
+		render(
+			<PopupProvider>
+				<CharacterPane />
+			</PopupProvider>,
+		);
+		expect(screen.getByTestId("character-pane-loading")).toBeTruthy();
+		await screen.findByTestId("character-pane");
+	});
+
+	it("fills the five boxes from the character and content", async () => {
+		await renderPane();
+		expect(screen.getByText("40 / 52")).toBeTruthy();
+		expect(screen.getByTestId("hp-temp")).toHaveTextContent("Temp 0");
+		expect(screen.getByLabelText("Hit die 5d10, 5 left")).toBeTruthy();
+		expect(screen.getByText("Hit Dice · Paladin")).toBeTruthy();
+		expect(screen.getByTestId("conditions-none")).toBeTruthy();
+		expect(screen.getByTestId("exhaustion-level")).toHaveTextContent("0 / 6");
+		expect(screen.getByTestId("stat-armorClass-value")).toHaveTextContent("16");
+		expect(screen.getByTestId("stat-initiative-value")).toHaveTextContent("+0");
+		expect(screen.getByTestId("stat-speed-value")).toHaveTextContent("30 ft");
+		expect(screen.getByTestId("stat-passivePerception-value")).toHaveTextContent("11");
+		expect(screen.getByLabelText("Inspiration, off")).toBeTruthy();
+		expect(screen.getByText("Channel Divinity")).toBeTruthy();
+		expect(screen.getByText("Lay on Hands")).toBeTruthy();
+		expect(screen.getByText("Greataxe")).toBeTruthy();
+		expect(screen.getByText("Heavy · Mastery: Cleave")).toBeTruthy();
+		expect(screen.getByText("EQUIPPED")).toBeTruthy();
+		expect(screen.getByLabelText("Greataxe attack, +7")).toBeTruthy();
+		expect(screen.getByLabelText("Greataxe damage, 1d12 + 4 slashing")).toBeTruthy();
+	});
+
+	it("picks up items that finish importing while the sheet is open", async () => {
+		seed({ inventory: [inv("handaxe")] });
+		await renderPane();
+		expect(screen.getByTestId("attacks-none")).toBeTruthy();
+		mockItems.handaxe = { ...mockItems.longsword, id: "handaxe", name: "Handaxe", damageDice: "1d6" };
+		await act(async () => {
+			useContentStore.getState().bump();
+		});
+		expect(await screen.findByLabelText("Handaxe attack, +7")).toBeTruthy();
+		delete mockItems.handaxe;
+	});
+
+	it("says so when no weapon is equipped", async () => {
+		seed({ inventory: [inv("chain-mail")] });
+		await renderPane();
+		expect(screen.getByTestId("attacks-none")).toBeTruthy();
+	});
+});
+
+describe("attack rolls", () => {
+	it("fast-rolls the attack, logs it, then rolls crit damage by the crit rule", async () => {
+		await renderPane();
+		rollFaces(20, 9);
+		fireEvent.press(screen.getByTestId("attack-greataxe-hit"));
+		expect(screen.getByTestId("attack-greataxe-total")).toHaveTextContent("16");
+		expect(screen.getByText("ATTACK ROLL")).toBeTruthy();
+		expect(lastRoll()).toMatchObject({ characterId: "c1", rollType: "attack", grandTotal: 16, rawD20Rolls: [9] });
+
+		rollFaces(12, 7, 5);
+		fireEvent.press(screen.getByRole("button", { name: "Roll crit" }));
+		expect(screen.getByText("DAMAGE ROLL · CRITICAL")).toBeTruthy();
+		expect(screen.getByTestId("attack-greataxe-damage-total")).toHaveTextContent("16");
+		expect(lastRoll()).toMatchObject({ rollType: "damage", grandTotal: 16, context: { crit: "rollTwice" } });
+	});
+
+	it("applies disadvantage from Poisoned and says why", async () => {
+		seed({ conditions: [{ conditionContentId: "srd-2024_poisoned" }] });
+		await renderPane();
+		rollFaces(20, 14, 6);
+		fireEvent.press(screen.getByTestId("attack-greataxe-hit"));
+		expect(screen.getByTestId("attack-greataxe-reason")).toHaveTextContent("Rolled with disadvantage: Poisoned.");
+		expect(screen.getByText("ATTACK ROLL · DISADVANTAGE")).toBeTruthy();
+		expect(screen.getByTestId("attack-greataxe-total")).toHaveTextContent("13");
+	});
+
+	it("explains a chosen advantage cancelling Poisoned", async () => {
+		seed({ conditions: [{ conditionContentId: "srd-2024_poisoned" }] });
+		await renderPane();
+		fireEvent(screen.getByTestId("attack-greataxe-hit"), "longPress");
+		rollFaces(20, 11);
+		fireEvent.press(screen.getByRole("button", { name: "Roll with Advantage" }));
+		expect(screen.getByTestId("attack-greataxe-reason")).toHaveTextContent(
+			"Advantage and disadvantage cancel: your choice, Poisoned.",
+		);
+		expect(screen.getByText("ATTACK ROLL")).toBeTruthy();
+		expect(screen.getByTestId("attack-greataxe-total")).toHaveTextContent("18");
+	});
+
+	it("skips automatic disadvantage when the setting is off", async () => {
+		seed({ conditions: [{ conditionContentId: "srd-2024_poisoned" }] }, { fastRollAutoAdvantage: false });
+		await renderPane();
+		rollFaces(20, 14);
+		fireEvent.press(screen.getByTestId("attack-greataxe-hit"));
+		expect(screen.queryByTestId("attack-greataxe-reason")).toBeNull();
+		expect(screen.getByTestId("attack-greataxe-total")).toHaveTextContent("21");
+	});
+
+	it("takes Exhaustion off the roll", async () => {
+		seed({ exhaustionLevel: 2 });
+		await renderPane();
+		rollFaces(20, 10);
+		fireEvent.press(screen.getByTestId("attack-greataxe-hit"));
+		expect(screen.getByTestId("attack-greataxe-total")).toHaveTextContent("13");
+	});
+
+	it("long press shows the bonus breakdown and rolls with advantage", async () => {
+		await renderPane();
+		fireEvent(screen.getByTestId("attack-greataxe-hit"), "longPress");
+		const breakdown = screen.getByTestId("attack-greataxe-breakdown");
+		expect(within(breakdown).getByText("Strength modifier")).toBeTruthy();
+		expect(within(breakdown).getByText("Proficiency")).toBeTruthy();
+		expect(screen.getByText("ATTACK BONUS · +7")).toBeTruthy();
+		rollFaces(20, 4, 15);
+		fireEvent.press(screen.getByRole("button", { name: "Roll with Advantage" }));
+		expect(screen.getByTestId("attack-greataxe-total")).toHaveTextContent("22");
+		expect(lastRoll()).toMatchObject({ advantageState: "advantage", rawD20Rolls: [4, 15] });
+	});
+
+	it("taps damage for a normal roll and rolls again", async () => {
+		await renderPane();
+		rollFaces(12, 11);
+		fireEvent.press(screen.getByTestId("attack-greataxe-damage"));
+		expect(screen.getByTestId("attack-greataxe-damage-total")).toHaveTextContent("15");
+		rollFaces(12, 2);
+		fireEvent.press(screen.getByRole("button", { name: "Roll again" }));
+		expect(screen.getByTestId("attack-greataxe-damage-total")).toHaveTextContent("6");
+	});
+
+	it("long press damage offers crits and changes the crit rule", async () => {
+		await renderPane();
+		fireEvent(screen.getByTestId("attack-greataxe-damage"), "longPress");
+		fireEvent.press(screen.getByTestId("attack-greataxe-crit-rule"));
+		expect(screen.getByText("Critical: 12 + 1d12 + 4")).toBeTruthy();
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("crit-rule-maxPlusRoll"));
+		});
+		expect(contentDb.updateAppSettings).toHaveBeenCalledWith({ critRule: "maxPlusRoll" });
+		expect(useSettingsStore.getState().settings?.critRule).toBe("maxPlusRoll");
+	});
+});
+
+describe("hit points", () => {
+	it("applies damage through the Hit points popup and logs it", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("hp-capsule"));
+		fireEvent.press(screen.getByTestId("hp-add-10"));
+		fireEvent.press(screen.getByTestId("hp-add-1"));
+		expect(screen.getByTestId("hp-preview")).toHaveTextContent("40 → 29");
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("hp-apply"));
+		});
+		expect(current().currentHp).toBe(29);
+		expect(lastRoll()).toMatchObject({ rollType: "hp", label: "Took 11 damage", context: { before: { currentHp: 40 } } });
+		expect(screen.queryByTestId("hp-change")).toBeNull();
+	});
+
+	it("halves damage of a resisted type", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("hp-capsule"));
+		fireEvent.press(screen.getByTestId("hp-add-10"));
+		fireEvent.press(screen.getByTestId("hp-type-fire"));
+		expect(screen.getByTestId("hp-resistance-note")).toHaveTextContent("Resistant to fire: halved");
+		expect(screen.getByTestId("hp-preview")).toHaveTextContent("40 → 35");
+	});
+
+	it("heals to the maximum with Max, and sets temp HP", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("hp-capsule"));
+		fireEvent.press(screen.getByTestId("hp-mode-heal"));
+		fireEvent.press(screen.getByTestId("hp-add-max"));
+		expect(screen.getByTestId("hp-preview")).toHaveTextContent("40 → 52");
+		fireEvent.press(screen.getByTestId("hp-mode-temp"));
+		fireEvent.press(screen.getByTestId("hp-add-5"));
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("hp-apply"));
+		});
+		expect(current().tempHp).toBe(5);
+	});
+
+	it("can't apply nothing", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("hp-capsule"));
+		expect(screen.getByTestId("hp-apply")).toBeDisabled();
+	});
+
+	it("long press shows the maximum's breakdown and sets an override", async () => {
+		(charDb.getRollHistory as jest.Mock).mockResolvedValueOnce([
+			{ id: "r1", rollType: "hp", label: "Took 12 damage" },
+			{ id: "r2", rollType: "attack", label: "Greataxe attack roll" },
+		]);
+		await renderPane();
+		fireEvent(screen.getByTestId("hp-capsule"), "longPress");
+		expect(within(screen.getByTestId("hp-max-breakdown")).getByText("Level 1 (Paladin, max, CON +2)")).toBeTruthy();
+		expect(await screen.findByText("Took 12 damage")).toBeTruthy();
+		expect(screen.queryByText("Greataxe attack roll")).toBeNull();
+		fireEvent.press(screen.getByTestId("hp-max-override-plus"));
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("hp-max-set"));
+		});
+		expect(current().maxHpOverride).toBe(53);
+		expect(screen.getByText("40 / 53", { includeHiddenElements: true })).toBeTruthy();
+	});
+});
+
+describe("hit dice", () => {
+	it("tapping the die spends one and heals die plus Constitution", async () => {
+		await renderPane();
+		rollFaces(10, 7);
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("hit-die-d10"));
+		});
+		expect(current().currentHp).toBe(49);
+		expect(current().hitDiceUsed).toEqual({ d10: 1 });
+		expect(screen.getByTestId("hit-dice-result-total")).toHaveTextContent("+9");
+		expect(screen.getByTestId("hit-dice-result-summary")).toHaveTextContent("(7) + 2 → HP 49 / 52, 4 hit dice left");
+		expect(lastRoll()).toMatchObject({ rollType: "hitDie", grandTotal: 9 });
+	});
+
+	it("long press chooses how many, and healing stops at the maximum", async () => {
+		await renderPane();
+		fireEvent(screen.getByTestId("hit-die-d10"), "longPress");
+		fireEvent.press(screen.getByTestId("spend-hit-dice-count-plus"));
+		expect(screen.getByText(/Rolls 2d10 \+ 4/)).toBeTruthy();
+		rollFaces(10, 6, 8);
+		await act(async () => {
+			fireEvent.press(screen.getByRole("button", { name: "Roll & heal" }));
+		});
+		expect(current().currentHp).toBe(52);
+		expect(current().hitDiceUsed).toEqual({ d10: 2 });
+	});
+
+	it("does nothing on tap when none are left, and explains on long press", async () => {
+		seed({ hitDiceUsed: { d10: 5 } });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("hit-die-d10"));
+		expect(charDb.saveCharacterState).not.toHaveBeenCalled();
+		fireEvent(screen.getByTestId("hit-die-d10"), "longPress");
+		expect(screen.getByText("PALADIN · NONE LEFT")).toBeTruthy();
+	});
+});
+
+describe("conditions and exhaustion", () => {
+	it("adds a condition from the picker, shows its rules, and removes it", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("conditions-add"));
+		expect(screen.queryByTestId("condition-pick-exhaustion")).toBeNull();
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("condition-pick-poisoned"));
+		});
+		expect(current().conditions).toEqual([{ conditionContentId: "srd-2024_poisoned" }]);
+
+		fireEvent(screen.getByTestId("condition-poisoned"), "longPress");
+		expect(screen.getByText("You have Disadvantage on attack rolls and ability checks.")).toBeTruthy();
+		fireEvent.press(screen.getByTestId("condition-rules-close"));
+
+		fireEvent.press(screen.getByTestId("condition-poisoned"));
+		await act(async () => {
+			fireEvent.press(screen.getByRole("button", { name: "Remove" }));
+		});
+		expect(current().conditions).toEqual([]);
+	});
+
+	it("sets Exhaustion from the capsule, slowing Speed", async () => {
+		await renderPane();
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("exhaustion-2"));
+		});
+		expect(current().exhaustionLevel).toBe(2);
+		expect(screen.getByTestId("stat-speed-value")).toHaveTextContent("20 ft");
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("exhaustion-2"));
+		});
+		expect(current().exhaustionLevel).toBe(1);
+		fireEvent(screen.getByTestId("exhaustion-1"), "longPress");
+		expect(screen.getByText(/−2 to d20 Tests and −5 ft Speed/)).toBeTruthy();
+	});
+});
+
+describe("core stats", () => {
+	it("long press explains Armor Class", async () => {
+		await renderPane();
+		fireEvent(screen.getByTestId("stat-armorClass"), "longPress");
+		expect(within(screen.getByTestId("stat-breakdown")).getByText("Chain Mail")).toBeTruthy();
+	});
+
+	it("tapping Initiative rolls it", async () => {
+		await renderPane();
+		rollFaces(20, 12);
+		fireEvent.press(screen.getByTestId("stat-initiative"));
+		expect(screen.getByTestId("initiative-total")).toHaveTextContent("12");
+		expect(lastRoll()).toMatchObject({ rollType: "initiative" });
+	});
+
+	it("tapping Inspiration toggles it", async () => {
+		await renderPane();
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("stat-inspiration"));
+		});
+		expect(current().inspiration).toBe(true);
+		expect(screen.getByLabelText("Inspiration, on")).toBeTruthy();
+	});
+});
+
+describe("resources", () => {
+	it("spends a pip and sets a big pool by hand", async () => {
+		await renderPane();
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("resource-channelDivinity-1"));
+		});
+		expect(current().classResources.channelDivinity.current).toBe(1);
+
+		fireEvent.press(screen.getByRole("button", { name: "Set" }));
+		fireEvent.press(screen.getByTestId("resource-set-value-minus"));
+		await act(async () => {
+			fireEvent.press(within(screen.getByTestId("resource-set")).getByRole("button", { name: "Set" }));
+		});
+		expect(current().classResources.layOnHands).toEqual({ current: 24, max: 25 });
+	});
+});
+
+describe("weapon sets", () => {
+	const loadouts: Loadout[] = [
+		{ id: "axe", name: "Big axe", equippedItemIds: ["greataxe"] },
+		{ id: "board", name: "Sword and board", equippedItemIds: ["longsword", "shield"] },
+	];
+
+	it("gives every weapon in a set its own attack", async () => {
+		seed({
+			loadouts: [{ id: "two", name: "Two weapons", equippedItemIds: ["greataxe", "longsword"] }],
+			inventory: [inv("greataxe"), inv("longsword")],
+		});
+		await renderPane();
+		expect(screen.getByLabelText("Greataxe attack, +7")).toBeTruthy();
+		expect(screen.getByLabelText("Longsword attack, +7")).toBeTruthy();
+		expect(screen.getAllByText("TWO WEAPONS · EQUIPPED")).toHaveLength(2);
+	});
+
+	it("puts the equipped set first and equips a dimmed set after asking", async () => {
+		seed({ loadouts, inventory: [inv("greataxe"), inv("longsword", false), inv("shield", false), inv("chain-mail")] });
+		await renderPane();
+		expect(screen.getByText("BIG AXE · EQUIPPED")).toBeTruthy();
+		expect(screen.getByText("Longsword + Shield")).toBeTruthy();
+		fireEvent.press(screen.getByTestId("set-board"));
+		expect(screen.getByText("Unequips Big axe: Greataxe")).toBeTruthy();
+		await act(async () => {
+			fireEvent.press(screen.getByRole("button", { name: "Equip" }));
+		});
+		const equipped = current()
+			.inventory.filter((e) => e.equipped)
+			.map((e) => e.id);
+		expect(equipped).toEqual(["longsword", "shield", "chain-mail"]);
+		expect(screen.getByText("SWORD AND BOARD · EQUIPPED")).toBeTruthy();
+	});
+});

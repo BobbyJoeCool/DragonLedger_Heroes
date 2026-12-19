@@ -17,6 +17,7 @@ import type {
 	SpellSlotLevel,
 	NewCharacterInput,
 	AbilityScores,
+	RollHistoryEntry,
 } from "../types/character";
 import type { MechanicalEffect } from "../types/mechanicalEffects";
 import * as charDb from "../db/characterDb";
@@ -82,6 +83,11 @@ interface CharacterStore {
 	updateCompanionHp: (companionId: string, currentHp: number) => Promise<void>;
 	addQuickAccessPin: (pin: Omit<import("../types/character").QuickAccessPin, "id">) => Promise<void>;
 	removeQuickAccessPin: (pinId: string) => Promise<void>;
+	/**
+	 * Adds a roll (or HP change) to the active character's Roll history.
+	 * Side effect: inserts a rollHistory row. Does nothing with no active character.
+	 */
+	recordRoll: (entry: Omit<RollHistoryEntry, "id" | "createdAt" | "characterId">) => Promise<void>;
 }
 
 function computeLevel(classes: CharacterClass[]): number {
@@ -341,5 +347,11 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 			...state,
 			quickAccessPins: state.quickAccessPins.filter((p) => p.id !== pinId),
 		});
+	},
+
+	recordRoll: async (entry) => {
+		const id = get().activeCharacterId;
+		if (!id) return;
+		await charDb.addRollHistoryEntry({ ...entry, characterId: id });
 	},
 }));

@@ -1,0 +1,195 @@
+/**
+ * The Character pane's Core Stats box (docs/UI_DESIGN.md, "Character pane"):
+ * six colorable frames, value inside and name below, in a 3 × 2 grid.
+ *
+ * Tap: Initiative rolls, Inspiration toggles, the others do nothing.
+ * Long press any stat: its explanation and calculation (Initiative also offers
+ * the three ways to roll).
+ */
+
+import React from "react";
+import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { SubBox, ColorFrame, usePopup, type StatFrameKind } from "../ui";
+import { Touchable } from "../gestures";
+import { useTheme } from "../../theme/ThemeContext";
+import { FONTS } from "../../theme/tokens";
+import { useCharacterStore } from "../../store/characterStore";
+import { armorClass, initiativeBreakdown, passiveBreakdown, skillBreakdown, speed, type Breakdown } from "../../engine/sheetStats";
+import { signed } from "../../engine/rolls";
+import type { ContentItem, ContentRace } from "../../types/content";
+import { BreakdownTable, PopupText } from "../rolls/RollViews";
+import { useRoller } from "../rolls/useRoller";
+
+/** One stat frame's content. */
+interface StatCell {
+	kind: StatFrameKind;
+	label: string;
+	value: string;
+	/** Smaller second line inside the frame ("[fly 30 ft]"). */
+	sub?: string;
+	dimmed?: boolean;
+	onPress?: () => void;
+	onLongPress: () => void;
+	a11y: string;
+}
+
+/**
+ * The Core Stats box.
+ *
+ * @param props.items - Item content rows by id (equipped armor and shields count toward AC).
+ * @param props.race - The species row (base speed), or null.
+ * @returns The box, or nothing before the character loads.
+ */
+export function CoreStatsBox({ items, race }: { items: Record<string, ContentItem>; race: ContentRace | null }) {
+	const t = useTheme();
+	const popup = usePopup();
+	const roller = useRoller();
+	const { width } = useWindowDimensions();
+	const state = useCharacterStore((s) => s.activeState);
+	const scores = useCharacterStore((s) => s.effectiveScores);
+	const resolved = useCharacterStore((s) => s.resolvedEffects);
+	const level = useCharacterStore((s) => s.characterLevel);
+	const saveState = useCharacterStore((s) => s.saveState);
+	if (!state || !scores || !resolved) return null;
+
+	const equipped = state.inventory.filter((e) => e.equipped).map((e) => items[e.itemContentId]).filter((i): i is ContentItem => !!i);
+	const ac = armorClass(scores, resolved, equipped);
+	const init = initiativeBreakdown(scores, resolved);
+	const spd = speed(race?.speed ?? 30, resolved, state.exhaustionLevel);
+	const perception = passiveBreakdown(skillBreakdown("perception", scores, level, resolved, state.skillAbilityOverrides));
+	const insight = passiveBreakdown(skillBreakdown("insight", scores, level, resolved, state.skillAbilityOverrides));
+
+	const explain = (title: string, intro: string, b: Breakdown, totalLabel: string, unsigned = true) =>
+		popup.open({
+			title,
+			subtitle: totalLabel,
+			testID: "stat-explain",
+			children: (
+				<View>
+					<PopupText>{intro}</PopupText>
+					<BreakdownTable parts={b.parts} totalLabel={totalLabel} total={b.total} unsigned={unsigned} testID="stat-breakdown" />
+				</View>
+			),
+		});
+
+	const initiativeRequest = {
+		title: "Initiative",
+		kindLabel: "Initiative",
+		bonusLabel: "Initiative bonus",
+		kind: "initiative" as const,
+		parts: init.parts,
+		rollType: "initiative",
+		testID: "initiative",
+	};
+
+	const cells: StatCell[] = [
+		{
+			kind: "armorClass",
+			label: "Armor Class",
+			value: String(ac.total),
+			a11y: `Armor Class ${ac.total}`,
+			onLongPress: () => explain("Armor Class", "How hard you are to hit. Attacks that meet or beat it hit you.", ac, "Armor Class"),
+		},
+		{
+			kind: "initiative",
+			label: "Initiative",
+			value: signed(init.total),
+			a11y: `Initiative ${signed(init.total)}`,
+			onPress: () => roller.fastRoll(initiativeRequest),
+			onLongPress: () => roller.rollOptions(initiativeRequest),
+		},
+		{
+			kind: "speed",
+			label: "Speed",
+			value: `${spd.walk} ft`,
+			sub: spd.other ? `[${spd.other.mode} ${spd.other.feet} ft]` : undefined,
+			a11y: `Speed ${spd.walk} feet${spd.other ? `, ${spd.other.mode} ${spd.other.feet} feet` : ""}`,
+			onLongPress: () =>
+				explain(
+					"Speed",
+					`How far you can move on your turn.${spd.other ? ` You also have a ${spd.other.mode} speed of ${spd.other.feet} ft.` : ""}`,
+					{ total: spd.walk, parts: spd.parts },
+					"Walking speed (ft)",
+				),
+		},
+		{
+			kind: "passivePerception",
+			label: "Passive Perception",
+			value: String(perception.total),
+			a11y: `Passive Perception ${perception.total}`,
+			onLongPress: () =>
+				explain("Passive Perception", "What you notice without trying: 10 plus your Perception bonus.", perception, "Passive Perception"),
+		},
+		{
+			kind: "passiveInsight",
+			label: "Passive Insight",
+			value: String(insight.total),
+			a11y: `Passive Insight ${insight.total}`,
+			onLongPress: () =>
+				explain("Passive Insight", "How well you read people without trying: 10 plus your Insight bonus.", insight, "Passive Insight"),
+		},
+		{
+			kind: "inspiration",
+			label: "Inspiration",
+			value: "✦",
+			dimmed: !state.inspiration,
+			a11y: `Inspiration, ${state.inspiration ? "on" : "off"}`,
+			onPress: () => {
+				const now = useCharacterStore.getState().activeState;
+				if (now) void saveState({ ...now, inspiration: !now.inspiration });
+			},
+			onLongPress: () =>
+				popup.open({
+					title: "Heroic Inspiration",
+					subtitle: state.inspiration ? "You have it" : "You don't have it",
+					testID: "stat-explain",
+					children: (
+						<PopupText>
+							Spend Heroic Inspiration to reroll any die immediately after rolling it; you must use the new roll. You can only
+							have one at a time. Tap the star to give or spend it.
+						</PopupText>
+					),
+				}),
+		},
+	];
+
+	// Three frames per row with gaps, sized to the pane (a phone pane is the window width).
+	const frame = Math.min(110, Math.max(80, (Math.min(width, 520) - 72) / 3));
+
+	return (
+		<SubBox label="Core Stats" testID="core-stats-box">
+			<View style={styles.grid}>
+				{cells.map((c) => (
+					<Touchable
+						key={c.kind}
+						testID={`stat-${c.kind}`}
+						accessibilityLabel={c.a11y}
+						longPressLabel="Show how it's worked out"
+						onPress={c.onPress}
+						onLongPress={c.onLongPress}
+						style={styles.cell}
+					>
+						<ColorFrame kind={c.kind} width={frame} dimmed={c.dimmed}>
+							<Text
+								testID={`stat-${c.kind}-value`}
+								style={[styles.value, { color: t.ink, fontFamily: FONTS.bodyBold, fontSize: c.sub ? frame / 4.4 : frame / 3.4 }]}
+							>
+								{c.value}
+							</Text>
+							{c.sub ? <Text style={[styles.sub, { color: t.muted }]}>{c.sub}</Text> : null}
+						</ColorFrame>
+						<Text style={[styles.label, { color: c.dimmed ? t.muted : t.accent, fontFamily: t.fontDisplay }]}>{c.label}</Text>
+					</Touchable>
+				))}
+			</View>
+		</SubBox>
+	);
+}
+
+const styles = StyleSheet.create({
+	grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-around", rowGap: 12 },
+	cell: { width: "33%", alignItems: "center" },
+	value: { textAlign: "center" },
+	sub: { fontFamily: FONTS.body, fontSize: 12, textAlign: "center" },
+	label: { fontSize: 12, textAlign: "center", marginTop: 2 },
+});

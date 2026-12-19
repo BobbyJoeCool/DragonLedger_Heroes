@@ -38,6 +38,16 @@ export interface ResolvedSpeeds {
 	burrow: number;
 }
 
+/**
+ * A movement mode's speed effects kept apart: the highest speed a feature
+ * sets (null when none does) and the total added. ResolvedSpeeds combines
+ * them from a base of 0; the sheet combines them with the species' speed.
+ */
+export interface ResolvedSpeedModifier {
+	set: number | null;
+	add: number;
+}
+
 export interface ResolvedFlatBonuses {
 	maxHp: number;
 	initiative: number;
@@ -78,6 +88,8 @@ export interface ResolvedEffects {
 	abilityBonuses: ResolvedAbilityBonuses;
 	proficiencies: ResolvedProficiency[];
 	speeds: ResolvedSpeeds;
+	/** Set and added speed per movement mode, before combining with the species' speed. */
+	speedModifiers: Record<keyof ResolvedSpeeds, ResolvedSpeedModifier>;
 	flatBonuses: ResolvedFlatBonuses;
 	damageResistances: Record<string, ResistanceLevel>;
 	ac: ResolvedAC;
@@ -96,6 +108,13 @@ export function resolveMechanicalEffects(
 		abilityBonuses: { STR: 0, DEX: 0, CON: 0, INT: 0, WIS: 0, CHA: 0 },
 		proficiencies: [],
 		speeds: { walk: 0, fly: 0, swim: 0, climb: 0, burrow: 0 },
+		speedModifiers: {
+			walk: { set: null, add: 0 },
+			fly: { set: null, add: 0 },
+			swim: { set: null, add: 0 },
+			climb: { set: null, add: 0 },
+			burrow: { set: null, add: 0 },
+		},
 		flatBonuses: {
 			maxHp: 0,
 			initiative: 0,
@@ -167,7 +186,9 @@ export function resolveMechanicalEffects(
 		const sets = speedSets[mode] ?? [];
 		const adds = speedAdds[mode] ?? [];
 		const base = sets.length > 0 ? Math.max(...sets) : 0;
-		result.speeds[mode] = base + adds.reduce((a, b) => a + b, 0);
+		const add = adds.reduce((a, b) => a + b, 0);
+		result.speeds[mode] = base + add;
+		result.speedModifiers[mode] = { set: sets.length > 0 ? base : null, add };
 	}
 
 	for (const sense of ["darkvision", "blindsight", "tremorsense", "truesight"] as const) {

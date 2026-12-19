@@ -32,7 +32,7 @@ function mockPage(label: string) {
 	const { Text: MockText } = require("react-native");
 	return () => <MockText>{label}</MockText>;
 }
-jest.mock("../../screens/sheet/SummaryScreen", () => ({ SummaryScreen: mockPage("Character page") }));
+jest.mock("../../screens/sheet/CharacterPane", () => ({ CharacterPane: mockPage("Character page") }));
 jest.mock("../../screens/sheet/AttributesScreen", () => ({ AttributesScreen: mockPage("Stats page") }));
 jest.mock("../../screens/sheet/SpellbookScreen", () => ({ SpellbookScreen: mockPage("Spells page") }));
 jest.mock("../../screens/sheet/InventoryScreen", () => ({ InventoryScreen: mockPage("Inventory page") }));
@@ -327,10 +327,64 @@ describe("sheet menu and dice button", () => {
 	it("marks items not built yet as coming soon and ignores them", () => {
 		renderSheet();
 		fireEvent.press(screen.getByTestId("sheet-menu-button"));
-		const shortRest = screen.getByLabelText("Short rest, coming soon");
-		expect(shortRest.props.accessibilityState).toMatchObject({ disabled: true });
-		fireEvent.press(shortRest);
+		const history = screen.getByLabelText("Roll history, coming soon");
+		expect(history.props.accessibilityState).toMatchObject({ disabled: true });
+		fireEvent.press(history);
 		expect(navigate).not.toHaveBeenCalled();
+	});
+
+	it("takes a long rest from the menu after showing what resets", async () => {
+		const saveState = jest.fn(async () => {});
+		const recordRoll = jest.fn(async () => {});
+		useCharacterStore.setState({
+			activeState: {
+				currentHp: 20,
+				tempHp: 3,
+				exhaustionLevel: 1,
+				hitDiceUsed: { d10: 2 },
+				classResources: {},
+				spellSlots: {},
+				conditions: [],
+				deathSaveSuccesses: 0,
+				deathSaveFailures: 0,
+				maxHpOverride: null,
+			} as never,
+			resolvedEffects: { resources: [] } as never,
+			computedMaxHp: 52,
+			saveState,
+			recordRoll,
+		} as never);
+		renderSheet();
+		fireEvent.press(screen.getByTestId("sheet-menu-button"));
+		fireEvent.press(screen.getByTestId("menu-long-rest"));
+		expect(screen.getByText(/HP 20 → 52/)).toBeTruthy();
+		expect(screen.getByText(/All hit dice back \(2 regained\)/)).toBeTruthy();
+		expect(screen.getByText(/Exhaustion 1 → 0/)).toBeTruthy();
+		await act(async () => {
+			fireEvent.press(screen.getByRole("button", { name: "Rest" }));
+		});
+		expect(saveState).toHaveBeenCalledWith(expect.objectContaining({ currentHp: 52, tempHp: 0, hitDiceUsed: {}, exhaustionLevel: 0 }));
+		expect(recordRoll).toHaveBeenCalledWith(expect.objectContaining({ rollType: "rest", label: "Long rest" }));
+	});
+
+	it("says when a short rest has nothing to recover", () => {
+		useCharacterStore.setState({
+			activeState: { classResources: {}, hitDiceUsed: {}, maxHpOverride: null } as never,
+			resolvedEffects: { resources: [] } as never,
+		} as never);
+		renderSheet();
+		fireEvent.press(screen.getByTestId("sheet-menu-button"));
+		fireEvent.press(screen.getByTestId("menu-short-rest"));
+		expect(screen.getByTestId("rest-nothing")).toBeTruthy();
+	});
+
+	it("toggles automatic advantage from the menu", async () => {
+		const setFastRollAutoAdvantage = jest.fn(async () => {});
+		useSettingsStore.setState({ setFastRollAutoAdvantage } as never);
+		renderSheet();
+		fireEvent.press(screen.getByTestId("sheet-menu-button"));
+		fireEvent.press(screen.getByTestId("menu-auto-advantage"));
+		expect(setFastRollAutoAdvantage).toHaveBeenCalledWith(false);
 	});
 
 	it("is hidden from screen readers while closed, and the backdrop closes it", () => {

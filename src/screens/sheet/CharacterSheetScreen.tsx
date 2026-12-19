@@ -3,7 +3,7 @@
  * panes, one bottom tab bar, the floating dice button and the ☰ menu.
  *
  * The panes show the existing sheet pages until the redesigned panes replace
- * them: Character (Summary), Stats (Attributes), Spells, Inventory and Notes.
+ * them: Character, Stats (Attributes), Spells, Inventory and Notes.
  * Pages that are not tabs (Combat, Resources, Features, Companions) open from
  * the menu's "More" group until they are folded into the panes.
  */
@@ -27,7 +27,9 @@ import { PanePicker } from "../../components/sheet/PanePicker";
 import { DiceButton } from "../../components/sheet/DiceButton";
 import { usePaneLayout } from "../../components/sheet/usePaneLayout";
 import { TAB_LABELS, paneNames, type TabId } from "../../components/sheet/paneLayout";
-import { SummaryScreen } from "./SummaryScreen";
+import { CharacterPane } from "./CharacterPane";
+import { openRestPopup } from "../../components/character/restPopup";
+import { RestType } from "../../types/character";
 import { AttributesScreen } from "./AttributesScreen";
 import { SpellbookScreen } from "./SpellbookScreen";
 import { InventoryScreen } from "./InventoryScreen";
@@ -37,7 +39,7 @@ type Props = NativeStackScreenProps<RootStackParamList, "CharacterSheet">;
 
 /** What each tab shows inside a pane. */
 const TAB_CONTENT: Record<TabId, React.ComponentType> = {
-	character: SummaryScreen,
+	character: CharacterPane,
 	stats: AttributesScreen,
 	spells: SpellbookScreen,
 	inventory: InventoryScreen,
@@ -117,6 +119,9 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 		[popup, layout],
 	);
 
+	const autoAdvantage = useSettingsStore((s) => s.settings?.fastRollAutoAdvantage ?? true);
+	const setAutoAdvantage = useSettingsStore((s) => s.setFastRollAutoAdvantage);
+
 	/** Opens the theme chooser. */
 	const openThemePicker = useCallback(() => {
 		popup.open({ title: "Theme", children: <ThemeChoice />, actions: [{ label: "Done" }] });
@@ -135,8 +140,8 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 		{
 			title: "Rest",
 			items: [
-				{ label: "Short rest", soon: true },
-				{ label: "Long rest", soon: true },
+				{ label: "Short rest", onPress: () => openRestPopup(popup, RestType.Short), testID: "menu-short-rest" },
+				{ label: "Long rest", onPress: () => openRestPopup(popup, RestType.Long), testID: "menu-long-rest" },
 			],
 		},
 		{
@@ -145,6 +150,12 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 				{ label: "In combat", soon: true },
 				{ label: "Dice roller", onPress: openDice, testID: "menu-dice" },
 				{ label: "Roll history", soon: true },
+				{
+					label: "Automatic advantage",
+					switchValue: autoAdvantage,
+					onPress: () => void setAutoAdvantage(!autoAdvantage),
+					testID: "menu-auto-advantage",
+				},
 			],
 		},
 		{

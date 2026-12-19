@@ -74,6 +74,30 @@ export async function migrateV4ToV5(db: MigrationDb): Promise<void> {
 }
 
 /**
+ * Schema v5 → v6: adds what the Character pane stores.
+ *
+ * - `characterState.hitDiceUsed`: hit dice spent, JSON keyed by die (`{"d10":2}`), default `{}`.
+ * - `characterState.inspiration`: Heroic Inspiration, 0 or 1, default 0.
+ * - `characterState.maxHpOverride`: a set maximum HP that replaces the computed one, NULL when unset.
+ * - `appSettings.critRule`: how critical damage is rolled, default 'rollTwice'.
+ * - `appSettings.fastRollAutoAdvantage`: fast rolls apply advantage from conditions, default 1 (on).
+ *
+ * Existing rows get the defaults. Does nothing on a new database or one that already has the columns.
+ *
+ * Side effect: alters the characterState and appSettings tables.
+ *
+ * @param db - Database to migrate.
+ * @returns Resolves when done.
+ */
+export async function migrateV5ToV6(db: MigrationDb): Promise<void> {
+	await addColumnIfMissing(db, "characterState", "hitDiceUsed", "TEXT NOT NULL DEFAULT '{}'");
+	await addColumnIfMissing(db, "characterState", "inspiration", "INTEGER NOT NULL DEFAULT 0");
+	await addColumnIfMissing(db, "characterState", "maxHpOverride", "INTEGER");
+	await addColumnIfMissing(db, "appSettings", "critRule", "TEXT NOT NULL DEFAULT 'rollTwice'");
+	await addColumnIfMissing(db, "appSettings", "fastRollAutoAdvantage", "INTEGER NOT NULL DEFAULT 1");
+}
+
+/**
  * Adds a column to a table when the table exists and lacks it.
  *
  * Side effect: may alter the table.

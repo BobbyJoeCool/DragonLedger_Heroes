@@ -8,7 +8,7 @@
  */
 
 import { getDb } from "./schema";
-import type { AppSettings } from "../types/character";
+import type { AppSettings, CritRule } from "../types/character";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -102,6 +102,21 @@ export async function isFeatureTypeCached(sourceId: string, featureTypes: readon
 }
 
 /**
+ * Tells whether a source's magic items have been imported. Magic and mundane
+ * items share contentItems; only magic items set requiresAttunement (0 or 1).
+ *
+ * @param sourceId - Content source id.
+ * @returns True when at least one magic item row exists.
+ */
+export async function isMagicItemCached(sourceId: string): Promise<boolean> {
+	const row = await getDb().getFirstAsync<{ count: number }>(
+		`SELECT COUNT(*) as count FROM contentItems WHERE sourceId = ? AND requiresAttunement IS NOT NULL`,
+		[sourceId],
+	);
+	return (row?.count ?? 0) > 0;
+}
+
+/**
  * Deletes a source's contentFeatures rows of the given feature types, leaving
  * other types' features in place.
  *
@@ -163,8 +178,20 @@ export async function getAppSettings(): Promise<AppSettings> {
 		diceRollAnimationsEnabled: (row.diceRollAnimationsEnabled as number) !== 0,
 		hapticsOnLongPress: (row.hapticsOnLongPress as number | undefined) !== 0,
 		rememberPaneLayout: (row.rememberPaneLayout as number | undefined) !== 0,
+		critRule: parseCritRule(row.critRule),
+		fastRollAutoAdvantage: (row.fastRollAutoAdvantage as number | undefined) !== 0,
 		proTrialStart: (row.proTrialStart as number | null) ?? null,
 	};
+}
+
+/**
+ * Reads a stored crit rule, falling back to the 2024 default for a missing or unknown value.
+ *
+ * @param raw - The critRule column's value.
+ * @returns A valid crit rule.
+ */
+function parseCritRule(raw: unknown): CritRule {
+	return raw === "maxPlusRoll" || raw === "double" || raw === "rollTwice" ? raw : "rollTwice";
 }
 
 // ─── Custom Themes ────────────────────────────────────────────────────────
@@ -235,6 +262,14 @@ export async function updateAppSettings(
 	if (fields.rememberPaneLayout !== undefined) {
 		sets.push("rememberPaneLayout = ?");
 		params.push(fields.rememberPaneLayout ? 1 : 0);
+	}
+	if (fields.critRule !== undefined) {
+		sets.push("critRule = ?");
+		params.push(fields.critRule);
+	}
+	if (fields.fastRollAutoAdvantage !== undefined) {
+		sets.push("fastRollAutoAdvantage = ?");
+		params.push(fields.fastRollAutoAdvantage ? 1 : 0);
 	}
 	if (fields.proTrialStart !== undefined) {
 		sets.push("proTrialStart = ?");

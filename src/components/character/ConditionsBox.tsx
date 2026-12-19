@@ -1,0 +1,260 @@
+/**
+ * The Character pane's Conditions box (docs/UI_DESIGN.md, "Character pane"):
+ * active conditions as badges, a + that opens the Conditions picker, and the
+ * always-visible six-segment Exhaustion capsule.
+ *
+ * - Tap a badge: offer to remove it. Long press: its rules card.
+ * - Tap an Exhaustion segment: set the level (tap the current top segment to lower it by one).
+ * - Long press the capsule: what Exhaustion does (its penalties apply automatically).
+ */
+
+import React from "react";
+import { StyleSheet, Text, View } from "react-native";
+import { SubBox, Chip, usePopup, type PopupController } from "../ui";
+import { Touchable } from "../gestures";
+import { useTheme } from "../../theme/ThemeContext";
+import { FIXED_COLORS, FONTS } from "../../theme/tokens";
+import { useCharacterStore } from "../../store/characterStore";
+import { applyCondition, removeCondition } from "../../engine/conditions";
+import { conditionKey } from "../../engine/rolls";
+import type { ContentCondition } from "../../types/content";
+import { PopupText } from "../rolls/RollViews";
+
+/** Exhaustion's maximum level. */
+const EXHAUSTION_MAX = 6;
+
+/**
+ * Gives a condition's display name: its content row's name, or a tidied id.
+ *
+ * @param id - Condition content id.
+ * @param all - Every condition row.
+ * @returns The name.
+ */
+export function conditionName(id: string, all: ContentCondition[]): string {
+	const row = all.find((c) => c.id === id);
+	if (row) return row.name;
+	const key = conditionKey(id);
+	return key.charAt(0).toUpperCase() + key.slice(1);
+}
+
+/**
+ * Lists the conditions the picker offers: every condition except Exhaustion
+ * (it has its own capsule), one per name, the 2024 version first.
+ *
+ * @param all - Every condition row.
+ * @returns Picker rows sorted by name.
+ */
+export function pickerConditions(all: ContentCondition[]): ContentCondition[] {
+	const byName = new Map<string, ContentCondition>();
+	for (const c of all) {
+		const key = c.name.toLowerCase();
+		if (key === "exhaustion") continue;
+		const prev = byName.get(key);
+		if (!prev || (c.id.startsWith("srd-2024") && !prev.id.startsWith("srd-2024"))) byName.set(key, c);
+	}
+	return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * The Conditions box.
+ *
+ * @param props.conditions - Every condition content row (names, rules, picker).
+ * @returns The box, or nothing before the character loads.
+ */
+export function ConditionsBox({ conditions }: { conditions: ContentCondition[] }) {
+	const t = useTheme();
+	const popup = usePopup();
+	const state = useCharacterStore((s) => s.activeState);
+	const updateConditions = useCharacterStore((s) => s.updateConditions);
+	const updateExhaustion = useCharacterStore((s) => s.updateExhaustion);
+	if (!state) return null;
+	const level = state.exhaustionLevel;
+
+	const offerRemove = (id: string) => {
+		const name = conditionName(id, conditions);
+		popup.open({
+			title: `Remove ${name}?`,
+			subtitle: "Condition",
+			testID: "condition-remove",
+			actions: [
+				{ label: "Cancel", variant: "secondary" },
+				{
+					label: "Remove",
+					onPress: () => {
+						const now = useCharacterStore.getState().activeState?.conditions ?? [];
+						void updateConditions(removeCondition(now, id));
+					},
+				},
+			],
+		});
+	};
+
+	const showRules = (id: string) => {
+		const row = conditions.find((c) => c.id === id);
+		popup.open({
+			title: conditionName(id, conditions),
+			subtitle: "Condition",
+			testID: "condition-rules",
+			children: <PopupText>{row?.description ?? "No rules text for this condition."}</PopupText>,
+		});
+	};
+
+	return (
+		<SubBox label="Conditions" testID="conditions-box">
+			<View style={styles.badges}>
+				{state.conditions.length === 0 ? (
+					<Text testID="conditions-none" style={[styles.none, { color: t.muted }]}>
+						No conditions
+					</Text>
+				) : (
+					state.conditions.map((c) => (
+						<Chip
+							key={c.conditionContentId}
+							label={conditionName(c.conditionContentId, conditions)}
+							variant="filled"
+							size="md"
+							onPress={() => offerRemove(c.conditionContentId)}
+							onLongPress={() => showRules(c.conditionContentId)}
+							testID={`condition-${conditionKey(c.conditionContentId)}`}
+						/>
+					))
+				)}
+				<View style={styles.spacer} />
+				<Touchable
+					testID="conditions-add"
+					accessibilityLabel="Add a condition"
+					onPress={() => openPicker(popup, conditions)}
+					style={[styles.add, { borderColor: t.accent, backgroundColor: t.surface }]}
+				>
+					<Text style={[styles.addText, { color: t.accent }]}>+</Text>
+				</Touchable>
+			</View>
+			<View style={styles.exhaustionHeader}>
+				<Text style={[styles.caption, { color: t.muted, fontFamily: t.fontDisplay }]}>Exhaustion</Text>
+				<Text testID="exhaustion-level" style={[styles.level, { color: t.ink }]}>
+					{level} / {EXHAUSTION_MAX}
+				</Text>
+			</View>
+			<View
+				testID="exhaustion"
+				accessibilityLabel={`Exhaustion level ${level} of ${EXHAUSTION_MAX}`}
+				style={[styles.capsule, { borderColor: t.accent }]}
+			>
+				{Array.from({ length: EXHAUSTION_MAX }, (_, i) => {
+					const segment = i + 1;
+					const filled = segment <= level;
+					return (
+						<Touchable
+							key={segment}
+							testID={`exhaustion-${segment}`}
+							accessibilityLabel={`Set Exhaustion to ${segment === level ? segment - 1 : segment}`}
+							onPress={() => void updateExhaustion(segment === level ? segment - 1 : segment)}
+							onLongPress={() => explainExhaustion(popup, level)}
+							longPressLabel="Explain Exhaustion"
+							style={[
+								styles.segment,
+								{
+									backgroundColor: filled ? FIXED_COLORS.exhaustion[i] : t.surface,
+									borderLeftColor: t.border,
+									borderLeftWidth: i === 0 ? 0 : 1,
+								},
+							]}
+						>
+							<View />
+						</Touchable>
+					);
+				})}
+			</View>
+		</SubBox>
+	);
+}
+
+/**
+ * Opens the Conditions picker: every condition not already active; picking one adds it.
+ *
+ * Side effect: adding saves the character's conditions.
+ *
+ * @param popup - The popup controller.
+ * @param all - Every condition content row.
+ */
+function openPicker(popup: PopupController, all: ContentCondition[]) {
+	const close = popup.open({
+		title: "Add a Condition",
+		subtitle: "Conditions",
+		testID: "condition-picker",
+		children: <ConditionPicker all={all} onPicked={() => close()} />,
+	});
+}
+
+/**
+ * The picker's list of conditions.
+ *
+ * @param props.all - Every condition content row.
+ * @param props.onPicked - Called after a condition is added.
+ * @returns The list, or a note when no conditions are imported.
+ */
+function ConditionPicker({ all, onPicked }: { all: ContentCondition[]; onPicked: () => void }) {
+	const active = useCharacterStore((s) => s.activeState?.conditions ?? []);
+	const updateConditions = useCharacterStore((s) => s.updateConditions);
+	const activeKeys = new Set(active.map((c) => conditionKey(c.conditionContentId)));
+	const options = pickerConditions(all).filter((c) => !activeKeys.has(conditionKey(c.id)));
+	if (options.length === 0) return <PopupText>No more conditions to add.</PopupText>;
+	return (
+		<View style={styles.pickerList}>
+			{options.map((c) => (
+				<Chip
+					key={c.id}
+					label={c.name}
+					size="md"
+					testID={`condition-pick-${conditionKey(c.id)}`}
+					onPress={() => {
+						void updateConditions(applyCondition(active, { conditionContentId: c.id }));
+						onPicked();
+					}}
+				/>
+			))}
+		</View>
+	);
+}
+
+/**
+ * Opens what Exhaustion does at the current level.
+ *
+ * @param popup - The popup controller.
+ * @param level - Current level.
+ */
+function explainExhaustion(popup: PopupController, level: number) {
+	popup.open({
+		title: "Exhaustion",
+		subtitle: `Level ${level} of ${EXHAUSTION_MAX}`,
+		testID: "exhaustion-rules",
+		children: (
+			<View>
+				<PopupText>
+					Each level of Exhaustion takes 2 off every d20 Test (attacks, ability checks and saving throws) and 5 feet off your
+					Speed. At level 6 you die.
+				</PopupText>
+				<PopupText>
+					{level === 0
+						? "You have no Exhaustion."
+						: `Right now: −${level * 2} to d20 Tests and −${level * 5} ft Speed. The sheet applies this automatically.`}
+				</PopupText>
+				<PopupText>A long rest removes one level. Tap a segment to set the level.</PopupText>
+			</View>
+		),
+	});
+}
+
+const styles = StyleSheet.create({
+	badges: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+	none: { fontFamily: FONTS.bodyItalic, fontSize: 16 },
+	spacer: { flex: 1 },
+	add: { width: 64, height: 40, borderRadius: 20, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+	addText: { fontSize: 24, lineHeight: 28 },
+	exhaustionHeader: { flexDirection: "row", justifyContent: "space-between", marginTop: 12, marginBottom: 4 },
+	caption: { fontSize: 13, letterSpacing: 0.5 },
+	level: { fontFamily: FONTS.bodyBold, fontSize: 15 },
+	capsule: { flexDirection: "row", height: 30, borderRadius: 15, borderWidth: 2, overflow: "hidden" },
+	segment: { flex: 1 },
+	pickerList: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+});
