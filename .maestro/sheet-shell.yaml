@@ -6,7 +6,7 @@ name: Sheet shell
 - runFlow: subflows/open-app.yaml
 
 # Open a sample character.
-- tapOn: "Elara Brightleaf"
+- tapOn: "Elara Brightleaf.*"
 - assertVisible:
     id: "sheet-tab-bar"
 - assertVisible: "Elara Brightleaf, level 2"
@@ -46,4 +46,4 @@ name: Sheet shell
 # Back to Home from the logo.
 - tapOn:
     id: "sheet-home"
-- assertVisible: "Elara Brightleaf"
+- assertVisible: "Elara Brightleaf.*"

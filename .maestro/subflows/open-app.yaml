@@ -1,7 +1,7 @@
 # Opens the app in Expo Go from the local Metro server and waits for Home.
-# Dismisses the iOS "Open in Expo Go?" prompt and Expo Go's first-run developer menu, which
-# can pop up at any point while the app starts and hides the screen behind it from Maestro.
+# Dismisses the iOS "Open in Expo Go?" prompt and Expo Go's first-run developer menu.
 # On a fresh install the sample characters appear after part of the Open5e import.
+# Home's cards read as one element ("Elara Brightleaf, Level 2, >"), so text checks use patterns.
 appId: host.exp.Exponent
 ---
 - openLink: exp://127.0.0.1:8081
@@ -10,17 +10,16 @@ appId: host.exp.Exponent
       visible: "Open"
     commands:
       - tapOn: "Open"
-# Keep dismissing the developer menu until Home lists the sample characters (up to ~10 minutes).
-- repeat:
-    while:
-      notVisible: "Elara Brightleaf"
-    times: 40
-    commands:
-      - tapOn:
-          text: "Continue"
-          optional: true
-      - extendedWaitUntil:
-          visible: "Elara Brightleaf"
-          timeout: 15000
-          optional: true
-- assertVisible: "Elara Brightleaf"
+- extendedWaitUntil:
+    visible: "Elara Brightleaf.*"
+    timeout: 600000
+# Expo Go's developer menu is a bottom sheet in its own window, outside Maestro's view hierarchy,
+# so tap its Continue button by position. With no menu showing, that point is empty space below
+# Home's list (the + button is bottom right).
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn:
+    point: "50%, 91%"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "Elara Brightleaf.*"
