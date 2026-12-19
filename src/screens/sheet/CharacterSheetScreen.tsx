@@ -78,6 +78,12 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 		return () => clearActiveCharacter();
 	}, [characterId, loadCharacter, loadRollHistory, clearActiveCharacter]);
 
+	// The picker lists the panes of the layout it opened in; close it when the layout changes (a tablet rotating).
+	useEffect(() => {
+		closePicker.current?.();
+		closePicker.current = null;
+	}, [layout.kind]);
+
 	const primaryClassId = useMemo(
 		() => [...classes].sort((a, b) => a.order - b.order)[0]?.classId ?? null,
 		[classes],
@@ -93,6 +99,9 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 			closePicker.current = popup.open({
 				title: `Open ${TAB_LABELS[tab]} in…`,
 				testID: "pane-picker",
+				onDismiss: () => {
+					closePicker.current = null;
+				},
 				children: (
 					<PanePicker
 						tab={tab}

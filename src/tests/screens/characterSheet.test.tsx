@@ -202,6 +202,21 @@ describe("tablet landscape", () => {
 		expect(screen.getByLabelText("Middle pane, Notes, active")).toBeTruthy();
 	});
 
+	it("closes the pane picker when the tablet rotates", () => {
+		seedStores();
+		renderSheet();
+		fireEvent(screen.getByTestId("sheet-tab-notes"), "longPress");
+		expect(screen.getByTestId("pane-picker")).toBeTruthy();
+
+		mockWindow = { width: 1024, height: 1366, scale: 2, fontScale: 1 };
+		act(() => {
+			// Any store change re-renders the sheet, which reads the new window size.
+			useCharacterStore.setState({ characterLevel: 7 } as never);
+		});
+		expect(screen.queryByTestId("pane-picker")).toBeNull();
+		expect([paneTitle(0), paneTitle(1)]).toEqual(["Character", "Stats"]);
+	});
+
 	it("opens a tab dropped on a pane there", async () => {
 		seedStores();
 		renderSheet();
