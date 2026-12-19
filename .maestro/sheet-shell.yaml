@@ -26,7 +26,9 @@ name: Sheet shell
 - assertVisible: "Short rest, coming soon"
 - tapOn:
     id: "menu-combat"
-- back
+- assertVisible: "Combat"
+# iOS has no system back; use the header's back button, labelled with the sheet's title.
+- tapOn: "Sheet"
 - assertVisible:
     id: "sheet-tab-bar"
 

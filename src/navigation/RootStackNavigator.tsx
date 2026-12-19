@@ -41,7 +41,8 @@ export function RootStackNavigator() {
 			<Stack.Screen
 				name="CharacterSheet"
 				component={CharacterSheetScreen}
-				options={{ headerShown: false }}
+				// The title is what back buttons on pages opened from the sheet say.
+				options={{ headerShown: false, title: "Sheet" }}
 			/>
 			<Stack.Screen
 				name="CreateWizard"
