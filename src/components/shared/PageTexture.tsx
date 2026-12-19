@@ -13,7 +13,7 @@ import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { useTheme } from "../../theme/ThemeContext";
 import type { ThemeTexture } from "../../theme/tokens";
 
-const PAPER_GRAIN = require("../../../assets/textures/paper-grain.png");
+import { PAPER_GRAIN } from "../../theme/textures";
 
 /**
  * Renders the texture for one theme texture kind. Split from {@link PageTexture}

@@ -17,6 +17,7 @@ import { ThemeProvider, useTheme } from "./src/theme/ThemeContext";
 import { RootStackNavigator } from "./src/navigation/RootStackNavigator";
 import { useAppFonts } from "./src/theme/fonts";
 import { PageTexture } from "./src/components/shared/PageTexture";
+import { PopupProvider } from "./src/components/ui/Popup";
 
 /**
  * Runs startup (database, settings, purchases, seeding) and font loading, then
@@ -73,11 +74,13 @@ function AppContent() {
 
 	return (
 		<View style={styles.root}>
-			<NavigationContainer>
-				{/* App chrome is dark in both themes, so status bar content is always light. */}
-				<StatusBar style="light" />
-				<RootStackNavigator />
-			</NavigationContainer>
+			<PopupProvider>
+				<NavigationContainer>
+					{/* App chrome is dark in both themes, so status bar content is always light. */}
+					<StatusBar style="light" />
+					<RootStackNavigator />
+				</NavigationContainer>
+			</PopupProvider>
 			<PageTexture />
 		</View>
 	);

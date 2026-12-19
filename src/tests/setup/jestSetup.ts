@@ -1,0 +1,32 @@
+/**
+ * Global Jest setup for the jest-expo suite.
+ *
+ * `src/db/schema.ts` opens SQLite as soon as it is imported, and the theme
+ * context imports the settings store, which imports the database layer. Unit
+ * and component tests never touch the database, so expo-sqlite is replaced
+ * with a stub whose methods fail loudly if a test does reach them.
+ */
+
+/**
+ * Builds a function that throws, so a test that reaches the database fails
+ * with a clear message instead of hanging or passing by accident.
+ *
+ * @param name - Method name, for the error message.
+ * @returns A function that always throws.
+ */
+function mockUnavailable(name: string) {
+	return () => {
+		throw new Error(`expo-sqlite is stubbed in unit tests: ${name}() was called`);
+	};
+}
+
+jest.mock("expo-sqlite", () => ({
+	openDatabaseSync: () => ({
+		execSync: mockUnavailable("execSync"),
+		execAsync: mockUnavailable("execAsync"),
+		runAsync: mockUnavailable("runAsync"),
+		getFirstAsync: mockUnavailable("getFirstAsync"),
+		getAllAsync: mockUnavailable("getAllAsync"),
+		withTransactionAsync: mockUnavailable("withTransactionAsync"),
+	}),
+}));

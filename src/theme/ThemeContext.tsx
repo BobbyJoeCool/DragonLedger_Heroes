@@ -36,6 +36,24 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 }
 
 /**
+ * Overrides the theme for one part of the tree, without changing the saved
+ * setting. Used by previews and the dev component gallery to show both themes.
+ *
+ * @param props.theme - Tokens to provide to the children.
+ * @param props.children - The subtree that should use these tokens.
+ * @returns The provider element.
+ */
+export function ThemeScope({
+	theme,
+	children,
+}: {
+	theme: ThemeTokens;
+	children: React.ReactNode;
+}) {
+	return <ThemeContext.Provider value={theme}>{children}</ThemeContext.Provider>;
+}
+
+/**
  * Reads the active theme's tokens.
  *
  * @returns The tokens of the theme chosen in Settings (Parchment outside a provider).
