@@ -1,5 +1,5 @@
 import type { AbilityKey } from "../types/mechanicalEffects";
-import type { AbilityScores, CharacterState } from "../types/character";
+import type { AbilityScores, CharacterState, SkillEntry } from "../types/character";
 import type {
 	ResolvedEffects,
 	ResolvedProficiency,
@@ -50,11 +50,26 @@ export function effectiveAbilityScores(
 	};
 }
 
-export function skillAbility(
-	skill: string,
-	overrides: Record<string, AbilityKey>,
-): AbilityKey {
-	return overrides[skill] ?? SKILLS[skill] ?? "STR";
+/**
+ * The ability a standard skill uses: the one set on its changed-in-place entry, else its usual one.
+ *
+ * @param skill - Skill key ("intimidation").
+ * @param entries - The character's skill entries.
+ * @returns The ability key.
+ */
+export function skillAbility(skill: string, entries: readonly SkillEntry[]): AbilityKey {
+	return skillEntryFor(skill, entries)?.ability ?? SKILLS[skill] ?? "STR";
+}
+
+/**
+ * A standard skill's changed-in-place entry (not a copy), if any.
+ *
+ * @param skill - Skill key.
+ * @param entries - The character's skill entries.
+ * @returns The entry, or undefined.
+ */
+export function skillEntryFor(skill: string, entries: readonly SkillEntry[]): SkillEntry | undefined {
+	return entries.find((e) => e.kind === "skill" && e.id === skill);
 }
 
 function profLevelForKey(
@@ -86,12 +101,14 @@ export function skillBonus(
 	scores: AbilityScores,
 	characterLevel: number,
 	resolved: ResolvedEffects,
-	state: Pick<CharacterState, "skillAbilityOverrides">,
+	state: Pick<CharacterState, "skillEntries">,
 ): number {
-	const ability = skillAbility(skill, state.skillAbilityOverrides);
+	const entry = skillEntryFor(skill, state.skillEntries);
+	const ability = skillAbility(skill, state.skillEntries);
 	const mod = abilityModifier(scores[ability]);
 	const prof = proficiencyBonus(characterLevel);
-	const profLevel = profLevelForKey(resolved.proficiencies, "skill", skill);
+	const set = entry?.proficiency;
+	const profLevel = set ? (set === "none" ? null : set) : profLevelForKey(resolved.proficiencies, "skill", skill);
 	const profAmount = Math.floor(prof * profMultiplier(profLevel));
 	const flatBonus =
 		resolved.flatBonuses.skillCheck +
@@ -131,47 +148,6 @@ export interface AbilityCheckResult {
 	d20: D20RollResult;
 	bonus: number;
 	total: number;
-}
-
-export function rollAbilityCheck(
-	ability: AbilityKey,
-	scores: AbilityScores,
-	characterLevel: number,
-	resolved: ResolvedEffects,
-	exhaustionLevel: number,
-	advantageState?: AdvantageState,
-): AbilityCheckResult {
-	const mod = abilityModifier(scores[ability]);
-	const d20 = rollD20(advantageState);
-	const bonus = mod;
-	return { d20, bonus, total: d20.chosen + bonus - exhaustionLevel };
-}
-
-export function rollSkillCheck(
-	skill: string,
-	scores: AbilityScores,
-	characterLevel: number,
-	resolved: ResolvedEffects,
-	state: Pick<CharacterState, "skillAbilityOverrides">,
-	exhaustionLevel: number,
-	advantageState?: AdvantageState,
-): AbilityCheckResult {
-	const bonus = skillBonus(skill, scores, characterLevel, resolved, state);
-	const d20 = rollD20(advantageState);
-	return { d20, bonus, total: d20.chosen + bonus - exhaustionLevel };
-}
-
-export function rollSavingThrow(
-	ability: AbilityKey,
-	scores: AbilityScores,
-	characterLevel: number,
-	resolved: ResolvedEffects,
-	exhaustionLevel: number,
-	advantageState?: AdvantageState,
-): AbilityCheckResult {
-	const bonus = savingThrowBonus(ability, scores, characterLevel, resolved);
-	const d20 = rollD20(advantageState);
-	return { d20, bonus, total: d20.chosen + bonus - exhaustionLevel };
 }
 
 export function rollInitiative(

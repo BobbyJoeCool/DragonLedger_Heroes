@@ -1,0 +1,93 @@
+# Stats pane (Phase 9.6a): proficiency bonus, a saving throw, skill settings,
+# the A–Z | By ability switch, and a custom skill. Uses Elara (Wizard 2, proficiency +2).
+appId: host.exp.Exponent
+name: Stats pane
+---
+- runFlow: subflows/open-app.yaml
+
+- tapOn: "Elara Brightleaf.*"
+- tapOn:
+    id: "sheet-tab-stats"
+- assertVisible:
+    id: "stats-pane"
+- assertVisible: "Proficiency bonus \\+2"
+# Wizard saves (Intelligence, Wisdom) and Sage skills (Arcana, History) count as proficient.
+- assertVisible: "Intelligence save \\+5, proficient"
+
+# Tap the SAV half of Intelligence: a fast saving throw.
+- tapOn:
+    id: "save-INT"
+- assertVisible:
+    id: "save-INT-result"
+- tapOn:
+    id: "save-INT-result-close"
+
+# Long press a skill's name: set Expertise.
+- scrollUntilVisible:
+    element:
+      id: "skill-athletics-name"
+- longPressOn:
+    id: "skill-athletics-name"
+- assertVisible:
+    id: "skill-settings"
+- tapOn:
+    id: "skill-proficiency-expertise"
+- tapOn: "Save"
+- assertNotVisible:
+    id: "skill-settings"
+- waitForAnimationToEnd:
+    timeout: 3000
+- assertVisible: "Athletics, Strength, expertise"
+
+# Group the skills by ability, then back to A–Z.
+# Scroll the switch fully into view first: after the scroll to Athletics it can sit under the pane's title bar.
+- scrollUntilVisible:
+    element:
+      id: "skill-order-byAbility"
+    direction: UP
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "skill-order-byAbility"
+- scrollUntilVisible:
+    element:
+      id: "skill-group-STR-title"
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      id: "skill-order-alphabetical"
+    direction: UP
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "skill-order-alphabetical"
+- assertNotVisible:
+    id: "skill-group-STR-title"
+
+# Add a custom skill.
+# Center the button: at the bottom edge of the pane a tap can land on the tab bar.
+- scrollUntilVisible:
+    element:
+      id: "add-custom-skill"
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "add-custom-skill"
+- assertVisible:
+    id: "custom-skill"
+- tapOn:
+    id: "custom-skill-name"
+- inputText: "Carousing"
+- hideKeyboard
+- tapOn:
+    id: "custom-skill-ability-CON"
+- tapOn: "Add skill"
+- scrollUntilVisible:
+    element: "Carousing \\(CON\\).*"
+
+# Back to the Character tab and Home.
+- tapOn:
+    id: "sheet-tab-character"
+- tapOn:
+    id: "sheet-home"
+- assertVisible: "Elara Brightleaf.*"

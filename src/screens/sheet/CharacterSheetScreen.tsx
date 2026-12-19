@@ -30,7 +30,7 @@ import { TAB_LABELS, paneNames, type TabId } from "../../components/sheet/paneLa
 import { CharacterPane } from "./CharacterPane";
 import { openRestPopup } from "../../components/character/restPopup";
 import { RestType } from "../../types/character";
-import { AttributesScreen } from "./AttributesScreen";
+import { StatsPane } from "./StatsPane";
 import { SpellbookScreen } from "./SpellbookScreen";
 import { InventoryScreen } from "./InventoryScreen";
 import { NotesScreen } from "./more/NotesScreen";
@@ -40,7 +40,7 @@ type Props = NativeStackScreenProps<RootStackParamList, "CharacterSheet">;
 /** What each tab shows inside a pane. */
 const TAB_CONTENT: Record<TabId, React.ComponentType> = {
 	character: CharacterPane,
-	stats: AttributesScreen,
+	stats: StatsPane,
 	spells: SpellbookScreen,
 	inventory: InventoryScreen,
 	notes: NotesScreen,

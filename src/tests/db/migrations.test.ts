@@ -7,7 +7,7 @@
  */
 
 import Database from "better-sqlite3";
-import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, type MigrationDb } from "../../db/migrations";
+import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, overridesToEntries, type MigrationDb } from "../../db/migrations";
 import { CREATE_TABLES_SQL } from "../../db/schemaSql";
 
 /**
@@ -22,6 +22,8 @@ function adapt(db: Database.Database): MigrationDb {
 		execAsync: async (sql: string) => {
 			db.exec(sql);
 		},
+		getAllAsync: async <T,>(sql: string) => db.prepare(sql).all() as T[],
+		runAsync: async (sql: string, params: (string | number | null)[]) => db.prepare(sql).run(...params),
 	};
 }
 
@@ -144,5 +146,63 @@ describe("migrateV5ToV6", () => {
 		await migrateV5ToV6(adapt(empty));
 		expect(await hasTable(adapt(empty), "characterState")).toBe(false);
 		empty.close();
+	});
+});
+
+describe("migrateV6ToV7", () => {
+	let db: Database.Database;
+
+	beforeEach(() => {
+		db = new Database(":memory:");
+	});
+
+	afterEach(() => db.close());
+
+	it("adds the Stats pane columns and table, and moves ability overrides into skill entries", async () => {
+		db.exec(`CREATE TABLE characterState (characterId TEXT PRIMARY KEY, currentHp INTEGER NOT NULL, skillAbilityOverrides TEXT)`);
+		db.exec(V3_APP_SETTINGS);
+		db.prepare(`INSERT INTO characterState VALUES ('c1', 12, '{"intimidation":"STR"}')`).run();
+		db.prepare(`INSERT INTO characterState VALUES ('c2', 9, NULL)`).run();
+		db.prepare(`INSERT INTO appSettings (id) VALUES ('settings')`).run();
+
+		await migrateV6ToV7(adapt(db));
+
+		const rows = db.prepare("SELECT characterId, skillEntries FROM characterState ORDER BY characterId").all() as {
+			characterId: string;
+			skillEntries: string;
+		}[];
+		expect(JSON.parse(rows[0].skillEntries)).toEqual([
+			{ id: "intimidation", kind: "skill", baseKey: "intimidation", name: null, ability: "STR", proficiency: null, description: null },
+		]);
+		expect(rows[1].skillEntries).toBe("[]");
+		expect(db.prepare("SELECT skillOrder FROM appSettings").get()).toEqual({ skillOrder: "alphabetical" });
+		expect(await hasTable(adapt(db), "contentSkills")).toBe(true);
+	});
+
+	it("doesn't move overrides again on a second run", async () => {
+		db.exec(`CREATE TABLE characterState (characterId TEXT PRIMARY KEY, currentHp INTEGER NOT NULL, skillAbilityOverrides TEXT)`);
+		db.prepare(`INSERT INTO characterState VALUES ('c1', 12, '{"insight":"CHA"}')`).run();
+		await migrateV6ToV7(adapt(db));
+		db.prepare(`UPDATE characterState SET skillEntries = '[]'`).run();
+		await migrateV6ToV7(adapt(db));
+		expect(db.prepare("SELECT skillEntries FROM characterState").get()).toEqual({ skillEntries: "[]" });
+	});
+
+	it("is safe on a new database or with no tables", async () => {
+		db.exec(CREATE_TABLES_SQL);
+		await expect(migrateV6ToV7(adapt(db))).resolves.toBeUndefined();
+		const empty = new Database(":memory:");
+		await migrateV6ToV7(adapt(empty));
+		expect(await hasTable(adapt(empty), "characterState")).toBe(false);
+		empty.close();
+	});
+});
+
+describe("overridesToEntries", () => {
+	it("ignores bad JSON, non-objects and unknown abilities", () => {
+		expect(overridesToEntries(null)).toEqual([]);
+		expect(overridesToEntries("not json")).toEqual([]);
+		expect(overridesToEntries("[1]")).toEqual([]);
+		expect(overridesToEntries('{"arcana":"XYZ","stealth":"WIS"}').map((e) => e.id)).toEqual(["stealth"]);
 	});
 });

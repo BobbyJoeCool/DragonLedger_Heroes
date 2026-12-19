@@ -32,6 +32,7 @@ const EXPECTED_TABLES = [
 	"contentItems",
 	"contentMonsters",
 	"contentConditions",
+	"contentSkills",
 ];
 
 /**
@@ -151,6 +152,7 @@ describe("schema SQL", () => {
 			rememberPaneLayout: number;
 			critRule: string;
 			fastRollAutoAdvantage: number;
+			skillOrder: string;
 		};
 		expect(row.theme).toBe("parchment");
 		expect(row.hasPremiumUnlock).toBe(0);
@@ -159,6 +161,7 @@ describe("schema SQL", () => {
 		expect(row.rememberPaneLayout).toBe(1);
 		expect(row.critRule).toBe("rollTwice");
 		expect(row.fastRollAutoAdvantage).toBe(1);
+		expect(row.skillOrder).toBe("alphabetical");
 	});
 
 	it("is idempotent — running CREATE TABLE IF NOT EXISTS twice does not throw", () => {

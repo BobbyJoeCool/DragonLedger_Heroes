@@ -1,0 +1,332 @@
+/**
+ * Component tests for the Stats pane: proficiency bonus, ability checks and
+ * saves, skill rows and their popups (info, roll options, settings with
+ * Add a copy / Move it, delete), tools from the inventory, custom skills and
+ * the A–Z | By ability switch. Content and character tables are mocked; the
+ * stores are real.
+ */
+
+import React from "react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { PopupProvider } from "../../components/ui/Popup";
+import { StatsPane } from "../../screens/sheet/StatsPane";
+import { useCharacterStore } from "../../store/characterStore";
+import { useSettingsStore } from "../../store/settingsStore";
+import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
+import type { AppSettings, CharacterState, SkillEntry } from "../../types/character";
+import type { ContentItem, ContentSkill } from "../../types/content";
+import * as charDb from "../../db/characterDb";
+import * as contentDb from "../../db/contentDb";
+
+jest.mock("../../db/characterDb", () => ({
+	saveCharacterState: jest.fn(async () => {}),
+	addRollHistoryEntry: jest.fn(async () => "roll-id"),
+	getRollHistory: jest.fn(async () => []),
+}));
+
+const mockItems: Record<string, Partial<ContentItem>> = {
+	"smiths-tools": { id: "smiths-tools", name: "Smith's Tools", type: "tools", description: "Ability: Strength. Utilize: Pry open a door." },
+	rope: { id: "rope", name: "Rope", type: "adventuring-gear", description: null },
+};
+const mockSkills: Partial<ContentSkill>[] = [
+	{ id: "athletics", name: "Athletics", ability: "STR", description: "Jump farther than normal, stay afloat in rough water, or break something." },
+];
+
+const mockWizard = { id: "srd-2024_wizard", name: "Wizard", savingThrowProficiencies: JSON.stringify(["intelligence", "wisdom"]) };
+const mockSage = { id: "srd-2024_sage", name: "Sage", skillProficiencies: JSON.stringify(["Arcana and History"]), toolProficiencies: "[]" };
+
+jest.mock("../../db/contentDb", () => ({
+	getById: jest.fn(async (table: string, id: string) => {
+		if (table === "contentItems") return mockItems[id] ?? null;
+		if (table === "contentClasses") return id === mockWizard.id ? mockWizard : null;
+		if (table === "contentBackgrounds") return id === mockSage.id ? mockSage : null;
+		return null;
+	}),
+	getAll: jest.fn(async (table: string) => (table === "contentSkills" ? mockSkills : [])),
+	updateAppSettings: jest.fn(async () => {}),
+}));
+
+/**
+ * Puts a level 5 character (proficiency +3) in the stores: STR 18, DEX 10,
+ * CON 14, INT 8, WIS 12, CHA 16, proficient in Athletics and Wisdom saves.
+ *
+ * @param change - State fields to override.
+ * @param settings - App settings to override.
+ */
+function seed(change: Partial<CharacterState> = {}, settings: Partial<AppSettings> = {}) {
+	const resolved = resolveMechanicalEffects([], 5);
+	resolved.proficiencies.push({ key: "athletics", category: "skill", level: "full" });
+	resolved.proficiencies.push({ key: "WIS", category: "savingThrow", level: "full" });
+	useCharacterStore.setState({
+		activeCharacterId: "c1",
+		activeCharacter: { id: "c1", name: "Drake", raceId: null } as never,
+		activeState: {
+			currentHp: 40,
+			tempHp: 0,
+			exhaustionLevel: 0,
+			inventory: [{ id: "i1", itemContentId: "rope", quantity: 1, equipped: false, attuned: false }],
+			spellSlots: {},
+			knownSpells: [],
+			classResources: {},
+			conditions: [],
+			loadouts: [],
+			deathSaveSuccesses: 0,
+			deathSaveFailures: 0,
+			inCombat: false,
+			activeTransformId: null,
+			transformTempHp: null,
+			skillEntries: [],
+			quickAccessPins: [],
+			hitDiceUsed: {},
+			inspiration: false,
+			maxHpOverride: null,
+			...change,
+		},
+		activeClasses: [],
+		resolvedEffects: resolved,
+		effectiveScores: { STR: 18, DEX: 10, CON: 14, INT: 8, WIS: 12, CHA: 16 },
+		characterLevel: 5,
+	});
+	useSettingsStore.setState({
+		settings: { critRule: "rollTwice", fastRollAutoAdvantage: true, hapticsOnLongPress: false, skillOrder: "alphabetical", ...settings } as AppSettings,
+	});
+}
+
+/**
+ * Makes Math.random roll the given d20 faces in order.
+ *
+ * @param faces - Faces, in order.
+ */
+function rollD20(...faces: number[]) {
+	const spy = jest.spyOn(Math, "random");
+	for (const f of faces) spy.mockReturnValueOnce((f - 1) / 20 + 0.0001);
+}
+
+/**
+ * Renders the pane in a popup host and waits for its content to load.
+ */
+async function renderPane() {
+	render(
+		<PopupProvider>
+			<StatsPane />
+		</PopupProvider>,
+	);
+	await screen.findByTestId("stats-pane");
+}
+
+/** The skill entries in the store. */
+const entries = (): SkillEntry[] => useCharacterStore.getState().activeState!.skillEntries;
+
+/** The last Roll history entry written. */
+const lastRoll = () => (charDb.addRollHistoryEntry as jest.Mock).mock.calls.at(-1)[0];
+
+beforeEach(() => {
+	jest.clearAllMocks();
+	seed();
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+describe("proficiency and abilities", () => {
+	it("shows the proficiency bonus and explains it on long press", async () => {
+		await renderPane();
+		expect(screen.getByLabelText("Proficiency bonus +3")).toBeTruthy();
+		fireEvent(screen.getByTestId("proficiency-bonus"), "longPress");
+		expect(screen.getByTestId("proficiency-explain")).toBeTruthy();
+		expect(screen.getByText("Character level 5")).toBeTruthy();
+	});
+
+	it("shows each score with its check and save, filling proficient saves", async () => {
+		await renderPane();
+		expect(screen.getByTestId("ability-STR-score")).toHaveTextContent("18");
+		expect(screen.getByLabelText("Strength check +4")).toBeTruthy();
+		expect(screen.getByLabelText("Strength save +4")).toBeTruthy();
+		expect(screen.getByLabelText("Wisdom save +4, proficient")).toBeTruthy();
+		expect(screen.getByLabelText("Intelligence check −1")).toBeTruthy();
+	});
+
+	it("fast-rolls a save and logs it", async () => {
+		await renderPane();
+		rollD20(10);
+		fireEvent.press(screen.getByTestId("save-WIS"));
+		expect(screen.getByTestId("save-WIS-total")).toHaveTextContent("14");
+		expect(lastRoll()).toMatchObject({ rollType: "savingThrow", grandTotal: 14 });
+	});
+
+	it("offers the breakdown and three ways to roll a check on long press", async () => {
+		await renderPane();
+		fireEvent(screen.getByTestId("check-CHA"), "longPress");
+		expect(screen.getByTestId("check-CHA-options")).toBeTruthy();
+		expect(screen.getByText("Charisma modifier")).toBeTruthy();
+		expect(screen.getByText("Roll with Advantage")).toBeTruthy();
+	});
+});
+
+describe("skills", () => {
+	it("lists all 18 skills A–Z with bonus, ability and proficiency", async () => {
+		await renderPane();
+		expect(screen.getAllByTestId(/^skill-row-/)).toHaveLength(18);
+		expect(screen.getByLabelText("Athletics (STR) +7, roll")).toBeTruthy();
+		expect(screen.getByLabelText("Athletics, Strength, proficient")).toBeTruthy();
+		expect(screen.getByLabelText("Arcana (INT) −1, roll")).toBeTruthy();
+		const ids = screen.getAllByTestId(/^skill-row-/).map((r) => r.props.testID);
+		expect(ids.slice(0, 3)).toEqual(["skill-row-acrobatics", "skill-row-animalHandling", "skill-row-arcana"]);
+	});
+
+	it("fast-rolls a skill and logs it", async () => {
+		await renderPane();
+		rollD20(5);
+		fireEvent.press(screen.getByTestId("skill-athletics-bonus"));
+		expect(screen.getByTestId("skill-athletics-total")).toHaveTextContent("12");
+		expect(lastRoll()).toMatchObject({ rollType: "skillCheck", grandTotal: 12 });
+	});
+
+	it("shows what a skill is used for", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("skill-athletics-name"));
+		expect(screen.getByTestId("skill-info")).toBeTruthy();
+		expect(screen.getByText(/usually strength/i)).toBeTruthy();
+		expect(screen.getByText(/Jump farther than normal/)).toBeTruthy();
+	});
+
+	it("says so when a skill has no description yet", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("skill-arcana-name"));
+		expect(screen.getByText("No description yet.")).toBeTruthy();
+	});
+
+	it("sets a skill's proficiency in skill settings", async () => {
+		await renderPane();
+		fireEvent(screen.getByTestId("skill-athletics-name"), "longPress");
+		expect(screen.getByTestId("skill-settings")).toBeTruthy();
+		fireEvent.press(screen.getByTestId("skill-proficiency-expertise"));
+		fireEvent.press(screen.getByText("Save"));
+		await waitFor(() =>
+			expect(entries()).toEqual([
+				{ id: "athletics", kind: "skill", baseKey: "athletics", name: null, ability: "STR", proficiency: "expertise", description: null },
+			]),
+		);
+		expect(charDb.saveCharacterState).toHaveBeenCalled();
+		expect(await screen.findByLabelText("Athletics (STR) +10, roll")).toBeTruthy();
+	});
+
+	it("adds a copy with another ability, shown with a filled badge next to the original", async () => {
+		await renderPane();
+		fireEvent(screen.getByTestId("skill-intimidation-name"), "longPress");
+		fireEvent.press(screen.getByTestId("skill-ability-STR"));
+		expect(screen.getByText("Charisma → Strength")).toBeTruthy();
+		expect(screen.getByText("Keep (CHA) Intimidation and add (STR) Intimidation")).toBeTruthy();
+		fireEvent.press(screen.getByText("Save"));
+		expect(await screen.findByLabelText("Intimidation, Strength (changed), not proficient")).toBeTruthy();
+		expect(screen.getByLabelText("Intimidation, Charisma, not proficient")).toBeTruthy();
+		const ids = screen.getAllByTestId(/^skill-row-/).map((r) => r.props.testID);
+		expect(ids.indexOf("skill-row-intimidation@STR")).toBe(ids.indexOf("skill-row-intimidation") + 1);
+	});
+
+	it("moves a skill to another ability", async () => {
+		await renderPane();
+		fireEvent(screen.getByTestId("skill-intimidation-name"), "longPress");
+		fireEvent.press(screen.getByTestId("skill-ability-STR"));
+		fireEvent.press(screen.getByTestId("skill-mode-move"));
+		fireEvent.press(screen.getByText("Save"));
+		expect(await screen.findByLabelText("Intimidation (STR) +4, roll")).toBeTruthy();
+		expect(screen.queryByLabelText("Intimidation (CHA) +3, roll")).toBeNull();
+		expect(screen.getAllByTestId(/^skill-row-/)).toHaveLength(18);
+	});
+
+	it("deletes a copy, but offers no Delete for a standard skill", async () => {
+		seed({ skillEntries: [{ id: "intimidation@STR", kind: "skill", baseKey: "intimidation", name: null, ability: "STR", proficiency: null, description: null }] });
+		await renderPane();
+		fireEvent(screen.getByTestId("skill-intimidation-name"), "longPress");
+		expect(screen.queryByText("Delete")).toBeNull();
+		fireEvent.press(screen.getByTestId("skill-settings-close"));
+		fireEvent(await screen.findByTestId("skill-intimidation@STR-name"), "longPress");
+		fireEvent.press(screen.getByText("Delete"));
+		await waitFor(() => expect(entries()).toEqual([]));
+	});
+
+	it("switches to By ability order and saves the setting", async () => {
+		await renderPane();
+		expect(screen.getByTestId("skill-group-all")).toBeTruthy();
+		fireEvent.press(screen.getByTestId("skill-order-byAbility"));
+		expect(contentDb.updateAppSettings).toHaveBeenCalledWith({ skillOrder: "byAbility" });
+		expect(await screen.findByTestId("skill-group-STR")).toBeTruthy();
+		expect(screen.getByTestId("skill-group-STR")).toHaveTextContent(/^Strength/);
+		expect(screen.queryByTestId("skill-group-CON")).toBeNull();
+	});
+});
+
+describe("skill order saving", () => {
+	it("switches at once while the setting is still being saved", async () => {
+		(contentDb.updateAppSettings as jest.Mock).mockReturnValueOnce(new Promise(() => {}));
+		await renderPane();
+		fireEvent.press(screen.getByTestId("skill-order-byAbility"));
+		expect(await screen.findByTestId("skill-group-STR-title")).toBeTruthy();
+	});
+
+	it("goes back to the old order and warns when saving fails", async () => {
+		const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+		(contentDb.updateAppSettings as jest.Mock).mockRejectedValueOnce(new Error("disk full"));
+		await renderPane();
+		fireEvent.press(screen.getByTestId("skill-order-byAbility"));
+		await waitFor(() => expect(warn).toHaveBeenCalledWith("Saving the skill order failed:", "disk full"));
+		expect(screen.getByTestId("skill-group-all")).toBeTruthy();
+		expect(useSettingsStore.getState().settings?.skillOrder).toBe("alphabetical");
+	});
+});
+
+describe("tools and custom skills", () => {
+	it("says so when there are no tools", async () => {
+		await renderPane();
+		expect(screen.getByTestId("tools-none")).toBeTruthy();
+	});
+
+	it("lists tools from the inventory with their ability from the rules text", async () => {
+		seed({ inventory: [{ id: "i2", itemContentId: "smiths-tools", quantity: 1, equipped: false, attuned: false }] });
+		await renderPane();
+		expect(screen.getByLabelText("Smith's Tools (STR) +4, roll")).toBeTruthy();
+		fireEvent.press(screen.getByTestId("skill-smiths-tools-name"));
+		expect(screen.getByText(/Pry open a door/)).toBeTruthy();
+	});
+
+	it("adds a custom skill, which shows its own description", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("add-custom-skill"));
+		expect(screen.getByTestId("custom-skill")).toBeTruthy();
+		fireEvent.changeText(screen.getByTestId("custom-skill-name"), "Carousing");
+		fireEvent.press(screen.getByTestId("custom-skill-ability-CON"));
+		fireEvent.press(screen.getByTestId("custom-skill-proficiency-full"));
+		fireEvent.changeText(screen.getByTestId("custom-skill-description"), "Drinking and making friends.");
+		fireEvent.press(screen.getByText("Add skill"));
+		await waitFor(() =>
+			expect(entries()).toEqual([
+				expect.objectContaining({ kind: "custom", name: "Carousing", ability: "CON", proficiency: "full", description: "Drinking and making friends." }),
+			]),
+		);
+		expect(await screen.findByLabelText("Carousing (CON) +5, roll")).toBeTruthy();
+		fireEvent.press(screen.getByTestId(`skill-${entries()[0].id}-name`));
+		expect(screen.getByText("Drinking and making friends.")).toBeTruthy();
+	});
+
+	it("adds nothing when the custom skill has no name", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("add-custom-skill"));
+		fireEvent.press(screen.getByText("Add skill"));
+		expect(entries()).toEqual([]);
+	});
+});
+
+describe("proficiencies from content", () => {
+	it("counts the first class's saves and the background's skills", async () => {
+		seed();
+		useCharacterStore.setState({
+			activeCharacter: { id: "c1", name: "Elara", raceId: null, backgroundId: "srd-2024_sage" } as never,
+			activeClasses: [{ id: "k1", characterId: "c1", classId: "srd-2024_wizard", subclassId: null, level: 5, order: 0 }],
+		});
+		await renderPane();
+		expect(await screen.findByLabelText("Intelligence save +2, proficient")).toBeTruthy();
+		expect(screen.getByLabelText("Arcana, Intelligence, proficient")).toBeTruthy();
+		expect(screen.getByLabelText("History (INT) +2, roll")).toBeTruthy();
+		expect(screen.getByLabelText("Strength save +4")).toBeTruthy();
+	});
+});

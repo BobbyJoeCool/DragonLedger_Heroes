@@ -158,7 +158,8 @@ export interface CharacterState {
 	inCombat: boolean;
 	activeTransformId: string | null;
 	transformTempHp: number | null;
-	skillAbilityOverrides: Record<string, AbilityKey>;
+	/** Changed, copied, custom and tool skill rows (Stats pane); a skill with no entry uses its defaults. */
+	skillEntries: SkillEntry[];
 	quickAccessPins: QuickAccessPin[];
 	/** Hit dice spent since they were last regained, keyed by die ("d10" → 2). */
 	hitDiceUsed: Record<string, number>;
@@ -167,6 +168,34 @@ export interface CharacterState {
 	/** A maximum HP set by hand, replacing the computed one; null when unset. */
 	maxHpOverride: number | null;
 }
+
+/** A proficiency set by hand on a skill or tool row. */
+export type ProficiencyChoice = "none" | "half" | "full" | "expertise";
+
+/**
+ * One changed, copied, custom or tool skill row on the Stats pane.
+ *
+ * - A standard skill changed in place has `id` equal to its skill key ("intimidation") and `baseKey` the same.
+ * - A copy that uses another ability ("(STR) Intimidation") has its own `id` and the original's `baseKey`.
+ * - A tool row has `id` equal to the tool's item content id.
+ * - A custom skill has `baseKey` null and its own `name` and `description`.
+ */
+export interface SkillEntry {
+	id: string;
+	kind: "skill" | "tool" | "custom";
+	/** The standard skill key or tool item id this row is based on; null for a custom skill. */
+	baseKey: string | null;
+	/** Display name for a custom skill; null for skills and tools, which use the content name. */
+	name: string | null;
+	ability: AbilityKey;
+	/** Proficiency set by hand; null uses what the character's features give. */
+	proficiency: ProficiencyChoice | null;
+	/** What a custom skill is used for (shown on tap); null otherwise. */
+	description: string | null;
+}
+
+/** How the Skills list is ordered (Settings → Sheet, and the Skills header switch). */
+export type SkillOrder = "alphabetical" | "byAbility";
 
 export interface QuickAccessPin {
 	id: string;
@@ -284,6 +313,8 @@ export interface AppSettings {
 	critRule: CritRule;
 	/** Fast rolls apply advantage and disadvantage from conditions (Settings → Rolling). */
 	fastRollAutoAdvantage: boolean;
+	/** Skills list order (Settings → Sheet, and the Skills header switch). */
+	skillOrder: SkillOrder;
 	proTrialStart: number | null;
 }
 

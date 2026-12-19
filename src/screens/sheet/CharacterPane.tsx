@@ -39,7 +39,7 @@ export function CharacterPane() {
 		<ScrollView testID="character-pane" contentContainerStyle={styles.content}>
 			<HitPointsBox classes={content.classes} />
 			<ConditionsBox conditions={content.conditions} />
-			<CoreStatsBox items={content.items} race={content.race} />
+			<CoreStatsBox items={content.items} race={content.race} classes={content.classes} background={content.background} />
 			<ResourcesBox />
 			<AttacksBox items={content.items} classes={content.classes} />
 		</ScrollView>

@@ -30,7 +30,7 @@ function state(change: Partial<CharacterState> = {}): CharacterState {
 		inCombat: false,
 		activeTransformId: null,
 		transformTempHp: null,
-		skillAbilityOverrides: {},
+		skillEntries: [],
 		quickAccessPins: [],
 		hitDiceUsed: {},
 		inspiration: false,

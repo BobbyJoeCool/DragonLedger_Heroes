@@ -20,6 +20,7 @@ export type ContentTableName =
 	| "contentBackgrounds"
 	| "contentMonsters"
 	| "contentConditions"
+	| "contentSkills"
 	| "contentItems"
 	| "contentFeatures"
 	| "contentActions";
@@ -180,6 +181,7 @@ export async function getAppSettings(): Promise<AppSettings> {
 		rememberPaneLayout: (row.rememberPaneLayout as number | undefined) !== 0,
 		critRule: parseCritRule(row.critRule),
 		fastRollAutoAdvantage: (row.fastRollAutoAdvantage as number | undefined) !== 0,
+		skillOrder: row.skillOrder === "byAbility" ? "byAbility" : "alphabetical",
 		proTrialStart: (row.proTrialStart as number | null) ?? null,
 	};
 }
@@ -270,6 +272,10 @@ export async function updateAppSettings(
 	if (fields.fastRollAutoAdvantage !== undefined) {
 		sets.push("fastRollAutoAdvantage = ?");
 		params.push(fields.fastRollAutoAdvantage ? 1 : 0);
+	}
+	if (fields.skillOrder !== undefined) {
+		sets.push("skillOrder = ?");
+		params.push(fields.skillOrder);
 	}
 	if (fields.proTrialStart !== undefined) {
 		sets.push("proTrialStart = ?");

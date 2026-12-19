@@ -7,12 +7,19 @@
  * Node test suite can run them against better-sqlite3.
  */
 
+import type { AbilityKey } from "../types/mechanicalEffects";
+import { ABILITY_KEYS, type SkillEntry } from "../types/character";
+
 /** The database methods a migration step needs (a subset of expo-sqlite's API). */
 export interface MigrationDb {
 	/** Runs a query and returns the first row, or null when there are no rows. */
 	getFirstAsync<T>(sql: string): Promise<T | null>;
 	/** Runs one or more statements that return no rows. */
 	execAsync(sql: string): Promise<void>;
+	/** Runs a query and returns every row. */
+	getAllAsync<T>(sql: string): Promise<T[]>;
+	/** Runs one statement with bound parameters. */
+	runAsync(sql: string, params: (string | number | null)[]): Promise<unknown>;
 }
 
 /**
@@ -95,6 +102,74 @@ export async function migrateV5ToV6(db: MigrationDb): Promise<void> {
 	await addColumnIfMissing(db, "characterState", "maxHpOverride", "INTEGER");
 	await addColumnIfMissing(db, "appSettings", "critRule", "TEXT NOT NULL DEFAULT 'rollTwice'");
 	await addColumnIfMissing(db, "appSettings", "fastRollAutoAdvantage", "INTEGER NOT NULL DEFAULT 1");
+}
+
+/**
+ * Schema v6 → v7: adds what the Stats pane stores.
+ *
+ * - `characterState.skillEntries`: changed, copied, custom and tool skill rows, JSON, default `[]`.
+ *   Existing `skillAbilityOverrides` ({skill: ability}) are moved into it as changed skills; the old
+ *   column stays but is no longer read.
+ * - `appSettings.skillOrder`: 'alphabetical' (default) or 'byAbility'.
+ * - `contentSkills`: the standard skills' rules text, filled by the content import.
+ *
+ * Does nothing on a new database or one that already has these.
+ *
+ * Side effects: alters characterState and appSettings, creates contentSkills, rewrites skillEntries
+ * for characters that had ability overrides.
+ *
+ * @param db - Database to migrate.
+ * @returns Resolves when done.
+ */
+export async function migrateV6ToV7(db: MigrationDb): Promise<void> {
+	const hadEntries = await hasColumn(db, "characterState", "skillEntries");
+	await addColumnIfMissing(db, "characterState", "skillEntries", "TEXT NOT NULL DEFAULT '[]'");
+	await addColumnIfMissing(db, "appSettings", "skillOrder", "TEXT NOT NULL DEFAULT 'alphabetical'");
+	if (!(await hasTable(db, "contentSkills"))) {
+		await db.execAsync(
+			`CREATE TABLE contentSkills (id TEXT PRIMARY KEY, sourceId TEXT NOT NULL, name TEXT NOT NULL, ability TEXT NOT NULL, description TEXT, extraData TEXT, FOREIGN KEY (sourceId) REFERENCES contentSources(id))`,
+		);
+	}
+	if (hadEntries || !(await hasTable(db, "characterState"))) return;
+	const rows = await db.getAllAsync<{ characterId: string; skillAbilityOverrides: string | null }>(
+		`SELECT characterId, skillAbilityOverrides FROM characterState`,
+	);
+	for (const row of rows) {
+		const entries = overridesToEntries(row.skillAbilityOverrides);
+		if (entries.length) {
+			await db.runAsync(`UPDATE characterState SET skillEntries = ? WHERE characterId = ?`, [
+				JSON.stringify(entries),
+				row.characterId,
+			]);
+		}
+	}
+}
+
+/**
+ * Turns the pre-v7 `skillAbilityOverrides` JSON into skill entries (one changed skill per override).
+ *
+ * @param raw - The column's JSON text, or null.
+ * @returns The entries; empty when the text is missing or not an object.
+ */
+export function overridesToEntries(raw: string | null): SkillEntry[] {
+	let parsed: unknown;
+	try {
+		parsed = raw ? JSON.parse(raw) : null;
+	} catch {
+		return [];
+	}
+	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return [];
+	return Object.entries(parsed as Record<string, unknown>)
+		.filter((e): e is [string, AbilityKey] => typeof e[1] === "string" && ABILITY_KEYS.includes(e[1] as AbilityKey))
+		.map(([skill, ability]) => ({
+			id: skill,
+			kind: "skill" as const,
+			baseKey: skill,
+			name: null,
+			ability,
+			proficiency: null,
+			description: null,
+		}));
 }
 
 /**
