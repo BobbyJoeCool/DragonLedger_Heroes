@@ -22,6 +22,9 @@ import {
 	levelName,
 	removeSpell,
 	setFreeCastsUsed,
+	slotLevelsFor,
+	usesPactSlots,
+	withSlotLevels,
 	toggleAlwaysPrepared,
 	togglePrepared,
 	type SourceSpells,
@@ -235,21 +238,34 @@ export function SpellsPane() {
 			return <Text style={[styles.levelNote, { color: t.muted }]}>{text}</Text>;
 		}
 		if (group.level === 0) return <Text style={[styles.levelNote, { color: t.muted }]}>at will</Text>;
-		const pact = source && /warlock/i.test(source.id) ? state.spellSlots.pact : undefined;
-		const key = pact ? "pact" : String(group.level);
-		const slot = pact ?? state.spellSlots[key];
+		const key = source && usesPactSlots(source) ? "pact" : String(group.level);
+		return slotPips(key, `${levelName(group.level)} slots`, `spell-slots-${source?.id ?? "all"}-${group.level}`);
+	};
+
+	/**
+	 * Pips for one slot pool; tapping one spends or restores a slot.
+	 *
+	 * Side effects: saves the character's slots.
+	 *
+	 * @param key - The pool's key in spellSlots ("1"…"9" or "pact").
+	 * @param label - Accessibility label.
+	 * @param testID - Test id prefix for the pips.
+	 * @returns The pips, or null when the pool is empty.
+	 */
+	const slotPips = (key: string, label: string, testID: string) => {
+		const slot = state.spellSlots[key];
 		if (!slot || slot.max === 0) return null;
 		return (
 			<Pips
 				current={slot.current}
 				max={slot.max}
 				size={16}
-				label={`${levelName(group.level)} slots`}
+				label={label}
 				onChange={(current) => {
 					const slots = useCharacterStore.getState().activeState?.spellSlots ?? {};
 					void updateSpellSlots({ ...slots, [key]: { ...slots[key], current } });
 				}}
-				testID={`spell-slots-${source?.id ?? "all"}-${group.level}`}
+				testID={testID}
 			/>
 		);
 	};
@@ -329,12 +345,13 @@ export function SpellsPane() {
 		);
 	} else if (view === "bySource") {
 		for (const b of book) {
+			const levels = withSlotLevels(b.levels, slotLevelsFor(b.source, state.spellSlots));
 			sticky.push(children.length);
 			children.push(<SourceHeader key={`h-${b.source.id}`} source={b.source} speciesName={speciesName} />);
 			children.push(
 				<View key={`b-${b.source.id}`} style={styles.body}>
-					{b.levels.length ? (
-						b.levels.map((g) => levelBlock(g, b.source, (r) => (r.fromSubclass ? b.source.subclassBadge : null)))
+					{levels.length ? (
+						levels.map((g) => levelBlock(g, b.source, (r) => (r.fromSubclass ? b.source.subclassBadge : null)))
 					) : (
 						<Text style={[styles.none, { color: t.muted }]}>{filter === "all" ? "No spells yet." : "None match this filter."}</Text>
 					)}
@@ -343,10 +360,16 @@ export function SpellsPane() {
 		}
 	} else {
 		sticky.push(children.length);
-		children.push(<PinnedBar key="pinned" book={book} />);
+		children.push(
+			<PinnedBar
+				key="pinned"
+				book={book}
+				pactPips={(source) => (usesPactSlots(source) ? slotPips("pact", "Pact slots", "spell-slots-pact") : null)}
+			/>,
+		);
 		children.push(
 			<View key="together" style={styles.body}>
-				{allTogether(book).map((g) =>
+				{withSlotLevels(allTogether(book), slotLevelsFor(null, state.spellSlots)).map((g) =>
 					levelBlock(g, null, (r) => {
 						const s = sourceOf(r);
 						return s.kind === "species" ? speciesName ?? s.name : r.fromSubclass && s.subclassBadge ? `${s.name} · ${s.subclassBadge}` : s.name;
@@ -368,14 +391,18 @@ export function SpellsPane() {
 /**
  * The All together view's pinned bar: one stats line per source.
  *
+ * Pact Magic slots don't belong to a spell level, so a Warlock's pact pips sit on its line here.
+ *
  * @param props.book - The spellbook.
+ * @param props.pactPips - The pact slot pips for a source, or null.
  * @returns The bar.
  */
-function PinnedBar({ book }: { book: SourceSpells[] }) {
+function PinnedBar({ book, pactPips }: { book: SourceSpells[]; pactPips: (source: SpellSource) => React.ReactNode }) {
 	const t = useTheme();
 	return (
 		<View style={[styles.pinned, { backgroundColor: t.accent }]} testID="spells-pinned">
 			{book.map(({ source }) => {
+				const pips = pactPips(source);
 				const parts = [
 					source.ability,
 					`DC ${source.saveDc}`,
@@ -391,6 +418,7 @@ function PinnedBar({ book }: { book: SourceSpells[] }) {
 						<Text style={[styles.pinnedText, { color: t.surface }]} numberOfLines={1}>
 							{parts.join(" · ")}
 						</Text>
+						{pips ? <View style={[styles.pinnedPips, { backgroundColor: t.surface }]}>{pips}</View> : null}
 					</View>
 				);
 			})}
@@ -449,5 +477,6 @@ const styles = StyleSheet.create({
 	pinnedLine: { flexDirection: "row", alignItems: "center", gap: 8 },
 	pinnedBadge: { borderWidth: 1, borderRadius: radii.full, paddingHorizontal: 8 },
 	pinnedBadgeText: { fontFamily: FONTS.bodyBold, fontSize: 12 },
+	pinnedPips: { borderRadius: radii.full, paddingHorizontal: 6, paddingVertical: 3 },
 	pinnedText: { flex: 1, fontFamily: FONTS.bodySemiBold, fontSize: 14 },
 });

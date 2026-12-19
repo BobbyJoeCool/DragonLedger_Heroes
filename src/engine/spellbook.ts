@@ -11,7 +11,7 @@
  * Pure functions over the character's data and the content rows it uses.
  */
 
-import type { AbilityScores, CharacterClass, KnownSpellEntry } from "../types/character";
+import type { AbilityScores, CharacterClass, KnownSpellEntry, SpellSlotLevel } from "../types/character";
 import type { ContentClass, ContentFeature, ContentSpell, ContentSubclass } from "../types/content";
 import type { AbilityKey } from "../types/mechanicalEffects";
 import { abilityModifier, proficiencyBonus } from "./abilities";
@@ -439,8 +439,9 @@ export function togglePrepared(known: KnownSpellEntry[], row: SpellRow, source: 
 		if (row.entry) return { known: known.map((k) => (sameEntry(k, row.entry) ? { ...k, isPrepared: true } : k)), blocked: false };
 		return { known: [...known, newEntry(row, source, { isPrepared: true })], blocked: false };
 	}
-	// Prepared → unprepared. A full-list caster doesn't need to keep it; others keep it in their spellbook.
-	if (source.fullList && row.entry && !row.entry.alwaysPrepared) return { known: known.filter((k) => !sameEntry(k, row.entry)), blocked: false };
+	// Prepared → unprepared. A full-list caster's list still shows the spell, so the entry can go;
+	// an off-list spell (added from All classes) and every other caster's spell stay, unprepared.
+	if (droppable(row, source) && row.entry && !row.entry.alwaysPrepared) return { known: known.filter((k) => !sameEntry(k, row.entry)), blocked: false };
 	return { known: known.map((k) => (sameEntry(k, row.entry) ? { ...k, isPrepared: false } : k)), blocked: false };
 }
 
@@ -457,11 +458,24 @@ export function toggleAlwaysPrepared(known: KnownSpellEntry[], row: SpellRow, so
 	if (row.grantedBy || row.spell.level === 0 || source.kind === "species") return known;
 	if (row.state === "always") {
 		if (!row.entry) return known;
-		if (source.fullList) return known.filter((k) => !sameEntry(k, row.entry));
+		if (droppable(row, source)) return known.filter((k) => !sameEntry(k, row.entry));
 		return known.map((k) => (sameEntry(k, row.entry) ? { ...k, alwaysPrepared: false, isPrepared: false } : k));
 	}
 	if (row.entry) return known.map((k) => (sameEntry(k, row.entry) ? { ...k, alwaysPrepared: true, isPrepared: false } : k));
 	return [...known, newEntry(row, source, { alwaysPrepared: true })];
+}
+
+/**
+ * Whether an unprepared row's entry can be dropped: only for a full-list
+ * caster, and only when the full list would still show the spell (on the
+ * class list, no higher than its spell level).
+ *
+ * @param row - The row.
+ * @param source - Its source.
+ * @returns True when dropping the entry keeps the spell visible.
+ */
+function droppable(row: SpellRow, source: SpellSource): boolean {
+	return source.fullList && source.kind === "class" && onClassList(row.spell, source.id) && row.spell.level <= source.maxLevel;
 }
 
 /**
@@ -620,4 +634,48 @@ export function levelName(level: number): string {
 	if (level === 0) return "Cantrip";
 	const suffix = level === 1 ? "st" : level === 2 ? "nd" : level === 3 ? "rd" : "th";
 	return `${level}${suffix} Level`;
+}
+
+/**
+ * Whether a source casts with Pact Magic (Warlock), whose slots are stored under `pact`.
+ *
+ * @param source - The source.
+ * @returns True for a Warlock class source.
+ */
+export function usesPactSlots(source: Pick<SpellSource, "id" | "kind">): boolean {
+	return source.kind === "class" && classKey(source.id) === "warlock";
+}
+
+/**
+ * The spell levels whose slots a view should always show, spells or not, so
+ * slots stay spendable (for upcasting, or under a filter that hides a level).
+ *
+ * @param source - The source, or null for All together (every stored numbered slot level).
+ * @param spellSlots - The character's slots.
+ * @returns Levels 1–9 with slots, lowest first. A Warlock gets its pact slot level;
+ *   a species source gets none.
+ */
+export function slotLevelsFor(source: SpellSource | null, spellSlots: Record<string, SpellSlotLevel>): number[] {
+	if (source?.kind === "species") return [];
+	if (source && usesPactSlots(source)) return spellSlots.pact?.max ? [source.maxLevel] : [];
+	const levels: number[] = [];
+	for (let l = 1; l <= 9; l++) {
+		if (!spellSlots[String(l)]?.max) continue;
+		if (source && l > source.maxLevel) continue;
+		levels.push(l);
+	}
+	return levels;
+}
+
+/**
+ * Adds an empty group for each slot level that has no spells showing.
+ *
+ * @param levels - The level groups, lowest first.
+ * @param slotLevels - Levels whose slot line must show.
+ * @returns The groups with empty ones added, lowest first.
+ */
+export function withSlotLevels(levels: SpellLevelGroup[], slotLevels: number[]): SpellLevelGroup[] {
+	const missing = slotLevels.filter((l) => !levels.some((g) => g.level === l));
+	if (missing.length === 0) return levels;
+	return [...levels, ...missing.map((level) => ({ level, rows: [], hidden: [] }))].sort((a, b) => a.level - b.level);
 }

@@ -82,9 +82,11 @@ const mockFeatures: Record<string, unknown> = {
 	},
 };
 
+const mockWarlock = { id: "srd-2024_warlock", name: "Warlock", casterType: "PACT", savingThrowProficiencies: "[]", progression: "[]" };
+
 jest.mock("../../db/contentDb", () => ({
 	getById: jest.fn(async (table: string, id: string) => {
-		if (table === "contentClasses") return id === mockPaladin.id ? mockPaladin : null;
+		if (table === "contentClasses") return id === mockPaladin.id ? mockPaladin : id === mockWarlock.id ? mockWarlock : null;
 		if (table === "contentFeatures") return mockFeatures[id] ?? null;
 		if (table === "contentRaces") return id === "tiefling" ? { id, name: "Tiefling" } : null;
 		return null;
@@ -243,6 +245,13 @@ describe("the Paladin source", () => {
 		fireEvent.press(screen.getByTestId(`spell-slots-${PALADIN}-1-2`));
 		await waitFor(() => expect(useCharacterStore.getState().activeState!.spellSlots["1"]).toEqual({ current: 2, max: 3 }));
 	});
+	it("keeps a slot level with no spells, and its slots, under a filter that hides them", async () => {
+		seed({ knownSpells: [], spellSlots: { "1": { current: 3, max: 3 } } });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("spells-filter-known"));
+		fireEvent.press(screen.getByTestId(`spell-slots-${PALADIN}-1-2`));
+		await waitFor(() => expect(useCharacterStore.getState().activeState!.spellSlots["1"]).toEqual({ current: 2, max: 3 }));
+	});
 });
 
 describe("views and filters", () => {
@@ -267,6 +276,14 @@ describe("views and filters", () => {
 		expect(screen.queryByTestId(`spell-source-${PALADIN}`)).toBeNull();
 		const rebuke = screen.getByTestId("spell-species-hellish-rebuke");
 		expect(within(rebuke).getByText("Tiefling")).toBeTruthy();
+	});
+
+	it("All together puts pact slots on the Warlock's line in the pinned bar", async () => {
+		seed({ knownSpells: [], spellSlots: { pact: { current: 2, max: 2 } } }, [{ ...PALADIN_CLASS, classId: "srd-2024_warlock" }]);
+		await renderPane();
+		fireEvent.press(screen.getByTestId("spells-view-together"));
+		fireEvent.press(screen.getByTestId("spell-slots-pact-1"));
+		await waitFor(() => expect(useCharacterStore.getState().activeState!.spellSlots.pact).toEqual({ current: 1, max: 2 }));
 	});
 });
 

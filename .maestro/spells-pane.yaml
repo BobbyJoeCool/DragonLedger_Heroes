@@ -70,7 +70,10 @@ name: Spells pane
 - tapOn:
     id: "add-spell-search"
 - inputText: "Sleep"
-- hideKeyboard
+# Return closes the keyboard. (hideKeyboard taps the screen, and once landed on the Ritual chip.)
+- pressKey: Enter
+- assertVisible:
+    id: "add-spell-row-srd-2024_sleep"
 - tapOn:
     id: "add-spell-row-srd-2024_sleep-add"
 - assertVisible:

@@ -16,11 +16,14 @@ import {
 	recoverFreeCasts,
 	removeSpell,
 	setFreeCastsUsed,
+	slotLevelsFor,
 	subclassBadgeFor,
 	subclassTableSpells,
 	toggleAlwaysPrepared,
 	togglePrepared,
 	UNPREPARED_SHOWN,
+	usesPactSlots,
+	withSlotLevels,
 	type SpellbookInput,
 	type SourceSpells,
 } from "../../engine/spellbook";
@@ -364,6 +367,18 @@ describe("preparing", () => {
 		expect(fresh).toEqual([known("heroism", { alwaysPrepared: true })]);
 	});
 
+	it("keeps an off-list spell a full-list caster added when it's unprepared or unstarred", () => {
+		const fireBolt = SPELLS.find((s) => s.name === "Magic Missile")!;
+		const entry = known("magic-missile", { isPrepared: true });
+		const b = book([entry]);
+		const row = rowOf(b, "Magic Missile");
+		expect(row.spell).toBe(fireBolt);
+		expect(togglePrepared([entry], row, b.source).known).toEqual([known("magic-missile")]);
+		const starred = known("magic-missile", { alwaysPrepared: true });
+		const b2 = book([starred]);
+		expect(toggleAlwaysPrepared([starred], rowOf(b2, "Magic Missile"), b2.source)).toEqual([known("magic-missile", { alwaysPrepared: false })]);
+	});
+
 	it("keeps an unprepared spell in a Wizard's spellbook", () => {
 		const wiz: CharacterClass = { id: "k2", characterId: "c", classId: WIZARD, subclassId: null, level: 1, order: 1 };
 		const entries = [known("magic-missile", { sourceClassId: WIZARD, isPrepared: true })];
@@ -395,6 +410,34 @@ describe("adding, removing and free casts", () => {
 		expect(recoverFreeCasts(used)).toEqual({ known: added, changed: true });
 		expect(recoverFreeCasts(added).changed).toBe(false);
 		expect(addSpell([], SPELLS.find((s) => s.level === 0 && s.classes === "[]")!, species)[0].freeCasts).toBeUndefined();
+	});
+});
+
+describe("slot levels", () => {
+	const slots = { "1": { current: 4, max: 4 }, "2": { current: 2, max: 3 }, "3": { current: 0, max: 0 }, pact: { current: 2, max: 2 } };
+	const paladin = buildSpellbook(input([]), "all")[0].source;
+
+	it("lists a class's slot levels up to its spell level, and every numbered level for All together", () => {
+		expect(slotLevelsFor(paladin, slots)).toEqual([1, 2]);
+		expect(slotLevelsFor({ ...paladin, maxLevel: 1 }, slots)).toEqual([1]);
+		expect(slotLevelsFor(null, slots)).toEqual([1, 2]);
+	});
+
+	it("gives a Warlock its pact level and a species source none", () => {
+		const warlock = { ...paladin, id: "srd-2024_warlock", maxLevel: 2 };
+		expect(usesPactSlots(warlock)).toBe(true);
+		expect(usesPactSlots(paladin)).toBe(false);
+		expect(slotLevelsFor(warlock, slots)).toEqual([2]);
+		expect(slotLevelsFor(warlock, {})).toEqual([]);
+		expect(slotLevelsFor({ ...paladin, id: "species", kind: "species" }, slots)).toEqual([]);
+	});
+
+	it("adds empty groups for slot levels with no spells showing", () => {
+		const one = { level: 1, rows: [], hidden: [] };
+		expect(withSlotLevels([one], [1, 3]).map((g) => g.level)).toEqual([1, 3]);
+		expect(withSlotLevels([], [2])).toEqual([{ level: 2, rows: [], hidden: [] }]);
+		const same = [one];
+		expect(withSlotLevels(same, [1])).toBe(same);
 	});
 });
 
