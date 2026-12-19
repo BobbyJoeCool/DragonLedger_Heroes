@@ -745,6 +745,28 @@ export function transformCondition(
 	};
 }
 
+// ─── Skills ───────────────────────────────────────────────────────────────────
+
+/**
+ * Maps an Open5e /v2/skills/ record to a contentSkills row, using its SRD 2024 description.
+ *
+ * @param api - The Open5e skill record.
+ * @returns The row, or null when the skill has no SRD 2024 description (homebrew-only skills).
+ */
+export function transformSkill(api: Record<string, unknown>): Row | null {
+	const descriptions = api.descriptions as Array<{ desc: string; document: string }> | undefined;
+	const srdDesc = descriptions?.find((d) => d.document === SRD_DOC_KEY);
+	if (!srdDesc) return null;
+	return {
+		id: api.key as string,
+		sourceId: SRD_SOURCE_ID,
+		name: api.name as string,
+		ability: String(api.ability ?? "").toUpperCase(),
+		description: srdDesc.desc || null,
+		extraData: null,
+	};
+}
+
 // ─── Feats ────────────────────────────────────────────────────────────────────
 
 const FEAT_TYPE_MAP: Record<string, string> = {

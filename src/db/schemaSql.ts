@@ -125,11 +125,12 @@ CREATE TABLE IF NOT EXISTS characterState (
   inCombat             INTEGER NOT NULL DEFAULT 0,
   activeTransformId    TEXT,
   transformTempHp      INTEGER,
-  skillAbilityOverrides TEXT,          -- JSON: {[skillKey]:AbilityKey} sparse
+  skillAbilityOverrides TEXT,          -- JSON: {[skillKey]:AbilityKey}; unused since v7 (moved to skillEntries)
   quickAccessPins      TEXT NOT NULL DEFAULT '[]',  -- JSON: QuickAccessPin[]
   hitDiceUsed          TEXT NOT NULL DEFAULT '{}',  -- v6, JSON: {"d10":2} spent per die
   inspiration          INTEGER NOT NULL DEFAULT 0,  -- v6, Heroic Inspiration 0/1
   maxHpOverride        INTEGER,                     -- v6, replaces computed max HP when set
+  skillEntries         TEXT NOT NULL DEFAULT '[]',  -- v7, JSON: SkillEntry[] (changed, copied, custom and tool rows)
   FOREIGN KEY (characterId) REFERENCES characters(id)
 );
 
@@ -183,6 +184,7 @@ CREATE TABLE IF NOT EXISTS appSettings (
   rememberPaneLayout        INTEGER NOT NULL DEFAULT 1,  -- v5
   critRule                  TEXT NOT NULL DEFAULT 'rollTwice',  -- v6: rollTwice|maxPlusRoll|double
   fastRollAutoAdvantage     INTEGER NOT NULL DEFAULT 1,  -- v6
+  skillOrder                TEXT NOT NULL DEFAULT 'alphabetical',  -- v7: alphabetical|byAbility
   proTrialStart             INTEGER
 );
 
@@ -366,6 +368,17 @@ CREATE TABLE IF NOT EXISTS contentMonsters (
   legendaryActionIds  TEXT,
   description         TEXT,
   extraData           TEXT,
+  FOREIGN KEY (sourceId) REFERENCES contentSources(id)
+);
+
+-- v7: standard skills and what they are used for (Open5e /v2/skills/).
+CREATE TABLE IF NOT EXISTS contentSkills (
+  id          TEXT PRIMARY KEY,
+  sourceId    TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  ability     TEXT NOT NULL,
+  description TEXT,
+  extraData   TEXT,
   FOREIGN KEY (sourceId) REFERENCES contentSources(id)
 );
 

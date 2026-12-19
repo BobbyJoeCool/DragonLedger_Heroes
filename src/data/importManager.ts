@@ -32,6 +32,7 @@ import {
 	transformItem,
 	transformMonster,
 	transformCondition,
+	transformSkill,
 	transformFeat,
 	type Row,
 } from "./srdTransforms";
@@ -50,6 +51,7 @@ export type ContentType =
 	| "items"
 	| "monsters"
 	| "conditions"
+	| "skills"
 	| "feats";
 
 const PRIMARY_TABLE: Record<ContentType, ContentTableName> = {
@@ -60,6 +62,7 @@ const PRIMARY_TABLE: Record<ContentType, ContentTableName> = {
 	items: "contentItems",
 	monsters: "contentMonsters",
 	conditions: "contentConditions",
+	skills: "contentSkills",
 	feats: "contentFeatures",
 };
 
@@ -76,6 +79,7 @@ const FEATURE_TYPES: Record<ContentType, string[]> = {
 	spells: [],
 	items: [],
 	conditions: [],
+	skills: [],
 };
 
 // ─── Public API ───────────────────────────────────────────────────────────────
@@ -88,13 +92,13 @@ const FEATURE_TYPES: Record<ContentType, string[]> = {
 export const CHARACTER_CONTENT_TYPES: readonly ContentType[] = ["races", "backgrounds", "classes"];
 
 /**
- * Content the Character pane reads for the sample characters (their weapons
- * and armor, and the conditions picker). Imported right after
+ * Content the sheet's panes read for the sample characters (their weapons
+ * and armor, the conditions picker, and the skill descriptions). Imported right after
  * {@link CHARACTER_CONTENT_TYPES} and before the samples are seeded, so a
  * sample's sheet is complete the first time it opens. Seeding doesn't wait
  * for these to succeed.
  */
-export const SHEET_CONTENT_TYPES: readonly ContentType[] = ["items", "conditions"];
+export const SHEET_CONTENT_TYPES: readonly ContentType[] = ["items", "conditions", "skills"];
 
 /** Every other content type, imported after the sample characters are seeded. */
 export const REMAINING_CONTENT_TYPES: readonly ContentType[] = ["spells", "feats", "monsters"];
@@ -194,6 +198,8 @@ async function seedType(type: ContentType): Promise<void> {
 			return seedMonsters();
 		case "conditions":
 			return seedConditions();
+		case "skills":
+			return seedSkills();
 		case "feats":
 			return seedFeats();
 	}
@@ -208,6 +214,7 @@ async function clearType(type: ContentType): Promise<void> {
 		items: ["contentItems"],
 		monsters: ["contentMonsters", "contentActions"],
 		conditions: ["contentConditions"],
+		skills: ["contentSkills"],
 		// Feats live in contentFeatures with other features; they are removed by featureType below.
 		feats: [],
 	};
@@ -396,6 +403,20 @@ async function seedConditions(): Promise<void> {
 		.map(transformCondition)
 		.filter((r): r is Row => r !== null);
 	await upsertMany("contentConditions", rows);
+}
+
+/**
+ * Imports the standard skills' SRD 2024 descriptions.
+ *
+ * Side effects: network calls to Open5e; writes contentSkills.
+ *
+ * @returns Resolves when stored.
+ * @throws When a request or the write fails.
+ */
+async function seedSkills(): Promise<void> {
+	const all = await fetchAllPages("skills");
+	const rows = (all as Record<string, unknown>[]).map(transformSkill).filter((r): r is Row => r !== null);
+	await upsertMany("contentSkills", rows);
 }
 
 async function seedFeats(): Promise<void> {

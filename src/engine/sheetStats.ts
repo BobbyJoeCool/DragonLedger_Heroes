@@ -9,7 +9,7 @@
 import type { AbilityScores, CharacterClass, InventoryEntry, Loadout } from "../types/character";
 import type { ContentClass, ContentItem } from "../types/content";
 import type { ResolvedEffects } from "./mechanicalEffects";
-import { abilityModifier, proficiencyBonus, skillAbility } from "./abilities";
+import { abilityModifier, proficiencyBonus } from "./abilities";
 import type { AbilityKey } from "../types/mechanicalEffects";
 import { EXHAUSTION_EFFECTS } from "./conditions";
 import { parseDamageFormula, sumParts, type BonusPart, type DamageSpec } from "./rolls";
@@ -434,7 +434,7 @@ export function spendHitDice(
 }
 
 /** Ability names for breakdown labels. */
-const ABILITY_NAMES: Record<string, string> = {
+export const ABILITY_NAMES: Record<string, string> = {
 	STR: "Strength",
 	DEX: "Dexterity",
 	CON: "Constitution",
@@ -442,37 +442,6 @@ const ABILITY_NAMES: Record<string, string> = {
 	WIS: "Wisdom",
 	CHA: "Charisma",
 };
-
-/**
- * The parts of a skill bonus: ability modifier, proficiency (half, full or
- * expertise) and feature bonuses. Matches {@link skillBonus} in abilities.ts.
- *
- * @param skill - Skill key ("perception").
- * @param scores - Effective ability scores.
- * @param level - Character level.
- * @param resolved - Resolved feature effects.
- * @param overrides - Per-skill ability overrides.
- * @returns The bonus and its parts.
- */
-export function skillBreakdown(
-	skill: string,
-	scores: AbilityScores,
-	level: number,
-	resolved: ResolvedEffects,
-	overrides: Record<string, AbilityKey>,
-): Breakdown {
-	const ability = skillAbility(skill, overrides);
-	const parts: BonusPart[] = [{ label: `${ABILITY_NAMES[ability]} modifier`, amount: abilityModifier(scores[ability]) }];
-	const prof = resolved.proficiencies.find((p) => p.category === "skill" && p.key === skill);
-	if (prof) {
-		const mult = prof.level === "expertise" ? 2 : prof.level === "full" ? 1 : 0.5;
-		const label = prof.level === "expertise" ? "Expertise" : prof.level === "half" ? "Half proficiency" : "Proficiency";
-		parts.push({ label, amount: Math.floor(proficiencyBonus(level) * mult) });
-	}
-	const flat = resolved.flatBonuses.skillCheck + (resolved.flatBonuses.perSkill[skill] ?? 0);
-	if (flat) parts.push({ label: "Features", amount: flat });
-	return { total: sumParts(parts), parts };
-}
 
 /**
  * A passive score: 10 plus the skill's bonus.

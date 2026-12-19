@@ -95,7 +95,7 @@ export function CreateWizardScreen({ navigation }: RootStackProps<"CreateWizard"
 			inCombat: false,
 			activeTransformId: null,
 			transformTempHp: null,
-			skillAbilityOverrides: {},
+			skillEntries: [],
 			quickAccessPins: [],
 			hitDiceUsed: {},
 			inspiration: false,

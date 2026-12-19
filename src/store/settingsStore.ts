@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { newId } from "../utils/uuid";
-import type { AppSettings, CritRule } from "../types/character";
+import type { AppSettings, CritRule, SkillOrder } from "../types/character";
 import type { ThemeTokens } from "../theme/tokens";
 import {
 	getAppSettings,
@@ -26,6 +26,8 @@ interface SettingsStore {
 	setCritRule: (rule: CritRule) => Promise<void>;
 	/** Turns automatic advantage on fast rolls on or off and saves it. */
 	setFastRollAutoAdvantage: (enabled: boolean) => Promise<void>;
+	/** Sets the Skills list order and saves it. */
+	setSkillOrder: (order: SkillOrder) => Promise<void>;
 	update: (fields: Partial<Omit<AppSettings, "id">>) => Promise<void>;
 	addCustomTheme: (
 		name: string,
@@ -84,6 +86,12 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
 		await updateAppSettings({ fastRollAutoAdvantage: enabled });
 		const prev = get().settings;
 		if (prev) set({ settings: { ...prev, fastRollAutoAdvantage: enabled } });
+	},
+
+	setSkillOrder: async (skillOrder) => {
+		await updateAppSettings({ skillOrder });
+		const prev = get().settings;
+		if (prev) set({ settings: { ...prev, skillOrder } });
 	},
 
 	update: async (fields) => {

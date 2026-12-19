@@ -1,14 +1,15 @@
 /**
  * Loads the content rows the Character pane reads for the active character:
  * its classes (hit dice, weapon training), species (speed), the items in its
- * inventory (armor, weapons) and every condition (names, rules text, picker).
+ * inventory (armor, weapons, tools), every condition (names, rules text,
+ * picker) and every standard skill (what it's used for).
  */
 
 import { useEffect, useState } from "react";
 import { getAll, getById } from "../../db/contentDb";
 import { useCharacterStore } from "../../store/characterStore";
 import { useContentStore } from "../../store/contentStore";
-import type { ContentClass, ContentCondition, ContentItem, ContentRace } from "../../types/content";
+import type { ContentClass, ContentCondition, ContentItem, ContentRace, ContentSkill } from "../../types/content";
 
 /** Content rows for the active character. */
 export interface CharacterContent {
@@ -20,11 +21,13 @@ export interface CharacterContent {
 	items: Record<string, ContentItem>;
 	/** Every condition, sorted by name. */
 	conditions: ContentCondition[];
+	/** Standard skill rows by id ("animal-handling"). */
+	skills: Record<string, ContentSkill>;
 	/** All rows for the current character have loaded. */
 	loaded: boolean;
 }
 
-const EMPTY: CharacterContent = { classes: {}, race: null, items: {}, conditions: [], loaded: false };
+const EMPTY: CharacterContent = { classes: {}, race: null, items: {}, conditions: [], skills: {}, loaded: false };
 
 /**
  * Loads content for the active character, reloading when its classes,
@@ -55,13 +58,15 @@ export function useCharacterContent(): CharacterContent {
 			raceId ? safe(getById<ContentRace>("contentRaces", raceId)) : Promise.resolve(null),
 			Promise.all(itemIds.map((id) => safe(getById<ContentItem>("contentItems", id)))),
 			getAll<ContentCondition>("contentConditions").catch(() => [] as ContentCondition[]),
-		]).then(([classRows, race, itemRows, conditions]) => {
+			getAll<ContentSkill>("contentSkills").catch(() => [] as ContentSkill[]),
+		]).then(([classRows, race, itemRows, conditions, skillRows]) => {
 			if (cancelled) return;
 			setContent({
 				classes: byId(classRows),
 				race,
 				items: byId(itemRows),
 				conditions: [...conditions].sort((a, b) => a.name.localeCompare(b.name)),
+				skills: byId(skillRows),
 				loaded: true,
 			});
 		});

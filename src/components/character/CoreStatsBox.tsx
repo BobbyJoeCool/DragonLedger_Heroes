@@ -14,7 +14,8 @@ import { Touchable } from "../gestures";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
-import { armorClass, initiativeBreakdown, passiveBreakdown, skillBreakdown, speed, type Breakdown } from "../../engine/sheetStats";
+import { armorClass, initiativeBreakdown, passiveBreakdown, speed, type Breakdown } from "../../engine/sheetStats";
+import { skillBreakdown } from "../../engine/skills";
 import { signed } from "../../engine/rolls";
 import type { ContentItem, ContentRace } from "../../types/content";
 import { BreakdownTable, PopupText } from "../rolls/RollViews";
@@ -56,8 +57,8 @@ export function CoreStatsBox({ items, race }: { items: Record<string, ContentIte
 	const ac = armorClass(scores, resolved, equipped);
 	const init = initiativeBreakdown(scores, resolved);
 	const spd = speed(race?.speed ?? 30, resolved, state.exhaustionLevel);
-	const perception = passiveBreakdown(skillBreakdown("perception", scores, level, resolved, state.skillAbilityOverrides));
-	const insight = passiveBreakdown(skillBreakdown("insight", scores, level, resolved, state.skillAbilityOverrides));
+	const perception = passiveBreakdown(skillBreakdown("perception", scores, level, resolved, state.skillEntries));
+	const insight = passiveBreakdown(skillBreakdown("insight", scores, level, resolved, state.skillEntries));
 
 	const explain = (title: string, intro: string, b: Breakdown, totalLabel: string, unsigned = true) =>
 		popup.open({

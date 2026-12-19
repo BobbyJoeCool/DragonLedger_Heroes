@@ -1,0 +1,69 @@
+# Stats pane (Phase 9.6a): proficiency bonus, a saving throw, skill settings,
+# the A–Z | By ability switch, and a custom skill. Uses Elara (Wizard 2, proficiency +2).
+appId: host.exp.Exponent
+name: Stats pane
+---
+- runFlow: subflows/open-app.yaml
+
+- tapOn: "Elara Brightleaf.*"
+- tapOn:
+    id: "sheet-tab-stats"
+- assertVisible:
+    id: "stats-pane"
+- assertVisible: "Proficiency bonus \\+2"
+
+# Tap the SAV half of Intelligence: a fast saving throw.
+- tapOn:
+    id: "save-INT"
+- assertVisible:
+    id: "save-INT-result"
+- tapOn:
+    id: "save-INT-result-close"
+
+# Long press a skill's name: set Expertise.
+- scrollUntilVisible:
+    element:
+      id: "skill-athletics-name"
+- longPressOn:
+    id: "skill-athletics-name"
+- assertVisible:
+    id: "skill-settings"
+- tapOn:
+    id: "skill-proficiency-expertise"
+- tapOn: "Save"
+- assertVisible: "Athletics, Strength, expertise"
+
+# Group the skills by ability, then back to A–Z.
+- tapOn:
+    id: "skill-order-byAbility"
+- assertVisible:
+    id: "skill-group-STR"
+- tapOn:
+    id: "skill-order-alphabetical"
+- assertVisible:
+    id: "skill-group-all"
+
+# Add a custom skill.
+- scrollUntilVisible:
+    element:
+      id: "add-custom-skill"
+- tapOn:
+    id: "add-custom-skill"
+- assertVisible:
+    id: "custom-skill"
+- tapOn:
+    id: "custom-skill-name"
+- inputText: "Carousing"
+- hideKeyboard
+- tapOn:
+    id: "custom-skill-ability-CON"
+- tapOn: "Add skill"
+- scrollUntilVisible:
+    element: "Carousing \\(CON\\).*"
+
+# Back to the Character tab and Home.
+- tapOn:
+    id: "sheet-tab-character"
+- tapOn:
+    id: "sheet-home"
+- assertVisible: "Elara Brightleaf.*"

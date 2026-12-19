@@ -174,6 +174,18 @@ export interface ContentMonster {
 	extraData: string | null;
 }
 
+/** A standard skill's rules row (what it is used for), from Open5e /v2/skills/. */
+export interface ContentSkill {
+	/** Open5e key, kebab case ("animal-handling"). */
+	id: string;
+	sourceId: string;
+	name: string;
+	/** Usual ability, upper case ("WIS"). */
+	ability: string;
+	description: string | null;
+	extraData: string | null;
+}
+
 export interface ContentCondition {
 	id: string;
 	sourceId: string;

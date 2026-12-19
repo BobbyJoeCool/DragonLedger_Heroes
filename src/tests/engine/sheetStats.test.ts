@@ -12,13 +12,13 @@ import {
 	isShield,
 	isWeaponProficient,
 	passiveBreakdown,
-	skillBreakdown,
 	speed,
 	spendHitDice,
 	weaponAttack,
 	weaponProperties,
 	weaponSets,
 } from "../../engine/sheetStats";
+import { skillBreakdown } from "../../engine/skills";
 import type { AbilityScores, CharacterClass, InventoryEntry } from "../../types/character";
 import type { ContentItem } from "../../types/content";
 
@@ -331,7 +331,7 @@ describe("skill, passive and initiative breakdowns", () => {
 		const r = resolved((x) => {
 			x.proficiencies.push({ key: "perception", category: "skill", level: "expertise" });
 		});
-		const b = skillBreakdown("perception", SCORES, 5, r, {});
+		const b = skillBreakdown("perception", SCORES, 5, r, []);
 		expect(b.parts).toEqual([
 			{ label: "Wisdom modifier", amount: 1 },
 			{ label: "Expertise", amount: 6 },
@@ -339,8 +339,10 @@ describe("skill, passive and initiative breakdowns", () => {
 		expect(passiveBreakdown(b).total).toBe(17);
 	});
 
-	it("follows a skill's ability override", () => {
-		expect(skillBreakdown("insight", SCORES, 1, resolved(), { insight: "CHA" }).total).toBe(3);
+	it("follows a skill's changed ability, but not a copy's", () => {
+		const moved = { id: "insight", kind: "skill" as const, baseKey: "insight", name: null, ability: "CHA" as const, proficiency: null, description: null };
+		expect(skillBreakdown("insight", SCORES, 1, resolved(), [moved]).total).toBe(3);
+		expect(skillBreakdown("insight", SCORES, 1, resolved(), [{ ...moved, id: "insight@CHA" }]).total).toBe(1);
 	});
 
 	it("adds feature bonuses to initiative", () => {

@@ -65,7 +65,7 @@ jest.mock("../../db/contentDb", () => ({
 		if (table === "contentItems") return mockItems[id] ?? null;
 		return null;
 	}),
-	getAll: jest.fn(async () => mockConditions),
+	getAll: jest.fn(async (table: string) => (table === "contentConditions" ? mockConditions : [])),
 	updateAppSettings: jest.fn(async () => {}),
 }));
 
@@ -102,7 +102,7 @@ function makeState(change: Partial<CharacterState> = {}): CharacterState {
 		inCombat: false,
 		activeTransformId: null,
 		transformTempHp: null,
-		skillAbilityOverrides: {},
+		skillEntries: [],
 		quickAccessPins: [],
 		hitDiceUsed: {},
 		inspiration: false,

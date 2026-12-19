@@ -6,6 +6,7 @@
  * feature types.
  */
 
+import { transformSkill } from "../../data/srdTransforms";
 import {
 	CHARACTER_CONTENT_TYPES,
 	REMAINING_CONTENT_TYPES,
@@ -42,19 +43,26 @@ beforeEach(() => {
 describe("content import order", () => {
 	it("puts the sample characters' race, background and class content first, and covers every type once", () => {
 		expect(CHARACTER_CONTENT_TYPES).toEqual(["races", "backgrounds", "classes"]);
-		expect(SHEET_CONTENT_TYPES).toEqual(["items", "conditions"]);
+		expect(SHEET_CONTENT_TYPES).toEqual(["items", "conditions", "skills"]);
 		const all = [...CHARACTER_CONTENT_TYPES, ...SHEET_CONTENT_TYPES, ...REMAINING_CONTENT_TYPES];
-		expect(all).toHaveLength(8);
-		expect(new Set(all).size).toBe(8);
+		expect(all).toHaveLength(9);
+		expect(new Set(all).size).toBe(9);
 		expect(REMAINING_CONTENT_TYPES).toContain("monsters");
 	});
 
 	it("imports types in the order given", async () => {
 		await seedAllIfEmpty();
 		const tables = isCachedMock.mock.calls.map((c) => c[0]);
-		expect(tables.slice(0, 5)).toEqual(["contentRaces", "contentBackgrounds", "contentClasses", "contentItems", "contentConditions"]);
+		expect(tables.slice(0, 6)).toEqual([
+			"contentRaces",
+			"contentBackgrounds",
+			"contentClasses",
+			"contentItems",
+			"contentConditions",
+			"contentSkills",
+		]);
 		// Feats are checked by their own feature types, not by the shared contentFeatures table.
-		expect(tables).toHaveLength(7);
+		expect(tables).toHaveLength(8);
 		expect(tables).not.toContain("contentFeatures");
 		expect(isFeatureTypeCachedMock).toHaveBeenCalledWith(SRD_SOURCE_ID, expect.arrayContaining(["FEAT", "FEAT_ORIGIN"]));
 	});
@@ -165,5 +173,32 @@ describe("items import", () => {
 		global.fetch = jest.fn() as never;
 		await fetchAndCache("items");
 		expect(global.fetch).not.toHaveBeenCalled();
+	});
+});
+
+describe("transformSkill", () => {
+	it("keeps the SRD 2024 description and upper-cases the ability", () => {
+		expect(
+			transformSkill({
+				key: "animal-handling",
+				name: "Animal Handling",
+				ability: "wis",
+				descriptions: [
+					{ document: "srd-2014", desc: "Old text." },
+					{ document: "srd-2024", desc: "Calm or train an animal." },
+				],
+			}),
+		).toEqual({
+			id: "animal-handling",
+			sourceId: SRD_SOURCE_ID,
+			name: "Animal Handling",
+			ability: "WIS",
+			description: "Calm or train an animal.",
+			extraData: null,
+		});
+	});
+
+	it("skips skills with no SRD 2024 text", () => {
+		expect(transformSkill({ key: "a5e-ag_culture", name: "Culture", ability: "int", descriptions: [{ document: "a5e-ag", desc: "x" }] })).toBeNull();
 	});
 });
