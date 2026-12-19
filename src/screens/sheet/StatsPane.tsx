@@ -82,7 +82,9 @@ export function StatsPane() {
 	const level = useCharacterStore((s) => s.characterLevel);
 	const saveState = useCharacterStore((s) => s.saveState);
 	const order = useSettingsStore((s) => s.settings?.skillOrder ?? "alphabetical");
-	const setSkillOrder = useSettingsStore((s) => s.setSkillOrder);
+	const setSkillOrderSetting = useSettingsStore((s) => s.setSkillOrder);
+	const setSkillOrder = (o: SkillOrder) =>
+		setSkillOrderSetting(o).catch((e: unknown) => console.warn("Saving the skill order failed:", e instanceof Error ? e.message : e));
 
 	if (!state || !scores || !resolved || !content.loaded) {
 		return (

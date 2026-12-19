@@ -89,10 +89,6 @@ function seed(change: Partial<CharacterState> = {}, settings: Partial<AppSetting
 	});
 	useSettingsStore.setState({
 		settings: { critRule: "rollTwice", fastRollAutoAdvantage: true, hapticsOnLongPress: false, skillOrder: "alphabetical", ...settings } as AppSettings,
-		setSkillOrder: async (skillOrder) => {
-			await contentDb.updateAppSettings({ skillOrder });
-			useSettingsStore.setState((s) => ({ settings: s.settings ? { ...s.settings, skillOrder } : s.settings }));
-		},
 	});
 }
 
@@ -257,6 +253,25 @@ describe("skills", () => {
 		expect(await screen.findByTestId("skill-group-STR")).toBeTruthy();
 		expect(screen.getByTestId("skill-group-STR")).toHaveTextContent(/^Strength/);
 		expect(screen.queryByTestId("skill-group-CON")).toBeNull();
+	});
+});
+
+describe("skill order saving", () => {
+	it("switches at once while the setting is still being saved", async () => {
+		(contentDb.updateAppSettings as jest.Mock).mockReturnValueOnce(new Promise(() => {}));
+		await renderPane();
+		fireEvent.press(screen.getByTestId("skill-order-byAbility"));
+		expect(await screen.findByTestId("skill-group-STR-title")).toBeTruthy();
+	});
+
+	it("goes back to the old order and warns when saving fails", async () => {
+		const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+		(contentDb.updateAppSettings as jest.Mock).mockRejectedValueOnce(new Error("disk full"));
+		await renderPane();
+		fireEvent.press(screen.getByTestId("skill-order-byAbility"));
+		await waitFor(() => expect(warn).toHaveBeenCalledWith("Saving the skill order failed:", "disk full"));
+		expect(screen.getByTestId("skill-group-all")).toBeTruthy();
+		expect(useSettingsStore.getState().settings?.skillOrder).toBe("alphabetical");
 	});
 });
 
