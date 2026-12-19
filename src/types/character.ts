@@ -229,10 +229,17 @@ export interface CharacterNote {
 	updatedAt: number;
 }
 
+/** Per-character preferences, stored as JSON in characterSettings.preferences. */
 export interface CharacterSettings {
 	cardTint?: string | null;
 	quickAccessItems?: string[];
-	paneLayout?: { left?: string; right?: string };
+	/**
+	 * The tab shown in each pane, left to right, saved separately for each
+	 * layout ("tabletLandscape", "tabletPortrait", "phone"). Read through
+	 * normalizePaneTabs, which falls back to the defaults for anything invalid
+	 * (including the old {left, right} shape).
+	 */
+	paneLayout?: Record<string, unknown>;
 }
 
 export interface RollHistoryEntry {
@@ -259,6 +266,8 @@ export interface AppSettings {
 	diceRollAnimationsEnabled: boolean;
 	/** Vibrate briefly when a long press is recognized (Settings → Sheet). */
 	hapticsOnLongPress: boolean;
+	/** Each character keeps its own pane layout (Settings → Sheet). */
+	rememberPaneLayout: boolean;
 	proTrialStart: number | null;
 }
 

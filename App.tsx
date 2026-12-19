@@ -20,6 +20,8 @@ import { PageTexture } from "./src/components/shared/PageTexture";
 import { PopupProvider } from "./src/components/ui/Popup";
 import { DragProvider } from "./src/components/gestures/DragProvider";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { lockPhoneToPortrait } from "./src/platform/orientation";
 
 /**
  * Runs startup (database, settings, purchases, seeding) and font loading, then
@@ -28,7 +30,8 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
  * back to the system font.
  *
  * Side effects: creates or migrates the SQLite database, seeds content and
- * sample characters when empty, initializes RevenueCat, registers fonts.
+ * sample characters when empty, initializes RevenueCat, registers fonts,
+ * and locks phones to portrait.
  *
  * @returns The startup screen or the navigation tree.
  */
@@ -41,6 +44,7 @@ function AppContent() {
 	const refreshEntitlements = useEntitlementStore((s) => s.refreshEntitlements);
 
 	useEffect(() => {
+		void lockPhoneToPortrait();
 		(async () => {
 			try {
 				await initializeDatabase();
@@ -76,15 +80,17 @@ function AppContent() {
 
 	return (
 		<GestureHandlerRootView style={styles.root}>
-			<DragProvider>
-				<PopupProvider>
-					<NavigationContainer>
-						{/* App chrome is dark in both themes, so status bar content is always light. */}
-						<StatusBar style="light" />
-						<RootStackNavigator />
-					</NavigationContainer>
-				</PopupProvider>
-			</DragProvider>
+			<SafeAreaProvider>
+				<DragProvider>
+					<PopupProvider>
+						<NavigationContainer>
+							{/* App chrome is dark in both themes, so status bar content is always light. */}
+							<StatusBar style="light" />
+							<RootStackNavigator />
+						</NavigationContainer>
+					</PopupProvider>
+				</DragProvider>
+			</SafeAreaProvider>
 			<PageTexture />
 		</GestureHandlerRootView>
 	);

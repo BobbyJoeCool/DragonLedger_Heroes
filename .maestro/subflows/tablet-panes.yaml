@@ -1,0 +1,24 @@
+# Tablet pane manager checks, run from sheet-shell.yaml when there are two or more panes.
+appId: host.exp.Exponent
+---
+# Long press a tab: the pane picker shows each pane and what it replaces.
+- longPressOn:
+    id: "sheet-tab-notes"
+- assertVisible: "Open Notes in…"
+- tapOn:
+    id: "pane-picker-1"
+- assertVisible: "(Middle|Right) pane, Notes, active"
+
+# Tapping a tab that is open in another pane swaps the two panes.
+- tapOn:
+    id: "sheet-tab-character"
+- assertVisible: "(Middle|Right) pane, Character, active"
+- assertVisible: "Left pane, Notes"
+
+# Drag the Inventory tab up onto the left pane.
+# Inventory is the 4th of 5 tabs, so its center is at 70% across, in the bottom bar.
+- swipe:
+    start: "70%, 95%"
+    end: "15%, 45%"
+    duration: 1500
+- assertVisible: "Left pane, Inventory.*"

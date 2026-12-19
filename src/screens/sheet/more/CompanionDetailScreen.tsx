@@ -20,9 +20,9 @@ import { getById } from "../../../db/contentDb";
 import type { ContentMonster } from "../../../types/content";
 import type { AbilityKey } from "../../../types/mechanicalEffects";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import type { MoreStackParamList } from "../../../navigation/types";
+import type { RootStackParamList } from "../../../navigation/types";
 
-type Props = NativeStackScreenProps<MoreStackParamList, "CompanionDetail">;
+type Props = NativeStackScreenProps<RootStackParamList, "CompanionDetail">;
 
 const ABILITY_ORDER: AbilityKey[] = ["STR", "DEX", "CON", "INT", "WIS", "CHA"];
 

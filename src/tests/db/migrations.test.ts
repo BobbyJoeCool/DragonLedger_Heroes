@@ -7,7 +7,7 @@
  */
 
 import Database from "better-sqlite3";
-import { hasColumn, hasTable, migrateV3ToV4, type MigrationDb } from "../../db/migrations";
+import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, type MigrationDb } from "../../db/migrations";
 import { CREATE_TABLES_SQL } from "../../db/schemaSql";
 
 /**
@@ -68,5 +68,45 @@ describe("migrateV3ToV4", () => {
 	it("does nothing when there is no appSettings table", async () => {
 		await migrateV3ToV4(adapt(db));
 		expect(await hasTable(adapt(db), "appSettings")).toBe(false);
+	});
+});
+
+describe("migrateV4ToV5", () => {
+	let db: Database.Database;
+
+	beforeEach(() => {
+		db = new Database(":memory:");
+	});
+
+	afterEach(() => db.close());
+
+	it("adds rememberPaneLayout after the v4 column, on for the existing row", async () => {
+		db.exec(V3_APP_SETTINGS);
+		db.prepare(`INSERT INTO appSettings (id) VALUES ('settings')`).run();
+		await migrateV3ToV4(adapt(db));
+		db.prepare(`UPDATE appSettings SET hapticsOnLongPress = 0`).run();
+
+		await migrateV4ToV5(adapt(db));
+
+		const row = db.prepare("SELECT * FROM appSettings").get() as { hapticsOnLongPress: number; rememberPaneLayout: number };
+		expect(row.rememberPaneLayout).toBe(1);
+		expect(row.hapticsOnLongPress).toBe(0);
+	});
+
+	it("is safe to run twice and does nothing on a new database or without the table", async () => {
+		db.exec(V3_APP_SETTINGS);
+		await migrateV4ToV5(adapt(db));
+		await expect(migrateV4ToV5(adapt(db))).resolves.toBeUndefined();
+
+		const fresh = new Database(":memory:");
+		fresh.exec(CREATE_TABLES_SQL);
+		await expect(migrateV4ToV5(adapt(fresh))).resolves.toBeUndefined();
+		expect(await hasColumn(adapt(fresh), "appSettings", "rememberPaneLayout")).toBe(true);
+		fresh.close();
+
+		const empty = new Database(":memory:");
+		await migrateV4ToV5(adapt(empty));
+		expect(await hasTable(adapt(empty), "appSettings")).toBe(false);
+		empty.close();
 	});
 });

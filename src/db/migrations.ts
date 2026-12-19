@@ -56,9 +56,41 @@ export async function hasTable(db: MigrationDb, table: string): Promise<boolean>
  * @returns Resolves when done.
  */
 export async function migrateV3ToV4(db: MigrationDb): Promise<void> {
-	if (!(await hasTable(db, "appSettings"))) return;
-	if (await hasColumn(db, "appSettings", "hapticsOnLongPress")) return;
-	await db.execAsync(
-		`ALTER TABLE appSettings ADD COLUMN hapticsOnLongPress INTEGER NOT NULL DEFAULT 1`,
-	);
+	await addColumnIfMissing(db, "appSettings", "hapticsOnLongPress", "INTEGER NOT NULL DEFAULT 1");
+}
+
+/**
+ * Schema v4 → v5: adds `appSettings.rememberPaneLayout` (on by default), for
+ * the "Remember pane layout per character" setting. Existing settings rows get
+ * 1 (on). Does nothing on a new database or one that already has it.
+ *
+ * Side effect: alters the appSettings table.
+ *
+ * @param db - Database to migrate.
+ * @returns Resolves when done.
+ */
+export async function migrateV4ToV5(db: MigrationDb): Promise<void> {
+	await addColumnIfMissing(db, "appSettings", "rememberPaneLayout", "INTEGER NOT NULL DEFAULT 1");
+}
+
+/**
+ * Adds a column to a table when the table exists and lacks it.
+ *
+ * Side effect: may alter the table.
+ *
+ * @param db - Database to change.
+ * @param table - Table name (trusted, from code).
+ * @param column - Column name (trusted, from code).
+ * @param definition - Column type and constraints, e.g. "INTEGER NOT NULL DEFAULT 1".
+ * @returns Resolves when done.
+ */
+async function addColumnIfMissing(
+	db: MigrationDb,
+	table: string,
+	column: string,
+	definition: string,
+): Promise<void> {
+	if (!(await hasTable(db, table))) return;
+	if (await hasColumn(db, table, column)) return;
+	await db.execAsync(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
 }

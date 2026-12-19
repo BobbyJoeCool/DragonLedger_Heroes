@@ -1,0 +1,222 @@
+/**
+ * The character sheet (docs/UI_DESIGN.md, "Character sheet shell"): header,
+ * panes, one bottom tab bar, the floating dice button and the ☰ menu.
+ *
+ * The panes show the existing sheet pages until the redesigned panes replace
+ * them: Character (Summary), Stats (Attributes), Spells, Inventory and Notes.
+ * Pages that are not tabs (Combat, Resources, Features, Companions) open from
+ * the menu's "More" group until they are folded into the panes.
+ */
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
+import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import type { RootStackParamList } from "../../navigation/types";
+import { useCharacterStore } from "../../store/characterStore";
+import { useSessionStore } from "../../store/sessionStore";
+import { useSettingsStore } from "../../store/settingsStore";
+import { useTheme } from "../../theme/ThemeContext";
+import { spacing } from "../../theme/tokens";
+import { usePopup } from "../../components/ui/Popup";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { SheetHeader } from "../../components/sheet/SheetHeader";
+import { SheetMenu, type SheetMenuGroup } from "../../components/sheet/SheetMenu";
+import { SheetTabBar } from "../../components/sheet/SheetTabBar";
+import { Pane } from "../../components/sheet/Pane";
+import { PanePicker } from "../../components/sheet/PanePicker";
+import { DiceButton } from "../../components/sheet/DiceButton";
+import { usePaneLayout } from "../../components/sheet/usePaneLayout";
+import { TAB_LABELS, paneNames, type TabId } from "../../components/sheet/paneLayout";
+import { SummaryScreen } from "./SummaryScreen";
+import { AttributesScreen } from "./AttributesScreen";
+import { SpellbookScreen } from "./SpellbookScreen";
+import { InventoryScreen } from "./InventoryScreen";
+import { NotesScreen } from "./more/NotesScreen";
+
+type Props = NativeStackScreenProps<RootStackParamList, "CharacterSheet">;
+
+/** What each tab shows inside a pane. */
+const TAB_CONTENT: Record<TabId, React.ComponentType> = {
+	character: SummaryScreen,
+	stats: AttributesScreen,
+	spells: SpellbookScreen,
+	inventory: InventoryScreen,
+	notes: NotesScreen,
+};
+
+/**
+ * Shows a character's sheet.
+ *
+ * Side effects: loads the character and its roll history into the stores on
+ * mount and clears the active character on unmount; layout changes may save
+ * the character's settings (see usePaneLayout).
+ *
+ * @param props.route - Carries the character id.
+ * @param props.navigation - Root stack navigation (Home, Level up, menu pages).
+ * @returns The sheet.
+ */
+export function CharacterSheetScreen({ route, navigation }: Props) {
+	const t = useTheme();
+	const { characterId } = route.params;
+	const popup = usePopup();
+	const loadCharacter = useCharacterStore((s) => s.loadCharacter);
+	const clearActiveCharacter = useCharacterStore((s) => s.clearActiveCharacter);
+	const loadRollHistory = useSessionStore((s) => s.loadRollHistory);
+	const name = useCharacterStore((s) => s.activeCharacter?.name ?? "");
+	const level = useCharacterStore((s) => s.characterLevel);
+	const classes = useCharacterStore((s) => s.activeClasses);
+	const themeName = useSettingsStore((s) => s.settings?.theme ?? "parchment");
+	const setTheme = useSettingsStore((s) => s.setTheme);
+	const layout = usePaneLayout();
+	const [menuOpen, setMenuOpen] = useState(false);
+	const closePicker = useRef<(() => void) | null>(null);
+
+	useEffect(() => {
+		loadCharacter(characterId);
+		loadRollHistory(characterId);
+		return () => clearActiveCharacter();
+	}, [characterId, loadCharacter, loadRollHistory, clearActiveCharacter]);
+
+	const primaryClassId = useMemo(
+		() => [...classes].sort((a, b) => a.order - b.order)[0]?.classId ?? null,
+		[classes],
+	);
+
+	/**
+	 * Opens the "Open <tab> in…" pane picker.
+	 *
+	 * @param tab - The tab to place.
+	 */
+	const pickPane = useCallback(
+		(tab: TabId) => {
+			closePicker.current = popup.open({
+				title: `Open ${TAB_LABELS[tab]} in…`,
+				testID: "pane-picker",
+				children: (
+					<PanePicker
+						tab={tab}
+						tabs={layout.tabs}
+						onPick={(i) => {
+							closePicker.current?.();
+							layout.placeTab(i, tab);
+						}}
+					/>
+				),
+			});
+		},
+		[popup, layout],
+	);
+
+	/** Opens the theme chooser. */
+	const openThemePicker = useCallback(() => {
+		popup.open({
+			title: "Theme",
+			children: (
+				<SegmentedControl
+					grow
+					options={[
+						{ value: "parchment", label: "Parchment" },
+						{ value: "grimoire", label: "Grimoire" },
+					]}
+					value={themeName === "grimoire" ? "grimoire" : "parchment"}
+					onChange={(value) => void setTheme(value)}
+					testID="theme-choice"
+				/>
+			),
+			actions: [{ label: "Done" }],
+		});
+	}, [popup, themeName, setTheme]);
+
+	/** Says the dice roller is on its way (it arrives with the HP and dice work). */
+	const openDice = useCallback(() => {
+		popup.open({
+			title: "Dice roller",
+			children: <Text style={[styles.note, { color: t.ink }]}>The dice roller arrives in a later update.</Text>,
+			actions: [{ label: "OK" }],
+		});
+	}, [popup, t.ink]);
+
+	const groups: SheetMenuGroup[] = [
+		{
+			title: "Rest",
+			items: [
+				{ label: "Short rest", soon: true },
+				{ label: "Long rest", soon: true },
+			],
+		},
+		{
+			title: "Play",
+			items: [
+				{ label: "In combat", soon: true },
+				{ label: "Dice roller", onPress: openDice, testID: "menu-dice" },
+				{ label: "Roll history", soon: true },
+			],
+		},
+		{
+			title: "Character",
+			items: [
+				{ label: "Level up", onPress: () => navigation.navigate("LevelUpWizard", { characterId }), testID: "menu-level-up" },
+				{ label: "Edit character", soon: true },
+				{ label: "Export as JSON", soon: true },
+				{ label: "Theme", onPress: openThemePicker, testID: "menu-theme" },
+				{ label: "Settings", soon: true },
+			],
+		},
+		{
+			title: "More",
+			items: [
+				{ label: "Combat", onPress: () => navigation.navigate("Combat"), testID: "menu-combat" },
+				{ label: "Resources", onPress: () => navigation.navigate("Resources"), testID: "menu-resources" },
+				{ label: "Features & Traits", onPress: () => navigation.navigate("Features"), testID: "menu-features" },
+				{ label: "Companions", onPress: () => navigation.navigate("Companions"), testID: "menu-companions" },
+				...(__DEV__
+					? [{ label: "Component gallery (dev)", onPress: () => navigation.navigate("ComponentGallery"), testID: "menu-gallery" }]
+					: []),
+			],
+		},
+	];
+
+	const names = paneNames(layout.tabs.length);
+	const multi = layout.tabs.length > 1;
+
+	return (
+		<View style={[styles.screen, { backgroundColor: t.chrome }]} testID="character-sheet">
+			<SheetHeader
+				name={name}
+				level={level}
+				primaryClassId={primaryClassId}
+				showWordmark={layout.kind !== "phone"}
+				onHome={() => navigation.navigate("CharacterList")}
+				onMenu={() => setMenuOpen(true)}
+			/>
+			<View style={[styles.panes, { backgroundColor: t.background }]}>
+				{layout.tabs.map((tab, i) => {
+					const Content = TAB_CONTENT[tab];
+					return (
+						<Pane
+							key={i}
+							index={i}
+							name={names[i]}
+							tab={tab}
+							active={i === layout.activePane}
+							showPosition={multi}
+							onActivate={layout.setActivePane}
+							onDropTab={layout.placeTab}
+						>
+							<Content key={tab} />
+						</Pane>
+					);
+				})}
+				<DiceButton onPress={openDice} />
+			</View>
+			<SheetTabBar tabs={layout.tabs} activePane={layout.activePane} onOpen={layout.openTab} onPickPane={pickPane} />
+			<SheetMenu open={menuOpen} groups={groups} onClose={() => setMenuOpen(false)} />
+		</View>
+	);
+}
+
+const styles = StyleSheet.create({
+	screen: { flex: 1 },
+	panes: { flex: 1, flexDirection: "row", gap: spacing.md, padding: spacing.md },
+	note: { fontSize: 17 },
+});

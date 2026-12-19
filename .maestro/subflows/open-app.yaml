@@ -1,0 +1,18 @@
+# Opens the app in Expo Go from the local Metro server and waits for Home.
+# Dismisses the iOS "Open in Expo Go?" prompt and Expo Go's first-run developer menu when they appear.
+appId: host.exp.Exponent
+---
+- openLink: exp://127.0.0.1:8081
+- runFlow:
+    when:
+      visible: "Open"
+    commands:
+      - tapOn: "Open"
+- runFlow:
+    when:
+      visible: "Continue"
+    commands:
+      - tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "Elara Brightleaf"
+    timeout: 180000

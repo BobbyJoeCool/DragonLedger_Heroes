@@ -124,6 +124,7 @@ export async function getAppSettings(): Promise<AppSettings> {
 		theme: (row.theme as "parchment" | "grimoire") ?? "parchment",
 		diceRollAnimationsEnabled: (row.diceRollAnimationsEnabled as number) !== 0,
 		hapticsOnLongPress: (row.hapticsOnLongPress as number | undefined) !== 0,
+		rememberPaneLayout: (row.rememberPaneLayout as number | undefined) !== 0,
 		proTrialStart: (row.proTrialStart as number | null) ?? null,
 	};
 }
@@ -192,6 +193,10 @@ export async function updateAppSettings(
 	if (fields.hapticsOnLongPress !== undefined) {
 		sets.push("hapticsOnLongPress = ?");
 		params.push(fields.hapticsOnLongPress ? 1 : 0);
+	}
+	if (fields.rememberPaneLayout !== undefined) {
+		sets.push("rememberPaneLayout = ?");
+		params.push(fields.rememberPaneLayout ? 1 : 0);
 	}
 	if (fields.proTrialStart !== undefined) {
 		sets.push("proTrialStart = ?");

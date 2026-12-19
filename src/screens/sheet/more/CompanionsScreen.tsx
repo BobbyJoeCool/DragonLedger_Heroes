@@ -5,9 +5,9 @@ import { useTheme } from "../../../theme/ThemeContext";
 import { typography, spacing, radii } from "../../../theme/tokens";
 import { Badge } from "../../../components/shared/Badge";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import type { MoreStackParamList } from "../../../navigation/types";
+import type { RootStackParamList } from "../../../navigation/types";
 
-type Props = NativeStackScreenProps<MoreStackParamList, "Companions">;
+type Props = NativeStackScreenProps<RootStackParamList, "Companions">;
 
 export function CompanionsScreen({ navigation }: Props) {
 	const t = useTheme();

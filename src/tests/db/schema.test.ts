@@ -148,11 +148,13 @@ describe("schema SQL", () => {
 			hasPremiumUnlock: number;
 			diceRollAnimationsEnabled: number;
 			hapticsOnLongPress: number;
+			rememberPaneLayout: number;
 		};
 		expect(row.theme).toBe("parchment");
 		expect(row.hasPremiumUnlock).toBe(0);
 		expect(row.diceRollAnimationsEnabled).toBe(1);
 		expect(row.hapticsOnLongPress).toBe(1);
+		expect(row.rememberPaneLayout).toBe(1);
 	});
 
 	it("is idempotent — running CREATE TABLE IF NOT EXISTS twice does not throw", () => {

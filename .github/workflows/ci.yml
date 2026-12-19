@@ -1,4 +1,5 @@
-# Runs the type check and both test suites on every pull request and every push to main.
+# Runs the type check and both test suites on every pull request and every push to main,
+# then the Maestro E2E flows on an iOS simulator (Expo Go).
 name: CI
 
 on:
@@ -33,3 +34,60 @@ jobs:
 
       - name: Node tests (schema SQL)
         run: npm run test:node -- --ci
+
+  e2e:
+    name: E2E (Maestro, iOS simulator)
+    needs: test
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Boot an iPhone simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
+          echo "Booting $UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+
+      - name: Start Metro and open the app in Expo Go
+        env:
+          CI: "1"
+        run: |
+          npx expo start --ios > metro.log 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -fs http://127.0.0.1:8081/status | grep -q running; then echo "Metro is up"; break; fi
+            sleep 5
+          done
+          # Give Expo CLI time to install Expo Go on the simulator.
+          for i in $(seq 1 60); do
+            if xcrun simctl listapps booted | grep -q host.exp.Exponent; then echo "Expo Go installed"; break; fi
+            sleep 5
+          done
+
+      - name: Run Maestro flows
+        run: npm run test:e2e -- --format junit --output maestro-report.xml
+
+      - name: Upload logs and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: |
+            metro.log
+            maestro-report.xml
+            ~/.maestro/tests/
+          if-no-files-found: ignore
