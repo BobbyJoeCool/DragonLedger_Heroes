@@ -102,6 +102,21 @@ export async function isFeatureTypeCached(sourceId: string, featureTypes: readon
 }
 
 /**
+ * Tells whether a source's magic items have been imported. Magic and mundane
+ * items share contentItems; only magic items set requiresAttunement (0 or 1).
+ *
+ * @param sourceId - Content source id.
+ * @returns True when at least one magic item row exists.
+ */
+export async function isMagicItemCached(sourceId: string): Promise<boolean> {
+	const row = await getDb().getFirstAsync<{ count: number }>(
+		`SELECT COUNT(*) as count FROM contentItems WHERE sourceId = ? AND requiresAttunement IS NOT NULL`,
+		[sourceId],
+	);
+	return (row?.count ?? 0) > 0;
+}
+
+/**
  * Deletes a source's contentFeatures rows of the given feature types, leaving
  * other types' features in place.
  *

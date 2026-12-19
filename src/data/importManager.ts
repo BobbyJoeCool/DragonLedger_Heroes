@@ -15,6 +15,7 @@ import {
 	deleteFeaturesByType,
 	isCached,
 	isFeatureTypeCached,
+	isMagicItemCached,
 	upsertMany,
 	upsertSource,
 	type ContentTableName,
@@ -144,10 +145,13 @@ export async function seedAllIfEmpty(): Promise<void> {
  */
 export async function fetchAndCache(type: ContentType): Promise<void> {
 	// Feats share contentFeatures with other types' features, so check their own rows.
+	// Items: mundane and magic share contentItems, and magic items can fail on their own, so both must be there.
 	const cached =
 		type === "feats"
 			? await isFeatureTypeCached(SRD_SOURCE_ID, FEATURE_TYPES.feats)
-			: await isCached(PRIMARY_TABLE[type], SRD_SOURCE_ID);
+			: type === "items"
+				? (await isCached(PRIMARY_TABLE.items, SRD_SOURCE_ID)) && (await isMagicItemCached(SRD_SOURCE_ID))
+				: await isCached(PRIMARY_TABLE[type], SRD_SOURCE_ID);
 	if (cached) return;
 	await ensureSource();
 	await seedType(type);
@@ -339,21 +343,28 @@ async function seedBackgrounds(): Promise<void> {
 	await upsertMany("contentBackgrounds", bgRows);
 }
 
+/**
+ * Imports mundane items, then magic items. The mundane items are saved first,
+ * so the sheet has weapons and armor even when the much longer magic item
+ * download fails; that failure is still thrown so it is logged and retried on
+ * the next launch.
+ *
+ * Side effects: network requests; writes contentItems.
+ *
+ * @returns Resolves when both are stored.
+ * @throws When either download or write fails.
+ */
 async function seedItems(): Promise<void> {
-	const [allItems, allMagic] = await Promise.all([
-		fetchAllPages("items"),
-		fetchAllPages("magicitems"),
-	]);
-
-	const rows: Row[] = [
-		...(allItems.filter(isSrd) as Record<string, unknown>[]).map((r) =>
-			transformItem(r),
-		),
-		...(allMagic.filter(isSrd) as Record<string, unknown>[]).map((r) =>
-			transformItem(r, true),
-		),
-	];
-	await upsertMany("contentItems", rows);
+	const allItems = await fetchAllPages("items");
+	await upsertMany(
+		"contentItems",
+		(allItems.filter(isSrd) as Record<string, unknown>[]).map((r) => transformItem(r)),
+	);
+	const allMagic = await fetchAllPages("magicitems");
+	await upsertMany(
+		"contentItems",
+		(allMagic.filter(isSrd) as Record<string, unknown>[]).map((r) => transformItem(r, true)),
+	);
 }
 
 async function seedMonsters(): Promise<void> {

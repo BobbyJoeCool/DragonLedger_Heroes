@@ -495,6 +495,17 @@ describe("weapon sets", () => {
 		{ id: "board", name: "Sword and board", equippedItemIds: ["longsword", "shield"] },
 	];
 
+	it("gives every weapon in a set its own attack", async () => {
+		seed({
+			loadouts: [{ id: "two", name: "Two weapons", equippedItemIds: ["greataxe", "longsword"] }],
+			inventory: [inv("greataxe"), inv("longsword")],
+		});
+		await renderPane();
+		expect(screen.getByLabelText("Greataxe attack, +7")).toBeTruthy();
+		expect(screen.getByLabelText("Longsword attack, +7")).toBeTruthy();
+		expect(screen.getAllByText("TWO WEAPONS · EQUIPPED")).toHaveLength(2);
+	});
+
 	it("puts the equipped set first and equips a dimmed set after asking", async () => {
 		seed({ loadouts, inventory: [inv("greataxe"), inv("longsword", false), inv("shield", false), inv("chain-mail")] });
 		await renderPane();

@@ -11,11 +11,12 @@ import {
 	REMAINING_CONTENT_TYPES,
 	SHEET_CONTENT_TYPES,
 	fetchPageWithRetry,
+	fetchAndCache,
 	refreshSrd,
 	seedAllIfEmpty,
 	seedTypesIfEmpty,
 } from "../../data/importManager";
-import { deleteBySource, deleteFeaturesByType, isCached, isFeatureTypeCached } from "../../db/contentDb";
+import { deleteBySource, deleteFeaturesByType, isCached, isFeatureTypeCached, isMagicItemCached, upsertMany } from "../../db/contentDb";
 import { SRD_SOURCE_ID } from "../../data/srdTransforms";
 
 // Every type reports "already cached", so nothing touches the network; the
@@ -23,6 +24,7 @@ import { SRD_SOURCE_ID } from "../../data/srdTransforms";
 jest.mock("../../db/contentDb", () => ({
 	isCached: jest.fn(async () => true),
 	isFeatureTypeCached: jest.fn(async () => true),
+	isMagicItemCached: jest.fn(async () => true),
 	deleteBySource: jest.fn(),
 	deleteFeaturesByType: jest.fn(async () => {}),
 	upsertMany: jest.fn(),
@@ -127,5 +129,41 @@ describe("fetchPageWithRetry", () => {
 		global.fetch = jest.fn().mockRejectedValue(new Error("offline")) as never;
 		await expect(fetchPageWithRetry("https://x/items/", 2, wait)).rejects.toThrow("offline");
 		expect(global.fetch).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe("items import", () => {
+	const realFetch = global.fetch;
+	afterEach(() => {
+		global.fetch = realFetch;
+		(isMagicItemCached as jest.Mock).mockResolvedValue(true);
+	});
+
+	/**
+	 * Builds a one-page Open5e response.
+	 *
+	 * @param results - The page's results.
+	 * @returns The response stub.
+	 */
+	function page(results: unknown[]) {
+		return { ok: true, status: 200, json: async () => ({ results, next: null }) } as unknown as Response;
+	}
+
+	it("re-imports when mundane items are cached but magic items aren't, saving mundane items first", async () => {
+		(isMagicItemCached as jest.Mock).mockResolvedValue(false);
+		const club = { key: "srd-2024_club", name: "Club", document: { key: "srd-2024" }, weapon: null, armor: null };
+		global.fetch = jest.fn(async (url: string) => {
+			if (String(url).includes("magicitems")) throw new Error("offline");
+			return page([club]);
+		}) as never;
+		await expect(fetchAndCache("items")).rejects.toThrow("offline");
+		const calls = (upsertMany as jest.Mock).mock.calls.filter((c) => c[0] === "contentItems");
+		expect(calls).toHaveLength(1);
+	});
+
+	it("skips the import when both kinds are cached", async () => {
+		global.fetch = jest.fn() as never;
+		await fetchAndCache("items");
+		expect(global.fetch).not.toHaveBeenCalled();
 	});
 });

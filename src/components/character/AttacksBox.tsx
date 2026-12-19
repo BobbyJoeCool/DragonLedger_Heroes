@@ -1,7 +1,7 @@
 /**
  * The Character pane's Attacks box (docs/UI_DESIGN.md, "Character pane"):
- * one card per weapon set with its weapon, properties and mastery, a HIT tile
- * and a DAMAGE tile. The equipped set comes first; other sets follow dimmed,
+ * a card per weapon in each weapon set, with its properties and mastery, a
+ * HIT tile and a DAMAGE tile. The equipped set comes first; other sets follow dimmed,
  * and tapping one offers to equip it. With no saved sets yet, each equipped
  * weapon gets its own card.
  *
@@ -76,13 +76,13 @@ export function AttacksBox({ items, classes }: { items: Record<string, ContentIt
 			.map((e) => itemOf(e))
 			.filter((i): i is ContentItem => !!i && isShield(i))
 			.map((i) => i.name);
-		const shown = set.id === "equipped" ? weapons : weapons.slice(0, 1);
-		for (const w of shown) {
+		// Every weapon in a set gets its own card (two weapons fighting); a shield joins the first card's title.
+		weapons.forEach((w, i) => {
 			const item = itemOf(w);
-			if (!item) continue;
+			if (!item) return;
 			const attack = weaponAttack(w, item, scores, level, isWeaponProficient(item, training, resolved), resolved);
-			if (attack) cards.push({ key: `${set.id}-${w.id}`, set, attack, extras: set.id === "equipped" ? [] : extras });
-		}
+			if (attack) cards.push({ key: `${set.id}-${w.id}`, set, attack, extras: set.id === "equipped" || i > 0 ? [] : extras });
+		});
 	}
 
 	const offerEquip = (set: WeaponSet) => {
