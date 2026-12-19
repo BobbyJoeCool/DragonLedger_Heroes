@@ -8,12 +8,6 @@ import React from "react";
 import { render, screen } from "@testing-library/react-native";
 import { TextureLayer } from "../../components/shared/PageTexture";
 
-// The theme context imports the settings store, which opens SQLite on import.
-// Component tests don't need the database, so the store is replaced with an empty one.
-jest.mock("../../store/settingsStore", () => ({
-	useSettingsStore: (select: (s: object) => unknown) =>
-		select({ settings: null, customThemes: [] }),
-}));
 
 describe("TextureLayer", () => {
 	it("draws the paper grain for Parchment", () => {

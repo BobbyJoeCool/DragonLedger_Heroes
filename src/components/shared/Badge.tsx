@@ -1,44 +1,27 @@
-/** Small rounded label for conditions and tags. */
+/** Small status label. Kept for existing screens; new code uses Chip from components/ui. */
 
 import React from "react";
-import { View, Text, StyleSheet } from "react-native";
-import { useTheme } from "../../theme/ThemeContext";
-import { typography, spacing, radii } from "../../theme/tokens";
+import { Chip, type ChipVariant } from "../ui/Chip";
 
 interface BadgeProps {
+	/** Badge text. */
 	label: string;
+	/** "debuff" (accent fill, used for conditions), "buff" (success fill) or "neutral" (accent outline). */
 	variant?: "buff" | "debuff" | "neutral";
 }
 
+const VARIANTS: Record<NonNullable<BadgeProps["variant"]>, ChipVariant> = {
+	buff: "success",
+	debuff: "filled",
+	neutral: "outline",
+};
+
 /**
- * Shows a short label in a rounded chip, colored by variant.
+ * Renders a badge as a small chip.
  *
- * @param props.label - Text inside the chip.
- * @param props.variant - "buff" (success color), "debuff" (accent, used for conditions) or "neutral" (border color).
- * @returns The chip.
+ * @param props - See BadgeProps.
+ * @returns The badge.
  */
 export function Badge({ label, variant = "neutral" }: BadgeProps) {
-	const t = useTheme();
-	const bgMap = {
-		buff: t.success,
-		debuff: t.accent,
-		neutral: t.border,
-	};
-	const textColor = variant === "neutral" ? t.ink : t.surface;
-
-	return (
-		<View style={[styles.badge, { backgroundColor: bgMap[variant] }]}>
-			<Text style={[typography.caption, { color: textColor }]}>{label}</Text>
-		</View>
-	);
+	return <Chip label={label} variant={VARIANTS[variant]} />;
 }
-
-const styles = StyleSheet.create({
-	badge: {
-		paddingHorizontal: spacing.sm,
-		paddingVertical: spacing.xs,
-		borderRadius: radii.full,
-		marginRight: spacing.xs,
-		marginBottom: spacing.xs,
-	},
-});

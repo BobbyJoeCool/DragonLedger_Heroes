@@ -25,6 +25,8 @@ export type MoreStackParamList = {
 	Notes: undefined;
 	Companions: undefined;
 	CompanionDetail: { companionId: string };
+	/** Development builds only: the shared component gallery. */
+	ComponentGallery: undefined;
 };
 
 export type RootStackProps<T extends keyof RootStackParamList> =

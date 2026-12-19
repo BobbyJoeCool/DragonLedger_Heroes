@@ -8,9 +8,16 @@ import { NotesScreen } from "../screens/sheet/more/NotesScreen";
 import { CompanionsScreen } from "../screens/sheet/more/CompanionsScreen";
 import { CompanionDetailScreen } from "../screens/sheet/more/CompanionDetailScreen";
 import { useTheme } from "../theme/ThemeContext";
+import { ComponentGalleryScreen } from "../screens/dev/ComponentGalleryScreen";
 
 const Stack = createNativeStackNavigator<MoreStackParamList>();
 
+/**
+ * Stack for the sheet's More tab: resources, features, notes, companions, and
+ * (in development builds) the component gallery.
+ *
+ * @returns The navigator.
+ */
 export function MoreStackNavigator() {
 	const t = useTheme();
 
@@ -28,6 +35,9 @@ export function MoreStackNavigator() {
 			<Stack.Screen name="Notes" component={NotesScreen} />
 			<Stack.Screen name="Companions" component={CompanionsScreen} />
 			<Stack.Screen name="CompanionDetail" component={CompanionDetailScreen} options={{ title: "Companion" }} />
+			{__DEV__ ? (
+				<Stack.Screen name="ComponentGallery" component={ComponentGalleryScreen} options={{ title: "Component gallery" }} />
+			) : null}
 		</Stack.Navigator>
 	);
 }

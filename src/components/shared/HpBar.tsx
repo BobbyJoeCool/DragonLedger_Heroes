@@ -1,75 +1,90 @@
-/** Hit point bar with current / max and temp HP. */
+/** Hit point capsule: textured green bar with "current / max" on it. */
 
 import React from "react";
-import { View, Text, Pressable, StyleSheet } from "react-native";
+import { Image, View, Text, Pressable, StyleSheet } from "react-native";
 import { useTheme } from "../../theme/ThemeContext";
-import { typography, spacing, radii, FIXED_COLORS } from "../../theme/tokens";
+import { FIXED_COLORS, FONTS } from "../../theme/tokens";
+import { PAPER_GRAIN } from "../../theme/textures";
 
 interface HpBarProps {
+	/** Current HP. */
 	current: number;
+	/** Maximum HP; 0 shows an empty bar. */
 	max: number;
+	/** Temporary HP, shown after the numbers when above 0. */
 	temp: number;
+	/** Called when the capsule is tapped; omit for a static bar. */
 	onPress?: () => void;
+	/** Called on long press (max HP breakdown). */
+	onLongPress?: () => void;
 }
 
 /**
- * Shows hit points as a bar: HP green above half, warning at half or less,
- * danger at a quarter or less.
+ * Returns how full the bar is, from 0 to 1.
  *
- * @param props.current - Current HP.
- * @param props.max - Maximum HP; 0 shows an empty bar.
- * @param props.temp - Temporary HP, shown when above 0.
- * @param props.onPress - Called when the bar is tapped; omit for a static bar.
- * @returns The bar, pressable when onPress is given.
+ * @param current - Current HP.
+ * @param max - Maximum HP.
+ * @returns current / max limited to 0..1; 0 when max is 0 or less.
  */
-export function HpBar({ current, max, temp, onPress }: HpBarProps) {
+export function hpFraction(current: number, max: number): number {
+	if (max <= 0) return 0;
+	return Math.max(0, Math.min(current / max, 1));
+}
+
+/**
+ * Renders the HP capsule. The green fill shrinks with HP over a dark track;
+ * the color never changes with theme or HP (docs/UI_DESIGN.md).
+ *
+ * @param props - See HpBarProps.
+ * @returns The capsule, pressable when onPress or onLongPress is given.
+ */
+export function HpBar({ current, max, temp, onPress, onLongPress }: HpBarProps) {
 	const t = useTheme();
-	const pct = max > 0 ? Math.min(current / max, 1) : 0;
-	const barColor =
-		pct > 0.5 ? FIXED_COLORS.hp : pct > 0.25 ? t.warning : t.danger;
+	const pct = hpFraction(current, max);
+	const label = `${current} / ${max}${temp > 0 ? `  +${temp} temp` : ""}`;
 
 	const content = (
-		<View style={styles.container}>
-			<View style={styles.labelRow}>
-				<Text style={[typography.body, { color: t.ink, fontWeight: "600" }]}>
-					HP
-				</Text>
-				<Text style={[typography.mono, { color: t.ink }]}>
-					{current}/{max}
-					{temp > 0 ? ` (+${temp})` : ""}
-				</Text>
-			</View>
-			<View style={[styles.track, { backgroundColor: t.border }]}>
-				<View
-					style={[
-						styles.fill,
-						{ width: `${pct * 100}%`, backgroundColor: barColor },
-					]}
-				/>
-			</View>
+		<View style={[styles.capsule, { borderColor: FIXED_COLORS.hpEdge, backgroundColor: FIXED_COLORS.hpEdge }]}>
+			<View testID="hp-fill" style={[styles.fill, { width: `${pct * 100}%`, backgroundColor: FIXED_COLORS.hp }]} />
+			<Image source={PAPER_GRAIN} resizeMode="repeat" style={styles.grain} />
+			<Text style={styles.text}>{label}</Text>
 		</View>
 	);
 
-	if (onPress) {
-		return <Pressable onPress={onPress}>{content}</Pressable>;
+	if (onPress || onLongPress) {
+		return (
+			<Pressable
+				accessibilityRole="button"
+				accessibilityLabel={`Hit points ${current} of ${max}${temp > 0 ? `, ${temp} temporary` : ""}`}
+				onPress={onPress}
+				onLongPress={onLongPress}
+				style={styles.wrap}
+			>
+				{content}
+			</Pressable>
+		);
 	}
-	return content;
+	return <View style={styles.wrap} accessibilityLabel={`Hit points ${current} of ${max}`}>{content}</View>;
 }
 
 const styles = StyleSheet.create({
-	container: { marginBottom: spacing.md },
-	labelRow: {
-		flexDirection: "row",
-		justifyContent: "space-between",
-		marginBottom: spacing.xs,
-	},
-	track: {
-		height: 12,
-		borderRadius: radii.full,
+	wrap: { marginBottom: 12 },
+	capsule: {
+		height: 38,
+		borderRadius: 19,
+		borderWidth: 2,
 		overflow: "hidden",
+		justifyContent: "center",
+		alignItems: "center",
 	},
-	fill: {
-		height: "100%",
-		borderRadius: radii.full,
+	fill: { position: "absolute", left: 0, top: 0, bottom: 0 },
+	grain: { ...StyleSheet.absoluteFillObject, width: "100%", height: "100%", opacity: 0.6 },
+	text: {
+		fontFamily: FONTS.bodyBold,
+		fontSize: 22,
+		color: "#FFFFFF",
+		textShadowColor: "rgba(0,0,0,0.5)",
+		textShadowOffset: { width: 0, height: 1 },
+		textShadowRadius: 2,
 	},
 });

@@ -18,8 +18,16 @@ const ITEMS: { label: string; route: NoParamRoutes }[] = [
 	{ label: "Features & Traits", route: "Features" },
 	{ label: "Companions", route: "Companions" },
 	{ label: "Notes", route: "Notes" },
+	// Development builds only: review shared components on a device.
+	...(__DEV__ ? [{ label: "Component gallery (dev)", route: "ComponentGallery" as const }] : []),
 ];
 
+/**
+ * Lists the More tab's pages and opens the one tapped.
+ *
+ * @param props.navigation - The More stack's navigation.
+ * @returns The menu.
+ */
 export function MoreMenuScreen({ navigation }: Props) {
 	const t = useTheme();
 
