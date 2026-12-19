@@ -133,7 +133,7 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 								<Pressable onPress={() => update({ classId: item.id })}>
 									<Card style={[styles.card, selected && { borderColor: t.accent, borderWidth: 2 }]}>
 										<View style={styles.row}>
-											<Text style={[typography.body, { color: t.text, fontWeight: "600", flex: 1 }]}>
+											<Text style={[typography.body, { color: t.ink, fontWeight: "600", flex: 1 }]}>
 												{item.name}
 											</Text>
 											{existing && <Badge label={`Lv${existing.level}`} variant="neutral" />}
@@ -150,19 +150,19 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 					<ScrollView contentContainerStyle={styles.pad}>
 						<SectionHeader title="HIT POINTS" />
 						<Card>
-							<Text style={[typography.body, { color: t.text }]}>
+							<Text style={[typography.body, { color: t.ink }]}>
 								Hit Die: d{hitDie} | CON mod: {conMod >= 0 ? `+${conMod}` : conMod}
 							</Text>
 						</Card>
 						<Pressable style={[styles.optionBtn, { borderColor: state.hpMethod === "average" ? t.accent : t.border }]}
 							onPress={() => update({ hpMethod: "average", rolledHp: null })}>
-							<Text style={[typography.body, { color: t.text }]}>
+							<Text style={[typography.body, { color: t.ink }]}>
 								Take Average: {averageHp} HP
 							</Text>
 						</Pressable>
 						<Pressable style={[styles.optionBtn, { borderColor: state.hpMethod === "roll" ? t.accent : t.border }]}
 							onPress={handleRollHp}>
-							<Text style={[typography.body, { color: t.text }]}>
+							<Text style={[typography.body, { color: t.ink }]}>
 								Roll d{hitDie}{state.rolledHp !== null ? `: ${state.rolledHp} HP` : ""}
 							</Text>
 						</Pressable>
@@ -173,7 +173,7 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 				return (
 					<ScrollView contentContainerStyle={styles.pad}>
 						<SectionHeader title="NEW FEATURES" />
-						<Text style={[typography.body, { color: t.textSecondary }]}>
+						<Text style={[typography.body, { color: t.muted }]}>
 							New class features for level {newLevel} will be automatically granted based on your class progression.
 						</Text>
 					</ScrollView>
@@ -185,7 +185,7 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 						<SectionHeader title={asiLevel ? "ABILITY SCORE IMPROVEMENT" : "NO ASI THIS LEVEL"} />
 						{asiLevel ? (
 							<>
-								<Text style={[typography.bodySmall, { color: t.textSecondary, marginBottom: spacing.md }]}>
+								<Text style={[typography.bodySmall, { color: t.muted, marginBottom: spacing.md }]}>
 									Distribute 2 points among your ability scores.
 									Points used: {Object.values(state.asiChoices).reduce((s, v) => s + (v ?? 0), 0)}/2
 								</Text>
@@ -195,7 +195,7 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 									return (
 										<Card key={ability} style={styles.card}>
 											<View style={styles.row}>
-												<Text style={[typography.body, { color: t.text, flex: 1 }]}>
+												<Text style={[typography.body, { color: t.ink, flex: 1 }]}>
 													{ability}: {base} {added > 0 ? `(+${added} = ${base + added})` : ""}
 												</Text>
 												<Pressable style={[styles.smallBtn, { borderColor: t.border }]}
@@ -212,7 +212,7 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 								})}
 							</>
 						) : (
-							<Text style={[typography.body, { color: t.textMuted }]}>
+							<Text style={[typography.body, { color: t.muted }]}>
 								No Ability Score Improvement at level {newLevel}. You can skip this step.
 							</Text>
 						)}
@@ -223,7 +223,7 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 				return (
 					<ScrollView contentContainerStyle={styles.pad}>
 						<SectionHeader title="SPELL CHANGES" />
-						<Text style={[typography.body, { color: t.textSecondary }]}>
+						<Text style={[typography.body, { color: t.muted }]}>
 							You can swap prepared spells and learn new ones from your character sheet after leveling up.
 						</Text>
 					</ScrollView>
@@ -234,14 +234,14 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 					<ScrollView contentContainerStyle={styles.pad}>
 						<SectionHeader title="CONFIRM LEVEL UP" />
 						<Card>
-							<Text style={[typography.body, { color: t.text, fontWeight: "600" }]}>
+							<Text style={[typography.body, { color: t.ink, fontWeight: "600" }]}>
 								Level {level} → {newLevel}
 							</Text>
-							<Text style={[typography.bodySmall, { color: t.textSecondary, marginTop: spacing.xs }]}>
+							<Text style={[typography.bodySmall, { color: t.muted, marginTop: spacing.xs }]}>
 								HP gain: {state.hpMethod === "average" ? averageHp : (state.rolledHp ?? averageHp)}
 							</Text>
 							{asiLevel && Object.entries(state.asiChoices).filter(([, v]) => (v ?? 0) > 0).length > 0 && (
-								<Text style={[typography.bodySmall, { color: t.textSecondary, marginTop: spacing.xs }]}>
+								<Text style={[typography.bodySmall, { color: t.muted, marginTop: spacing.xs }]}>
 									ASI: {Object.entries(state.asiChoices)
 										.filter(([, v]) => (v ?? 0) > 0)
 										.map(([k, v]) => `${k} +${v}`)
@@ -258,12 +258,12 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 	};
 
 	return (
-		<View style={[styles.container, { backgroundColor: t.bg }]}>
+		<View style={[styles.container, { backgroundColor: t.background }]}>
 			<View style={[styles.header, { borderBottomColor: t.border }]}>
-				<Text style={[typography.caption, { color: t.textMuted }]}>
+				<Text style={[typography.caption, { color: t.muted }]}>
 					Step {step + 1} of {STEPS.length}
 				</Text>
-				<Text style={[typography.h3, { color: t.text }]}>{STEPS[step]}</Text>
+				<Text style={[typography.h3, { color: t.ink }]}>{STEPS[step]}</Text>
 				<View style={styles.progress}>
 					{STEPS.map((_, i) => (
 						<View key={i} style={[styles.dot, { backgroundColor: i <= step ? t.accent : t.border }]} />
@@ -276,7 +276,7 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 			<View style={[styles.footer, { borderTopColor: t.border }]}>
 				<Pressable style={[styles.footerBtn, { borderColor: t.border, borderWidth: 1 }]}
 					onPress={() => (step > 0 ? setStep(step - 1) : navigation.goBack())}>
-					<Text style={[typography.body, { color: t.textSecondary }]}>
+					<Text style={[typography.body, { color: t.muted }]}>
 						{step === 0 ? "Cancel" : "Back"}
 					</Text>
 				</Pressable>
@@ -286,7 +286,7 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 						onPress={() => setStep(step + 1)}
 						disabled={!canAdvance}
 					>
-						<Text style={[typography.body, { color: canAdvance ? t.accentText : t.textMuted, fontWeight: "600" }]}>
+						<Text style={[typography.body, { color: canAdvance ? t.surface : t.muted, fontWeight: "600" }]}>
 							Next
 						</Text>
 					</Pressable>

@@ -66,10 +66,10 @@ export function SpellsStep({ state, update }: Props) {
 	if (!isCaster) {
 		return (
 			<View style={styles.center}>
-				<Text style={[typography.body, { color: t.textMuted }]}>
+				<Text style={[typography.body, { color: t.muted }]}>
 					{className ?? "This class"} does not have spellcasting at level 1.
 				</Text>
-				<Text style={[typography.bodySmall, { color: t.textSecondary, marginTop: spacing.md }]}>
+				<Text style={[typography.bodySmall, { color: t.muted, marginTop: spacing.md }]}>
 					You can skip this step.
 				</Text>
 			</View>
@@ -82,7 +82,7 @@ export function SpellsStep({ state, update }: Props) {
 			keyExtractor={(s) => s.id}
 			contentContainerStyle={styles.list}
 			ListHeaderComponent={
-				<Text style={[typography.bodySmall, { color: t.textSecondary, marginBottom: spacing.md }]}>
+				<Text style={[typography.bodySmall, { color: t.muted, marginBottom: spacing.md }]}>
 					Select cantrips and 1st-level spells ({state.knownSpells.length} selected)
 				</Text>
 			}
@@ -93,8 +93,8 @@ export function SpellsStep({ state, update }: Props) {
 						<Card style={[styles.card, selected && { borderColor: t.accent, borderWidth: 2 }]}>
 							<View style={styles.row}>
 								<View style={{ flex: 1 }}>
-									<Text style={[typography.body, { color: t.text }]}>{item.name}</Text>
-									<Text style={[typography.caption, { color: t.textMuted }]}>
+									<Text style={[typography.body, { color: t.ink }]}>{item.name}</Text>
+									<Text style={[typography.caption, { color: t.muted }]}>
 										{item.level === 0 ? "Cantrip" : `Level ${item.level}`} | {item.school}
 										{item.concentration ? " | Conc." : ""}
 										{item.ritual ? " | Ritual" : ""}
@@ -107,7 +107,7 @@ export function SpellsStep({ state, update }: Props) {
 				);
 			}}
 			ListEmptyComponent={
-				<Text style={[typography.body, styles.empty, { color: t.textMuted }]}>
+				<Text style={[typography.body, styles.empty, { color: t.muted }]}>
 					Loading spells...
 				</Text>
 			}

@@ -24,15 +24,15 @@ export function MoreMenuScreen({ navigation }: Props) {
 	const t = useTheme();
 
 	return (
-		<View style={[styles.container, { backgroundColor: t.bg }]}>
+		<View style={[styles.container, { backgroundColor: t.background }]}>
 			{ITEMS.map(({ label, route }) => (
 				<Pressable
 					key={route}
 					style={[styles.row, { borderBottomColor: t.border }]}
 					onPress={() => navigation.navigate(route)}
 				>
-					<Text style={[typography.body, { color: t.text }]}>{label}</Text>
-					<Text style={[typography.body, { color: t.textMuted }]}>{">"}</Text>
+					<Text style={[typography.body, { color: t.ink }]}>{label}</Text>
+					<Text style={[typography.body, { color: t.muted }]}>{">"}</Text>
 				</Pressable>
 			))}
 		</View>

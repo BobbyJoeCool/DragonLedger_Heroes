@@ -15,8 +15,8 @@ export function CompanionsScreen({ navigation }: Props) {
 
 	if (companions.length === 0) {
 		return (
-			<View style={[styles.empty, { backgroundColor: t.bg }]}>
-				<Text style={[typography.body, { color: t.textMuted }]}>
+			<View style={[styles.empty, { backgroundColor: t.background }]}>
+				<Text style={[typography.body, { color: t.muted }]}>
 					No companions yet.
 				</Text>
 			</View>
@@ -27,7 +27,7 @@ export function CompanionsScreen({ navigation }: Props) {
 		<FlatList
 			data={companions}
 			keyExtractor={(c) => c.id}
-			style={{ backgroundColor: t.bg }}
+			style={{ backgroundColor: t.background }}
 			contentContainerStyle={styles.list}
 			renderItem={({ item }) => (
 				<Pressable
@@ -39,16 +39,16 @@ export function CompanionsScreen({ navigation }: Props) {
 					}
 				>
 					<View style={styles.rowContent}>
-						<Text style={[typography.body, { color: t.text }]}>
+						<Text style={[typography.body, { color: t.ink }]}>
 							{item.customName ?? item.contentMonsterId}
 						</Text>
-						<Text style={[typography.bodySmall, { color: t.textSecondary }]}>
+						<Text style={[typography.bodySmall, { color: t.muted }]}>
 							via {item.source}
 						</Text>
 					</View>
 					<View style={styles.rowRight}>
 						{!item.isActive && <Badge label="Dismissed" variant="neutral" />}
-						<Text style={[typography.body, { color: t.textMuted }]}>{">"}</Text>
+						<Text style={[typography.body, { color: t.muted }]}>{">"}</Text>
 					</View>
 				</Pressable>
 			)}

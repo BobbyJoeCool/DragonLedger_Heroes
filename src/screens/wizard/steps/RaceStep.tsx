@@ -30,14 +30,14 @@ export function RaceStep({ state, update }: Props) {
 				return (
 					<Pressable onPress={() => update({ raceId: item.id, subraceId: null })}>
 						<Card style={[styles.card, selected && { borderColor: t.accent, borderWidth: 2 }]}>
-							<Text style={[typography.body, { color: t.text, fontWeight: "600" }]}>
+							<Text style={[typography.body, { color: t.ink, fontWeight: "600" }]}>
 								{item.name}
 							</Text>
-							<Text style={[typography.caption, { color: t.textMuted }]}>
+							<Text style={[typography.caption, { color: t.muted }]}>
 								{item.size} | Speed {item.speed}
 							</Text>
 							{item.description && (
-								<Text style={[typography.bodySmall, { color: t.textSecondary, marginTop: spacing.xs }]} numberOfLines={2}>
+								<Text style={[typography.bodySmall, { color: t.muted, marginTop: spacing.xs }]} numberOfLines={2}>
 									{item.description}
 								</Text>
 							)}
@@ -46,7 +46,7 @@ export function RaceStep({ state, update }: Props) {
 				);
 			}}
 			ListEmptyComponent={
-				<Text style={[typography.body, styles.empty, { color: t.textMuted }]}>
+				<Text style={[typography.body, styles.empty, { color: t.muted }]}>
 					Loading races...
 				</Text>
 			}

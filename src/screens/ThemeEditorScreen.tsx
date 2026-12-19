@@ -14,6 +14,7 @@ import {
 	PARCHMENT,
 	GRIMOIRE,
 	EDITABLE_TOKEN_KEYS,
+	resolveCustomTheme,
 	typography,
 	spacing,
 	radii,
@@ -43,22 +44,14 @@ export function ThemeEditorScreen({ route, navigation }: Props) {
 	const updateCustomTheme = useSettingsStore((s) => s.updateCustomTheme);
 	const setTheme = useSettingsStore((s) => s.setTheme);
 
-	const baseTokens: ThemeTokens =
-		editId
-			? (() => {
-					const existing = customThemes.find((ct) => ct.id === editId);
-					if (existing) {
-						try {
-							return JSON.parse(existing.tokens);
-						} catch {
-							return basedOn === "grimoire" ? GRIMOIRE : PARCHMENT;
-						}
-					}
-					return basedOn === "grimoire" ? GRIMOIRE : PARCHMENT;
-				})()
-			: basedOn === "grimoire"
-				? GRIMOIRE
-				: PARCHMENT;
+	const existingTheme = editId
+		? customThemes.find((ct) => ct.id === editId)
+		: undefined;
+	const baseTokens: ThemeTokens = existingTheme
+		? resolveCustomTheme(existingTheme.tokens, existingTheme.basedOn, existingTheme.name)
+		: basedOn === "grimoire"
+			? GRIMOIRE
+			: PARCHMENT;
 
 	const existingName = editId
 		? customThemes.find((ct) => ct.id === editId)?.name ?? ""
@@ -107,26 +100,26 @@ export function ThemeEditorScreen({ route, navigation }: Props) {
 
 	return (
 		<ScrollView
-			style={{ backgroundColor: t.bg }}
+			style={{ backgroundColor: t.background }}
 			contentContainerStyle={styles.content}
 		>
 			<Card>
-				<Text style={[typography.bodySmall, { color: t.textSecondary }]}>
+				<Text style={[typography.bodySmall, { color: t.muted }]}>
 					Theme Name
 				</Text>
 				<TextInput
 					style={[
 						styles.nameInput,
 						{
-							color: t.text,
+							color: t.ink,
 							borderColor: t.border,
-							backgroundColor: t.bgCard,
+							backgroundColor: t.card,
 						},
 					]}
 					value={name}
 					onChangeText={setName}
 					placeholder="My Theme"
-					placeholderTextColor={t.textMuted}
+					placeholderTextColor={t.muted}
 				/>
 			</Card>
 
@@ -134,25 +127,25 @@ export function ThemeEditorScreen({ route, navigation }: Props) {
 			<View
 				style={[
 					styles.previewBox,
-					{ backgroundColor: previewTokens.bg, borderColor: previewTokens.border },
+					{ backgroundColor: previewTokens.background, borderColor: previewTokens.border },
 				]}
 			>
 				<View
 					style={[
 						styles.previewCard,
-						{ backgroundColor: previewTokens.bgCard },
+						{ backgroundColor: previewTokens.card },
 					]}
 				>
-					<Text style={[typography.h3, { color: previewTokens.text }]}>
+					<Text style={[typography.h3, { color: previewTokens.ink }]}>
 						Preview
 					</Text>
 					<Text
 						style={[
 							typography.bodySmall,
-							{ color: previewTokens.textSecondary },
+							{ color: previewTokens.muted },
 						]}
 					>
-						Secondary text
+						Muted text
 					</Text>
 					<Text
 						style={[
@@ -185,7 +178,7 @@ export function ThemeEditorScreen({ route, navigation }: Props) {
 					<View
 						style={[
 							styles.colorDot,
-							{ backgroundColor: previewTokens.hpBar },
+							{ backgroundColor: previewTokens.chrome },
 						]}
 					/>
 				</View>
@@ -210,7 +203,7 @@ export function ThemeEditorScreen({ route, navigation }: Props) {
 							style={[
 								typography.bodySmall,
 								styles.tokenLabel,
-								{ color: t.text },
+								{ color: t.ink },
 							]}
 						>
 							{tokenLabel(key)}
@@ -219,9 +212,9 @@ export function ThemeEditorScreen({ route, navigation }: Props) {
 							style={[
 								styles.tokenInput,
 								{
-									color: valid ? t.text : t.danger,
+									color: valid ? t.ink : t.danger,
 									borderColor: valid ? t.border : t.danger,
-									backgroundColor: t.bgCard,
+									backgroundColor: t.card,
 								},
 							]}
 							value={val}
@@ -241,13 +234,13 @@ export function ThemeEditorScreen({ route, navigation }: Props) {
 					style={[
 						styles.button,
 						{
-							backgroundColor: allValid ? t.accent : t.textMuted,
+							backgroundColor: allValid ? t.accent : t.muted,
 						},
 					]}
 					onPress={handleSave}
 					disabled={!allValid}
 				>
-					<Text style={[typography.body, { color: t.accentText }]}>
+					<Text style={[typography.body, { color: t.surface }]}>
 						{editId ? "Update Theme" : "Save Theme"}
 					</Text>
 				</Pressable>

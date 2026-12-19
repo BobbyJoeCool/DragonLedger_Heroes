@@ -35,11 +35,11 @@ export function ReviewStep({ state, update }: Props) {
 		<ScrollView contentContainerStyle={styles.content}>
 			<SectionHeader title="CHARACTER NAME" />
 			<TextInput
-				style={[typography.h2, styles.nameInput, { color: t.text, borderColor: t.border }]}
+				style={[typography.h2, styles.nameInput, { color: t.ink, borderColor: t.border }]}
 				value={state.name}
 				onChangeText={(name) => update({ name })}
 				placeholder="Enter name..."
-				placeholderTextColor={t.textMuted}
+				placeholderTextColor={t.muted}
 				autoFocus
 			/>
 
@@ -57,8 +57,8 @@ export function ReviewStep({ state, update }: Props) {
 						const score = state.baseAbilityScores[a];
 						return (
 							<View key={a} style={styles.scoreBox}>
-								<Text style={[typography.caption, { color: t.textMuted }]}>{a}</Text>
-								<Text style={[typography.h3, { color: t.text }]}>{score}</Text>
+								<Text style={[typography.caption, { color: t.muted }]}>{a}</Text>
+								<Text style={[typography.h3, { color: t.ink }]}>{score}</Text>
 								<Text style={[typography.bodySmall, { color: t.accent }]}>{formatMod(abilityModifier(score))}</Text>
 							</View>
 						);
@@ -70,7 +70,7 @@ export function ReviewStep({ state, update }: Props) {
 				<>
 					<SectionHeader title="EQUIPMENT" />
 					<Card>
-						<Text style={[typography.bodySmall, { color: t.textSecondary }]}>
+						<Text style={[typography.bodySmall, { color: t.muted }]}>
 							{state.equipment.length} item{state.equipment.length !== 1 ? "s" : ""} selected
 						</Text>
 					</Card>
@@ -81,7 +81,7 @@ export function ReviewStep({ state, update }: Props) {
 				<>
 					<SectionHeader title="SPELLS" />
 					<Card>
-						<Text style={[typography.bodySmall, { color: t.textSecondary }]}>
+						<Text style={[typography.bodySmall, { color: t.muted }]}>
 							{state.knownSpells.length} spell{state.knownSpells.length !== 1 ? "s" : ""} selected
 						</Text>
 					</Card>
@@ -94,8 +94,8 @@ export function ReviewStep({ state, update }: Props) {
 function Row({ label, value, t }: { label: string; value: string; t: ReturnType<typeof useTheme> }) {
 	return (
 		<View style={styles.row}>
-			<Text style={[typography.bodySmall, { color: t.textMuted }]}>{label}</Text>
-			<Text style={[typography.body, { color: t.text }]}>{value}</Text>
+			<Text style={[typography.bodySmall, { color: t.muted }]}>{label}</Text>
+			<Text style={[typography.body, { color: t.ink }]}>{value}</Text>
 		</View>
 	);
 }

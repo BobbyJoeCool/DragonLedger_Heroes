@@ -110,10 +110,10 @@ export function AttributesScreen() {
 
 	return (
 		<ScrollView
-			style={{ backgroundColor: t.bg }}
+			style={{ backgroundColor: t.background }}
 			contentContainerStyle={styles.content}
 		>
-			<Text style={[typography.caption, styles.profLabel, { color: t.textMuted }]}>
+			<Text style={[typography.caption, styles.profLabel, { color: t.muted }]}>
 				PROFICIENCY BONUS: +{prof}
 			</Text>
 			<View style={styles.grid}>
@@ -129,10 +129,10 @@ export function AttributesScreen() {
 					return (
 						<Card key={ability} style={styles.abilityCard}>
 							<View style={styles.abilityHeader}>
-								<Text style={[typography.caption, { color: t.textMuted }]}>
+								<Text style={[typography.caption, { color: t.muted }]}>
 									{ability}
 								</Text>
-								<Text style={[typography.stat, { color: t.text }]}>
+								<Text style={[typography.stat, { color: t.ink }]}>
 									{score}
 								</Text>
 								<Text style={[typography.h3, { color: t.accent }]}>
@@ -144,10 +144,10 @@ export function AttributesScreen() {
 								style={styles.saveRow}
 								onPress={() => handleSaveRoll(ability)}
 							>
-								<Text style={[typography.bodySmall, { color: t.textSecondary }]}>
+								<Text style={[typography.bodySmall, { color: t.muted }]}>
 									{saveProf ? "●" : "○"} Save
 								</Text>
-								<Text style={[typography.mono, { color: t.text }]}>
+								<Text style={[typography.mono, { color: t.ink }]}>
 									{formatMod(save)}
 								</Text>
 							</Pressable>
@@ -172,13 +172,13 @@ export function AttributesScreen() {
 										<Text
 											style={[
 												typography.bodySmall,
-												{ color: t.textSecondary },
+												{ color: t.muted },
 											]}
 										>
 											{isProf ? "●" : "○"}{" "}
 											{formatSkillName(skill)}
 										</Text>
-										<Text style={[typography.mono, { color: t.text }]}>
+										<Text style={[typography.mono, { color: t.ink }]}>
 											{formatMod(bonus)}
 										</Text>
 									</Pressable>

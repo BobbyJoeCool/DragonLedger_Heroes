@@ -12,9 +12,9 @@ interface StatBoxProps {
 export function StatBox({ label, value, onPress }: StatBoxProps) {
 	const t = useTheme();
 	const content = (
-		<View style={[styles.box, { backgroundColor: t.bgCard, borderColor: t.border }]}>
-			<Text style={[typography.stat, { color: t.text }]}>{value}</Text>
-			<Text style={[typography.caption, { color: t.textMuted }]}>{label}</Text>
+		<View style={[styles.box, { backgroundColor: t.card, borderColor: t.border }]}>
+			<Text style={[typography.stat, { color: t.ink }]}>{value}</Text>
+			<Text style={[typography.caption, { color: t.muted }]}>{label}</Text>
 		</View>
 	);
 	if (onPress) {

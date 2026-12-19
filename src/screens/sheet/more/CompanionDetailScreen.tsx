@@ -107,8 +107,8 @@ export function CompanionDetailScreen({ route }: Props) {
 
 	if (!companion) {
 		return (
-			<View style={[styles.center, { backgroundColor: t.bg }]}>
-				<Text style={[typography.body, { color: t.textMuted }]}>
+			<View style={[styles.center, { backgroundColor: t.background }]}>
+				<Text style={[typography.body, { color: t.muted }]}>
 					Companion not found.
 				</Text>
 			</View>
@@ -117,8 +117,8 @@ export function CompanionDetailScreen({ route }: Props) {
 
 	if (!monster) {
 		return (
-			<View style={[styles.center, { backgroundColor: t.bg }]}>
-				<Text style={[typography.body, { color: t.textMuted }]}>
+			<View style={[styles.center, { backgroundColor: t.background }]}>
+				<Text style={[typography.body, { color: t.muted }]}>
 					Loading stat block...
 				</Text>
 			</View>
@@ -141,18 +141,18 @@ export function CompanionDetailScreen({ route }: Props) {
 
 	return (
 		<ScrollView
-			style={{ backgroundColor: t.bg }}
+			style={{ backgroundColor: t.background }}
 			contentContainerStyle={styles.content}
 		>
 			<Card>
-				<Text style={[typography.h2, { color: t.text }]}>
+				<Text style={[typography.h2, { color: t.ink }]}>
 					{companion.customName ?? monster.name}
 				</Text>
-				<Text style={[typography.bodySmall, { color: t.textSecondary }]}>
+				<Text style={[typography.bodySmall, { color: t.muted }]}>
 					{monster.size} {monster.type}, CR {crDisplay(monster.cr)}
 				</Text>
 				{companion.customName && (
-					<Text style={[typography.bodySmall, { color: t.textMuted }]}>
+					<Text style={[typography.bodySmall, { color: t.muted }]}>
 						({monster.name})
 					</Text>
 				)}
@@ -160,10 +160,10 @@ export function CompanionDetailScreen({ route }: Props) {
 
 			<Card>
 				<View style={styles.statLine}>
-					<Text style={[typography.bodySmall, { color: t.textSecondary }]}>
+					<Text style={[typography.bodySmall, { color: t.muted }]}>
 						AC
 					</Text>
-					<Text style={[typography.body, { color: t.text }]}>
+					<Text style={[typography.body, { color: t.ink }]}>
 						{monster.ac}
 						{monster.acType ? ` (${monster.acType})` : ""}
 					</Text>
@@ -177,19 +177,19 @@ export function CompanionDetailScreen({ route }: Props) {
 				/>
 
 				<View style={styles.statLine}>
-					<Text style={[typography.bodySmall, { color: t.textSecondary }]}>
+					<Text style={[typography.bodySmall, { color: t.muted }]}>
 						Hit Dice
 					</Text>
-					<Text style={[typography.body, { color: t.text }]}>
+					<Text style={[typography.body, { color: t.ink }]}>
 						{monster.hitDice}
 					</Text>
 				</View>
 
 				<View style={styles.statLine}>
-					<Text style={[typography.bodySmall, { color: t.textSecondary }]}>
+					<Text style={[typography.bodySmall, { color: t.muted }]}>
 						Speed
 					</Text>
-					<Text style={[typography.body, { color: t.text }]}>{speedLine}</Text>
+					<Text style={[typography.body, { color: t.ink }]}>{speedLine}</Text>
 				</View>
 			</Card>
 
@@ -206,10 +206,10 @@ export function CompanionDetailScreen({ route }: Props) {
 							)
 						}
 					>
-						<Text style={[typography.bodySmall, { color: t.textSecondary }]}>
+						<Text style={[typography.bodySmall, { color: t.muted }]}>
 							{key}
 						</Text>
-						<Text style={[typography.h3, { color: t.text }]}>
+						<Text style={[typography.h3, { color: t.ink }]}>
 							{scores[key]}
 						</Text>
 						<Text style={[typography.bodySmall, { color: t.accent }]}>
@@ -223,7 +223,7 @@ export function CompanionDetailScreen({ route }: Props) {
 				<>
 					<SectionHeader title="SAVING THROWS" />
 					<Card>
-						<Text style={[typography.body, { color: t.text }]}>
+						<Text style={[typography.body, { color: t.ink }]}>
 							{saves.join(", ")}
 						</Text>
 					</Card>
@@ -234,7 +234,7 @@ export function CompanionDetailScreen({ route }: Props) {
 				<>
 					<SectionHeader title="SKILLS" />
 					<Card>
-						<Text style={[typography.body, { color: t.text }]}>
+						<Text style={[typography.body, { color: t.ink }]}>
 							{skills.join(", ")}
 						</Text>
 					</Card>
@@ -250,11 +250,11 @@ export function CompanionDetailScreen({ route }: Props) {
 						{vulnerabilities.length > 0 && (
 							<View style={styles.statLine}>
 								<Text
-									style={[typography.bodySmall, { color: t.textSecondary }]}
+									style={[typography.bodySmall, { color: t.muted }]}
 								>
 									Vulnerabilities
 								</Text>
-								<Text style={[typography.body, { color: t.text }]}>
+								<Text style={[typography.body, { color: t.ink }]}>
 									{vulnerabilities.join(", ")}
 								</Text>
 							</View>
@@ -262,11 +262,11 @@ export function CompanionDetailScreen({ route }: Props) {
 						{resistances.length > 0 && (
 							<View style={styles.statLine}>
 								<Text
-									style={[typography.bodySmall, { color: t.textSecondary }]}
+									style={[typography.bodySmall, { color: t.muted }]}
 								>
 									Resistances
 								</Text>
-								<Text style={[typography.body, { color: t.text }]}>
+								<Text style={[typography.body, { color: t.ink }]}>
 									{resistances.join(", ")}
 								</Text>
 							</View>
@@ -274,11 +274,11 @@ export function CompanionDetailScreen({ route }: Props) {
 						{immunities.length > 0 && (
 							<View style={styles.statLine}>
 								<Text
-									style={[typography.bodySmall, { color: t.textSecondary }]}
+									style={[typography.bodySmall, { color: t.muted }]}
 								>
 									Immunities
 								</Text>
-								<Text style={[typography.body, { color: t.text }]}>
+								<Text style={[typography.body, { color: t.ink }]}>
 									{immunities.join(", ")}
 								</Text>
 							</View>
@@ -286,11 +286,11 @@ export function CompanionDetailScreen({ route }: Props) {
 						{condImmunities.length > 0 && (
 							<View style={styles.statLine}>
 								<Text
-									style={[typography.bodySmall, { color: t.textSecondary }]}
+									style={[typography.bodySmall, { color: t.muted }]}
 								>
 									Condition Immunities
 								</Text>
-								<Text style={[typography.body, { color: t.text }]}>
+								<Text style={[typography.body, { color: t.ink }]}>
 									{condImmunities.join(", ")}
 								</Text>
 							</View>
@@ -302,18 +302,18 @@ export function CompanionDetailScreen({ route }: Props) {
 			<SectionHeader title="SENSES & LANGUAGES" />
 			<Card>
 				<View style={styles.statLine}>
-					<Text style={[typography.bodySmall, { color: t.textSecondary }]}>
+					<Text style={[typography.bodySmall, { color: t.muted }]}>
 						Senses
 					</Text>
-					<Text style={[typography.body, { color: t.text }]}>
+					<Text style={[typography.body, { color: t.ink }]}>
 						{monster.senses}
 					</Text>
 				</View>
 				<View style={styles.statLine}>
-					<Text style={[typography.bodySmall, { color: t.textSecondary }]}>
+					<Text style={[typography.bodySmall, { color: t.muted }]}>
 						Languages
 					</Text>
-					<Text style={[typography.body, { color: t.text }]}>
+					<Text style={[typography.body, { color: t.ink }]}>
 						{monster.languages}
 					</Text>
 				</View>
@@ -334,7 +334,7 @@ export function CompanionDetailScreen({ route }: Props) {
 				<>
 					<SectionHeader title="DESCRIPTION" />
 					<Card>
-						<Text style={[typography.body, { color: t.text }]}>
+						<Text style={[typography.body, { color: t.ink }]}>
 							{monster.description}
 						</Text>
 					</Card>

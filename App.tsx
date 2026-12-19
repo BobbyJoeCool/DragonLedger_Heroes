@@ -1,3 +1,8 @@
+/**
+ * App root: opens the database, loads settings, fonts and purchases, then
+ * shows the navigation tree under the active theme with its page texture.
+ */
+
 import React, { useEffect, useState } from "react";
 import { View, Text, ActivityIndicator, StyleSheet } from "react-native";
 import { NavigationContainer } from "@react-navigation/native";
@@ -10,9 +15,23 @@ import { useEntitlementStore } from "./src/store/entitlementStore";
 import { initialize as initializePurchases } from "./src/purchases/purchaseManager";
 import { ThemeProvider, useTheme } from "./src/theme/ThemeContext";
 import { RootStackNavigator } from "./src/navigation/RootStackNavigator";
+import { useAppFonts } from "./src/theme/fonts";
+import { PageTexture } from "./src/components/shared/PageTexture";
 
+/**
+ * Runs startup (database, settings, purchases, seeding) and font loading, then
+ * renders the app. Shows a spinner until both are done and an error screen if
+ * startup fails. A font that fails to load does not block the app; text falls
+ * back to the system font.
+ *
+ * Side effects: creates or migrates the SQLite database, seeds content and
+ * sample characters when empty, initializes RevenueCat, registers fonts.
+ *
+ * @returns The startup screen or the navigation tree.
+ */
 function AppContent() {
 	const t = useTheme();
+	const fonts = useAppFonts();
 	const [ready, setReady] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const hydrateSettings = useSettingsStore((s) => s.hydrate);
@@ -36,7 +55,7 @@ function AppContent() {
 
 	if (error) {
 		return (
-			<View style={[styles.center, { backgroundColor: t.bg }]}>
+			<View style={[styles.center, { backgroundColor: t.background }]}>
 				<Text style={{ color: t.danger, fontSize: 16, textAlign: "center", padding: 24 }}>
 					Startup error: {error}
 				</Text>
@@ -44,22 +63,31 @@ function AppContent() {
 		);
 	}
 
-	if (!ready) {
+	if (!ready || (!fonts.loaded && !fonts.error)) {
 		return (
-			<View style={[styles.center, { backgroundColor: t.bg }]}>
+			<View style={[styles.center, { backgroundColor: t.background }]}>
 				<ActivityIndicator size="large" color={t.accent} />
 			</View>
 		);
 	}
 
 	return (
-		<NavigationContainer>
-			<StatusBar style={t.name === "grimoire" ? "light" : "dark"} />
-			<RootStackNavigator />
-		</NavigationContainer>
+		<View style={styles.root}>
+			<NavigationContainer>
+				{/* App chrome is dark in both themes, so status bar content is always light. */}
+				<StatusBar style="light" />
+				<RootStackNavigator />
+			</NavigationContainer>
+			<PageTexture />
+		</View>
 	);
 }
 
+/**
+ * Entry component: wraps the app in the theme provider.
+ *
+ * @returns The themed app.
+ */
 export default function App() {
 	return (
 		<ThemeProvider>
@@ -69,5 +97,6 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+	root: { flex: 1 },
 	center: { flex: 1, alignItems: "center", justifyContent: "center" },
 });

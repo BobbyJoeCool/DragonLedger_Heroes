@@ -106,8 +106,8 @@ export function SummaryScreen() {
 
 	if (!char || !state || !resolved || !scores) {
 		return (
-			<View style={[styles.center, { backgroundColor: t.bg }]}>
-				<Text style={[typography.body, { color: t.textMuted }]}>
+			<View style={[styles.center, { backgroundColor: t.background }]}>
+				<Text style={[typography.body, { color: t.muted }]}>
 					Loading...
 				</Text>
 			</View>
@@ -124,12 +124,12 @@ export function SummaryScreen() {
 
 	return (
 		<ScrollView
-			style={{ backgroundColor: t.bg }}
+			style={{ backgroundColor: t.background }}
 			contentContainerStyle={styles.content}
 		>
 			<Card>
-				<Text style={[typography.h2, { color: t.text }]}>{char.name}</Text>
-				<Text style={[typography.bodySmall, { color: t.textSecondary }]}>
+				<Text style={[typography.h2, { color: t.ink }]}>{char.name}</Text>
+				<Text style={[typography.bodySmall, { color: t.muted }]}>
 					Level {level}{" "}
 					{(classesExpanded ? classes : classes.slice(0, 2))
 						.map((c) => `${c.classId} ${c.level}`)

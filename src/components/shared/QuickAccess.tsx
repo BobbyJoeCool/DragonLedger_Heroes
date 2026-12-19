@@ -22,12 +22,12 @@ export function QuickAccess() {
 
 	return (
 		<View style={styles.container}>
-			<Text style={[styles.header, { color: t.textMuted }]}>QUICK ACCESS</Text>
+			<Text style={[styles.header, { color: t.muted }]}>QUICK ACCESS</Text>
 			<View style={styles.grid}>
 				{pins.map((pin) => (
 					<Pressable
 						key={pin.id}
-						style={[styles.pin, { backgroundColor: t.bgCard, borderColor: t.border }]}
+						style={[styles.pin, { backgroundColor: t.card, borderColor: t.border }]}
 						onLongPress={() =>
 							Alert.alert("Remove Pin", `Remove "${pin.label}" from Quick Access?`, [
 								{ text: "Cancel", style: "cancel" },
@@ -46,14 +46,14 @@ export function QuickAccess() {
 							color={t.accent}
 						/>
 						<Text
-							style={[typography.bodySmall, { color: t.text }]}
+							style={[typography.bodySmall, { color: t.ink }]}
 							numberOfLines={1}
 						>
 							{pin.label}
 						</Text>
 						{pin.subtitle && (
 							<Text
-								style={[styles.subtitle, { color: t.textMuted }]}
+								style={[styles.subtitle, { color: t.muted }]}
 								numberOfLines={1}
 							>
 								{pin.subtitle}

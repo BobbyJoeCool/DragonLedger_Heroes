@@ -28,9 +28,9 @@ export function FeaturesScreen() {
 	}
 
 	return (
-		<ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={styles.content}>
+		<ScrollView style={{ backgroundColor: t.background }} contentContainerStyle={styles.content}>
 			{features.length === 0 && (
-				<Text style={[typography.body, styles.empty, { color: t.textMuted }]}>
+				<Text style={[typography.body, styles.empty, { color: t.muted }]}>
 					No features yet.
 				</Text>
 			)}
@@ -40,7 +40,7 @@ export function FeaturesScreen() {
 					{list.map((f) => (
 						<Card key={f.id} style={styles.card}>
 							<View style={styles.row}>
-								<Text style={[typography.body, { color: t.text, fontWeight: "600", flex: 1 }]}>
+								<Text style={[typography.body, { color: t.ink, fontWeight: "600", flex: 1 }]}>
 									{f.name}
 								</Text>
 								{f.grantedAtLevel != null && (
@@ -48,7 +48,7 @@ export function FeaturesScreen() {
 								)}
 							</View>
 							{f.description && (
-								<Text style={[typography.bodySmall, { color: t.textSecondary, marginTop: spacing.xs }]}>
+								<Text style={[typography.bodySmall, { color: t.muted, marginTop: spacing.xs }]}>
 									{f.description}
 								</Text>
 							)}

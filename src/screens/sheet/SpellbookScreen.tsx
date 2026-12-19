@@ -46,8 +46,8 @@ export function SpellbookScreen() {
 	);
 
 	return (
-		<ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={styles.content}>
-			<Text style={[typography.bodySmall, { color: t.textSecondary, marginBottom: spacing.md }]}>
+		<ScrollView style={{ backgroundColor: t.background }} contentContainerStyle={styles.content}>
+			<Text style={[typography.bodySmall, { color: t.muted, marginBottom: spacing.md }]}>
 				Prepared: {prepared}
 			</Text>
 
@@ -56,18 +56,18 @@ export function SpellbookScreen() {
 					<SectionHeader title="SPELL SLOTS" />
 					{slotEntries.map(({ level, current, max }) => (
 						<View key={level} style={styles.slotRow}>
-							<Text style={[typography.body, { color: t.text, flex: 1 }]}>
+							<Text style={[typography.body, { color: t.ink, flex: 1 }]}>
 								Level {level}
 							</Text>
 							<Text style={[typography.mono, { color: current > 0 ? t.accent : t.danger }]}>
 								{current}/{max}
 							</Text>
 							<Pressable
-								style={[styles.slotBtn, { borderColor: current > 0 ? t.accent : t.textMuted }]}
+								style={[styles.slotBtn, { borderColor: current > 0 ? t.accent : t.muted }]}
 								onPress={() => handleUseSlot(level)}
 								disabled={current <= 0}
 							>
-								<Text style={[typography.caption, { color: current > 0 ? t.accent : t.textMuted }]}>
+								<Text style={[typography.caption, { color: current > 0 ? t.accent : t.muted }]}>
 									Use
 								</Text>
 							</Pressable>
@@ -78,7 +78,7 @@ export function SpellbookScreen() {
 
 			<SectionHeader title="KNOWN SPELLS" />
 			{knownSpells.length === 0 && (
-				<Text style={[typography.body, styles.empty, { color: t.textMuted }]}>
+				<Text style={[typography.body, styles.empty, { color: t.muted }]}>
 					No spells known.
 				</Text>
 			)}
@@ -86,13 +86,13 @@ export function SpellbookScreen() {
 				<Pressable key={spell.contentId} onPress={() => handleTogglePrepared(spell.contentId)}>
 					<Card style={styles.spellCard}>
 						<View style={styles.spellRow}>
-							<Text style={[typography.body, { color: t.text, flex: 1 }]}>
+							<Text style={[typography.body, { color: t.ink, flex: 1 }]}>
 								{spell.contentId}
 							</Text>
 							<View style={styles.spellBadges}>
 								{spell.isPrepared && <Badge label="Prepared" variant="buff" />}
 								{!spell.usesSlot && <Badge label="At-will" variant="neutral" />}
-								<Text style={[typography.caption, { color: t.textMuted }]}>
+								<Text style={[typography.caption, { color: t.muted }]}>
 									{spell.source}
 								</Text>
 							</View>

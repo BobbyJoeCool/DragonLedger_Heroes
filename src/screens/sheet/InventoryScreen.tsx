@@ -64,10 +64,10 @@ export function InventoryScreen() {
 		<Card key={item.id} style={styles.itemCard}>
 			<View style={styles.itemHeader}>
 				<View style={{ flex: 1 }}>
-					<Text style={[typography.body, { color: t.text, fontWeight: "600" }]}>
+					<Text style={[typography.body, { color: t.ink, fontWeight: "600" }]}>
 						{item.customName ?? item.itemContentId}
 					</Text>
-					<Text style={[typography.caption, { color: t.textMuted }]}>
+					<Text style={[typography.caption, { color: t.muted }]}>
 						Qty: {item.quantity}
 						{item.charges ? ` | Charges: ${item.charges.current}/${item.charges.max}` : ""}
 					</Text>
@@ -97,12 +97,12 @@ export function InventoryScreen() {
 	);
 
 	return (
-		<ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={styles.content}>
+		<ScrollView style={{ backgroundColor: t.background }} contentContainerStyle={styles.content}>
 			<View style={styles.summaryRow}>
-				<Text style={[typography.bodySmall, { color: t.textSecondary }]}>
+				<Text style={[typography.bodySmall, { color: t.muted }]}>
 					Attunement: {attuned}/{DEFAULT_ATTUNEMENT_CAP}
 				</Text>
-				<Text style={[typography.bodySmall, { color: t.textSecondary }]}>
+				<Text style={[typography.bodySmall, { color: t.muted }]}>
 					Items: {inventory.length}
 				</Text>
 			</View>
@@ -122,7 +122,7 @@ export function InventoryScreen() {
 			)}
 
 			{inventory.length === 0 && (
-				<Text style={[typography.body, styles.empty, { color: t.textMuted }]}>
+				<Text style={[typography.body, styles.empty, { color: t.muted }]}>
 					No items. Add equipment during character creation or level up.
 				</Text>
 			)}
