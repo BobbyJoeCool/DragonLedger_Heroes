@@ -1,0 +1,10 @@
+# Opens the app once and waits for the first Open5e import to add the sample characters
+# (up to 10 minutes on a fresh simulator), so each flow's open-app can wait only 2 minutes.
+# CI runs this before the flows; it isn't one of them (subflows aren't matched by config.yaml).
+appId: host.exp.Exponent
+name: Warm-up
+---
+- runFlow:
+    file: open-app.yaml
+    env:
+      OPEN_TIMEOUT: "600000"
