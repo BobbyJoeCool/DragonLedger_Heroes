@@ -381,6 +381,27 @@ describe("roll history", () => {
 		expect(screen.getByText("1d8 (4) + 3")).toBeTruthy();
 	});
 
+	it("shows which d20 counted on rolls with advantage or disadvantage", async () => {
+		const save = entry("r6", "savingThrow", "Dexterity saving throw", {
+			components: [{ label: "d20", formula: "2d20", rolls: [4, 18], subtotal: 18 }],
+			modifiers: [{ label: "DEX", amount: 3 }],
+			grandTotal: 21,
+			advantageState: "advantage",
+		});
+		const free = entry("r7", "free", "Free roll: 2d20", {
+			components: [{ label: "d20", formula: "2d20", rolls: [7, 2, 11, 15], subtotal: 13 }],
+			grandTotal: 13,
+			advantageState: "disadvantage",
+		});
+		(charDb.getRollHistory as jest.Mock).mockResolvedValue([save, free]);
+		await renderHarness();
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("open-history"));
+		});
+		expect(screen.getByText("1d20 with advantage (4 | 18 → 18) + 3")).toBeTruthy();
+		expect(screen.getByText("2d20 with disadvantage (7 | 2 → 2, 11 | 15 → 11)")).toBeTruthy();
+	});
+
 	it("shows the doubled dice of a double-damage crit", async () => {
 		const crit = entry("r5", "damage", "Longsword damage (critical)", {
 			components: [{ label: "Longsword", formula: "Roll once and double: (1d8 × 2) + 3", rolls: [4], subtotal: 4 }],

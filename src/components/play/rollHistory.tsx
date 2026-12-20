@@ -75,6 +75,25 @@ export function matchesFilter(entry: Pick<RollHistoryEntry, "rollType">, filter:
 }
 
 /**
+ * Describes d20s rolled with advantage or disadvantage, which record both rolls of each die:
+ * "1d20 with advantage (4 | 18 → 18)", so the history shows which roll counted.
+ *
+ * @param component - One component of a logged roll.
+ * @param advantage - The roll's advantage state.
+ * @returns The text, or null when the component isn't a d20 rolled in pairs.
+ */
+function advantageDetail(component: RollHistoryEntry["components"][number], advantage: RollHistoryEntry["advantageState"]): string | null {
+	const { rolls } = component;
+	if (!advantage || !/^\d*d20$/.test(component.formula) || rolls.length % 2) return null;
+	const pairs: string[] = [];
+	for (let i = 0; i < rolls.length; i += 2) {
+		const [a, b] = [rolls[i], rolls[i + 1]];
+		pairs.push(`${a} | ${b} → ${advantage === "advantage" ? Math.max(a, b) : Math.min(a, b)}`);
+	}
+	return `${pairs.length}d20 with ${advantage} (${pairs.join(", ")})`;
+}
+
+/**
  * The second line of a row: the dice rolled, or an HP change.
  *
  * @param entry - The entry.
@@ -85,7 +104,7 @@ export function rollDetail(entry: RollHistoryEntry): string | null {
 	// Damage formulas carry their modifier ("1d8 + 3"); keep only the dice, the modifier is added once below.
 	const dice = entry.components
 		.filter((c) => c.rolls.length)
-		.map((c) => `${c.formula.match(/\d*d\d+/g)?.join(" + ") ?? c.formula} (${c.rolls.join(", ")})`);
+		.map((c) => advantageDetail(c, entry.advantageState) ?? `${c.formula.match(/\d*d\d+/g)?.join(" + ") ?? c.formula} (${c.rolls.join(", ")})`);
 	const mod = (entry.modifiers ?? []).reduce((n, m) => n + m.amount, 0);
 	const modText = mod ? ` ${mod > 0 ? "+" : "−"} ${Math.abs(mod)}` : "";
 	// The "double" crit rule rolls the dice once and doubles them.
