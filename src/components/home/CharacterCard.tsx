@@ -125,7 +125,7 @@ export function CharacterCard({ id, name, text, classKey, color, marble, portrai
 				<ClassBadge classKey={classKey} size={badge} />
 			</View>
 			{reorder ? (
-				<View style={[styles.moves, { top: badge / 2 + 48 * k, right: 14 * k, gap: 6 * k }]}>
+				<View style={[styles.moves, { top: badge + 52 * k, right: 16 * k, gap: 6 * k }]}>
 					<MoveButton label={`Move ${name} earlier`} glyph="←" size={34 * k} onPress={reorder.onEarlier} testID={`home-card-earlier-${id}`} />
 					<MoveButton label={`Move ${name} later`} glyph="→" size={34 * k} onPress={reorder.onLater} testID={`home-card-later-${id}`} />
 				</View>
@@ -134,7 +134,7 @@ export function CharacterCard({ id, name, text, classKey, color, marble, portrai
 					onPress={onMenu}
 					accessibilityLabel={`${name} card menu`}
 					hitSlop={6}
-					style={[styles.menu, { top: badge / 2 + 50 * k, right: 16 * k, width: 32 * k, height: 32 * k, borderRadius: 16 * k }]}
+					style={[styles.menu, { top: badge + 52 * k, right: 18 * k, width: 32 * k, height: 32 * k, borderRadius: 16 * k }]}
 					testID={`home-card-menu-${id}`}
 				>
 					<Text style={[styles.menuText, { fontSize: 18 * k }]}>⋮</Text>

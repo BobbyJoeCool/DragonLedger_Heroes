@@ -5,7 +5,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Image, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { Image, Keyboard, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCharacterStore } from "../../store/characterStore";
 import { useEntitlementStore } from "../../store/entitlementStore";
@@ -235,7 +235,7 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 			);
 		}
 		return (
-			<ScrollView contentContainerStyle={[styles.grid, { padding: GAP, gap: GAP, paddingLeft: GAP + insets.left }]} testID="home-grid">
+			<ScrollView keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.grid, { padding: GAP, gap: GAP, paddingLeft: GAP + insets.left }]} testID="home-grid">
 				{reordering ? (
 					<View style={[styles.reorderBar, { backgroundColor: t.surface, borderColor: t.accent }]} testID="home-reorder-bar">
 						<Text style={[styles.body, styles.flex, { color: t.ink }]}>Move cards with ← and →. Home keeps this order.</Text>
@@ -281,6 +281,7 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 							<Touchable
 								key={tb.value}
 								onPress={() => {
+									Keyboard.dismiss();
 									setTab(tb.value);
 									setReordering(false);
 								}}
@@ -331,7 +332,10 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 					<Image source={wide ? LOGO_WORDMARK : EMBLEM} style={wide ? styles.wordmark : styles.emblem} resizeMode="contain" />
 				</View>
 				<Touchable
-					onPress={() => openCreateNew(popup, handleBuilder)}
+					onPress={() => {
+						Keyboard.dismiss();
+						openCreateNew(popup, handleBuilder);
+					}}
 					accessibilityLabel="Create new"
 					style={[styles.create, { backgroundColor: t.danger }]}
 					testID="home-create-new"

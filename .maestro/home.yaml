@@ -13,9 +13,9 @@ name: Home
 - assertVisible: "Elara Brightleaf.*"
 - assertNotVisible: "Borin Stonehammer.*"
 - eraseText: 10
+# Return closes the keyboard, which otherwise covers the bottom bar.
+- pressKey: Enter
 - assertVisible: "Borin Stonehammer.*"
-- tapOn:
-    id: "home-tab-characters"
 
 # Create New shows the builder and the import apps.
 - tapOn:
