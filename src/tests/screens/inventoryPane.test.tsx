@@ -372,6 +372,39 @@ describe("items", () => {
 		expect(charDb.saveCharacterState).not.toHaveBeenCalled();
 	});
 
+	it("refuses attuning a stored item when taking it out passes the drag limit", async () => {
+		// 83 lb of gear, 165 lb of chain mail, a 5 lb bag and a 47 lb load: exactly the 300 lb limit.
+		// Attuning takes the 1 lb cloak out of the bag.
+		seed({
+			inventory: [
+				...INVENTORY.filter((e) => e.id !== "cloak"),
+				entry("chain2", "chain", { quantity: 3 }),
+				entry("bag", "bag"),
+				entry("cloak", "cloak", { containerId: "bag" }),
+				entry("load", "custom", { customName: "Load", custom: { type: "Gear", weight: 47, costCp: 0, description: "" } }),
+			],
+		});
+		await renderPane();
+		fireEvent.press(screen.getByTestId("container-bag-header"));
+		fireEvent(screen.getByTestId("item-cloak"), "longPress");
+		fireEvent.press(await screen.findByTestId("item-action-attune"));
+		expect(await screen.findByTestId("too-heavy")).toBeTruthy();
+		expect(charDb.saveCharacterState).not.toHaveBeenCalled();
+	});
+
+	it("keeps a weapon set's item when moving it next to a spare copy", async () => {
+		seed({
+			inventory: [...INVENTORY, entry("axe2", "axe", { containerId: "bp" })],
+			loadouts: [{ id: "s", name: "Set", equippedItemIds: ["axe"] }],
+		});
+		await renderPane();
+		fireEvent(screen.getByTestId("weapon-set-s-item-axe"), "longPress");
+		fireEvent.press(await screen.findByTestId("item-action-move"));
+		fireEvent.press(await screen.findByTestId("item-action-bp"));
+		await waitFor(() => expect(state().inventory.find((e) => e.id === "axe")!.containerId).toBe("bp"));
+		expect(state().loadouts[0].equippedItemIds).toEqual(["axe"]);
+	});
+
 	it("moves an item into a container from its actions", async () => {
 		await renderPane();
 		fireEvent(screen.getByTestId("item-tor"), "longPress");

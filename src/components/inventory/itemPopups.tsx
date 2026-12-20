@@ -72,6 +72,16 @@ export function locationText(entry: InventoryEntry, items: Items): string {
 }
 
 /**
+ * The ids of every entry in a weapon set, from the latest state.
+ *
+ * @returns The ids.
+ */
+function setItemIds(): Set<string> {
+	const loadouts = useCharacterStore.getState().activeState?.loadouts ?? [];
+	return new Set(loadouts.flatMap((l) => l.equippedItemIds));
+}
+
+/**
  * Saves a new inventory unless it would pass the drag limit (with the
  * over-capacity rule on), in which case it opens a "Too heavy" notice.
  * Moving an item out of a Bag of Holding, or wearing it, can raise the load.
@@ -364,7 +374,7 @@ export function openItemActions(popup: PopupController, entryId: string, items: 
 					});
 					return;
 				}
-				void saveInventory(toggleAttune(currentInventory(), entryId));
+				saveIfCarryable(popup, toggleAttune(currentInventory(), entryId), items, size);
 			},
 		});
 	}
@@ -429,13 +439,13 @@ export function openMoveTo(popup: PopupController, entryId: string, items: Items
 	const targets = moveTargets(currentInventory(), entryId, items);
 	const rows: ActionRow[] = [
 		...(entry.containerId || entry.equipped
-			? [{ key: "loose", icon: "↳", label: "Inventory (loose)", run: () => saveIfCarryable(popup, moveItem(currentInventory(), entryId, null), items, size) }]
+			? [{ key: "loose", icon: "↳", label: "Inventory (loose)", run: () => saveIfCarryable(popup, moveItem(currentInventory(), entryId, null, setItemIds()), items, size) }]
 			: []),
 		...targets.map((c) => ({
 			key: c.id,
 			icon: "↳",
 			label: itemName(c, itemFor(c, items)),
-			run: () => saveIfCarryable(popup, moveItem(currentInventory(), entryId, c.id), items, size),
+			run: () => saveIfCarryable(popup, moveItem(currentInventory(), entryId, c.id, setItemIds()), items, size),
 		})),
 	];
 	let close = () => {};

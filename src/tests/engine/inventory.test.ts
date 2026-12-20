@@ -263,6 +263,14 @@ describe("item actions", () => {
 		expect(moveItem(inv, "b", "b")).toBe(inv);
 	});
 
+	it("keeps an entry to keep (a weapon set's) as its own stack when moved next to the same item", () => {
+		const inv = [entry("b", "backpack"), entry("a1", "axe", { equipped: true }), entry("a2", "axe", { containerId: "b" })];
+		const moved = moveItem(inv, "a1", "b", new Set(["a1"]));
+		expect(moved.find((e) => e.id === "a1")).toMatchObject({ containerId: "b", equipped: false, quantity: 1 });
+		expect(moved.find((e) => e.id === "a2")!.quantity).toBe(1);
+		expect(moveItem(inv, "a1", "b").find((e) => e.id === "a1")).toBeUndefined();
+	});
+
 	it("keeps a container with contents as its own entry when moved next to the same container", () => {
 		const inv = [
 			entry("b", "backpack"),

@@ -409,14 +409,21 @@ export function moveTargets(inventory: InventoryEntry[], entryId: string, items:
 /**
  * Moves a stack into a container, or out to loose (null). It's taken off
  * if worn, and merges into the same item already there, unless either one
- * holds something (a container with contents keeps its own entry).
+ * holds something (a container with contents keeps its own entry) or the
+ * moved entry is one to keep (a weapon set's item keeps its id).
  *
  * @param inventory - The inventory.
  * @param entryId - The entry.
  * @param containerId - The container's entry id, or null for loose.
+ * @param keepIds - Entry ids that must keep their own entry, e.g. items in weapon sets.
  * @returns The new inventory.
  */
-export function moveItem(inventory: InventoryEntry[], entryId: string, containerId: string | null): InventoryEntry[] {
+export function moveItem(
+	inventory: InventoryEntry[],
+	entryId: string,
+	containerId: string | null,
+	keepIds: ReadonlySet<string> = new Set(),
+): InventoryEntry[] {
 	const entry = inventory.find((e) => e.id === entryId);
 	if (!entry || entry.id === containerId) return inventory;
 	const target = containerId ?? undefined;
@@ -427,7 +434,7 @@ export function moveItem(inventory: InventoryEntry[], entryId: string, container
 	 * @returns True when some entry's containerId is this one.
 	 */
 	const holds = (id: string) => inventory.some((e) => e.containerId === id);
-	const same = holds(entry.id)
+	const same = holds(entry.id) || keepIds.has(entry.id)
 		? undefined
 		: inventory.find(
 				(e) => e.id !== entryId && canStack(e, entry) && (e.containerId ?? undefined) === target && !e.equipped && !holds(e.id),
