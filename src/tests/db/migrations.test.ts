@@ -7,8 +7,57 @@
  */
 
 import Database from "better-sqlite3";
-import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, EMPTY_COMBAT_JSON, overridesToEntries, type MigrationDb } from "../../db/migrations";
+import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, migrateV10ToV11, EMPTY_COMBAT_JSON, overridesToEntries, type MigrationDb } from "../../db/migrations";
 import { EMPTY_COMBAT } from "../../engine/vitals";
+
+describe("migrateV10ToV11", () => {
+	let db: Database.Database;
+
+	beforeEach(() => {
+		db = new Database(":memory:");
+	});
+
+	afterEach(() => db.close());
+
+	it("numbers existing characters by creation time and adds the settings columns with defaults", async () => {
+		db.exec(`CREATE TABLE characters (id TEXT PRIMARY KEY, name TEXT NOT NULL, createdAt INTEGER NOT NULL)`);
+		db.exec(`CREATE TABLE appSettings (id TEXT PRIMARY KEY)`);
+		db.prepare(`INSERT INTO characters VALUES ('b', 'Second', 20), ('a', 'First', 10), ('c', 'Third', 30)`).run();
+		db.prepare(`INSERT INTO appSettings VALUES ('s')`).run();
+		await migrateV10ToV11(adapt(db));
+		expect(db.prepare("SELECT id, sortOrder FROM characters ORDER BY sortOrder").all()).toEqual([
+			{ id: "a", sortOrder: 0 },
+			{ id: "b", sortOrder: 1 },
+			{ id: "c", sortOrder: 2 },
+		]);
+		expect(db.prepare("SELECT matchDevice, largerText, rulesVersion, contentSources FROM appSettings").get()).toEqual({
+			matchDevice: 0,
+			largerText: 0,
+			rulesVersion: "2024",
+			contentSources: "{}",
+		});
+	});
+
+	it("breaks creation-time ties by id, and leaves a second run's order alone", async () => {
+		db.exec(`CREATE TABLE characters (id TEXT PRIMARY KEY, name TEXT NOT NULL, createdAt INTEGER NOT NULL)`);
+		db.prepare(`INSERT INTO characters VALUES ('y', 'Y', 5), ('x', 'X', 5)`).run();
+		await migrateV10ToV11(adapt(db));
+		db.prepare(`UPDATE characters SET sortOrder = 9 WHERE id = 'x'`).run();
+		await migrateV10ToV11(adapt(db));
+		expect(db.prepare("SELECT id, sortOrder FROM characters ORDER BY id").all()).toEqual([
+			{ id: "x", sortOrder: 9 },
+			{ id: "y", sortOrder: 1 },
+		]);
+	});
+
+	it("is safe on a new or empty database", async () => {
+		await expect(migrateV10ToV11(adapt(db))).resolves.toBeUndefined();
+		db.exec(CREATE_TABLES_SQL);
+		await migrateV10ToV11(adapt(db));
+		expect(await hasColumn(adapt(db), "characters", "sortOrder")).toBe(true);
+		expect(await hasColumn(adapt(db), "appSettings", "contentSources")).toBe(true);
+	});
+});
 
 describe("migrateV9ToV10", () => {
 	let db: Database.Database;

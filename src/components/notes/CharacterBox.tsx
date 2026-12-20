@@ -64,7 +64,7 @@ const pendingDetails = new Map<string, CharacterDetails>();
  * @param value - Its new text.
  * @returns Resolves when this save is done; at once with no active character.
  */
-export function saveDetail(key: keyof CharacterDetails, value: string): Promise<void> {
+export function saveDetail(key: Exclude<keyof CharacterDetails, "cardMarble">, value: string): Promise<void> {
 	const character = useCharacterStore.getState().activeCharacter;
 	if (!character) return Promise.resolve();
 	const id = character.id;

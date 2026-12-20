@@ -8,7 +8,7 @@
  */
 
 import { getDb } from "./schema";
-import type { AppSettings, CritRule } from "../types/character";
+import type { AppSettings, ContentSourceKey, ContentSourceToggles, CritRule } from "../types/character";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -163,6 +163,15 @@ export async function deleteBySource(
 
 // ─── App Settings (singleton) ───────────────────────────────────────────────
 
+/**
+ * Reads the app's settings row, filling defaults for columns a missing or
+ * unknown value would leave unset.
+ *
+ * Side effect: reads the database.
+ *
+ * @returns The settings.
+ * @throws When the settings row is missing (the database wasn't initialized).
+ */
 export async function getAppSettings(): Promise<AppSettings> {
 	const db = getDb();
 	const row = await db.getFirstAsync<Record<string, unknown>>(
@@ -187,6 +196,10 @@ export async function getAppSettings(): Promise<AppSettings> {
 		useElectrum: (row.useElectrum as number | undefined) === 1,
 		trackCoinWeight: (row.trackCoinWeight as number | undefined) === 1,
 		overCapacityRule: (row.overCapacityRule as number | undefined) !== 0,
+		matchDevice: (row.matchDevice as number | undefined) === 1,
+		largerText: (row.largerText as number | undefined) === 1,
+		rulesVersion: row.rulesVersion === "2014" ? "2014" : "2024",
+		contentSources: parseContentSources(row.contentSources),
 		proTrialStart: (row.proTrialStart as number | null) ?? null,
 	};
 }
@@ -199,6 +212,36 @@ export async function getAppSettings(): Promise<AppSettings> {
  */
 function parseCritRule(raw: unknown): CritRule {
 	return raw === "maxPlusRoll" || raw === "double" || raw === "rollTwice" ? raw : "rollTwice";
+}
+
+/** Content source switches before Bob changes any: Legacy 2014 off, the rest on. */
+export const DEFAULT_CONTENT_SOURCES: ContentSourceToggles = {
+	srd: true,
+	open5e: true,
+	homebrew: true,
+	legacy2014: false,
+};
+
+/**
+ * Reads the stored content source switches; any source not stored uses its default.
+ *
+ * @param raw - The contentSources column's JSON text.
+ * @returns A switch for every source (Legacy 2014 off, the rest on, by default).
+ */
+export function parseContentSources(raw: unknown): ContentSourceToggles {
+	const out: ContentSourceToggles = { ...DEFAULT_CONTENT_SOURCES };
+	let parsed: unknown = null;
+	try {
+		parsed = typeof raw === "string" && raw !== "" ? JSON.parse(raw) : null;
+	} catch {
+		return out;
+	}
+	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return out;
+	for (const key of Object.keys(out) as ContentSourceKey[]) {
+		const v = (parsed as Record<string, unknown>)[key];
+		if (typeof v === "boolean") out[key] = v;
+	}
+	return out;
 }
 
 // ─── Custom Themes ────────────────────────────────────────────────────────
@@ -231,6 +274,14 @@ export async function deleteCustomTheme(id: string): Promise<void> {
 
 // ─── App Settings (singleton) ───────────────────────────────────────────────
 
+/**
+ * Writes the given settings to the app's settings row; fields left undefined are kept.
+ *
+ * Side effect: updates the appSettings row (nothing when no field is given).
+ *
+ * @param fields - The settings to change.
+ * @returns Resolves when saved.
+ */
 export async function updateAppSettings(
 	fields: Partial<Omit<AppSettings, "id">>,
 ): Promise<void> {
@@ -286,10 +337,18 @@ export async function updateAppSettings(
 		sets.push("coinHandling = ?");
 		params.push(fields.coinHandling);
 	}
-	for (const key of ["usePlatinum", "useElectrum", "trackCoinWeight", "overCapacityRule"] as const) {
+	for (const key of ["usePlatinum", "useElectrum", "trackCoinWeight", "overCapacityRule", "matchDevice", "largerText"] as const) {
 		if (fields[key] === undefined) continue;
 		sets.push(`${key} = ?`);
 		params.push(fields[key] ? 1 : 0);
+	}
+	if (fields.rulesVersion !== undefined) {
+		sets.push("rulesVersion = ?");
+		params.push(fields.rulesVersion);
+	}
+	if (fields.contentSources !== undefined) {
+		sets.push("contentSources = ?");
+		params.push(JSON.stringify(fields.contentSources));
 	}
 	if (fields.proTrialStart !== undefined) {
 		sets.push("proTrialStart = ?");

@@ -37,6 +37,15 @@ interface SettingsStore {
 	 */
 	setOverCapacityRule: (enabled: boolean) => Promise<void>;
 	update: (fields: Partial<Omit<AppSettings, "id">>) => Promise<void>;
+	/**
+	 * Changes settings in the store at once, then saves them (Settings page).
+	 * If the save fails the old values come back and the error is rethrown.
+	 *
+	 * Side effect: writes the appSettings row.
+	 *
+	 * @throws When the write fails.
+	 */
+	setSettings: (fields: Partial<Omit<AppSettings, "id">>) => Promise<void>;
 	addCustomTheme: (
 		name: string,
 		basedOn: string,
@@ -98,6 +107,11 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
 
 	setSkillOrder: async (skillOrder) => {
 		const before = get().settings?.skillOrder;
+		/**
+		 * Sets the order in the store (not the database).
+		 *
+		 * @param order - The order, or undefined to leave it.
+		 */
 		const apply = (order: SkillOrder | undefined) => {
 			const prev = get().settings;
 			if (prev && order) set({ settings: { ...prev, skillOrder: order } });
@@ -136,6 +150,25 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
 		await updateAppSettings(fields);
 		const settings = await getAppSettings();
 		set({ settings });
+	},
+
+	setSettings: async (fields) => {
+		const prev = get().settings;
+		if (!prev) {
+			await updateAppSettings(fields);
+			return;
+		}
+		const before = Object.fromEntries(
+			(Object.keys(fields) as (keyof typeof fields)[]).map((k) => [k, prev[k]]),
+		) as Partial<AppSettings>;
+		set({ settings: { ...prev, ...fields } });
+		try {
+			await updateAppSettings(fields);
+		} catch (e) {
+			const now = get().settings;
+			if (now) set({ settings: { ...now, ...before } });
+			throw e;
+		}
 	},
 
 	addCustomTheme: async (name, basedOn, tokens) => {

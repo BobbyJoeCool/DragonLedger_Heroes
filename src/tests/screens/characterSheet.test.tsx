@@ -37,6 +37,11 @@ jest.mock("../../screens/sheet/CharacterPane", () => ({ CharacterPane: mockPage(
 jest.mock("../../screens/sheet/StatsPane", () => ({ StatsPane: mockPage("Stats page") }));
 jest.mock("../../screens/sheet/SpellsPane", () => ({ SpellsPane: mockPage("Spells page") }));
 jest.mock("../../screens/sheet/InventoryPane", () => ({ InventoryPane: mockPage("Inventory page") }));
+const mockShareCharacters = jest.fn((_ids: string[], _title: string) => Promise.resolve());
+jest.mock("../../data/characterExport", () => ({
+	...jest.requireActual("../../data/characterExport"),
+	shareCharacters: (ids: string[], title: string) => mockShareCharacters(ids, title),
+}));
 jest.mock("../../screens/sheet/NotesPane", () => ({ NotesPane: mockPage("Notes page") }));
 
 /** A node in the rendered test tree. */
@@ -329,10 +334,24 @@ describe("sheet menu and dice button", () => {
 	it("marks items not built yet as coming soon and ignores them", () => {
 		renderSheet();
 		fireEvent.press(screen.getByTestId("sheet-menu-button"));
-		const settings = screen.getByLabelText("Settings, coming soon");
-		expect(settings.props.accessibilityState).toMatchObject({ disabled: true });
-		fireEvent.press(settings);
+		const edit = screen.getByLabelText("Edit character, coming soon");
+		expect(edit.props.accessibilityState).toMatchObject({ disabled: true });
+		fireEvent.press(edit);
 		expect(navigate).not.toHaveBeenCalled();
+	});
+
+	it("opens Settings from the menu", () => {
+		renderSheet();
+		fireEvent.press(screen.getByTestId("sheet-menu-button"));
+		fireEvent.press(screen.getByTestId("menu-settings"));
+		expect(navigate).toHaveBeenCalledWith("Settings");
+	});
+
+	it("exports the character as JSON from the menu", async () => {
+		renderSheet();
+		fireEvent.press(screen.getByTestId("sheet-menu-button"));
+		fireEvent.press(screen.getByTestId("menu-export"));
+		expect(mockShareCharacters).toHaveBeenCalledWith([expect.any(String)], "Drake.dragonledger.json");
 	});
 
 	it("opens the Long rest screen from the menu", async () => {

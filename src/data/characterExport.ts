@@ -1,0 +1,109 @@
+/**
+ * Dragon Ledger JSON export: one character, or every character, with
+ * everything that belongs to it (state, classes, features, HP rolls,
+ * companions, transforms, notes and settings), handed to the system share
+ * sheet as text. Import reads the same format (Phase 9.9).
+ */
+
+import { Share } from "react-native";
+import * as charDb from "../db/characterDb";
+import type {
+	Character,
+	CharacterCompanion,
+	CharacterFeature,
+	CharacterHpRoll,
+	CharacterNote,
+	CharacterSettings,
+	CharacterState,
+	CharacterTransform,
+} from "../types/character";
+
+/** Format name written into every export, so import can recognise the file. */
+export const EXPORT_FORMAT = "dragonledger-heroes";
+
+/** Format version; bump when the shape changes. */
+export const EXPORT_VERSION = 1;
+
+/** One character and everything that belongs to it. */
+export interface CharacterBundle {
+	character: Character;
+	state: CharacterState;
+	features: CharacterFeature[];
+	hpRolls: CharacterHpRoll[];
+	companions: CharacterCompanion[];
+	transforms: CharacterTransform[];
+	notes: CharacterNote[];
+	settings: CharacterSettings;
+}
+
+/** A whole export file. */
+export interface ExportFile {
+	format: typeof EXPORT_FORMAT;
+	version: number;
+	/** When the file was made (ms since 1970). */
+	exportedAt: number;
+	characters: CharacterBundle[];
+}
+
+/**
+ * Reads one character and everything that belongs to it.
+ *
+ * Side effect: reads the database.
+ *
+ * @param id - The character.
+ * @returns The bundle (classes are inside `character`).
+ * @throws When the character doesn't exist.
+ */
+export async function loadCharacterBundle(id: string): Promise<CharacterBundle> {
+	const [character, state, features, hpRolls, companions, transforms, notes, settings] = await Promise.all([
+		charDb.getCharacter(id),
+		charDb.getCharacterState(id),
+		charDb.getCharacterFeatures(id),
+		charDb.getCharacterHpRolls(id),
+		charDb.getCharacterCompanions(id),
+		charDb.getCharacterTransforms(id),
+		charDb.getCharacterNotes(id),
+		charDb.getCharacterSettings(id),
+	]);
+	return { character, state, features, hpRolls, companions, transforms, notes, settings };
+}
+
+/**
+ * Wraps character bundles in the export file shape.
+ *
+ * @param bundles - The characters to include.
+ * @param now - The export time (ms).
+ * @returns The file.
+ */
+export function buildExportFile(bundles: CharacterBundle[], now: number): ExportFile {
+	return { format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: now, characters: bundles };
+}
+
+/**
+ * A file-name-like title for an export.
+ *
+ * @param name - The character's name, or null for every character.
+ * @returns "Drake.dragonledger.json" (characters a file name can't hold become
+ *   single spaces), or "DragonLedger characters.json".
+ */
+export function exportTitle(name: string | null): string {
+	if (name === null) return "DragonLedger characters.json";
+	const safe = name.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim() || "Character";
+	return `${safe}.dragonledger.json`;
+}
+
+/**
+ * Exports characters as Dragon Ledger JSON through the system share sheet.
+ *
+ * Side effects: reads the database and opens the share sheet.
+ *
+ * @param ids - The characters to export, in order.
+ * @param title - The share sheet title (see {@link exportTitle}).
+ * @returns Resolves when the share sheet closes.
+ * @throws When a character can't be read or the share sheet fails.
+ */
+export async function shareCharacters(ids: string[], title: string): Promise<void> {
+	const bundles = await Promise.all(ids.map(loadCharacterBundle));
+	const json = JSON.stringify(buildExportFile(bundles, Date.now()), null, 2);
+	await Share.share({ title, message: json });
+}

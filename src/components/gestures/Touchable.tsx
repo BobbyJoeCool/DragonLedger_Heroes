@@ -7,6 +7,7 @@
 
 import React from "react";
 import {
+	type AccessibilityState,
 	Pressable,
 	type AccessibilityActionEvent,
 	type AccessibilityRole,
@@ -39,6 +40,8 @@ export interface TouchableProps {
 	accessibilityLabel?: string;
 	/** Screen reader hint. */
 	accessibilityHint?: string;
+	/** Extra screen reader state (checked, selected…); disabled is always set from `disabled`. */
+	accessibilityState?: AccessibilityState;
 	/** Extra touch area around the element. */
 	hitSlop?: number | Insets;
 	/** Test id for tests and E2E. */
@@ -63,6 +66,7 @@ export function Touchable({
 	accessibilityRole,
 	accessibilityLabel,
 	accessibilityHint,
+	accessibilityState,
 	hitSlop,
 	testID,
 }: TouchableProps) {
@@ -103,7 +107,7 @@ export function Touchable({
 			accessibilityRole={accessibilityRole ?? (interactive ? "button" : undefined)}
 			accessibilityLabel={accessibilityLabel}
 			accessibilityHint={accessibilityHint}
-			accessibilityState={interactive ? { disabled } : undefined}
+			accessibilityState={interactive ? { ...accessibilityState, disabled } : accessibilityState}
 			accessibilityActions={actions.length > 0 ? actions : undefined}
 			onAccessibilityAction={actions.length > 0 ? handleAccessibilityAction : undefined}
 			style={

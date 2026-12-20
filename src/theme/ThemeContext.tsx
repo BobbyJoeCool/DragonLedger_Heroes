@@ -7,6 +7,7 @@
  */
 
 import React, { createContext, useContext, useMemo } from "react";
+import { useColorScheme } from "react-native";
 import { type ThemeTokens, getTheme, isBuiltIn, resolveCustomTheme } from "./tokens";
 import { useSettingsStore } from "../store/settingsStore";
 
@@ -14,13 +15,17 @@ const ThemeContext = createContext<ThemeTokens>(getTheme("parchment"));
 
 /**
  * Supplies the active theme to its children. Re-renders them when the theme
- * setting or the saved custom themes change.
+ * setting or the saved custom themes change. With Match the device on, the
+ * device's light/dark mode picks Parchment or Grimoire instead.
  *
  * @param props.children - The app tree that reads the theme with {@link useTheme}.
  * @returns The provider element.
  */
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-	const themeName = useSettingsStore((s) => s.settings?.theme ?? "parchment");
+	const chosenTheme = useSettingsStore((s) => s.settings?.theme ?? "parchment");
+	const matchDevice = useSettingsStore((s) => s.settings?.matchDevice ?? false);
+	const scheme = useColorScheme();
+	const themeName = activeThemeName(chosenTheme, matchDevice, scheme);
 	const customThemes = useSettingsStore((s) => s.customThemes);
 
 	const theme = useMemo(() => {
@@ -33,6 +38,19 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 	return (
 		<ThemeContext.Provider value={theme}>{children}</ThemeContext.Provider>
 	);
+}
+
+/**
+ * Picks the theme to show.
+ *
+ * @param chosen - The theme chosen in Settings.
+ * @param matchDevice - Match the device is on.
+ * @param scheme - The device's color scheme ("dark", "light", or null when unknown).
+ * @returns Grimoire on a dark device and Parchment otherwise when matching the device; else the chosen theme.
+ */
+export function activeThemeName(chosen: string, matchDevice: boolean, scheme: string | null | undefined): string {
+	if (!matchDevice) return chosen;
+	return scheme === "dark" ? "grimoire" : "parchment";
 }
 
 /**

@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS characters (
   baseAbilityScores TEXT NOT NULL,   -- JSON: {STR,DEX,CON,INT,WIS,CHA}
   portraitUri       TEXT,            -- local file URI from OS picker
   isDraft           INTEGER NOT NULL DEFAULT 0,
-  details           TEXT NOT NULL DEFAULT '{}',  -- v10, JSON: CharacterDetails (alignment, age…, personality cards)
+  details           TEXT NOT NULL DEFAULT '{}',  -- v10, JSON: CharacterDetails (alignment, age…, personality cards, card color, tagline)
+  sortOrder         INTEGER NOT NULL DEFAULT 0,  -- v11: position on Home (My order)
   createdAt         INTEGER NOT NULL,
   updatedAt         INTEGER NOT NULL,
   FOREIGN KEY (raceId)       REFERENCES contentRaces(id),
@@ -210,6 +211,10 @@ CREATE TABLE IF NOT EXISTS appSettings (
   useElectrum               INTEGER NOT NULL DEFAULT 0,  -- v8
   trackCoinWeight           INTEGER NOT NULL DEFAULT 0,  -- v8
   overCapacityRule          INTEGER NOT NULL DEFAULT 1,  -- v8
+  matchDevice               INTEGER NOT NULL DEFAULT 0,  -- v11: Parchment by day, Grimoire by night
+  largerText                INTEGER NOT NULL DEFAULT 0,  -- v11
+  rulesVersion              TEXT NOT NULL DEFAULT '2024',  -- v11: 2024|2014
+  contentSources            TEXT NOT NULL DEFAULT '{}',  -- v11, JSON: {srd, open5e, homebrew, legacy2014} on/off; missing keys use defaults
   proTrialStart             INTEGER
 );
 

@@ -1,0 +1,72 @@
+# Home (Phase 9.8a): search the cards, Create New, and Elara's card menu:
+# Edit (tagline), Card color, Reorder (moved and put back).
+# Uses Elara (Wizard 2, Elf) and Borin (Fighter 8, Dwarf).
+appId: host.exp.Exponent
+name: Home
+---
+- runFlow: subflows/open-app.yaml
+
+# Search by class keeps Elara and hides Borin.
+- tapOn:
+    id: "home-search"
+- inputText: "Wizard"
+- assertVisible: "Elara Brightleaf.*"
+- assertNotVisible: "Borin Stonehammer.*"
+- eraseText: 10
+- assertVisible: "Borin Stonehammer.*"
+- tapOn:
+    id: "home-tab-characters"
+
+# Create New shows the builder and the import apps.
+- tapOn:
+    id: "home-create-new"
+- assertVisible:
+    id: "create-new-builder"
+- assertVisible: "More apps coming soon"
+- tapOn:
+    id: "create-new-close"
+
+# Edit: a tagline appears on the card.
+- tapOn: "Elara Brightleaf card menu"
+- tapOn:
+    id: "card-menu-edit"
+- tapOn:
+    id: "edit-card-tagline"
+- inputText: "Keeper of the flame"
+- tapOn:
+    id: "edit-card-tagline-label"
+- tapOn:
+    id: "edit-card-save"
+- assertVisible: "Keeper of the flame"
+
+# Card color: pick Emerald, then turn the marble texture off and on.
+- tapOn: "Elara Brightleaf card menu"
+- tapOn:
+    id: "card-menu-color"
+- tapOn:
+    id: "card-color-emerald"
+- assertVisible:
+    id: "card-color-emerald"
+    checked: true
+- tapOn:
+    id: "card-color-marble"
+- assertVisible:
+    id: "card-color-marble"
+    checked: false
+- tapOn:
+    id: "card-color-marble"
+- tapOn: "Done"
+
+# Reorder: move Elara later, then back, and leave reorder mode.
+- tapOn: "Elara Brightleaf card menu"
+- tapOn:
+    id: "card-menu-reorder"
+- assertVisible:
+    id: "home-reorder-bar"
+- tapOn: "Move Elara Brightleaf later"
+- tapOn: "Move Elara Brightleaf earlier"
+- tapOn:
+    id: "home-reorder-done"
+- assertNotVisible:
+    id: "home-reorder-bar"
+- assertVisible: "Elara Brightleaf card menu"

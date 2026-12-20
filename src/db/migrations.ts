@@ -205,6 +205,29 @@ export async function migrateV9ToV10(db: MigrationDb): Promise<void> {
 	await addColumnIfMissing(db, "characterNotes", "sessionNumber", "INTEGER");
 }
 
+/**
+ * v10 → v11 (Home and Settings): adds characters.sortOrder, numbered by creation
+ * time so Home keeps today's order, and the new appSettings columns (match the
+ * device, larger text, rules version, content sources).
+ *
+ * Side effect: alters the characters and appSettings tables and numbers existing characters.
+ *
+ * @param db - Database to migrate.
+ * @returns Resolves when done; tables that don't exist yet are left for CREATE TABLE.
+ */
+export async function migrateV10ToV11(db: MigrationDb): Promise<void> {
+	if ((await hasTable(db, "characters")) && !(await hasColumn(db, "characters", "sortOrder"))) {
+		await db.execAsync("ALTER TABLE characters ADD COLUMN sortOrder INTEGER NOT NULL DEFAULT 0");
+		await db.execAsync(
+			"UPDATE characters SET sortOrder = (SELECT COUNT(*) FROM characters AS c2 WHERE c2.createdAt < characters.createdAt OR (c2.createdAt = characters.createdAt AND c2.id < characters.id))",
+		);
+	}
+	await addColumnIfMissing(db, "appSettings", "matchDevice", "INTEGER NOT NULL DEFAULT 0");
+	await addColumnIfMissing(db, "appSettings", "largerText", "INTEGER NOT NULL DEFAULT 0");
+	await addColumnIfMissing(db, "appSettings", "rulesVersion", "TEXT NOT NULL DEFAULT '2024'");
+	await addColumnIfMissing(db, "appSettings", "contentSources", "TEXT NOT NULL DEFAULT '{}'");
+}
+
 /** No concentration and a fresh turn, as stored JSON. */
 export const EMPTY_COMBAT_JSON =
 	'{"concentration":null,"round":1,"initiative":null,"actionUsed":false,"bonusUsed":false,"reactionUsed":false,"movementUsed":0}';

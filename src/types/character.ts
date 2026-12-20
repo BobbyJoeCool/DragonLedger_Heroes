@@ -187,6 +187,8 @@ export interface Character {
 	isDraft: boolean;
 	/** Character details and personality cards (Notes pane). */
 	details: CharacterDetails;
+	/** Position on Home in My order (lower first). */
+	sortOrder: number;
 	classes: CharacterClass[];
 	createdAt: number;
 	updatedAt: number;
@@ -368,6 +370,12 @@ export interface CharacterDetails {
 	flaws?: string;
 	appearance?: string;
 	backstory?: string;
+	/** Home card frame color, a #rrggbb hex (Crimson when unset). */
+	cardColor?: string;
+	/** Home card frame has the marble texture (on when unset). */
+	cardMarble?: boolean;
+	/** One line shown in italics at the bottom of the Home card. */
+	tagline?: string;
 }
 
 /** What a player changed about one feature in the Notes pane. */
@@ -447,8 +455,25 @@ export interface AppSettings {
 	trackCoinWeight: boolean;
 	/** A load over capacity counts as dragging: Speed 5 ft, and adding past the drag limit is blocked (Settings → Carrying). */
 	overCapacityRule: boolean;
+	/** Theme follows the device: Parchment by day, Grimoire by night (Settings → Appearance). */
+	matchDevice: boolean;
+	/** Bigger type everywhere (Settings → Appearance). */
+	largerText: boolean;
+	/** Rules the app follows (Settings → Rules). Only 2024 is built so far. */
+	rulesVersion: RulesVersion;
+	/** Which content sources pickers and the Compendium show (Settings → Content sources). */
+	contentSources: ContentSourceToggles;
 	proTrialStart: number | null;
 }
+
+/** The rules edition the app follows. */
+export type RulesVersion = "2024" | "2014";
+
+/** A content source that can be switched on or off in Settings. */
+export type ContentSourceKey = "srd" | "open5e" | "homebrew" | "legacy2014";
+
+/** On/off for each content source. */
+export type ContentSourceToggles = Record<ContentSourceKey, boolean>;
 
 export interface NewCharacterInput {
 	name: string;
