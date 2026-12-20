@@ -348,6 +348,11 @@ describe("adding", () => {
 			{ name: "Waterskin", quantity: 1 },
 		]);
 		expect(packContents("A plain bag.")).toEqual([]);
+		expect(packContents("This pack contains the following items: Backpack, 50 feet of Rope, and 2 flasks of Oil.")).toEqual([
+			{ name: "Backpack", quantity: 1 },
+			{ name: "Rope", quantity: 1 },
+			{ name: "Oil", quantity: 2 },
+		]);
 		const all = Object.values(ITEMS);
 		expect(findItemByName("Torches", all)?.id).toBe("torch");
 		expect(findItemByName("Rations", all)?.id).toBe("rations");

@@ -96,7 +96,7 @@ export function InventoryPane() {
 									sub={itemSubLine(e, item)}
 									weight={unitWeight(e, item) * e.quantity}
 									onPress={() => openItemDetail(popup, e.id, items, size)}
-									onLongPress={() => openItemActions(popup, e.id, items)}
+									onLongPress={() => openItemActions(popup, e.id, items, size)}
 									testID={`item-${e.id}`}
 								/>
 							);

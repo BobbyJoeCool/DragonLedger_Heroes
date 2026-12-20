@@ -106,7 +106,7 @@ function ContainerCard({
 		<View style={[styles.card, { borderColor: t.border, backgroundColor: t.surface }]} testID={`container-${container.id}`}>
 			<Touchable
 				onPress={() => onToggle(container.id)}
-				onLongPress={() => openItemActions(popup, container.id, items)}
+				onLongPress={() => openItemActions(popup, container.id, items, size)}
 				longPressLabel="Container actions"
 				accessibilityLabel={`${name}, ${load} of ${info.capacity} pounds, ${open ? "open" : "closed"}`}
 				testID={`container-${container.id}-header`}
@@ -154,7 +154,7 @@ function ContainerCard({
 								sub={itemSubLine(e, it)}
 								weight={unitWeight(e, it) * e.quantity}
 								onPress={() => openItemDetail(popup, e.id, items, size)}
-								onLongPress={() => openItemActions(popup, e.id, items)}
+								onLongPress={() => openItemActions(popup, e.id, items, size)}
 								testID={`item-${e.id}`}
 							/>
 						);

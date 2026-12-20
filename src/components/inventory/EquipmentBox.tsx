@@ -19,7 +19,7 @@ import { attunementCount, DEFAULT_ATTUNEMENT_CAP, itemFor, itemName, unitWeight 
 import type { InventoryEntry, Loadout } from "../../types/character";
 import type { ContentItem } from "../../types/content";
 import { currentInventory, formStyles, GroupHeading, ItemRow, saveInventory, weightText } from "./inventoryShared";
-import { openItemActions, openItemDetail } from "./itemPopups";
+import { openItemActions, openItemDetail, saveIfCarryable } from "./itemPopups";
 import { itemSubLine } from "./itemText";
 
 /**
@@ -56,7 +56,7 @@ export function EquipmentBox({ worn, items, size }: { worn: InventoryEntry[]; it
 						chips={chips}
 						weight={unitWeight(e, item) * e.quantity}
 						onPress={() => openItemDetail(popup, e.id, items, size)}
-						onLongPress={() => openItemActions(popup, e.id, items)}
+						onLongPress={() => openItemActions(popup, e.id, items, size)}
 						testID={`item-${e.id}`}
 					/>
 				);
@@ -126,7 +126,7 @@ function SetCard({
 			children: <Text style={[formStyles.previewText, { color: t.ink }]}>{summary}</Text>,
 			actions: [
 				{ label: "Cancel", variant: "secondary" },
-				{ label: "Equip", onPress: () => void saveInventory(equipWeaponSet(currentInventory(), allSets, set.id)) },
+				{ label: "Equip", onPress: () => saveIfCarryable(popup, equipWeaponSet(currentInventory(), allSets, set.id), items, size) },
 			],
 		});
 	return (
@@ -155,7 +155,7 @@ function SetCard({
 						sub={itemSubLine(e, it)}
 						weight={unitWeight(e, it) * e.quantity}
 						onPress={() => openItemDetail(popup, e.id, items, size)}
-						onLongPress={() => openItemActions(popup, e.id, items)}
+						onLongPress={() => openItemActions(popup, e.id, items, size)}
 						testID={`weapon-set-${set.id}-item-${e.id}`}
 					/>
 				);

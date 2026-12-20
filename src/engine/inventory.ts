@@ -656,6 +656,7 @@ export interface PackLine {
 /**
  * Reads what a pack contains from its text ("contains the following items:
  * Backpack, Bedroll, 2 flasks of Oil, 10 days of Rations, …, and Waterskin.").
+ * A length ("50 feet of Rope") counts as one item.
  *
  * @param description - The pack's text.
  * @returns The lines, empty when the text lists nothing.
@@ -669,8 +670,10 @@ export function packContents(description: string | null): PackLine[] {
 		.filter(Boolean)
 		.map((part) => {
 			const q = /^(\d+)\s+(.*)$/.exec(part);
-			const quantity = q ? Number(q[1]) : 1;
 			const rest = q ? q[2] : part;
+			// "50 feet of Rope" is one rope of that length, not 50 ropes.
+			const length = /^(?:feet|foot|ft\.?)\s+of\s+/i.test(rest);
+			const quantity = q && !length ? Number(q[1]) : 1;
 			// "flasks of Oil", "days of Rations", "feet of Rope" → the item itself.
 			const name = rest.replace(/^(?:[a-z]+\s+)of\s+/, "");
 			return { name, quantity };

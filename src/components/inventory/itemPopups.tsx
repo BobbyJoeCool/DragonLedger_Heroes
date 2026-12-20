@@ -71,6 +71,44 @@ export function locationText(entry: InventoryEntry, items: Items): string {
 	return "Inventory (loose)";
 }
 
+/**
+ * Saves a new inventory unless it would pass the drag limit (with the
+ * over-capacity rule on), in which case it opens a "Too heavy" notice.
+ * Moving an item out of a Bag of Holding, or wearing it, can raise the load.
+ *
+ * Side effects: saves the character's state, or opens a popup.
+ *
+ * @param popup - The popup controller.
+ * @param inventory - The inventory after the change.
+ * @param items - Content rows by id.
+ * @param size - The character's size.
+ */
+export function saveIfCarryable(popup: PopupController, inventory: InventoryEntry[], items: Items, size: string | null): void {
+	const heavy = dragLimitBlock(inventory, items, size);
+	if (!heavy) {
+		void saveInventory(inventory);
+		return;
+	}
+	popup.open({
+		title: "Too heavy",
+		subtitle: "Carrying",
+		testID: "too-heavy",
+		children: <TooHeavyNote text={heavy} />,
+		actions: [{ label: "OK", variant: "secondary" }],
+	});
+}
+
+/**
+ * The "Too heavy" notice's text.
+ *
+ * @param props.text - Why it's refused.
+ * @returns The text.
+ */
+function TooHeavyNote({ text }: { text: string }) {
+	const t = useTheme();
+	return <Text style={[formStyles.note, { color: t.ink }]}>{text}</Text>;
+}
+
 // ─── Detail ─────────────────────────────────────────────────────────────────
 
 /**
@@ -275,8 +313,9 @@ interface ActionRow {
  * @param popup - The popup controller.
  * @param entryId - The entry.
  * @param items - Content rows by id.
+ * @param size - The character's size (for the drag limit).
  */
-export function openItemActions(popup: PopupController, entryId: string, items: Items): void {
+export function openItemActions(popup: PopupController, entryId: string, items: Items, size: string | null): void {
 	const entry = liveEntry(entryId);
 	if (!entry) return;
 	const inventory = currentInventory();
@@ -293,7 +332,7 @@ export function openItemActions(popup: PopupController, entryId: string, items: 
 			icon: "⚔",
 			label: entry.equipped ? (item && isWeapon(item) ? "Unequip" : "Take off") : wearWord,
 			hint: replaces.length ? `replaces ${replaces.join(", ")}` : undefined,
-			run: () => void saveInventory(toggleWear(currentInventory(), entryId, items).inventory),
+			run: () => saveIfCarryable(popup, toggleWear(currentInventory(), entryId, items).inventory, items, size),
 		});
 	}
 	if (targets.length || entry.containerId) {
@@ -303,7 +342,7 @@ export function openItemActions(popup: PopupController, entryId: string, items: 
 			icon: "↳",
 			label: "Move to…",
 			hint: [entry.containerId ? "Loose" : null, ...names].filter(Boolean).join(" · "),
-			run: () => openMoveTo(popup, entryId, items),
+			run: () => openMoveTo(popup, entryId, items, size),
 		});
 	}
 	if (entry.quantity > 1) rows.push({ key: "split", icon: "✂", label: "Split stack", run: () => openSplit(popup, entryId, items) });
@@ -329,9 +368,9 @@ export function openItemActions(popup: PopupController, entryId: string, items: 
 			},
 		});
 	}
-	rows.push({ key: "edit", icon: "✎", label: "Edit", run: () => openEditItem(popup, entryId, items) });
+	rows.push({ key: "edit", icon: "✎", label: "Edit", run: () => openEditItem(popup, entryId, items, size) });
 	rows.push({ key: "sell", icon: "◎", label: "Sell", hint: "half price", run: () => openSell(popup, entryId, items) });
-	rows.push({ key: "delete", icon: "✕", label: "Delete", danger: true, run: () => openDelete(popup, entryId, items) });
+	rows.push({ key: "delete", icon: "✕", label: "Delete", danger: true, run: () => openDelete(popup, entryId, items, size) });
 
 	let close = () => {};
 	close = popup.open({
@@ -382,20 +421,21 @@ function ActionList({ rows, onPick }: { rows: ActionRow[]; onPick: (r: ActionRow
  * @param popup - The popup controller.
  * @param entryId - The entry.
  * @param items - Content rows by id.
+ * @param size - The character's size (for the drag limit).
  */
-export function openMoveTo(popup: PopupController, entryId: string, items: Items): void {
+export function openMoveTo(popup: PopupController, entryId: string, items: Items, size: string | null): void {
 	const entry = liveEntry(entryId);
 	if (!entry) return;
 	const targets = moveTargets(currentInventory(), entryId, items);
 	const rows: ActionRow[] = [
 		...(entry.containerId || entry.equipped
-			? [{ key: "loose", icon: "↳", label: "Inventory (loose)", run: () => void saveInventory(moveItem(currentInventory(), entryId, null)) }]
+			? [{ key: "loose", icon: "↳", label: "Inventory (loose)", run: () => saveIfCarryable(popup, moveItem(currentInventory(), entryId, null), items, size) }]
 			: []),
 		...targets.map((c) => ({
 			key: c.id,
 			icon: "↳",
 			label: itemName(c, itemFor(c, items)),
-			run: () => void saveInventory(moveItem(currentInventory(), entryId, c.id)),
+			run: () => saveIfCarryable(popup, moveItem(currentInventory(), entryId, c.id), items, size),
 		})),
 	];
 	let close = () => {};
@@ -549,13 +589,15 @@ function sellItem(entryId: string, count: number, cp: number, note: string): voi
 /**
  * Opens Delete, asking first. A container's contents move out.
  *
- * Side effects: opens a popup; Delete saves the inventory.
+ * Side effects: opens a popup; Delete saves the inventory, unless contents
+ * spilling out of a Bag of Holding would pass the drag limit.
  *
  * @param popup - The popup controller.
  * @param entryId - The entry.
  * @param items - Content rows by id.
+ * @param size - The character's size (for the drag limit).
  */
-function openDelete(popup: PopupController, entryId: string, items: Items): void {
+function openDelete(popup: PopupController, entryId: string, items: Items, size: string | null): void {
 	const entry = liveEntry(entryId);
 	if (!entry) return;
 	const item = itemFor(entry, items);
@@ -571,7 +613,7 @@ function openDelete(popup: PopupController, entryId: string, items: Items): void
 		),
 		actions: [
 			{ label: "Cancel", variant: "secondary" },
-			{ label: "Delete", onPress: () => void saveInventory(deleteItem(currentInventory(), entryId)) },
+			{ label: "Delete", onPress: () => saveIfCarryable(popup, deleteItem(currentInventory(), entryId), items, size) },
 		],
 	});
 }
@@ -595,13 +637,14 @@ interface EditValues {
  *
  * Side effects: opens a popup; Save saves the inventory. A custom container
  * saved without a capacity stops being a container, and its contents move to
- * where it sits.
+ * where it sits. An edit that would pass the drag limit isn't saved.
  *
  * @param popup - The popup controller.
  * @param entryId - The entry.
  * @param items - Content rows by id.
+ * @param size - The character's size (for the drag limit).
  */
-function openEditItem(popup: PopupController, entryId: string, items: Items): void {
+function openEditItem(popup: PopupController, entryId: string, items: Items, size: string | null): void {
 	const entry = liveEntry(entryId);
 	if (!entry) return;
 	const item = itemFor(entry, items);
@@ -640,7 +683,7 @@ function openEditItem(popup: PopupController, entryId: string, items: Items): vo
 					if (edited && !containerInfo(edited, itemFor(edited, items))) {
 						inv = inv.map((e) => (e.containerId === entryId ? { ...e, containerId: edited.containerId } : e));
 					}
-					void saveInventory(inv);
+					saveIfCarryable(popup, inv, items, size);
 				},
 			},
 		],

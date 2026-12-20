@@ -346,6 +346,32 @@ describe("items", () => {
 		expect(screen.queryByTestId("item-qty-heavy")).toBeNull();
 	});
 
+	it("refuses moving an item out of a Bag of Holding past the drag limit", async () => {
+		// 84 lb of gear plus 3 × 55 lb of chain mail is 249 lb; 60 lb more from the bag passes 300 lb.
+		seed({
+			inventory: [...INVENTORY, entry("chain2", "chain", { quantity: 3 }), entry("bag", "bag"), entry("anvil", "custom", { containerId: "bag", customName: "Anvil", custom: { type: "Gear", weight: 60, costCp: 0, description: "" } })],
+		});
+		await renderPane();
+		fireEvent.press(screen.getByTestId("container-bag-header"));
+		fireEvent(screen.getByTestId("item-anvil"), "longPress");
+		fireEvent.press(await screen.findByTestId("item-action-move"));
+		fireEvent.press(await screen.findByTestId("item-action-loose"));
+		expect(await screen.findByTestId("too-heavy")).toBeTruthy();
+		expect(charDb.saveCharacterState).not.toHaveBeenCalled();
+		expect(state().inventory.find((e) => e.id === "anvil")!.containerId).toBe("bag");
+	});
+
+	it("refuses an edit that makes a custom item too heavy to carry", async () => {
+		seed({ inventory: [...INVENTORY, entry("anvil", "custom", { customName: "Anvil", custom: { type: "Gear", weight: 10, costCp: 0, description: "" } })] });
+		await renderPane();
+		fireEvent(screen.getByTestId("item-anvil"), "longPress");
+		fireEvent.press(await screen.findByTestId("item-action-edit"));
+		fireEvent.changeText(await screen.findByTestId("item-form-weight"), "500");
+		fireEvent.press(screen.getByText("Save"));
+		expect(await screen.findByTestId("too-heavy")).toBeTruthy();
+		expect(charDb.saveCharacterState).not.toHaveBeenCalled();
+	});
+
 	it("moves an item into a container from its actions", async () => {
 		await renderPane();
 		fireEvent(screen.getByTestId("item-tor"), "longPress");
