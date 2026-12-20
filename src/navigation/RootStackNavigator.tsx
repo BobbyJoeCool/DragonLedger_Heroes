@@ -3,7 +3,6 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "./types";
 import { CharacterListScreen } from "../screens/CharacterListScreen";
 import { CharacterSheetScreen } from "../screens/sheet/CharacterSheetScreen";
-import { CombatScreen } from "../screens/sheet/CombatScreen";
 import { ResourcesScreen } from "../screens/sheet/more/ResourcesScreen";
 import { FeaturesScreen } from "../screens/sheet/more/FeaturesScreen";
 import { CompanionsScreen } from "../screens/sheet/more/CompanionsScreen";
@@ -59,7 +58,6 @@ export function RootStackNavigator() {
 				component={ThemeEditorScreen}
 				options={{ title: "Edit Theme", presentation: "modal" }}
 			/>
-			<Stack.Screen name="Combat" component={CombatScreen} />
 			<Stack.Screen name="Resources" component={ResourcesScreen} />
 			<Stack.Screen name="Features" component={FeaturesScreen} options={{ title: "Features & Traits" }} />
 			<Stack.Screen name="Companions" component={CompanionsScreen} />

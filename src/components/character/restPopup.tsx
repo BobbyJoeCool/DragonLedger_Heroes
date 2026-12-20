@@ -146,10 +146,12 @@ function ShortRestPanel({ onClose }: { onClose: () => void }) {
 				grandTotal: rolls.length ? healed : null,
 				advantageState: null,
 				rawD20Rolls: null,
-				modifiers: rolls.length ? [{ label: "Constitution per die", amount: now.con }] : null,
+				// Constitution counts once per die; log the total so Roll history adds up.
+				modifiers: rolls.length && now.con ? [{ label: `Constitution (${now.con > 0 ? "+" : ""}${now.con} × ${rolls.length} dice)`, amount: now.con * rolls.length }] : null,
 				context: { restType: RestType.Short, recovered: lines.map((l) => l.label) },
 			},
 			before,
+			next,
 		);
 		rested.current = true;
 		setCounts({});
@@ -264,7 +266,8 @@ function LongRestPanel({ onClose }: { onClose: () => void }) {
 		if (!now) return;
 		const keys = interrupted ? chosen : undefined;
 		const applied = lines.filter((l) => !keys || keys.has(l.key));
-		void useCharacterStore.getState().saveState(applyRest(now.state, RestType.Long, now.ctx, keys));
+		const next = applyRest(now.state, RestType.Long, now.ctx, keys);
+		void useCharacterStore.getState().saveState(next);
 		void recordStateChange(
 			{
 				rollType: "rest",
@@ -277,6 +280,7 @@ function LongRestPanel({ onClose }: { onClose: () => void }) {
 				context: { restType: RestType.Long, interrupted, changes: applied.map((l) => `${l.label}: ${l.before} → ${l.after}`) },
 			},
 			now.state,
+			next,
 		);
 		onClose();
 	};

@@ -102,7 +102,8 @@ export function endConcentration(label: string): void {
 	const state = store.activeState;
 	const spell = state?.combat?.concentration;
 	if (!state || !spell) return;
-	void store.saveState(dropConcentration(state));
+	const next = dropConcentration(state);
+	void store.saveState(next);
 	void recordStateChange(
 		{
 			rollType: "concentration",
@@ -114,6 +115,7 @@ export function endConcentration(label: string): void {
 			modifiers: null,
 		},
 		state,
+		next,
 	);
 }
 
@@ -136,7 +138,8 @@ function rollConcentrationSave(popup: PopupController, dc: number, classes: Reco
 	const sources = auto ? conditionAdvantage(state.conditions.map((c) => c.conditionContentId), "save", "CON") : [];
 	const result = rollD20Test(parts, null, sources);
 	const kept = result.total >= dc;
-	if (!kept) void store.saveState(dropConcentration(state));
+	const next = kept ? state : dropConcentration(state);
+	if (!kept) void store.saveState(next);
 	void recordStateChange(
 		{
 			rollType: "concentration",
@@ -149,6 +152,7 @@ function rollConcentrationSave(popup: PopupController, dc: number, classes: Reco
 			context: { dc, kept },
 		},
 		state,
+		next,
 	);
 	popup.open({
 		title: "Concentration save",

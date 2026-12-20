@@ -97,13 +97,14 @@ name: HP and rests
 - assertNotVisible:
     id: "rest"
 
-# ☰ → Long rest: every change listed, then back to full HP.
+# ☰ → Long rest: every change listed, then back to full HP. (The short rest may already
+# have healed her to full, so check the hit dice line, which the spent die always adds.)
 - tapOn:
     id: "sheet-menu-button"
 - tapOn:
     id: "menu-long-rest"
 - assertVisible:
-    id: "rest-line-hp"
+    id: "rest-line-hitDice"
 - tapOn:
     id: "rest-confirm"
 - assertNotVisible:

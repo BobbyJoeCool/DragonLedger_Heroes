@@ -201,6 +201,7 @@ function castWith(spell: ContentSpell, choice: CastOption["choice"], how: string
 			context: { spellId: spell.id, slotKey: choice.slotKey },
 		},
 		state,
+		next,
 	);
 }
 

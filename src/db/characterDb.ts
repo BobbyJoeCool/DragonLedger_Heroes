@@ -787,6 +787,18 @@ async function pruneRollHistory(
 	);
 }
 
+/**
+ * Deletes one Roll history row (an undone change).
+ *
+ * Side effect: deletes from rollHistory.
+ *
+ * @param id - The row's id.
+ * @returns Resolves when deleted.
+ */
+export async function deleteRollHistoryEntry(id: string): Promise<void> {
+	await getDb().runAsync(`DELETE FROM rollHistory WHERE id = ?`, [id]);
+}
+
 export async function clearRollHistory(characterId: string): Promise<void> {
 	const db = getDb();
 	await db.runAsync(`DELETE FROM rollHistory WHERE characterId = ?`, [

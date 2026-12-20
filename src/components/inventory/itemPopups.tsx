@@ -275,7 +275,8 @@ function applyHealingItem(popup: PopupController, entryId: string, items: Items)
 	const maxHp = effectiveMaxHp(store.computedMaxHp, state.maxHpOverride);
 	const currentHp = Math.max(state.currentHp, Math.min(maxHp, state.currentHp + total));
 	const inventory = setQuantity(state.inventory, entryId, entry.quantity - 1);
-	void store.saveState({ ...state, currentHp, inventory });
+	const next = { ...state, currentHp, inventory };
+	void store.saveState(next);
 	void recordStateChange(
 		{
 			rollType: "healing",
@@ -288,6 +289,7 @@ function applyHealingItem(popup: PopupController, entryId: string, items: Items)
 			context: { before: { currentHp: state.currentHp }, after: { currentHp } },
 		},
 		state,
+		next,
 	);
 	popup.open({
 		title: item.name,

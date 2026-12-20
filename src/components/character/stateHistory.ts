@@ -1,27 +1,84 @@
 /**
- * Logs a change to the character's state in Roll history with the full state
- * from before it, so Roll history can undo the latest HP change or rest
- * (Phase 9.7b reads `context.undoState`).
+ * Logs a change to the character's state in Roll history with the fields it
+ * touched, as they were before it (`context.undoPatch`), and undoes the latest
+ * such change from Roll history.
  */
 
 import { useCharacterStore } from "../../store/characterStore";
+import * as charDb from "../../db/characterDb";
+import { normalizeVitals } from "../../engine/vitals";
+import { applyUndo, undoPatch, type UndoPatch } from "../../engine/undo";
 import type { CharacterState, RollHistoryEntry } from "../../types/character";
 
 /** The Roll history types whose entries can be undone. */
 export const UNDOABLE_ROLL_TYPES = ["hp", "healing", "rest", "deathSave", "hitDie", "concentration", "cast"] as const;
 
+/** How far back Undo looks for a change to undo. */
+const UNDO_LOOKBACK = 1000;
+
 /**
- * Adds a Roll history entry for a state change, keeping the state from before it.
+ * Adds a Roll history entry for a state change, keeping the fields it changed as they were.
  *
  * Side effect: inserts a Roll history row (through the character store).
  *
  * @param entry - The entry, without its id, character or time.
  * @param before - The state before the change.
+ * @param after - The state after it (normalized here, as saving does).
  * @returns Resolves when saved.
  */
 export function recordStateChange(
 	entry: Omit<RollHistoryEntry, "id" | "createdAt" | "characterId" | "context"> & { context?: Record<string, unknown> },
 	before: CharacterState,
+	after: CharacterState,
 ): Promise<void> {
-	return useCharacterStore.getState().recordRoll({ ...entry, context: { ...(entry.context ?? {}), undoState: before } });
+	const patch = undoPatch(before, normalizeVitals(after));
+	const context = { ...(entry.context ?? {}), ...(Object.keys(patch).length ? { undoPatch: patch } : {}) };
+	return useCharacterStore.getState().recordRoll({ ...entry, context });
+}
+
+/**
+ * The fields an entry can put back, or null when it can't be undone.
+ *
+ * @param entry - A Roll history entry.
+ * @returns Its undo patch, or null.
+ */
+export function undoPatchOf(entry: RollHistoryEntry): UndoPatch | null {
+	if (!(UNDOABLE_ROLL_TYPES as readonly string[]).includes(entry.rollType)) return null;
+	const patch = (entry.context as { undoPatch?: UndoPatch } | null)?.undoPatch;
+	return patch && Object.keys(patch).length ? patch : null;
+}
+
+/**
+ * The latest entry that can be undone.
+ *
+ * Side effect: reads Roll history.
+ *
+ * @returns The entry and its patch, or null when there is none (or no character).
+ */
+export async function latestUndoable(): Promise<{ entry: RollHistoryEntry; patch: UndoPatch } | null> {
+	const id = useCharacterStore.getState().activeCharacterId;
+	if (!id) return null;
+	for (const entry of await charDb.getRollHistory(id, UNDO_LOOKBACK)) {
+		const patch = undoPatchOf(entry);
+		if (patch) return { entry, patch };
+	}
+	return null;
+}
+
+/**
+ * Undoes one logged change: puts its fields back and removes its entry, so the next
+ * Undo steps back to the change before.
+ *
+ * Side effects: saves the character's state and deletes a Roll history row.
+ *
+ * @param entry - The entry to undo.
+ * @param patch - Its undo patch.
+ * @returns Resolves when saved.
+ */
+export async function undoChange(entry: RollHistoryEntry, patch: UndoPatch): Promise<void> {
+	const store = useCharacterStore.getState();
+	const state = store.activeState;
+	if (!state) return;
+	await store.saveState(applyUndo(state, patch));
+	await charDb.deleteRollHistoryEntry(entry.id);
 }
