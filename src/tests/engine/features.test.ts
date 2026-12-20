@@ -158,6 +158,23 @@ describe("buildFeatureGroups", () => {
 		]);
 	});
 
+	it("adds saved feature rows (feats) to background & feats, skipping ones content already lists", () => {
+		const feat = { ...custom("r1", "Great Weapon Master"), grantSource: "feat" as const, grantedAtLevel: 4, sourceContentId: "gwm", chosenOptions: null };
+		const dupe = { ...custom("r2", "Lay On Hands"), grantSource: "class" as const, grantedById: "loh" };
+		const alertRow = { ...custom("r3", "Alert"), grantSource: "background" as const, sourceContentId: "feat" };
+		const mine = custom("r4", "Lucky");
+		const { groups } = buildFeatureGroups(sources({ saved: [feat, dupe, alertRow, mine] }), undefined);
+		const bg = groups.find((g) => g.id === "background")!;
+		expect(bg.rows.map((r) => [r.key, r.name, r.level])).toEqual([
+			["scores", "Ability Scores", null],
+			["feat", "Alert", null],
+			["saved:r1", "Great Weapon Master", 4],
+		]);
+		expect(groups.flatMap((g) => g.rows).filter((r) => r.name === "Lay On Hands")).toHaveLength(1);
+		const noBackground = buildFeatureGroups(sources({ background: null, saved: [feat] }), undefined).groups.find((g) => g.id === "background")!;
+		expect(noBackground.title).toBe("Feats");
+	});
+
 	it("handles a class without a subclass, and no species or background", () => {
 		const s = sources({ species: null, background: null });
 		s.classes[0] = { ...s.classes[0], level: 1, subclassName: null, subclassProgression: null };

@@ -93,6 +93,7 @@ export function useFeatureSources(content: CharacterContent): FeatureSources | n
 			background: background ? { name: background.name, featureIds: idList(background.featureIds) } : null,
 			features: loaded.features,
 			custom: features.filter((f) => f.grantSource === "manual"),
+			saved: features.filter((f) => f.grantSource !== "manual"),
 		};
 	}, [loaded, classes, classRows, race, background, features]);
 }

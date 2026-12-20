@@ -42,6 +42,12 @@ export interface FeatureSources {
 	features: Record<string, FeatureText>;
 	/** The character's custom features ("manual" rows). */
 	custom: CharacterFeature[];
+	/**
+	 * Feature rows saved on the character from other sources (feats taken at
+	 * level up, and the like). Rows matching a feature already listed from
+	 * content are left out; the rest join the background & feats group.
+	 */
+	saved?: CharacterFeature[];
 }
 
 /** One row of the list. */
@@ -185,7 +191,8 @@ export function speciesTraitIds(featureIds: string | null, features: Record<stri
 /**
  * Builds the Features & Traits groups: a Pinned group first (when anything is
  * pinned), then one group per class (subclass merged in, newest level first),
- * the species, the background and feats, then custom features. Hidden rows are
+ * the species, the background and feats (with feature rows saved on the
+ * character that content doesn't already list), then custom features. Hidden rows are
  * left out unless asked for.
  *
  * @param sources - What the list is built from.
@@ -267,16 +274,22 @@ export function buildFeatureGroups(
 			.map((id) => row(id, sources.features[id].name, sources.features[id].description, null, null));
 		groups.push({ id: "species", title: sources.species.name, kind: "SPECIES", rows });
 	}
-	if (sources.background) {
-		const rows = sources.background.featureIds
+	const listed = new Set(groups.flatMap((g) => g.rows.map((r) => r.key)));
+	if (sources.background) for (const id of sources.background.featureIds) listed.add(id);
+	const saved = (sources.saved ?? [])
+		.filter((f) => f.grantSource !== "manual" && !listed.has(f.grantedById ?? f.sourceContentId ?? ""))
+		.map((f) => row(`saved:${f.id}`, f.snapshot?.name ?? f.name, f.description ?? f.snapshot?.text ?? null, f.grantedAtLevel, null));
+	if (sources.background || saved.length) {
+		const rows = (sources.background?.featureIds ?? [])
 			.filter((id) => sources.features[id])
 			.map((id) => row(id, sources.features[id].name, sources.features[id].description, null, null));
 		const feat = rows.find((r) => !/ability scores?/i.test(r.name));
+		const name = sources.background?.name ?? "Feats";
 		groups.push({
 			id: "background",
-			title: feat ? `${sources.background.name} · ${feat.name}` : sources.background.name,
+			title: feat ? `${name} · ${feat.name}` : name,
 			kind: "BACKGROUND & FEATS",
-			rows,
+			rows: [...rows, ...saved],
 		});
 	}
 	groups.push({
