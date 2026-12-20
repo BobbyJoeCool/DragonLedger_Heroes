@@ -89,12 +89,12 @@ export interface SpeedInfo {
  * Works out speed: the species' speed (or a speed a feature sets, when
  * higher), plus feature bonuses, less 5 ft per Exhaustion level (2024 rules).
  * Other movement modes come from features and lose the same 5 ft per
- * Exhaustion level, never below 0.
+ * Exhaustion level, never below 0. A carrying limit caps every speed.
  *
  * @param baseSpeed - The species' speed in feet (30 when unknown).
  * @param resolved - Resolved feature effects.
  * @param exhaustionLevel - Current Exhaustion level.
- * @param limit - A cap on walking Speed and why (the over-capacity rule), or null.
+ * @param limit - A cap on Speed, walking and other modes, and why (the over-capacity rule), or null.
  * @returns Speed, other movement and the breakdown.
  */
 export function speed(
@@ -117,7 +117,8 @@ export function speed(
 	}
 	const modes = ["fly", "swim", "climb", "burrow"] as const;
 	const mode = modes.find((m) => resolved.speeds[m] > 0);
-	const other = mode ? { mode, feet: Math.max(0, resolved.speeds[mode] - slow) } : null;
+	const otherFeet = mode ? Math.max(0, resolved.speeds[mode] - slow) : 0;
+	const other = mode ? { mode, feet: limit ? Math.min(otherFeet, limit.feet) : otherFeet } : null;
 	return { walk: walkFeet, other, parts };
 }
 
