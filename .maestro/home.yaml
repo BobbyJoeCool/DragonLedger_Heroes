@@ -48,7 +48,7 @@ name: Home
     id: "card-color-emerald"
 - assertVisible:
     id: "card-color-emerald"
-    checked: true
+    selected: true
 - tapOn:
     id: "card-color-marble"
 - assertVisible:

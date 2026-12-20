@@ -252,8 +252,8 @@ describe("card menu", () => {
 		fireEvent.press(screen.getByTestId("card-menu-color"));
 		await act(async () => fireEvent.press(screen.getByTestId("card-color-sapphire")));
 		expect(charDb.updateCharacterIdentity).toHaveBeenLastCalledWith("d", { details: { cardColor: "#1f4e8c" } });
-		expect(screen.getByTestId("card-color-sapphire").props.accessibilityState).toMatchObject({ checked: true });
-		expect(screen.getByTestId("card-color-crimson").props.accessibilityState).toMatchObject({ checked: false });
+		expect(screen.getByTestId("card-color-sapphire").props.accessibilityState).toMatchObject({ checked: true, selected: true });
+		expect(screen.getByTestId("card-color-crimson").props.accessibilityState).toMatchObject({ checked: false, selected: false });
 		fireEvent.changeText(screen.getByTestId("card-color-hex"), "12345");
 		expect(screen.getByText("Use 3 or 6 hex digits, like #1f4e8c.")).toBeTruthy();
 		expect(screen.getByTestId("card-color-hex-use").props.accessibilityState).toMatchObject({ disabled: true });

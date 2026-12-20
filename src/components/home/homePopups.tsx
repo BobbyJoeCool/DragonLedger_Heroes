@@ -190,7 +190,8 @@ function CardColorEditor({ characterId, text, classKey, onError }: { characterId
 								key={s.key}
 								onPress={() => save({ cardColor: hexValue })}
 								accessibilityRole="radio"
-								accessibilityState={{ checked: selected }}
+								// iOS reports a radio's checked state only as spoken text; selected is a real trait.
+								accessibilityState={{ checked: selected, selected }}
 								accessibilityLabel={s.label}
 								style={[styles.swatch, { backgroundColor: s.hex, borderColor: selected ? t.ink : t.border, borderWidth: selected ? 3 : 1 }]}
 								testID={`card-color-${s.key}`}
