@@ -11,7 +11,7 @@ import { Text, View } from "react-native";
 import { Button, SegmentedControl, Stepper, Switch, type PopupController } from "../ui";
 import { useTheme } from "../../theme/ThemeContext";
 import { useCharacterStore } from "../../store/characterStore";
-import { getCharacterSettings, saveCharacterSettings } from "../../db/characterDb";
+import { getCharacterSettings, getCharacterState, saveCharacterSettings, saveCharacterState } from "../../db/characterDb";
 import { featureResourceKey, setFeatureOverride, type CustomFeatureOptions, type FeatureRow } from "../../engine/features";
 import type { FeatureOverride } from "../../types/character";
 import { ActionList, LabelledField, notesStyles, type NotesAction } from "./notesShared";
@@ -37,8 +37,8 @@ const pendingOverrides = new Map<string, Record<string, FeatureOverride>>();
  * change was made on, so quick changes all stick and switching characters
  * can't move one to another.
  *
- * Side effects: saves the character's settings; when `uses` is given and the
- * character is still open, saves its resources too.
+ * Side effects: saves the character's settings; when `uses` is given, saves
+ * its pool too (on the saved state if the character has been closed).
  *
  * @param key - The feature key.
  * @param change - The fields to change (undefined clears one).
@@ -65,23 +65,49 @@ export function saveFeatureOverride(
 				// The character isn't open: merge into its saved settings instead.
 				const saved = await getCharacterSettings(id);
 				await saveCharacterSettings(id, { ...saved, featureOverrides: featureOverrides ?? setFeatureOverride(saved.featureOverrides, key, change) });
-				return;
+			} else {
+				const next = featureOverrides ?? setFeatureOverride(latest.activeSettings.featureOverrides, key, change);
+				await latest.saveSettings({ ...latest.activeSettings, featureOverrides: next });
 			}
-			const next = featureOverrides ?? setFeatureOverride(latest.activeSettings.featureOverrides, key, change);
-			await latest.saveSettings({ ...latest.activeSettings, featureOverrides: next });
-			if (!("uses" in change)) return;
-			const now = useCharacterStore.getState();
-			if (now.activeCharacterId !== id) return;
-			const pools = { ...(now.activeState?.classResources ?? {}) };
-			const uses = change.uses as Uses | undefined;
-			if (uses) pools[featureResourceKey(key)] = { current: uses.max, max: uses.max };
-			else delete pools[featureResourceKey(key)];
-			await now.updateResources(pools);
+			if ("uses" in change) await savePool(id, featureResourceKey(key), change.uses as Uses | undefined);
 		})
 		.finally(() => {
 			if (featureOverrides && pendingOverrides.get(id) === featureOverrides) pendingOverrides.delete(id);
 		});
 	return overrideQueue;
+}
+
+/**
+ * Resets a feature's pool to its new maximum (or removes it), on the open
+ * character's state, or on the saved state of a character that has been closed.
+ *
+ * Side effect: saves the character's state.
+ *
+ * @param characterId - The character the pool belongs to.
+ * @param poolKey - The pool's key in classResources.
+ * @param uses - The new uses, or undefined to remove the pool.
+ * @returns Resolves when saved.
+ */
+async function savePool(characterId: string, poolKey: string, uses: Uses | undefined): Promise<void> {
+	/**
+	 * The pools with this one changed.
+	 *
+	 * @param pools - The current pools.
+	 * @returns The new pools.
+	 */
+	const change = (pools: Record<string, { current: number; max: number }>) => {
+		const next = { ...pools };
+		if (uses) next[poolKey] = { current: uses.max, max: uses.max };
+		else delete next[poolKey];
+		return next;
+	};
+	const store = useCharacterStore.getState();
+	if (store.activeCharacterId === characterId && store.activeState) {
+		await store.updateResources(change(store.activeState.classResources));
+		return;
+	}
+	const state = await getCharacterState(characterId);
+	await saveCharacterState(characterId, { ...state, classResources: change(state.classResources) });
 }
 
 /**

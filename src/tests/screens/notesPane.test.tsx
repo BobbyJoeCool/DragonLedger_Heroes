@@ -22,6 +22,7 @@ jest.mock("../../db/characterDb", () => ({
 	saveCharacterState: jest.fn(async () => {}),
 	saveCharacterSettings: jest.fn(async () => {}),
 	getCharacterSettings: jest.fn(async () => ({ cardTint: "blue" })),
+	getCharacterState: jest.fn(async () => ({ currentHp: 9, classResources: { other: { current: 1, max: 2 } } })),
 	updateCharacterIdentity: jest.fn(async () => {}),
 	upsertNote: jest.fn(async () => {}),
 	removeNote: jest.fn(async () => {}),
@@ -390,6 +391,21 @@ describe("saveFeatureOverride", () => {
 	});
 });
 
+describe("saveSettings", () => {
+	it("doesn't put one character's settings on another that opened while saving", async () => {
+		let release = () => {};
+		(charDb.saveCharacterSettings as jest.Mock).mockImplementationOnce(() => new Promise<void>((r) => (release = r)));
+		const saving = store().saveSettings({ featureOverrides: { loh: { uses: { name: "Lay On Hands", max: 2, resetOn: "longRest" } } } });
+		useCharacterStore.setState({ activeCharacterId: "c2", activeSettings: { cardTint: "red" } });
+		await act(async () => {
+			release();
+			await saving;
+		});
+		expect(store().activeSettings).toEqual({ cardTint: "red" });
+		expect(store().resolvedEffects!.resources).toEqual([]);
+	});
+});
+
 describe("addCustomFeature", () => {
 	it("tracks the new feature's uses on the character it was added to, after switching", async () => {
 		let release = (_id: string) => {};
@@ -405,6 +421,12 @@ describe("addCustomFeature", () => {
 			{ cardTint: "blue", featureOverrides: { "custom:f9": { uses: { name: "Lucky", max: 3, resetOn: "longRest" } } } },
 		]);
 		expect(store().activeSettings).toEqual({ cardTint: "red" });
+		// The pool goes on c1's saved state, not the open character's.
+		expect(charDb.saveCharacterState).toHaveBeenCalledWith("c1", {
+			currentHp: 9,
+			classResources: { other: { current: 1, max: 2 }, "feature:custom:f9": { current: 3, max: 3 } },
+		});
+		expect(store().activeState!.classResources).toEqual({});
 	});
 });
 

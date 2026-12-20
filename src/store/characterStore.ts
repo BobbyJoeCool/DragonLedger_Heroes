@@ -369,6 +369,8 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 		if (!id) return;
 		const before = get().activeSettings.featureOverrides;
 		await charDb.saveCharacterSettings(id, settings);
+		// Another character may have opened while saving: leave its settings alone.
+		if (get().activeCharacterId !== id) return;
 		if (settings.featureOverrides === before) {
 			set({ activeSettings: settings });
 			return;
