@@ -94,6 +94,7 @@ interface CharacterStore {
 	removeNote: (id: string) => Promise<void>;
 	/**
 	 * Saves the character's settings and re-resolves its effects (tracked feature uses are resources).
+	 * The store updates before the write, so other settings changes build on these.
 	 * Side effect: writes characterSettings. Does nothing with no active character.
 	 */
 	saveSettings: (settings: CharacterSettings) => Promise<void>;
@@ -368,22 +369,22 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 		const id = get().activeCharacterId;
 		if (!id) return;
 		const before = get().activeSettings.featureOverrides;
-		await charDb.saveCharacterSettings(id, settings);
-		// Another character may have opened while saving: leave its settings alone.
-		if (get().activeCharacterId !== id) return;
+		// Update the store before writing, so any other settings change made
+		// meanwhile (pane layout, dice presets) starts from these settings.
 		if (settings.featureOverrides === before) {
 			set({ activeSettings: settings });
-			return;
+		} else {
+			// Tracked feature uses live in settings, so the resources follow them.
+			const { activeFeatures, characterLevel, activeCharacter, activeHpRolls } = get();
+			const resolved = resolveAllEffects(activeFeatures, characterLevel, settings);
+			set({
+				activeSettings: settings,
+				resolvedEffects: resolved,
+				effectiveScores: activeCharacter ? effectiveAbilityScores(activeCharacter.baseAbilityScores, resolved) : get().effectiveScores,
+				computedMaxHp: maxHp(activeHpRolls, resolved),
+			});
 		}
-		// Tracked feature uses live in settings, so the resources follow them.
-		const { activeFeatures, characterLevel, activeCharacter, activeHpRolls } = get();
-		const resolved = resolveAllEffects(activeFeatures, characterLevel, settings);
-		set({
-			activeSettings: settings,
-			resolvedEffects: resolved,
-			effectiveScores: activeCharacter ? effectiveAbilityScores(activeCharacter.baseAbilityScores, resolved) : get().effectiveScores,
-			computedMaxHp: maxHp(activeHpRolls, resolved),
-		});
+		await charDb.saveCharacterSettings(id, settings);
 	},
 
 	saveDetails: async (details, characterId) => {

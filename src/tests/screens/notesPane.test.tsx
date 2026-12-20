@@ -392,17 +392,23 @@ describe("saveFeatureOverride", () => {
 });
 
 describe("saveSettings", () => {
-	it("doesn't put one character's settings on another that opened while saving", async () => {
+	it("updates the store before writing, so another settings change keeps a pending pin", async () => {
 		let release = () => {};
 		(charDb.saveCharacterSettings as jest.Mock).mockImplementationOnce(() => new Promise<void>((r) => (release = r)));
-		const saving = store().saveSettings({ featureOverrides: { loh: { uses: { name: "Lay On Hands", max: 2, resetOn: "longRest" } } } });
-		useCharacterStore.setState({ activeCharacterId: "c2", activeSettings: { cardTint: "red" } });
+		const pinning = saveFeatureOverride("aura", { pinned: true });
+		await act(async () => {
+			while (!(charDb.saveCharacterSettings as jest.Mock).mock.calls.length) await Promise.resolve();
+		});
+		// A pane layout change copies the settings while the pin is still being written.
+		const layout = store().saveSettings({ ...store().activeSettings, paneLayout: { phone: ["notes"] } });
 		await act(async () => {
 			release();
-			await saving;
+			await Promise.all([pinning, layout]);
 		});
-		expect(store().activeSettings).toEqual({ cardTint: "red" });
-		expect(store().resolvedEffects!.resources).toEqual([]);
+		expect((charDb.saveCharacterSettings as jest.Mock).mock.calls.at(-1)).toEqual([
+			"c1",
+			{ featureOverrides: { aura: { pinned: true } }, paneLayout: { phone: ["notes"] } },
+		]);
 	});
 });
 
