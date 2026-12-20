@@ -76,7 +76,7 @@ function ErrorText({ message }: { message: string }) {
 /**
  * The Home screen.
  *
- * Side effects: loads the character list on mount; card actions write to the database.
+ * Side effects: loads the character list on mount and each time Home regains focus; card actions write to the database.
  *
  * @param props.navigation - Stack navigation (opens the sheet and the builder).
  * @param props.route - Route params; `tab` picks the starting tab.
@@ -99,9 +99,14 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 	const known = useRef<Set<string> | null>(null);
 	const wide = Math.min(width, height) >= 600;
 
+	// Load the list now, and again whenever Home comes back into view: play on a
+	// sheet (HP, inventory, slots…) changes a character's Last updated time.
 	useEffect(() => {
 		void loadList();
-	}, [loadList]);
+		return navigation.addListener("focus", () => {
+			void loadList();
+		});
+	}, [loadList, navigation]);
 
 	useEffect(() => {
 		if (route.params?.tab) setTab(route.params.tab);

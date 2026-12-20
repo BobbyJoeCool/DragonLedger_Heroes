@@ -89,6 +89,13 @@ jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
 let mockWindow = { width: 390, height: 844, scale: 2, fontScale: 1 };
 
 const navigate = jest.fn();
+let focusListener: (() => void) | null = null;
+const addListener = jest.fn((event: string, cb: () => void) => {
+	if (event === "focus") focusListener = cb;
+	return () => {
+		focusListener = null;
+	};
+});
 
 /** The three test characters: Drake (Fighter 6), Noah (Hill Dwarf Ranger 5), Vigo (Fighter 2). */
 function seed(): void {
@@ -107,7 +114,7 @@ function seed(): void {
 async function renderHome(params?: { tab?: "characters" | "compendium" | "settings" }) {
 	render(
 		<PopupProvider>
-			<HomeScreen route={{ key: "home", name: "CharacterList", params }} navigation={{ navigate } as never} />
+			<HomeScreen route={{ key: "home", name: "CharacterList", params }} navigation={{ navigate, addListener } as never} />
 		</PopupProvider>,
 	);
 	await act(async () => {});
@@ -201,6 +208,16 @@ describe("Home cards", () => {
 		expect(navigate).toHaveBeenCalledWith("CreateWizard");
 		fireEvent.press(screen.getByLabelText("Import character"));
 		expect(screen.getByLabelText("Import character, coming soon")).toBeTruthy();
+	});
+
+	it("reloads the list when Home comes back into view, so Last updated reflects play on the sheet", async () => {
+		await renderHome();
+		fireEvent.press(screen.getByTestId("home-sort-button"));
+		fireEvent.press(screen.getByTestId("home-sort-updated"));
+		expect(cardNames()).toEqual(["Noah Glowstorm", "Vigo", "Drake"]);
+		mockList = mockList.map((c) => (c.id === "d" ? { ...c, updatedAt: 50 } : c));
+		await act(async () => focusListener?.());
+		expect(cardNames()).toEqual(["Drake", "Noah Glowstorm", "Vigo"]);
 	});
 
 	it("glows a card that appears after the first load", async () => {
