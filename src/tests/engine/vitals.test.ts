@@ -156,8 +156,10 @@ describe("takeDamage", () => {
 		expect(r.died).toBe(false);
 	});
 
-	it("Temp HP at 0 HP soaks the hit with no failure", () => {
-		expect(takeDamage(down({ tempHp: 5 }), 3, 20).failuresAdded).toBe(0);
+	it("damage Temp HP soaks at 0 HP still adds a failure and ends Stable", () => {
+		const r = takeDamage(down({ tempHp: 5, deathSaveSuccesses: 3 }), 3, 20);
+		expect(r.failuresAdded).toBe(1);
+		expect(r.state).toMatchObject({ tempHp: 2, deathSaveSuccesses: 0, deathSaveFailures: 1 });
 	});
 
 	it("asks for a concentration check while conscious", () => {

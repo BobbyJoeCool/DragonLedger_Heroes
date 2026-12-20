@@ -153,8 +153,8 @@ export function concentrationDc(damage: number): number {
  *
  * - Temp HP absorbs it first.
  * - Dropping to 0: if the damage left over is at least max HP, the character dies (massive damage).
- * - At 0 HP: any damage adds a death-save failure (two on a critical hit), and damage of at least
- *   max HP kills. A Stable character starts rolling again.
+ * - At 0 HP: any damage adds a death-save failure (two on a critical hit), even damage Temp HP
+ *   absorbs; damage past Temp HP of at least max HP kills. A Stable character starts rolling again.
  * - While concentrating and still conscious: a concentration save is due (DC 10 or half the damage).
  * - A dead character takes no more damage.
  *
@@ -181,7 +181,9 @@ export function takeDamage(state: CharacterState, amount: number, maxHp: number,
 			const overflow = rest - state.currentHp;
 			next = { ...next, deathSaveSuccesses: 0, deathSaveFailures: overflow >= maxHp ? 3 : 0 };
 		}
-	} else if (rest > 0) {
+	} else {
+		// Any damage at 0 HP is a failure, even when Temp HP soaks it (2024 rules: "any damage");
+		// massive damage counts what gets past Temp HP.
 		failuresAdded = rest >= maxHp ? 3 : crit ? 2 : 1;
 		// Taking damage while Stable starts the death saves again, from no marks.
 		const stable = isStable(state);
