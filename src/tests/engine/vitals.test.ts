@@ -150,9 +150,10 @@ describe("takeDamage", () => {
 		expect(massive.died).toBe(true);
 	});
 
-	it("damage while Stable starts the saves again", () => {
-		const r = takeDamage(down({ deathSaveSuccesses: 3 }), 2, 20);
+	it("damage while Stable starts the saves again, old failures gone", () => {
+		const r = takeDamage(down({ deathSaveSuccesses: 3, deathSaveFailures: 2 }), 2, 20);
 		expect(r.state).toMatchObject({ deathSaveSuccesses: 0, deathSaveFailures: 1 });
+		expect(r.died).toBe(false);
 	});
 
 	it("Temp HP at 0 HP soaks the hit with no failure", () => {
@@ -176,9 +177,10 @@ describe("takeDamage", () => {
 describe("applyDeathSaveRoll", () => {
 	it("10 or more succeeds; the third success is Stable", () => {
 		expect(applyDeathSaveRoll(down(), 10).result).toBe("success");
-		const r = applyDeathSaveRoll(down({ deathSaveSuccesses: 2 }), 14);
+		const r = applyDeathSaveRoll(down({ deathSaveSuccesses: 2, deathSaveFailures: 2 }), 14);
 		expect(r.result).toBe("stable");
 		expect(isStable(r.state)).toBe(true);
+		expect(r.state.deathSaveFailures).toBe(0);
 	});
 
 	it("under 10 fails; a natural 1 is two failures; the third failure is death", () => {

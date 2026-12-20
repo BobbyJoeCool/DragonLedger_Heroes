@@ -90,7 +90,8 @@ function Loading() {
  * The Short rest screen's body.
  *
  * Side effects: Rest & roll saves the character's state (short-rest pools and item charges
- * on the first tap, then HP and hit dice) and adds a Roll history row.
+ * on the first tap, then HP and hit dice) and adds a Roll history row. A dead character
+ * can't rest (hit dice would bring them back).
  *
  * @param props.onClose - Closes the popup.
  * @returns The panel.
@@ -107,7 +108,8 @@ function ShortRestPanel({ onClose }: { onClose: () => void }) {
 	const inputs = restInputs(content.classes, content.items);
 	if (!inputs) return <Loading />;
 	const { ctx, pools, con } = inputs;
-	const lines = rested.current ? [] : restPlan(state, RestType.Short, ctx);
+	const dead = isDead(state);
+	const lines = rested.current || dead ? [] : restPlan(state, RestType.Short, ctx);
 	const chosen = pools.map((p) => ({ pool: p, count: Math.min(counts[p.die] ?? 0, p.remaining) })).filter((c) => c.count > 0);
 	const dice = chosen.reduce((n, c) => n + c.count, 0);
 	const formula = chosen.map((c) => `${c.count}${c.pool.die}`).join(" + ");
@@ -121,7 +123,7 @@ function ShortRestPanel({ onClose }: { onClose: () => void }) {
 	 */
 	const rest = () => {
 		const now = restInputs(content.classes, content.items);
-		if (!now) return;
+		if (!now || isDead(now.state)) return;
 		const before = now.state;
 		let next = rested.current ? before : applyRest(before, RestType.Short, now.ctx);
 		const rolls: number[] = [];
@@ -159,6 +161,15 @@ function ShortRestPanel({ onClose }: { onClose: () => void }) {
 					: "Rested. Nothing else to recover.",
 		);
 	};
+
+	if (dead) {
+		return (
+			<View style={styles.panel}>
+				<PopupText testID="rest-dead">A dead character can't rest. Use Revive in the Hit Points box for a raise-dead ruling.</PopupText>
+				<Button label="Close" variant="secondary" onPress={onClose} testID="rest-cancel" />
+			</View>
+		);
+	}
 
 	return (
 		<View style={styles.panel}>

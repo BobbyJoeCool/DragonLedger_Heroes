@@ -611,6 +611,14 @@ describe("rest screens", () => {
 		expect(current()).toMatchObject({ currentHp: 38, hitDiceUsed: { d10: 3 } });
 	});
 
+	it("a dead character can't short rest", async () => {
+		atZero({ deathSaveFailures: 3 });
+		renderRest();
+		fireEvent.press(screen.getByTestId("open-short-rest"));
+		expect(await screen.findByTestId("rest-dead")).toBeTruthy();
+		expect(screen.queryByTestId("rest-confirm")).toBeNull();
+	});
+
 	it("short rest with nothing to spend or recover says so", async () => {
 		seed({ hitDiceUsed: { d10: 5 } });
 		renderRest();

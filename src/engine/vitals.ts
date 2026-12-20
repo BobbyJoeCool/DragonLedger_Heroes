@@ -183,9 +183,11 @@ export function takeDamage(state: CharacterState, amount: number, maxHp: number,
 		}
 	} else if (rest > 0) {
 		failuresAdded = rest >= maxHp ? 3 : crit ? 2 : 1;
-		// Taking damage while Stable starts the death saves again.
-		const successes = isStable(state) ? 0 : state.deathSaveSuccesses;
-		next = { ...next, deathSaveSuccesses: successes, deathSaveFailures: Math.min(3, state.deathSaveFailures + failuresAdded) };
+		// Taking damage while Stable starts the death saves again, from no marks.
+		const stable = isStable(state);
+		const successes = stable ? 0 : state.deathSaveSuccesses;
+		const failures = (stable ? 0 : state.deathSaveFailures) + failuresAdded;
+		next = { ...next, deathSaveSuccesses: successes, deathSaveFailures: Math.min(3, failures) };
 	}
 	const concentrating = !!(state.combat ?? EMPTY_COMBAT).concentration;
 	const conscious = next.currentHp > 0;
@@ -206,7 +208,7 @@ export type DeathSaveResult = "revived" | "success" | "stable" | "failure" | "de
  * Applies a rolled death save:
  *
  * - A natural 20: back up with 1 HP (marks clear).
- * - A total of 10 or more: a success; the third makes the character Stable.
+ * - A total of 10 or more: a success; the third makes the character Stable and clears the failures.
  * - A natural 1: two failures. Below 10: one failure. The third failure kills.
  *
  * @param state - The state (dying).
@@ -221,7 +223,9 @@ export function applyDeathSaveRoll(state: CharacterState, natural: number, total
 	if (natural >= 20) return { state: normalizeVitals({ ...state, currentHp: 1 }), result: "revived" };
 	if (natural > 1 && total >= 10) {
 		const successes = Math.min(3, state.deathSaveSuccesses + 1);
-		return { state: { ...state, deathSaveSuccesses: successes }, result: successes >= 3 ? "stable" : "success" };
+		// Stable: the failures are done with; damage later starts the saves fresh.
+		if (successes >= 3) return { state: { ...state, deathSaveSuccesses: 3, deathSaveFailures: 0 }, result: "stable" };
+		return { state: { ...state, deathSaveSuccesses: successes }, result: "success" };
 	}
 	const failures = Math.min(3, state.deathSaveFailures + (natural <= 1 ? 2 : 1));
 	return { state: { ...state, deathSaveFailures: failures }, result: failures >= 3 ? "dead" : "failure" };
