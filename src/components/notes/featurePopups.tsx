@@ -11,6 +11,7 @@ import { Text, View } from "react-native";
 import { Button, SegmentedControl, Stepper, Switch, type PopupController } from "../ui";
 import { useTheme } from "../../theme/ThemeContext";
 import { useCharacterStore } from "../../store/characterStore";
+import { getCharacterSettings, saveCharacterSettings } from "../../db/characterDb";
 import { featureResourceKey, setFeatureOverride, type CustomFeatureOptions, type FeatureRow } from "../../engine/features";
 import type { FeatureOverride } from "../../types/character";
 import { ActionList, LabelledField, notesStyles, type NotesAction } from "./notesShared";
@@ -23,27 +24,56 @@ const RESET_OPTIONS = [
 	{ value: "shortRest" as const, label: "Short rest" },
 ];
 
+/** Override saves run one after another, so they reach the database in order. */
+let overrideQueue: Promise<void> = Promise.resolve();
+
+/** Overrides with saves still queued, by character id: later changes build on these. */
+const pendingOverrides = new Map<string, Record<string, FeatureOverride>>();
+
 /**
- * Saves a change to one feature's override, and resets its pool when its uses change.
+ * Saves a change to one feature's override, and resets its pool when its uses
+ * change. The new overrides are worked out at once (on top of any save still
+ * queued for that character) and written in order against the character the
+ * change was made on, so quick changes all stick and switching characters
+ * can't move one to another.
  *
- * Side effects: saves the character's settings; when `uses` is given, saves its resources too.
+ * Side effects: saves the character's settings; when `uses` is given and the
+ * character is still open, saves its resources too.
  *
  * @param key - The feature key.
  * @param change - The fields to change (undefined clears one).
- * @returns Resolves when saved.
+ * @returns Resolves when this save is done; at once with no active character.
  */
-export async function saveFeatureOverride(key: string, change: Partial<Record<keyof FeatureOverride, FeatureOverride[keyof FeatureOverride] | undefined>>): Promise<void> {
+export function saveFeatureOverride(key: string, change: Partial<Record<keyof FeatureOverride, FeatureOverride[keyof FeatureOverride] | undefined>>): Promise<void> {
 	const store = useCharacterStore.getState();
-	const featureOverrides = setFeatureOverride(store.activeSettings.featureOverrides, key, change);
-	await store.saveSettings({ ...store.activeSettings, featureOverrides });
-	if ("uses" in change) {
-		const latest = useCharacterStore.getState();
-		const pools = { ...(latest.activeState?.classResources ?? {}) };
-		const uses = change.uses as Uses | undefined;
-		if (uses) pools[featureResourceKey(key)] = { current: uses.max, max: uses.max };
-		else delete pools[featureResourceKey(key)];
-		await latest.updateResources(pools);
-	}
+	const id = store.activeCharacterId;
+	if (!id) return Promise.resolve();
+	const featureOverrides = setFeatureOverride(pendingOverrides.get(id) ?? store.activeSettings.featureOverrides, key, change);
+	pendingOverrides.set(id, featureOverrides);
+	overrideQueue = overrideQueue
+		.catch(() => {})
+		.then(async () => {
+			const latest = useCharacterStore.getState();
+			if (latest.activeCharacterId !== id) {
+				// The character was closed: merge into its saved settings instead.
+				const saved = await getCharacterSettings(id);
+				await saveCharacterSettings(id, { ...saved, featureOverrides });
+				return;
+			}
+			await latest.saveSettings({ ...latest.activeSettings, featureOverrides });
+			if (!("uses" in change)) return;
+			const now = useCharacterStore.getState();
+			if (now.activeCharacterId !== id) return;
+			const pools = { ...(now.activeState?.classResources ?? {}) };
+			const uses = change.uses as Uses | undefined;
+			if (uses) pools[featureResourceKey(key)] = { current: uses.max, max: uses.max };
+			else delete pools[featureResourceKey(key)];
+			await now.updateResources(pools);
+		})
+		.finally(() => {
+			if (pendingOverrides.get(id) === featureOverrides) pendingOverrides.delete(id);
+		});
+	return overrideQueue;
 }
 
 /**
@@ -240,14 +270,7 @@ function openDeleteCustom(popup: PopupController, row: FeatureRow): void {
 				label: "Delete",
 				onPress: () => {
 					void (async () => {
-						if (row.uses) await saveFeatureOverride(row.key, { uses: undefined });
-						const store = useCharacterStore.getState();
-						const featureOverrides = setFeatureOverride(store.activeSettings.featureOverrides, row.key, {
-							pinned: undefined,
-							hidden: undefined,
-							text: undefined,
-						});
-						await store.saveSettings({ ...store.activeSettings, featureOverrides });
+						await saveFeatureOverride(row.key, { pinned: undefined, hidden: undefined, text: undefined, uses: undefined });
 						if (row.customId) await useCharacterStore.getState().removeFeature(row.customId);
 					})();
 				},

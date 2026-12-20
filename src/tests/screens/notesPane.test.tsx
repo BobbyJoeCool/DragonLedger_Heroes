@@ -11,6 +11,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react-n
 import { PopupProvider } from "../../components/ui/Popup";
 import { NotesPane } from "../../screens/sheet/NotesPane";
 import { saveDetail } from "../../components/notes/CharacterBox";
+import { saveFeatureOverride } from "../../components/notes/featurePopups";
 import { useCharacterStore } from "../../store/characterStore";
 import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
 import { EMPTY_COMBAT } from "../../engine/vitals";
@@ -20,6 +21,7 @@ import * as charDb from "../../db/characterDb";
 jest.mock("../../db/characterDb", () => ({
 	saveCharacterState: jest.fn(async () => {}),
 	saveCharacterSettings: jest.fn(async () => {}),
+	getCharacterSettings: jest.fn(async () => ({ cardTint: "blue" })),
 	updateCharacterIdentity: jest.fn(async () => {}),
 	upsertNote: jest.fn(async () => {}),
 	removeNote: jest.fn(async () => {}),
@@ -351,6 +353,40 @@ describe("saveDetail across characters", () => {
 			["c1", { details: { alignment: "Lawful Good", age: "52", faith: "Moradin" } }],
 		]);
 		expect(store().activeCharacter!.details).toEqual({ age: "19" });
+	});
+});
+
+describe("saveFeatureOverride", () => {
+	it("keeps both changes when two saves overlap", async () => {
+		let release = () => {};
+		(charDb.saveCharacterSettings as jest.Mock).mockImplementationOnce(() => new Promise<void>((r) => (release = r)));
+		const first = saveFeatureOverride("aura", { pinned: true });
+		const second = saveFeatureOverride("loh", { pinned: true });
+		await act(async () => {
+			while (!(charDb.saveCharacterSettings as jest.Mock).mock.calls.length) await Promise.resolve();
+			release();
+			await Promise.all([first, second]);
+		});
+		expect(store().activeSettings.featureOverrides).toEqual({ aura: { pinned: true }, loh: { pinned: true } });
+		expect(charDb.saveCharacterSettings).toHaveBeenLastCalledWith("c1", { featureOverrides: { aura: { pinned: true }, loh: { pinned: true } } });
+	});
+
+	it("saves a queued change to the character it was made on, after switching", async () => {
+		let release = () => {};
+		(charDb.saveCharacterSettings as jest.Mock).mockImplementationOnce(() => new Promise<void>((r) => (release = r)));
+		const first = saveFeatureOverride("aura", { pinned: true });
+		const second = saveFeatureOverride("loh", { hidden: true });
+		useCharacterStore.setState({ activeCharacterId: "c2", activeSettings: { cardTint: "red" } });
+		await act(async () => {
+			while (!(charDb.saveCharacterSettings as jest.Mock).mock.calls.length) await Promise.resolve();
+			release();
+			await Promise.all([first, second]);
+		});
+		expect((charDb.saveCharacterSettings as jest.Mock).mock.calls.at(-1)).toEqual([
+			"c1",
+			{ cardTint: "blue", featureOverrides: { aura: { pinned: true }, loh: { hidden: true } } },
+		]);
+		expect(store().activeSettings).toEqual({ cardTint: "red" });
 	});
 });
 
