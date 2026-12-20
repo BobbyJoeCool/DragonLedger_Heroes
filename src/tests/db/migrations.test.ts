@@ -7,8 +7,46 @@
  */
 
 import Database from "better-sqlite3";
-import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, EMPTY_COMBAT_JSON, overridesToEntries, type MigrationDb } from "../../db/migrations";
+import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, EMPTY_COMBAT_JSON, overridesToEntries, type MigrationDb } from "../../db/migrations";
 import { EMPTY_COMBAT } from "../../engine/vitals";
+
+describe("migrateV9ToV10", () => {
+	let db: Database.Database;
+
+	beforeEach(() => {
+		db = new Database(":memory:");
+	});
+
+	afterEach(() => db.close());
+
+	it("adds empty details and untagged, unpinned journal columns to existing rows", async () => {
+		db.exec(`CREATE TABLE characters (id TEXT PRIMARY KEY, name TEXT NOT NULL)`);
+		db.exec(`CREATE TABLE characterNotes (id TEXT PRIMARY KEY, characterId TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, sortOrder INTEGER NOT NULL, updatedAt INTEGER NOT NULL)`);
+		db.prepare(`INSERT INTO characters VALUES ('c1', 'Drake')`).run();
+		db.prepare(`INSERT INTO characterNotes VALUES ('n1', 'c1', 'Bonds', 'My order', 0, 5)`).run();
+		await migrateV9ToV10(adapt(db));
+		expect(db.prepare("SELECT details FROM characters").get()).toEqual({ details: "{}" });
+		expect(db.prepare("SELECT tags, pinned, noteDate, sessionNumber FROM characterNotes").get()).toEqual({
+			tags: "[]",
+			pinned: 0,
+			noteDate: null,
+			sessionNumber: null,
+		});
+	});
+
+	it("keeps existing values on a second run, and is safe on a new or empty database", async () => {
+		db.exec(CREATE_TABLES_SQL);
+		await migrateV9ToV10(adapt(db));
+		expect(await hasColumn(adapt(db), "characters", "details")).toBe(true);
+		expect(await hasColumn(adapt(db), "characterNotes", "sessionNumber")).toBe(true);
+		db.prepare(`INSERT INTO characters (id, name, baseAbilityScores, createdAt, updatedAt, details) VALUES ('c1', 'Drake', '{}', 0, 0, '{"age":"30"}')`).run();
+		await migrateV9ToV10(adapt(db));
+		expect(db.prepare("SELECT details FROM characters").get()).toEqual({ details: '{"age":"30"}' });
+		const empty = new Database(":memory:");
+		await expect(migrateV9ToV10(adapt(empty))).resolves.toBeUndefined();
+		empty.close();
+	});
+});
 
 describe("migrateV8ToV9", () => {
 	let db: Database.Database;

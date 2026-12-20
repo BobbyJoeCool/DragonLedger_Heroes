@@ -1,0 +1,95 @@
+# Notes pane (Phase 9.6d): open a feature, track its uses, add a custom
+# feature, write a Bonds card, and add and search a journal note.
+# Uses Elara (Wizard 2, Elf, Sage).
+appId: host.exp.Exponent
+name: Notes pane
+---
+- runFlow: subflows/open-app.yaml
+
+- tapOn: "Elara Brightleaf.*"
+- tapOn:
+    id: "sheet-tab-notes"
+- assertVisible:
+    id: "notes-pane"
+- assertVisible:
+    id: "feature-group-class-srd-2024_wizard"
+
+# Tap a feature to read it; long press → Track uses adds pips.
+- tapOn:
+    id: "feature-srd-2024_wizard_arcane-recovery"
+- assertVisible:
+    id: "feature-srd-2024_wizard_arcane-recovery-detail"
+- longPressOn:
+    id: "feature-srd-2024_wizard_arcane-recovery"
+- assertVisible:
+    id: "feature-actions"
+- tapOn:
+    id: "feature-action-uses"
+- tapOn:
+    id: "feature-uses-save"
+- assertNotVisible:
+    id: "feature-uses"
+- assertVisible:
+    id: "feature-srd-2024_wizard_arcane-recovery-uses-0"
+
+# + Add custom feature.
+- scrollUntilVisible:
+    element:
+      id: "feature-add"
+    visibilityPercentage: 100
+- tapOn:
+    id: "feature-add"
+- tapOn:
+    id: "feature-new-name"
+- inputText: "Blessing of the Forge"
+- pressKey: Enter
+- tapOn:
+    id: "feature-new-add"
+- assertNotVisible:
+    id: "feature-new"
+- assertVisible: "Blessing of the Forge"
+
+# Write the Bonds card.
+- scrollUntilVisible:
+    element:
+      id: "character-card-bonds"
+    visibilityPercentage: 100
+- tapOn:
+    id: "character-card-bonds"
+- tapOn:
+    id: "card-editor-text"
+- inputText: "The library of Candlekeep"
+- hideKeyboard
+- tapOn:
+    id: "card-editor-save"
+- assertVisible: ".*The library of Candlekeep.*"
+
+# Journal: a new note starts as the next session; then search for it.
+- scrollUntilVisible:
+    element:
+      id: "journal-new"
+    visibilityPercentage: 100
+- tapOn:
+    id: "journal-new"
+- assertVisible:
+    id: "note-editor"
+- tapOn:
+    id: "note-body"
+- inputText: "Goblins on the Triboar Trail"
+- hideKeyboard
+- tapOn:
+    id: "note-save"
+- assertNotVisible:
+    id: "note-editor"
+- tapOn:
+    id: "journal-search"
+- inputText: "goblins"
+- pressKey: Enter
+- assertVisible: ".*Goblins on the Triboar Trail.*"
+
+# Back to the Character tab and Home, so the next flow starts from the list.
+- tapOn:
+    id: "sheet-tab-character"
+- tapOn:
+    id: "sheet-home"
+- assertVisible: "Elara Brightleaf.*"

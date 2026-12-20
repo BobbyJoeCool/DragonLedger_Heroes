@@ -185,6 +185,8 @@ export interface Character {
 	baseAbilityScores: AbilityScores;
 	portraitUri: string | null;
 	isDraft: boolean;
+	/** Character details and personality cards (Notes pane). */
+	details: CharacterDetails;
 	classes: CharacterClass[];
 	createdAt: number;
 	updatedAt: number;
@@ -332,6 +334,7 @@ export interface CharacterTransform {
 	source: string;
 }
 
+/** A journal note. */
 export interface CharacterNote {
 	id: string;
 	characterId: string;
@@ -339,6 +342,44 @@ export interface CharacterNote {
 	body: string;
 	sortOrder: number;
 	updatedAt: number;
+	/** Free-form tags ("Session", "NPC", …). */
+	tags: string[];
+	/** Pinned notes list first. */
+	pinned: boolean;
+	/** The note's date (ms), or null for notes from before v10. */
+	noteDate: number | null;
+	/** The session it belongs to, or null. */
+	sessionNumber: number | null;
+}
+
+/** The Notes pane's Character section: details edited inline and the six cards. */
+export interface CharacterDetails {
+	alignment?: string;
+	age?: string;
+	height?: string;
+	weight?: string;
+	eyes?: string;
+	hair?: string;
+	skin?: string;
+	faith?: string;
+	personality?: string;
+	ideals?: string;
+	bonds?: string;
+	flaws?: string;
+	appearance?: string;
+	backstory?: string;
+}
+
+/** What a player changed about one feature in the Notes pane. */
+export interface FeatureOverride {
+	/** Listed in the Pinned group at the top of Features & Traits. */
+	pinned?: boolean;
+	/** Hidden from the list (shown again with "Show hidden"). */
+	hidden?: boolean;
+	/** The player's own wording, replacing the rules text. */
+	text?: string;
+	/** Tracked uses: a pool in Resources named after the feature. */
+	uses?: { name: string; max: number; resetOn: "shortRest" | "longRest" };
 }
 
 /** Per-character preferences, stored as JSON in characterSettings.preferences. */
@@ -354,6 +395,8 @@ export interface CharacterSettings {
 	paneLayout?: Record<string, unknown>;
 	/** Saved dice roller presets (read through `toPresets` in engine/freeRoll). */
 	dicePresets?: unknown[];
+	/** Notes pane changes per feature, keyed by feature key (see engine/features). */
+	featureOverrides?: Record<string, FeatureOverride>;
 }
 
 export interface RollHistoryEntry {

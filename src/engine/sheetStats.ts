@@ -167,7 +167,7 @@ export function isWeapon(item: ContentItem): boolean {
 }
 
 /** Weapon proficiency a class gives: simple, martial, or martial only with some properties. */
-interface WeaponTraining {
+export interface WeaponTraining {
 	simple: boolean;
 	martial: boolean;
 	/** Martial weapons with any of these properties count (Monk: Light; Rogue: Finesse or Light). */
@@ -175,7 +175,7 @@ interface WeaponTraining {
 }
 
 /** 2024 SRD weapon proficiencies by class name. */
-const CLASS_WEAPONS: Record<string, WeaponTraining> = {
+export const CLASS_WEAPONS: Record<string, WeaponTraining> = {
 	barbarian: { simple: true, martial: true },
 	bard: { simple: true, martial: false },
 	cleric: { simple: true, martial: false },
@@ -191,7 +191,7 @@ const CLASS_WEAPONS: Record<string, WeaponTraining> = {
 };
 
 /** Classes whose multiclass proficiencies include Martial weapons (2024 rules). */
-const MULTICLASS_MARTIAL = new Set(["barbarian", "fighter", "paladin", "ranger"]);
+export const MULTICLASS_MARTIAL = new Set(["barbarian", "fighter", "paladin", "ranger"]);
 
 /**
  * Tells whether the character is proficient with a weapon: the first class

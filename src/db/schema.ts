@@ -1,15 +1,17 @@
 import * as SQLite from "expo-sqlite";
 import { newId } from "../utils/uuid";
 import { CREATE_TABLES_SQL } from "./schemaSql";
-import { migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9 } from "./migrations";
+import { migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10 } from "./migrations";
 
 /**
  * Current schema version. v4 added appSettings.hapticsOnLongPress, v5
  * appSettings.rememberPaneLayout, v6 the Character pane columns (hit dice
  * spent, inspiration, max HP override, crit rule, fast-roll auto advantage),
- * v7 the Stats pane (skill entries, skill order, the contentSkills table).
+ * v7 the Stats pane (skill entries, skill order, the contentSkills table),
+ * v8 money, v9 combat data, v10 the Notes pane (character details, journal tags,
+ * pins, dates and session numbers).
  */
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 const DB_NAME = "heroes.db";
 
@@ -46,6 +48,7 @@ export async function initializeDatabase(): Promise<void> {
 		await migrateV6ToV7(db);
 		await migrateV7ToV8(db);
 		await migrateV8ToV9(db);
+		await migrateV9ToV10(db);
 		await db.execAsync(CREATE_TABLES_SQL);
 		await ensureAppSettings();
 	});

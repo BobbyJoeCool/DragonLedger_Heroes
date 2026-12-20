@@ -5,6 +5,7 @@ import type {
 	Character,
 	CharacterClass,
 	CharacterCompanion,
+	CharacterDetails,
 	CharacterFeature,
 	CharacterHpRoll,
 	CharacterNote,
@@ -28,6 +29,7 @@ import {
 } from "../engine/mechanicalEffects";
 import { effectiveAbilityScores } from "../engine/abilities";
 import { maxHp } from "../engine/hp";
+import { trackedUseEffects } from "../engine/features";
 import { normalizeVitals } from "../engine/vitals";
 
 interface CharacterStore {
@@ -81,12 +83,25 @@ interface CharacterStore {
 		subclassId?: string | null,
 	) => Promise<void>;
 	removeClass: (classId: string) => Promise<void>;
-	addFeature: (feature: Omit<CharacterFeature, "id">) => Promise<void>;
+	/**
+	 * Adds a feature row (custom features from the Notes pane) and reloads the character.
+	 * Side effect: inserts a characterFeatures row.
+	 */
+	addFeature: (feature: Omit<CharacterFeature, "id">) => Promise<string>;
 	removeFeature: (id: string) => Promise<void>;
 	addHpRoll: (roll: Omit<CharacterHpRoll, "id">) => Promise<void>;
 	upsertNote: (note: Omit<CharacterNote, "updatedAt">) => Promise<void>;
 	removeNote: (id: string) => Promise<void>;
+	/**
+	 * Saves the character's settings and re-resolves its effects (tracked feature uses are resources).
+	 * Side effect: writes characterSettings. Does nothing with no active character.
+	 */
 	saveSettings: (settings: CharacterSettings) => Promise<void>;
+	/**
+	 * Saves the Notes pane's character details and cards.
+	 * Side effect: writes characters.details. Does nothing with no active character.
+	 */
+	saveDetails: (details: CharacterDetails) => Promise<void>;
 	updateCompanionHp: (companionId: string, currentHp: number) => Promise<void>;
 	addQuickAccessPin: (pin: Omit<import("../types/character").QuickAccessPin, "id">) => Promise<void>;
 	removeQuickAccessPin: (pinId: string) => Promise<void>;
@@ -114,15 +129,18 @@ function computeLevel(classes: CharacterClass[]): number {
 }
 
 /**
- * Resolves the mechanical effects of a character's features (their saved overrides).
+ * Resolves the mechanical effects of a character's features (their saved
+ * overrides) plus the uses tracked on features in the Notes pane, which become resources.
  *
  * @param features - The character's features.
  * @param level - The character's total level (for scaling).
+ * @param settings - The character's settings (feature overrides).
  * @returns The resolved effects.
  */
 function resolveAllEffects(
 	features: CharacterFeature[],
 	level: number,
+	settings: CharacterSettings,
 ): ResolvedEffects {
 	const effects: MechanicalEffect[] = [];
 	for (const f of features) {
@@ -130,6 +148,7 @@ function resolveAllEffects(
 			effects.push(...f.mechanicalEffectsOverride);
 		}
 	}
+	effects.push(...trackedUseEffects(settings.featureOverrides));
 	return resolveMechanicalEffects(effects, level);
 }
 
@@ -170,7 +189,7 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 			]);
 
 		const level = computeLevel(classes);
-		const resolved = resolveAllEffects(features, level);
+		const resolved = resolveAllEffects(features, level, settings);
 		const scores = effectiveAbilityScores(character.baseAbilityScores, resolved);
 		const hp = maxHp(hpRolls, resolved);
 
@@ -308,9 +327,10 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	},
 
 	addFeature: async (feature) => {
-		await charDb.addCharacterFeature(feature);
+		const featureId = await charDb.addCharacterFeature(feature);
 		const id = get().activeCharacterId;
 		if (id) await get().loadCharacter(id);
+		return featureId;
 	},
 
 	removeFeature: async (featureId) => {
@@ -346,8 +366,28 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	saveSettings: async (settings) => {
 		const id = get().activeCharacterId;
 		if (!id) return;
+		const before = get().activeSettings.featureOverrides;
 		await charDb.saveCharacterSettings(id, settings);
-		set({ activeSettings: settings });
+		if (settings.featureOverrides === before) {
+			set({ activeSettings: settings });
+			return;
+		}
+		// Tracked feature uses live in settings, so the resources follow them.
+		const { activeFeatures, characterLevel, activeCharacter, activeHpRolls } = get();
+		const resolved = resolveAllEffects(activeFeatures, characterLevel, settings);
+		set({
+			activeSettings: settings,
+			resolvedEffects: resolved,
+			effectiveScores: activeCharacter ? effectiveAbilityScores(activeCharacter.baseAbilityScores, resolved) : get().effectiveScores,
+			computedMaxHp: maxHp(activeHpRolls, resolved),
+		});
+	},
+
+	saveDetails: async (details) => {
+		const character = get().activeCharacter;
+		if (!character) return;
+		await charDb.updateCharacterIdentity(character.id, { details });
+		if (get().activeCharacter?.id === character.id) set({ activeCharacter: { ...get().activeCharacter!, details } });
 	},
 
 	updateCompanionHp: async (companionId, currentHp) => {

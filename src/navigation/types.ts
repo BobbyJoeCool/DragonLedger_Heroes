@@ -11,7 +11,6 @@ export type RootStackParamList = {
 	ThemeEditor: { basedOn: string; editId?: string };
 	/** Sheet pages not yet folded into the panes; opened from the ☰ menu's More group. */
 	Resources: undefined;
-	Features: undefined;
 	Companions: undefined;
 	CompanionDetail: { companionId: string };
 	/** Development builds only: the shared component gallery. */
