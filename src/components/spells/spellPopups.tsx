@@ -121,7 +121,7 @@ export function openSpellDetail(popup: PopupController, spell: ContentSpell, opt
 }
 
 /** How a spell's source casts it, for the Cast picker (see `castOptions`). */
-export type CastSource = { pactLevel: number | null; species: boolean; prepared?: boolean; unpreparedRitual?: boolean };
+export type CastSource = { pactLevel: number | null; species: boolean; prepared?: boolean; unpreparedRitual?: boolean; pactFirst?: boolean };
 
 /**
  * Opens the Cast picker: each way to cast the spell (a slot level, a pact slot, a free cast,

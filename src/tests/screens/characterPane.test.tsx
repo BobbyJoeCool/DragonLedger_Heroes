@@ -540,6 +540,27 @@ describe("concentration", () => {
 		expect(current().combat.concentration).toBeNull();
 	});
 
+	it("opens the check only after the damage is saved, so the save can't undo the damage", async () => {
+		seed({ combat: concentrating });
+		let finish = () => {};
+		(charDb.saveCharacterState as jest.Mock).mockImplementationOnce(() => new Promise<void>((r) => (finish = r)));
+		await renderPane();
+		fireEvent.press(screen.getByTestId("hp-capsule"));
+		fireEvent.press(screen.getByTestId("hp-add-5"));
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("hp-apply"));
+		});
+		expect(screen.queryByTestId("concentration-check")).toBeNull();
+		await act(async () => finish());
+		expect(screen.getByTestId("concentration-check")).toBeTruthy();
+		rollFaces(20, 2);
+		await act(async () => {
+			fireEvent.press(screen.getByRole("button", { name: "Roll save" }));
+		});
+		expect(current()).toMatchObject({ currentHp: 35 });
+		expect(current().combat.concentration).toBeNull();
+	});
+
 	it("a passed save keeps it", async () => {
 		seed({ combat: concentrating });
 		await renderPane();

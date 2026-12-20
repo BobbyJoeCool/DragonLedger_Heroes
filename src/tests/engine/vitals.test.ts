@@ -263,9 +263,18 @@ describe("castOptions", () => {
 		]);
 	});
 
-	it("pact casters use the pact slot at its level", () => {
-		const o = castOptions(state({ spellSlots: slots }), { id: "x", level: 2, ritual: false }, { pactLevel: 3, species: false });
+	it("a pure Warlock uses the pact slot at its level", () => {
+		const o = castOptions(state({ spellSlots: { pact: { current: 1, max: 2 } } }), { id: "x", level: 2, ritual: false }, { pactLevel: 3, species: false, pactFirst: true });
 		expect(o).toEqual([{ label: "3rd-level pact slot (1 left)", choice: { slotKey: "pact" }, available: true }]);
+	});
+
+	it("multiclass Pact Magic: both pools, the source's own first", () => {
+		const spell = { id: "x", level: 2, ritual: false };
+		const warlock = castOptions(state({ spellSlots: slots }), spell, { pactLevel: 3, species: false, pactFirst: true });
+		expect(warlock.map((o) => o.choice.slotKey)).toEqual(["pact", "2"]);
+		const other = castOptions(state({ spellSlots: slots }), spell, { pactLevel: 3, species: false });
+		expect(other.map((o) => o.choice.slotKey)).toEqual(["2", "pact"]);
+		expect(castOptions(state({ spellSlots: slots }), { ...spell, level: 4 }, { pactLevel: 3, species: false })).toEqual([]);
 	});
 
 	it("an unprepared spell can't be cast, except a spellbook ritual", () => {

@@ -316,13 +316,15 @@ export interface CastOption {
 
 /**
  * The ways a spell can be cast: a cantrip needs nothing; a species spell may have a free cast;
- * otherwise each slot level at or above the spell's (pact slots for a Warlock source); a ritual
+ * otherwise each slot level at or above the spell's, numbered and pact alike (2024 multiclassing
+ * lets either pool cast spells from either class; the source's own pool comes first); a ritual
  * can also be cast without a slot. An unprepared spell can't be cast, except as a ritual when
  * the source allows that (a Wizard's spellbook).
  *
  * @param state - The state.
  * @param spell - The spell's id, level and whether it's a ritual.
- * @param opts - The source's slots (pact with its slot level, or numbered), whether it's a species
+ * @param opts - The character's pact slot level (null without Pact Magic), whether the spell's
+ *   source uses pact slots (listed first), whether it's a species
  *   source, whether the spell is prepared (default true), and whether an unprepared ritual can
  *   still be cast as one.
  * @returns The options, in order; empty when the spell can't be cast.
@@ -330,7 +332,7 @@ export interface CastOption {
 export function castOptions(
 	state: Pick<CharacterState, "spellSlots" | "knownSpells">,
 	spell: { id: string; level: number; ritual: boolean },
-	opts: { pactLevel: number | null; species: boolean; prepared?: boolean; unpreparedRitual?: boolean },
+	opts: { pactLevel: number | null; species: boolean; prepared?: boolean; unpreparedRitual?: boolean; pactFirst?: boolean },
 ): CastOption[] {
 	if (opts.prepared === false) {
 		return spell.ritual && opts.unpreparedRitual ? [{ label: "As a ritual (no slot)", choice: { slotKey: null }, available: true }] : [];
@@ -342,18 +344,19 @@ export function castOptions(
 		const left = free.freeCasts.max - free.freeCasts.used;
 		options.push({ label: `Free cast (${left} left)`, choice: { slotKey: null, freeCastSpellId: spell.id }, available: left > 0 });
 	}
-	if (opts.pactLevel !== null) {
-		const pact = state.spellSlots.pact;
-		if (pact?.max && opts.pactLevel >= spell.level) {
-			options.push({ label: `${ordinal(opts.pactLevel)}-level pact slot (${pact.current} left)`, choice: { slotKey: "pact" }, available: pact.current > 0 });
-		}
-	} else {
-		for (let l = spell.level; l <= 9; l++) {
-			const slot = state.spellSlots[String(l)];
-			if (!slot?.max) continue;
-			options.push({ label: `${ordinal(l)}-level slot (${slot.current} left)`, choice: { slotKey: String(l) }, available: slot.current > 0 });
-		}
+	// 2024 multiclassing: either pool casts prepared spells from either feature.
+	const numbered: CastOption[] = [];
+	for (let l = spell.level; l <= 9; l++) {
+		const slot = state.spellSlots[String(l)];
+		if (!slot?.max) continue;
+		numbered.push({ label: `${ordinal(l)}-level slot (${slot.current} left)`, choice: { slotKey: String(l) }, available: slot.current > 0 });
 	}
+	const pactSlot = state.spellSlots.pact;
+	const pact: CastOption[] =
+		opts.pactLevel !== null && pactSlot?.max && opts.pactLevel >= spell.level
+			? [{ label: `${ordinal(opts.pactLevel)}-level pact slot (${pactSlot.current} left)`, choice: { slotKey: "pact" }, available: pactSlot.current > 0 }]
+			: [];
+	options.push(...(opts.pactFirst ? [...pact, ...numbered] : [...numbered, ...pact]));
 	if (spell.ritual) options.push({ label: "As a ritual (no slot)", choice: { slotKey: null }, available: true });
 	if (opts.species && !free && options.length === 0) options.push({ label: "Cast", choice: { slotKey: null }, available: true });
 	return options;

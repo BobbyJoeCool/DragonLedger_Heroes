@@ -527,13 +527,16 @@ function HpChangePanel({ popup, onDone }: { popup: PopupController; onDone: () =
 		: null;
 
 	/**
-	 * Applies the change, logs it, and opens the Concentration check when damage calls for one.
+	 * Applies the change, logs it, and (once the save finishes) opens the Concentration check when
+	 * damage calls for one.
+	 *
+	 * @returns Resolves after the save and any popup opens.
 	 *
 	 * Side effects: saves the character's state, adds a Roll history row, may open a popup.
 	 */
-	const apply = () => {
+	const apply = async () => {
 		const next = damage ? damage.state : { ...state, currentHp: after.currentHp, tempHp: after.tempHp };
-		void saveState(next);
+		const saved = saveState(next);
 		const label =
 			mode === "damage"
 				? `Took ${adjusted.amount}${damageType ? ` ${damageType}` : ""} damage${crit && state.currentHp === 0 ? " (critical)" : ""}`
@@ -563,6 +566,8 @@ function HpChangePanel({ popup, onDone }: { popup: PopupController; onDone: () =
 			state,
 		);
 		onDone();
+		// The check's handlers read the saved state, so wait for the damage to be saved first.
+		await saved;
 		if (damage?.concentrationDc) openConcentrationCheck(popup, damage.concentrationDc, adjusted.amount);
 	};
 

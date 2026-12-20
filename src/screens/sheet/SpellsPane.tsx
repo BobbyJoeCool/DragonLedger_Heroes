@@ -191,7 +191,9 @@ export function SpellsPane() {
 		openSpellDetail(popup, row.spell, {
 			note: row.grantedBy ? `Always prepared: ${row.grantedBy}` : undefined,
 			cast: {
-				pactLevel: usesPactSlots(source) ? source.maxLevel : null,
+				// The character's pact slot level, whichever source the spell is from (2024 multiclassing).
+				pactLevel: sources.find((s) => usesPactSlots(s))?.maxLevel ?? null,
+				pactFirst: usesPactSlots(source),
 				species: source.kind === "species",
 				prepared: row.state !== "unprepared",
 				// 2024 Wizards cast rituals from their spellbook without preparing them.
