@@ -13,8 +13,11 @@ appId: host.exp.Exponent
       visible: "Open"
     commands:
       - tapOn: "Open"
+# The startup checks use "(Elara Brightleaf).*" (same match, different text) so a
+# failure here reads differently from a flow's own Home check; scripts/ci/run-e2e.sh
+# retries only startup failures.
 - extendedWaitUntil:
-    visible: "Elara Brightleaf.*"
+    visible: "(Elara Brightleaf).*"
     timeout: ${OPEN_TIMEOUT || 120000}
 - waitForAnimationToEnd:
     timeout: 5000
@@ -38,4 +41,4 @@ appId: host.exp.Exponent
     commands:
       - tapOn: "OK"
 - assertNotVisible: "Bottom Sheet"
-- assertVisible: "Elara Brightleaf.*"
+- assertVisible: "(Elara Brightleaf).*"

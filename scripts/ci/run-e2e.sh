@@ -16,7 +16,7 @@ set -uo pipefail
 REPORT=maestro-report.xml
 RETRY_REPORT=maestro-report-retry.xml
 # Failure messages that mean the simulator, Expo Go or Maestro failed to start, not the app.
-STARTUP_ERRORS='App crashed|driver not ready|not ready in time|"Elara Brightleaf\.\*" is visible'
+STARTUP_ERRORS='App crashed|driver not ready|not ready in time|"\(Elara Brightleaf\)\.\*" is visible'
 
 echo "::group::Warm-up"
 maestro test .maestro/subflows/warm-up.yaml || maestro test .maestro/subflows/warm-up.yaml || echo "Warm-up failed; the flows will report it."
