@@ -82,7 +82,10 @@ export function matchesFilter(entry: Pick<RollHistoryEntry, "rollType">, filter:
  */
 export function rollDetail(entry: RollHistoryEntry): string | null {
 	const ctx = entry.context as { before?: { currentHp?: number }; after?: { currentHp?: number } } | null;
-	const dice = entry.components.filter((c) => c.rolls.length).map((c) => `${c.formula} (${c.rolls.join(", ")})`);
+	// Damage formulas carry their modifier ("1d8 + 3"); keep only the dice, the modifier is added once below.
+	const dice = entry.components
+		.filter((c) => c.rolls.length)
+		.map((c) => `${c.formula.match(/\d*d\d+/g)?.join(" + ") ?? c.formula} (${c.rolls.join(", ")})`);
 	const mod = (entry.modifiers ?? []).reduce((n, m) => n + m.amount, 0);
 	if (dice.length) return `${dice.join(" + ")}${mod ? ` ${mod > 0 ? "+" : "−"} ${Math.abs(mod)}` : ""}`;
 	if (typeof ctx?.before?.currentHp === "number" && typeof ctx?.after?.currentHp === "number") {

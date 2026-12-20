@@ -367,6 +367,20 @@ describe("roll history", () => {
 		expect(screen.getByTestId("roll-undo-fields")).toHaveTextContent(/“Drink: Potion”/);
 	});
 
+	it("shows a damage modifier once, though the formula includes it", async () => {
+		const hit = entry("r4", "damage", "Longsword damage", {
+			components: [{ label: "Longsword", formula: "1d8 + 3", rolls: [4], subtotal: 4 }],
+			modifiers: [{ label: "STR", amount: 3 }],
+			grandTotal: 7,
+		});
+		(charDb.getRollHistory as jest.Mock).mockResolvedValue([hit]);
+		await renderHarness();
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("open-history"));
+		});
+		expect(screen.getByText("1d8 (4) + 3")).toBeTruthy();
+	});
+
 	it("has nothing to undo with only rolls", async () => {
 		(charDb.getRollHistory as jest.Mock).mockResolvedValue([attack]);
 		await renderHarness();
