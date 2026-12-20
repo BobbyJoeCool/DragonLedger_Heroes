@@ -10,8 +10,10 @@ import { Touchable } from "../gestures";
 import { useTheme } from "../../theme/ThemeContext";
 import { FIXED_COLORS, FONTS, radii } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
-import { pruneLoadouts } from "../../engine/inventory";
+import { useSettingsStore } from "../../store/settingsStore";
+import { canCarry, carriedWeight, carryingLimits, pruneLoadouts } from "../../engine/inventory";
 import type { CoinKey, InventoryEntry, Loadout } from "../../types/character";
+import type { ContentItem } from "../../types/content";
 
 /**
  * Writes a weight ("5 lb", "0.5 lb").
@@ -40,6 +42,30 @@ export async function saveInventory(inventory: InventoryEntry[], loadouts?: Load
 	const state = store.activeState;
 	if (!state) return;
 	await store.saveState({ ...state, inventory, loadouts: pruneLoadouts(loadouts ?? state.loadouts, inventory) });
+}
+
+/**
+ * Checks a new inventory against the drag limit, when the over-capacity rule
+ * is on. Compares the load before and after, so items going into a Bag of
+ * Holding, and changes that lower the load, are allowed.
+ *
+ * @param inventory - The inventory after the change.
+ * @param items - Content rows by id.
+ * @param size - The character's size.
+ * @returns Why it's refused ("Too heavy: …"), or null when it's allowed.
+ */
+export function dragLimitBlock(inventory: InventoryEntry[], items: Record<string, ContentItem>, size: string | null): string | null {
+	const store = useCharacterStore.getState();
+	const state = store.activeState;
+	const scores = store.effectiveScores;
+	if (!state || !scores) return null;
+	const settings = useSettingsStore.getState().settings;
+	const purse = settings?.trackCoinWeight ? state.money : undefined;
+	const limits = carryingLimits(scores.STR, size);
+	const now = carriedWeight(state.inventory, items, purse);
+	const adding = carriedWeight(inventory, items, purse) - now;
+	if (canCarry(now, adding, limits, settings?.overCapacityRule ?? true)) return null;
+	return `Too heavy: that would take you past your ${limits.drag} lb drag limit.`;
 }
 
 /**

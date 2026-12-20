@@ -6,7 +6,7 @@
  * on, adding past the drag limit is blocked.
  */
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import { Chip, Stepper, Switch, type PopupController } from "../ui";
 import { Touchable } from "../gestures";
@@ -20,9 +20,6 @@ import { isWeapon } from "../../engine/sheetStats";
 import {
 	addCustomItem,
 	addItem,
-	canCarry,
-	carriedWeight,
-	carryingLimits,
 	containerInfo,
 	isPack,
 	itemFor,
@@ -33,7 +30,7 @@ import {
 import type { InventoryEntry } from "../../types/character";
 import type { ContentItem } from "../../types/content";
 import { CustomItemForm, customFromValues, EMPTY_EDIT_VALUES } from "./itemPopups";
-import { currentInventory, formStyles, saveInventory, weightText } from "./inventoryShared";
+import { currentInventory, dragLimitBlock, formStyles, saveInventory, weightText } from "./inventoryShared";
 
 /** Most rows the picker lists at once. */
 export const ITEM_PICKER_LIMIT = 50;
@@ -137,6 +134,9 @@ function AddItemPanel({ initialCategory, size, popup }: { initialCategory: ItemC
 	const [qty, setQty] = useState(1);
 	const [pay, setPay] = useState(false);
 	const [message, setMessage] = useState<string | null>(null);
+	// One add at a time: each builds on the state the last one saved.
+	const busy = useRef(false);
+	const [saving, setSaving] = useState(false);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -156,12 +156,23 @@ function AddItemPanel({ initialCategory, size, popup }: { initialCategory: ItemC
 	const shown = matches.slice(0, ITEM_PICKER_LIMIT);
 
 	/**
-	 * Adds an item with the picker's settings and shows the result.
+	 * Adds an item with the picker's settings and shows the result. Taps
+	 * while an add is still saving are ignored.
 	 *
 	 * Side effect: saves the character's state.
 	 * @param item - The item.
 	 */
-	const add = (item: ContentItem) => setMessage(addToInventory(item, qty, category === "containers" ? null : into, pay, byId, all ?? [], size));
+	const add = (item: ContentItem) => {
+		if (busy.current) return;
+		busy.current = true;
+		setSaving(true);
+		void addToInventory(item, qty, category === "containers" ? null : into, pay, byId, all ?? [], size)
+			.then(setMessage)
+			.finally(() => {
+				busy.current = false;
+				setSaving(false);
+			});
+	};
 
 	return (
 		<View testID="add-item-panel">
@@ -232,7 +243,7 @@ function AddItemPanel({ initialCategory, size, popup }: { initialCategory: ItemC
 								{[typeName(item.type), weightText(item.weight), priceText(costToCp(item.cost))].join(" · ")}
 							</Text>
 						</View>
-						<Chip label="+ Add" size="md" onPress={() => add(item)} testID={`add-item-row-${item.id}-add`} />
+						<Chip label="+ Add" size="md" variant={saving ? "muted" : "outline"} onPress={() => add(item)} testID={`add-item-row-${item.id}-add`} />
 					</View>
 				))
 			)}
@@ -264,30 +275,6 @@ function moneySettings(): MoneySettings {
 }
 
 /**
- * Checks a new inventory against the drag limit, when the over-capacity rule
- * is on. Compares the load before and after, so items going into a Bag of
- * Holding add nothing.
- *
- * @param inventory - The inventory after the change.
- * @param byId - Every item by id.
- * @param size - The character's size.
- * @returns Why it's refused ("Too heavy: …"), or null when it's allowed.
- */
-function tooHeavy(inventory: InventoryEntry[], byId: Record<string, ContentItem>, size: string | null): string | null {
-	const store = useCharacterStore.getState();
-	const state = store.activeState;
-	const scores = store.effectiveScores;
-	if (!state || !scores) return null;
-	const settings = useSettingsStore.getState().settings;
-	const purse = settings?.trackCoinWeight ? state.money : undefined;
-	const limits = carryingLimits(scores.STR, size);
-	const now = carriedWeight(state.inventory, byId, purse);
-	const adding = carriedWeight(inventory, byId, purse) - now;
-	if (canCarry(now, adding, limits, settings?.overCapacityRule ?? true)) return null;
-	return `Too heavy: that would take you past your ${limits.drag} lb drag limit.`;
-}
-
-/**
  * Adds an item (or unpacks a pack), paying for it when asked.
  *
  * Side effects: saves the character's state; when paying, writes the money log.
@@ -299,9 +286,9 @@ function tooHeavy(inventory: InventoryEntry[], byId: Record<string, ContentItem>
  * @param byId - Every item by id.
  * @param all - Every item (to unpack packs).
  * @param size - The character's size.
- * @returns A message for the picker: what was added, or why not.
+ * @returns Resolves, once saved, to a message for the picker: what was added, or why not.
  */
-export function addToInventory(
+export async function addToInventory(
 	item: ContentItem,
 	qty: number,
 	into: string | null,
@@ -309,7 +296,7 @@ export function addToInventory(
 	byId: Record<string, ContentItem>,
 	all: ContentItem[],
 	size: string | null,
-): string {
+): Promise<string> {
 	const store = useCharacterStore.getState();
 	const state = store.activeState;
 	const scores = store.effectiveScores;
@@ -323,12 +310,12 @@ export function addToInventory(
 			missing.push(...r.missing);
 		} else inventory = addItem(inventory, item.id, qty, into);
 	}
-	const heavy = tooHeavy(inventory, byId, size);
+	const heavy = dragLimitBlock(inventory, byId, size);
 	if (heavy) return heavy;
 	const label = `${qty} × ${item.name}`;
 	const missingNote = missing.length ? ` Not found: ${[...new Set(missing)].join(", ")}.` : "";
 	if (!pay) {
-		void saveInventory(inventory);
+		await saveInventory(inventory);
 		return `Added ${label}.${missingNote}`;
 	}
 	const cost = costToCp(item.cost) * qty;
@@ -336,7 +323,7 @@ export function addToInventory(
 	const coins = priceCoins(cost, money);
 	const spent = spendCoins(state.money, coins, money);
 	if (!spent.ok) return `Not enough money: ${label} costs ${priceText(cost)}.`;
-	void store.saveMoneyChange({ ...state, inventory, money: spent.after }, { kind: "buy", coins, note: `Bought ${label}` });
+	await store.saveMoneyChange({ ...state, inventory, money: spent.after }, { kind: "buy", coins, note: `Bought ${label}` });
 	return `Bought ${label} for ${priceText(cost)}.${missingNote}`;
 }
 
@@ -373,7 +360,7 @@ export function openCustomItem(
 				onPress: () => {
 					const name = values.name.trim() || (container ? "Container" : "Custom item");
 					const inventory = addCustomItem(currentInventory(), name, customFromValues(values), 1, into);
-					const heavy = tooHeavy(inventory, byId, size);
+					const heavy = dragLimitBlock(inventory, byId, size);
 					if (heavy) {
 						popup.open({
 							title: "Too heavy",

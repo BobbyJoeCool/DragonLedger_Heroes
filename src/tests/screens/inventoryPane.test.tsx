@@ -333,6 +333,19 @@ describe("items", () => {
 		await waitFor(() => expect(state().inventory.find((e) => e.id === "tor")!.quantity).toBe(6));
 	});
 
+	it("refuses raising the quantity past the drag limit", async () => {
+		// 84 lb of gear plus 3 × 55 lb of chain mail is 249 lb; a fourth passes the 300 lb drag limit.
+		seed({ inventory: [...INVENTORY, entry("chain2", "chain", { quantity: 3 })] });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("item-chain2"));
+		fireEvent.press(await screen.findByTestId("item-qty-plus"));
+		expect(await screen.findByTestId("item-qty-heavy")).toHaveTextContent(/Too heavy/);
+		expect(charDb.saveCharacterState).not.toHaveBeenCalled();
+		fireEvent.press(screen.getByTestId("item-qty-minus"));
+		await waitFor(() => expect(state().inventory.find((e) => e.id === "chain2")!.quantity).toBe(2));
+		expect(screen.queryByTestId("item-qty-heavy")).toBeNull();
+	});
+
 	it("moves an item into a container from its actions", async () => {
 		await renderPane();
 		fireEvent(screen.getByTestId("item-tor"), "longPress");
@@ -360,6 +373,16 @@ describe("items", () => {
 		await waitFor(() => expect(state().inventory.find((e) => e.id === "pot")).toBeUndefined());
 		expect(state().money).toEqual({ pp: 6, gp: 7, ep: 0, sp: 3, cp: 8 });
 		expect(lastLog()).toMatchObject({ kind: "sell", note: "Sold 2 × Potion of Healing" });
+	});
+
+	it("takes a sold item out of its weapon sets", async () => {
+		seed({ loadouts: [{ id: "s", name: "Set", equippedItemIds: ["axe", "tor"] }] });
+		await renderPane();
+		fireEvent(screen.getByTestId("weapon-set-s-item-axe"), "longPress");
+		fireEvent.press(await screen.findByTestId("item-action-sell"));
+		fireEvent.press(await screen.findByText("Sell"));
+		await waitFor(() => expect(state().inventory.find((e) => e.id === "axe")).toBeUndefined());
+		expect(state().loadouts[0].equippedItemIds).toEqual(["tor"]);
 	});
 
 	it("deletes after asking, and a container's contents stay", async () => {
@@ -423,13 +446,28 @@ describe("Add item picker", () => {
 		expect(lastLog()).toMatchObject({ kind: "buy", note: "Bought 2 × Rations" });
 	});
 
+	it("ignores a second Add while the first is still saving", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("inventory-add"));
+		fireEvent.changeText(await screen.findByTestId("add-item-search"), "torch");
+		const add = await screen.findByTestId("add-item-row-torch-add");
+		fireEvent.press(add);
+		fireEvent.press(add);
+		await waitFor(() => expect(screen.getByTestId("add-item-message")).toHaveTextContent("Added 1 × Torch."));
+		expect(charDb.saveCharacterState).toHaveBeenCalledTimes(1);
+		expect(state().inventory.find((e) => e.id === "tor")!.quantity).toBe(6);
+		// Once saved, the next Add builds on it.
+		fireEvent.press(add);
+		await waitFor(() => expect(state().inventory.find((e) => e.id === "tor")!.quantity).toBe(7));
+	});
+
 	it("says when there isn't enough money, and adds nothing", async () => {
 		await renderPane();
 		fireEvent.press(screen.getByTestId("inventory-add"));
 		fireEvent.changeText(await screen.findByTestId("add-item-search"), "cloak");
 		fireEvent(screen.getByTestId("add-item-pay"), "valueChange", true);
 		fireEvent.press(await screen.findByTestId("add-item-row-cloak-add"));
-		expect(screen.getByTestId("add-item-message")).toHaveTextContent("Not enough money: 1 × Cloak of Protection costs 500 gp.");
+		expect(await screen.findByTestId("add-item-message")).toHaveTextContent("Not enough money: 1 × Cloak of Protection costs 500 gp.");
 		expect(charDb.saveCharacterState).not.toHaveBeenCalled();
 	});
 
@@ -439,7 +477,7 @@ describe("Add item picker", () => {
 		fireEvent.changeText(await screen.findByTestId("add-item-search"), "chain");
 		for (let i = 0; i < 3; i++) fireEvent.press(screen.getByTestId("add-item-qty-plus"));
 		fireEvent.press(await screen.findByTestId("add-item-row-chain-add"));
-		expect(screen.getByTestId("add-item-message")).toHaveTextContent(/Too heavy/);
+		expect(await screen.findByTestId("add-item-message")).toHaveTextContent(/Too heavy/);
 	});
 
 	it("lets items into a Bag of Holding near the drag limit, since they add no weight", async () => {
@@ -450,7 +488,7 @@ describe("Add item picker", () => {
 		for (let i = 0; i < 3; i++) fireEvent.press(screen.getByTestId("add-item-qty-plus"));
 		fireEvent.press(screen.getByTestId("add-item-into-bag"));
 		fireEvent.press(await screen.findByTestId("add-item-row-chain-add"));
-		expect(screen.getByTestId("add-item-message")).toHaveTextContent("Added 4 × Chain Mail.");
+		expect(await screen.findByTestId("add-item-message")).toHaveTextContent("Added 4 × Chain Mail.");
 		await waitFor(() => expect(state().inventory.at(-1)).toMatchObject({ itemContentId: "chain", quantity: 4, containerId: "bag" }));
 	});
 

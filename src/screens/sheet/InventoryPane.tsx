@@ -57,7 +57,7 @@ export function InventoryPane() {
 		<ScrollView testID="inventory-pane" contentContainerStyle={styles.content}>
 			<MoneyBox />
 			<CarryingBox weight={weight} limits={limits} status={carryingStatus(weight, limits)} strength={scores.STR} size={size} />
-			<EquipmentBox worn={sections.worn} items={items} />
+			<EquipmentBox worn={sections.worn} items={items} size={size} />
 			<ContainersBox containers={sections.containers} items={items} size={size} />
 			<SubBox label="Inventory" testID="inventory-box">
 				{state.inventory.length === 0 ? (
@@ -95,7 +95,7 @@ export function InventoryPane() {
 									quantity={e.quantity}
 									sub={itemSubLine(e, item)}
 									weight={unitWeight(e, item) * e.quantity}
-									onPress={() => openItemDetail(popup, e.id, items)}
+									onPress={() => openItemDetail(popup, e.id, items, size)}
 									onLongPress={() => openItemActions(popup, e.id, items)}
 									testID={`item-${e.id}`}
 								/>

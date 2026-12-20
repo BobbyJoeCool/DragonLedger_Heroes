@@ -47,7 +47,7 @@ export function ContainersBox({ containers, items, size }: { containers: Invento
 		<SubBox label="Containers" testID="containers-box">
 			{containers.length === 0 ? <Text style={[formStyles.note, { color: t.muted }]}>No containers.</Text> : null}
 			{containers.map((c) => (
-				<ContainerCard key={c.id} container={c} items={items} openIds={open} onToggle={toggle} />
+				<ContainerCard key={c.id} container={c} items={items} size={size} openIds={open} onToggle={toggle} />
 			))}
 			<Touchable
 				onPress={() => openAddItemPicker(popup, "containers", size)}
@@ -67,6 +67,7 @@ export function ContainersBox({ containers, items, size }: { containers: Invento
  *
  * @param props.container - The container entry.
  * @param props.items - Content rows by id.
+ * @param props.size - The character's size (for item details).
  * @param props.openIds - Ids of the unfolded containers.
  * @param props.onToggle - Folds or unfolds a container by id.
  * @param props.seen - Ids of the cards it's nested in (guards against loops).
@@ -75,12 +76,14 @@ export function ContainersBox({ containers, items, size }: { containers: Invento
 function ContainerCard({
 	container,
 	items,
+	size,
 	openIds,
 	onToggle,
 	seen = new Set(),
 }: {
 	container: InventoryEntry;
 	items: Record<string, ContentItem>;
+	size: string | null;
 	openIds: Set<string>;
 	onToggle: (id: string) => void;
 	seen?: Set<string>;
@@ -136,6 +139,7 @@ function ContainerCard({
 									key={e.id}
 									container={e}
 									items={items}
+									size={size}
 									openIds={openIds}
 									onToggle={onToggle}
 									seen={new Set(seen).add(container.id)}
@@ -149,7 +153,7 @@ function ContainerCard({
 								quantity={e.quantity}
 								sub={itemSubLine(e, it)}
 								weight={unitWeight(e, it) * e.quantity}
-								onPress={() => openItemDetail(popup, e.id, items)}
+								onPress={() => openItemDetail(popup, e.id, items, size)}
 								onLongPress={() => openItemActions(popup, e.id, items)}
 								testID={`item-${e.id}`}
 							/>

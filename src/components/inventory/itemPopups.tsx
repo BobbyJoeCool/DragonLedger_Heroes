@@ -25,6 +25,7 @@ import {
 	deleteItem,
 	healingRoll,
 	itemFor,
+	pruneLoadouts,
 	spendCharge,
 	itemName,
 	itemValueCp,
@@ -41,7 +42,7 @@ import {
 } from "../../engine/inventory";
 import type { InventoryEntry } from "../../types/character";
 import type { ContentItem } from "../../types/content";
-import { currentInventory, formStyles, saveInventory, weightText } from "./inventoryShared";
+import { currentInventory, dragLimitBlock, formStyles, saveInventory, weightText } from "./inventoryShared";
 
 /** Content rows by id. */
 type Items = Record<string, ContentItem>;
@@ -81,8 +82,9 @@ export function locationText(entry: InventoryEntry, items: Items): string {
  * @param popup - The popup controller.
  * @param entryId - The entry.
  * @param items - Content rows by id.
+ * @param size - The character's size (for the drag limit when raising the quantity).
  */
-export function openItemDetail(popup: PopupController, entryId: string, items: Items): void {
+export function openItemDetail(popup: PopupController, entryId: string, items: Items, size: string | null): void {
 	const entry = liveEntry(entryId);
 	if (!entry) return;
 	const item = itemFor(entry, items);
@@ -91,7 +93,7 @@ export function openItemDetail(popup: PopupController, entryId: string, items: I
 		title: itemName(entry, item),
 		subtitle: [item ? typeName(item.type) : "Item", item?.rarity ? typeName(item.rarity) : null].filter(Boolean).join(" · "),
 		testID: "item-detail",
-		children: <ItemDetailPanel entryId={entryId} items={items} />,
+		children: <ItemDetailPanel entryId={entryId} items={items} size={size} />,
 		actions: [
 			{ label: "Close", variant: "secondary" },
 			...(heal && item ? [{ label: `${actionVerb(item)}: roll ${heal.label}`, onPress: () => applyHealingItem(popup, entryId, items) }] : []),
@@ -103,14 +105,17 @@ export function openItemDetail(popup: PopupController, entryId: string, items: I
  * The detail card's body: text, stat lines (charges included), a Use a
  * charge button for charged items, and a quantity stepper. Follows the live entry.
  *
- * Side effect: the stepper and Use a charge save the inventory.
+ * Side effect: the stepper and Use a charge save the inventory. Raising the
+ * quantity past the drag limit is refused, with a note.
  *
  * @param props.entryId - The entry.
  * @param props.items - Content rows by id.
+ * @param props.size - The character's size.
  * @returns The body, or a note once the item is gone.
  */
-function ItemDetailPanel({ entryId, items }: { entryId: string; items: Items }) {
+function ItemDetailPanel({ entryId, items, size }: { entryId: string; items: Items; size: string | null }) {
 	const t = useTheme();
+	const [heavy, setHeavy] = useState<string | null>(null);
 	const entry = useCharacterStore((s) => s.activeState?.inventory.find((e) => e.id === entryId) ?? null);
 	if (!entry) return <Text style={[formStyles.note, { color: t.muted }]}>This item is no longer in the inventory.</Text>;
 	const item = itemFor(entry, items);
@@ -155,11 +160,21 @@ function ItemDetailPanel({ entryId, items }: { entryId: string; items: Items }) 
 					min={1}
 					max={9999}
 					size="lg"
-					onChange={(q) => void saveInventory(setQuantity(currentInventory(), entryId, q))}
+					onChange={(q) => {
+						const inventory = setQuantity(currentInventory(), entryId, q);
+						const blocked = q > entry.quantity ? dragLimitBlock(inventory, items, size) : null;
+						setHeavy(blocked);
+						if (!blocked) void saveInventory(inventory);
+					}}
 					accessibilityLabel="Quantity"
 					testID="item-qty"
 				/>
 			</View>
+			{heavy ? (
+				<Text style={[formStyles.note, { color: t.danger }]} testID="item-qty-heavy">
+					{heavy}
+				</Text>
+			) : null}
 		</View>
 	);
 }
@@ -526,7 +541,7 @@ function sellItem(entryId: string, count: number, cp: number, note: string): voi
 	const coins = priceCoins(cp, money);
 	const inventory = setQuantity(state.inventory, entryId, entry.quantity - count);
 	void store.saveMoneyChange(
-		{ ...state, inventory, money: addCoins(state.money, coins, money).after },
+		{ ...state, inventory, loadouts: pruneLoadouts(state.loadouts, inventory), money: addCoins(state.money, coins, money).after },
 		{ kind: "sell", coins, note },
 	);
 }

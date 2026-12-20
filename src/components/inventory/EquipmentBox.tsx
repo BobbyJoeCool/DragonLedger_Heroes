@@ -29,9 +29,10 @@ import { itemSubLine } from "./itemText";
  *
  * @param props.worn - Worn and attuned entries.
  * @param props.items - Content rows by id.
+ * @param props.size - The character's size (for item details).
  * @returns The box.
  */
-export function EquipmentBox({ worn, items }: { worn: InventoryEntry[]; items: Record<string, ContentItem> }) {
+export function EquipmentBox({ worn, items, size }: { worn: InventoryEntry[]; items: Record<string, ContentItem>; size: string | null }) {
 	const t = useTheme();
 	const popup = usePopup();
 	const inventory = useCharacterStore((s) => s.activeState?.inventory ?? []);
@@ -54,7 +55,7 @@ export function EquipmentBox({ worn, items }: { worn: InventoryEntry[]; items: R
 						sub={itemSubLine(e, item)}
 						chips={chips}
 						weight={unitWeight(e, item) * e.quantity}
-						onPress={() => openItemDetail(popup, e.id, items)}
+						onPress={() => openItemDetail(popup, e.id, items, size)}
 						onLongPress={() => openItemActions(popup, e.id, items)}
 						testID={`item-${e.id}`}
 					/>
@@ -73,7 +74,7 @@ export function EquipmentBox({ worn, items }: { worn: InventoryEntry[]; items: R
 			/>
 			{ordered.length === 0 ? <Text style={[formStyles.note, { color: t.muted }]}>No weapon sets yet. + makes one.</Text> : null}
 			{ordered.map((set) => (
-				<SetCard key={set.id} set={set} inventory={inventory} items={items} popup={popup} allSets={sets} />
+				<SetCard key={set.id} set={set} inventory={inventory} items={items} size={size} popup={popup} allSets={sets} />
 			))}
 		</SubBox>
 	);
@@ -87,6 +88,7 @@ export function EquipmentBox({ worn, items }: { worn: InventoryEntry[]; items: R
  * @param props.set - The set.
  * @param props.inventory - The inventory.
  * @param props.items - Content rows by id.
+ * @param props.size - The character's size (for item details).
  * @param props.popup - The popup controller.
  * @param props.allSets - Every set (equipping one unequips the others).
  * @returns The card.
@@ -95,12 +97,14 @@ function SetCard({
 	set,
 	inventory,
 	items,
+	size,
 	popup,
 	allSets,
 }: {
 	set: WeaponSet;
 	inventory: InventoryEntry[];
 	items: Record<string, ContentItem>;
+	size: string | null;
 	popup: PopupController;
 	allSets: WeaponSet[];
 }) {
@@ -150,7 +154,7 @@ function SetCard({
 						quantity={e.quantity}
 						sub={itemSubLine(e, it)}
 						weight={unitWeight(e, it) * e.quantity}
-						onPress={() => openItemDetail(popup, e.id, items)}
+						onPress={() => openItemDetail(popup, e.id, items, size)}
 						onLongPress={() => openItemActions(popup, e.id, items)}
 						testID={`weapon-set-${set.id}-item-${e.id}`}
 					/>
