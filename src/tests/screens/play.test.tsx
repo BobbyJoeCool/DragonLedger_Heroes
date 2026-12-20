@@ -230,6 +230,17 @@ describe("dice roller", () => {
 		});
 		expect(screen.getByTestId("dice-result-total")).toHaveTextContent("13");
 		expect(lastRoll()).toMatchObject({ rollType: "free", label: "Free roll: 1d6 + 1d8 + 2", grandTotal: 13 });
+		// Roll again replaces the result, so Done goes straight back to the roller.
+		rollFaces(6, 1);
+		rollFaces(8, 1);
+		await act(async () => {
+			fireEvent.press(screen.getByRole("button", { name: "Roll again" }));
+		});
+		expect(screen.getAllByTestId("dice-result-total")).toHaveLength(1);
+		expect(screen.getByTestId("dice-result-total")).toHaveTextContent("4");
+		fireEvent.press(screen.getByRole("button", { name: "Done" }));
+		expect(screen.queryByTestId("dice-result-total")).toBeNull();
+		expect(screen.getByTestId("dice-expression")).toHaveTextContent("1d6 + 1d8 + 2");
 	});
 
 	it("rolls d20s with advantage and Clear empties it", async () => {

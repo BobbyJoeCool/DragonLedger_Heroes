@@ -97,13 +97,22 @@ export function rollAndShow(popup: PopupController, counts: DiceCounts, modifier
 		modifiers: modifier ? [{ label: "Modifier", amount: modifier }] : null,
 		context: name ? { preset: name } : null,
 	});
-	popup.open({
+	const close = popup.open({
 		title,
 		subtitle: result.advantage ? `${result.expression} · d20 ${result.advantage}` : result.expression,
 		testID: "dice-result",
 		children: <FreeRollView result={result} />,
 		actions: [
-			{ label: "Roll again", variant: "secondary", closes: false, onPress: () => rollAndShow(popup, counts, modifier, advantage, name) },
+			{
+				label: "Roll again",
+				variant: "secondary",
+				closes: false,
+				// Replace this result rather than stacking another on top of it.
+				onPress: () => {
+					close();
+					rollAndShow(popup, counts, modifier, advantage, name);
+				},
+			},
 			{ label: "Done" },
 		],
 	});
