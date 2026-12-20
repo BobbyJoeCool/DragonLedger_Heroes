@@ -27,8 +27,6 @@ import {
 	isPack,
 	itemFor,
 	itemName,
-	packContents,
-	findItemByName,
 	typeName,
 	unpackPack,
 } from "../../engine/inventory";
@@ -293,14 +291,6 @@ export function addToInventory(
 	const scores = store.effectiveScores;
 	if (!state || !scores) return "No character is open.";
 	const settings = useSettingsStore.getState().settings;
-	const adding = isPack(item)
-		? packContents(item.description).reduce((n, l) => n + (findItemByName(l.name, all)?.weight ?? 0) * l.quantity, 0) * qty
-		: item.weight * qty;
-	const limits = carryingLimits(scores.STR, size);
-	const now = carriedWeight(state.inventory, byId, settings?.trackCoinWeight ? state.money : undefined);
-	if (!canCarry(now, adding, limits, settings?.overCapacityRule ?? true)) {
-		return `Too heavy: that would take you past your ${limits.drag} lb drag limit.`;
-	}
 	let inventory: InventoryEntry[] = state.inventory;
 	const missing: string[] = [];
 	for (let i = 0; i < (isPack(item) ? qty : 1); i++) {
@@ -309,6 +299,14 @@ export function addToInventory(
 			inventory = r.inventory;
 			missing.push(...r.missing);
 		} else inventory = addItem(inventory, item.id, qty, into);
+	}
+	// Compare the load before and after, so items going into a Bag of Holding add nothing.
+	const purse = settings?.trackCoinWeight ? state.money : undefined;
+	const limits = carryingLimits(scores.STR, size);
+	const now = carriedWeight(state.inventory, byId, purse);
+	const adding = carriedWeight(inventory, byId, purse) - now;
+	if (!canCarry(now, adding, limits, settings?.overCapacityRule ?? true)) {
+		return `Too heavy: that would take you past your ${limits.drag} lb drag limit.`;
 	}
 	const label = `${qty} × ${item.name}`;
 	const missingNote = missing.length ? ` Not found: ${[...new Set(missing)].join(", ")}.` : "";

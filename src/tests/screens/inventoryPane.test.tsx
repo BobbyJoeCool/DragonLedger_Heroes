@@ -78,6 +78,13 @@ const mockItems: Record<string, ContentItem> = {
 		description: "The creature that drinks the magical red fluid in this vial regains 2d4 + 2 Hit Points.",
 	}),
 	cloak: mockItem("cloak", "Cloak of Protection", { type: "wondrous-item", rarity: "uncommon", requiresAttunement: true, cost: "500.00 gp" }),
+	bag: mockItem("bag", "Bag of Holding", {
+		weight: 5,
+		type: "wondrous-item",
+		rarity: "uncommon",
+		cost: "500.00 gp",
+		description: "The bag can hold up to 500 pounds, not exceeding a volume of 64 cubic feet. The bag weighs 5 pounds, regardless of its contents.",
+	}),
 };
 
 jest.mock("../../db/contentDb", () => ({
@@ -279,6 +286,16 @@ describe("containers", () => {
 		fireEvent.press(screen.getByTestId("container-bp-header"));
 		expect(screen.getByTestId("item-rat")).toBeTruthy();
 	});
+
+	it("shows a container inside another as its own card, with its contents", async () => {
+		seed({ inventory: [...INVENTORY, entry("bag", "bag", { containerId: "bp" }), entry("tor2", "torch", { quantity: 3, containerId: "bag" })] });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("container-bp-header"));
+		expect(screen.getByTestId("container-bag-load")).toHaveTextContent("3 / 500 lb · 3 items");
+		expect(screen.queryByTestId("item-tor2")).toBeNull();
+		fireEvent.press(screen.getByTestId("container-bag-header"));
+		expect(screen.getByTestId("item-tor2")).toBeTruthy();
+	});
 });
 
 describe("items", () => {
@@ -376,6 +393,18 @@ describe("Add item picker", () => {
 		for (let i = 0; i < 3; i++) fireEvent.press(screen.getByTestId("add-item-qty-plus"));
 		fireEvent.press(await screen.findByTestId("add-item-row-chain-add"));
 		expect(screen.getByTestId("add-item-message")).toHaveTextContent(/Too heavy/);
+	});
+
+	it("lets items into a Bag of Holding near the drag limit, since they add no weight", async () => {
+		seed({ inventory: [...INVENTORY, entry("bag", "bag")] });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("inventory-add"));
+		fireEvent.changeText(await screen.findByTestId("add-item-search"), "chain");
+		for (let i = 0; i < 3; i++) fireEvent.press(screen.getByTestId("add-item-qty-plus"));
+		fireEvent.press(screen.getByTestId("add-item-into-bag"));
+		fireEvent.press(await screen.findByTestId("add-item-row-chain-add"));
+		expect(screen.getByTestId("add-item-message")).toHaveTextContent("Added 4 × Chain Mail.");
+		await waitFor(() => expect(state().inventory.at(-1)).toMatchObject({ itemContentId: "chain", quantity: 4, containerId: "bag" }));
 	});
 
 	it("adds a custom item", async () => {

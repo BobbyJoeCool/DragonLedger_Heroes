@@ -408,7 +408,8 @@ export function moveTargets(inventory: InventoryEntry[], entryId: string, items:
 
 /**
  * Moves a stack into a container, or out to loose (null). It's taken off
- * if worn, and merges into the same item already there.
+ * if worn, and merges into the same item already there, unless either one
+ * holds something (a container with contents keeps its own entry).
  *
  * @param inventory - The inventory.
  * @param entryId - The entry.
@@ -419,9 +420,18 @@ export function moveItem(inventory: InventoryEntry[], entryId: string, container
 	const entry = inventory.find((e) => e.id === entryId);
 	if (!entry || entry.id === containerId) return inventory;
 	const target = containerId ?? undefined;
-	const same = inventory.find(
-		(e) => e.id !== entryId && canStack(e, entry) && (e.containerId ?? undefined) === target && !e.equipped,
-	);
+	/**
+	 * Whether an entry has anything inside it.
+	 *
+	 * @param id - The entry id.
+	 * @returns True when some entry's containerId is this one.
+	 */
+	const holds = (id: string) => inventory.some((e) => e.containerId === id);
+	const same = holds(entry.id)
+		? undefined
+		: inventory.find(
+				(e) => e.id !== entryId && canStack(e, entry) && (e.containerId ?? undefined) === target && !e.equipped && !holds(e.id),
+			);
 	if (same) {
 		return inventory
 			.filter((e) => e.id !== entryId)

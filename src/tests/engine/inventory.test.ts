@@ -254,6 +254,25 @@ describe("item actions", () => {
 		expect(moveItem(inv, "b", "b")).toBe(inv);
 	});
 
+	it("keeps a container with contents as its own entry when moved next to the same container", () => {
+		const inv = [
+			entry("b", "backpack"),
+			entry("h1", "bag", { containerId: "b" }),
+			entry("r", "rope", { containerId: "h1" }),
+			entry("h2", "bag"),
+		];
+		const moved = moveItem(inv, "h1", null);
+		expect(moved.find((e) => e.id === "h1")).toMatchObject({ containerId: undefined, quantity: 1 });
+		expect(moved.find((e) => e.id === "h2")!.quantity).toBe(1);
+		expect(moved.find((e) => e.id === "r")!.containerId).toBe("h1");
+		// An empty one still merges, but not into a bag that holds something.
+		const empty = [entry("h1", "bag", { containerId: "b" }), entry("b", "backpack"), entry("h2", "bag"), entry("r", "rope", { containerId: "h2" })];
+		expect(moveItem(empty, "h1", null).find((e) => e.id === "h1")!.containerId).toBeUndefined();
+		expect(moveItem(empty, "h1", null).find((e) => e.id === "h2")!.quantity).toBe(1);
+		const plain = [entry("h1", "bag", { containerId: "b" }), entry("b", "backpack"), entry("h2", "bag")];
+		expect(moveItem(plain, "h1", null).map((e) => e.id)).toEqual(["b", "h2"]);
+	});
+
 	it("splits a stack and refuses a split that empties it", () => {
 		const inv = [entry("t", "torch", { quantity: 5 })];
 		const split = splitStack(inv, "t", 2);

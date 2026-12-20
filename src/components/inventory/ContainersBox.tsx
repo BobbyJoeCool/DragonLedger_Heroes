@@ -47,7 +47,7 @@ export function ContainersBox({ containers, items, size }: { containers: Invento
 		<SubBox label="Containers" testID="containers-box">
 			{containers.length === 0 ? <Text style={[formStyles.note, { color: t.muted }]}>No containers.</Text> : null}
 			{containers.map((c) => (
-				<ContainerCard key={c.id} container={c} items={items} open={open.has(c.id)} onToggle={() => toggle(c.id)} />
+				<ContainerCard key={c.id} container={c} items={items} openIds={open} onToggle={toggle} />
 			))}
 			<Touchable
 				onPress={() => openAddItemPicker(popup, "containers", size)}
@@ -62,25 +62,30 @@ export function ContainersBox({ containers, items, size }: { containers: Invento
 }
 
 /**
- * One container: a header that folds it, its weight bar, and its contents when open.
+ * One container: a header that folds it, its weight bar, and its contents
+ * when open. A container inside it shows as its own nested card.
  *
  * @param props.container - The container entry.
  * @param props.items - Content rows by id.
- * @param props.open - Whether it's unfolded.
- * @param props.onToggle - Folds or unfolds it.
+ * @param props.openIds - Ids of the unfolded containers.
+ * @param props.onToggle - Folds or unfolds a container by id.
+ * @param props.seen - Ids of the cards it's nested in (guards against loops).
  * @returns The card.
  */
 function ContainerCard({
 	container,
 	items,
-	open,
+	openIds,
 	onToggle,
+	seen = new Set(),
 }: {
 	container: InventoryEntry;
 	items: Record<string, ContentItem>;
-	open: boolean;
-	onToggle: () => void;
+	openIds: Set<string>;
+	onToggle: (id: string) => void;
+	seen?: Set<string>;
 }) {
+	const open = openIds.has(container.id);
 	const t = useTheme();
 	const popup = usePopup();
 	const inventory = useCharacterStore((s) => s.activeState?.inventory ?? []);
@@ -97,7 +102,7 @@ function ContainerCard({
 	return (
 		<View style={[styles.card, { borderColor: t.border, backgroundColor: t.surface }]} testID={`container-${container.id}`}>
 			<Touchable
-				onPress={onToggle}
+				onPress={() => onToggle(container.id)}
 				onLongPress={() => openItemActions(popup, container.id, items)}
 				longPressLabel="Container actions"
 				accessibilityLabel={`${name}, ${load} of ${info.capacity} pounds, ${open ? "open" : "closed"}`}
@@ -125,6 +130,18 @@ function ContainerCard({
 					{contents.length === 0 ? <Text style={[formStyles.note, { color: t.muted }]}>Empty.</Text> : null}
 					{contents.map((e) => {
 						const it = itemFor(e, items);
+						if (containerInfo(e, it) && !seen.has(e.id)) {
+							return (
+								<ContainerCard
+									key={e.id}
+									container={e}
+									items={items}
+									openIds={openIds}
+									onToggle={onToggle}
+									seen={new Set(seen).add(container.id)}
+								/>
+							);
+						}
 						return (
 							<ItemRow
 								key={e.id}
