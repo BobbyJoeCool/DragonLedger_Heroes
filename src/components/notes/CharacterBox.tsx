@@ -46,29 +46,37 @@ const PROMPTS: Record<CardKey, (name: string) => string> = {
 	backstory: (name) => `[Write ${name}’s story]`,
 };
 
-/** Detail saves run one after another, so each builds on the one before. */
+/** Detail saves run one after another, so they reach the database in order. */
 let detailQueue: Promise<void> = Promise.resolve();
 
+/** Details with saves still queued, by character id: later edits build on these. */
+const pendingDetails = new Map<string, CharacterDetails>();
+
 /**
- * Saves one field of the details. Saves are queued: each waits for the
- * previous one, then merges into the latest details, so two fields edited in
- * quick succession both stick.
+ * Saves one field of the active character's details. The new details are
+ * worked out at once (on top of any save still queued for that character) and
+ * written in order, against the character the edit was made on, so quick
+ * edits all stick and switching characters can't move one to another.
  *
  * Side effect: writes characters.details.
  *
  * @param key - The field.
  * @param value - Its new text.
- * @returns Resolves when this save is done.
+ * @returns Resolves when this save is done; at once with no active character.
  */
 export function saveDetail(key: keyof CharacterDetails, value: string): Promise<void> {
+	const character = useCharacterStore.getState().activeCharacter;
+	if (!character) return Promise.resolve();
+	const id = character.id;
+	const details = { ...(pendingDetails.get(id) ?? character.details ?? {}) };
+	if (value.trim()) details[key] = value.trim();
+	else delete details[key];
+	pendingDetails.set(id, details);
 	detailQueue = detailQueue
 		.catch(() => {})
-		.then(() => {
-			const store = useCharacterStore.getState();
-			const details = { ...(store.activeCharacter?.details ?? {}) };
-			if (value.trim()) details[key] = value.trim();
-			else delete details[key];
-			return store.saveDetails(details);
+		.then(() => useCharacterStore.getState().saveDetails(details, id))
+		.finally(() => {
+			if (pendingDetails.get(id) === details) pendingDetails.delete(id);
 		});
 	return detailQueue;
 }

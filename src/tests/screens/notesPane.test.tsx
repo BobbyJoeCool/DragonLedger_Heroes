@@ -334,6 +334,26 @@ describe("saveDetail", () => {
 	});
 });
 
+describe("saveDetail across characters", () => {
+	it("writes a queued edit to the character it was made on, after switching", async () => {
+		let release = () => {};
+		(charDb.updateCharacterIdentity as jest.Mock).mockImplementationOnce(() => new Promise<void>((r) => (release = r)));
+		const first = saveDetail("age", "52");
+		const second = saveDetail("faith", "Moradin");
+		useCharacterStore.setState({ activeCharacter: { ...store().activeCharacter!, id: "c2", details: { age: "19" } } });
+		await act(async () => {
+			while (!(charDb.updateCharacterIdentity as jest.Mock).mock.calls.length) await Promise.resolve();
+			release();
+			await Promise.all([first, second]);
+		});
+		expect((charDb.updateCharacterIdentity as jest.Mock).mock.calls).toEqual([
+			["c1", { details: { alignment: "Lawful Good", age: "52" } }],
+			["c1", { details: { alignment: "Lawful Good", age: "52", faith: "Moradin" } }],
+		]);
+		expect(store().activeCharacter!.details).toEqual({ age: "19" });
+	});
+});
+
 describe("Journal", () => {
 	it("shows the empty state, and a new note fills in the date, session and Session tag", async () => {
 		(charDb.getCharacterNotes as jest.Mock).mockImplementation(async () =>

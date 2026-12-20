@@ -98,10 +98,11 @@ interface CharacterStore {
 	 */
 	saveSettings: (settings: CharacterSettings) => Promise<void>;
 	/**
-	 * Saves the Notes pane's character details and cards.
-	 * Side effect: writes characters.details. Does nothing with no active character.
+	 * Saves the Notes pane's character details and cards for a character (the
+	 * active one when no id is given), updating the store when it's still active.
+	 * Side effect: writes characters.details. Does nothing with no character.
 	 */
-	saveDetails: (details: CharacterDetails) => Promise<void>;
+	saveDetails: (details: CharacterDetails, characterId?: string) => Promise<void>;
 	updateCompanionHp: (companionId: string, currentHp: number) => Promise<void>;
 	addQuickAccessPin: (pin: Omit<import("../types/character").QuickAccessPin, "id">) => Promise<void>;
 	removeQuickAccessPin: (pinId: string) => Promise<void>;
@@ -383,11 +384,11 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 		});
 	},
 
-	saveDetails: async (details) => {
-		const character = get().activeCharacter;
-		if (!character) return;
-		await charDb.updateCharacterIdentity(character.id, { details });
-		if (get().activeCharacter?.id === character.id) set({ activeCharacter: { ...get().activeCharacter!, details } });
+	saveDetails: async (details, characterId) => {
+		const id = characterId ?? get().activeCharacter?.id;
+		if (!id) return;
+		await charDb.updateCharacterIdentity(id, { details });
+		if (get().activeCharacter?.id === id) set({ activeCharacter: { ...get().activeCharacter!, details } });
 	},
 
 	updateCompanionHp: async (companionId, currentHp) => {
