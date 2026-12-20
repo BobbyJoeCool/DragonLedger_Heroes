@@ -276,6 +276,21 @@ describe("equipment", () => {
 		fireEvent(screen.getByTestId("weapon-set-s"), "longPress");
 		expect(await screen.findByTestId("weapon-set-edit")).toBeTruthy();
 	});
+
+	it("lists a set's items with their details and actions", async () => {
+		seed({ loadouts: [{ id: "s", name: "Set", equippedItemIds: ["axe"] }] });
+		await renderPane();
+		expect(screen.getByTestId("weapon-set-s-item-axe-name")).toHaveTextContent("Greataxe");
+		fireEvent.press(screen.getByTestId("weapon-set-s-item-axe"));
+		expect(await screen.findByTestId("item-detail")).toBeTruthy();
+		fireEvent.press(screen.getByTestId("item-detail-close"));
+		fireEvent(screen.getByTestId("weapon-set-s-item-axe"), "longPress");
+		fireEvent.press(await screen.findByTestId("item-action-delete"));
+		fireEvent.press(await screen.findByText("Delete"));
+		await waitFor(() => expect(state().inventory.find((e) => e.id === "axe")).toBeUndefined());
+		// Deleting the item drops it from the set.
+		expect(state().loadouts[0].equippedItemIds).toEqual([]);
+	});
 });
 
 describe("containers", () => {
@@ -355,6 +370,25 @@ describe("items", () => {
 		fireEvent.press(screen.getByText("Delete"));
 		await waitFor(() => expect(state().inventory.find((e) => e.id === "bp")).toBeUndefined());
 		expect(state().inventory.find((e) => e.id === "rat")!.containerId).toBeUndefined();
+	});
+});
+
+describe("editing a custom container", () => {
+	it("moves the contents out when it stops being a container", async () => {
+		const sack = entry("sack", "custom", {
+			containerId: "bp",
+			customName: "Sack",
+			custom: { type: "Gear", weight: 0.5, costCp: 1, description: "", capacity: 30 },
+		});
+		seed({ inventory: [...INVENTORY, sack, entry("tor2", "torch", { quantity: 3, containerId: "sack" })] });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("container-bp-header"));
+		fireEvent(screen.getByTestId("container-sack-header"), "longPress");
+		fireEvent.press(await screen.findByTestId("item-action-edit"));
+		fireEvent(await screen.findByTestId("item-form-container"), "valueChange", false);
+		fireEvent.press(screen.getByText("Save"));
+		await waitFor(() => expect(state().inventory.find((e) => e.id === "sack")!.custom!.capacity).toBeUndefined());
+		expect(state().inventory.find((e) => e.id === "tor2")!.containerId).toBe("bp");
 	});
 });
 

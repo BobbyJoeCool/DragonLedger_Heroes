@@ -564,7 +564,9 @@ interface EditValues {
  * Opens Edit: the name for any item; type, weight, value, text and container
  * details for a custom item.
  *
- * Side effects: opens a popup; Save saves the inventory.
+ * Side effects: opens a popup; Save saves the inventory. A custom container
+ * saved without a capacity stops being a container, and its contents move to
+ * where it sits.
  *
  * @param popup - The popup controller.
  * @param entryId - The entry.
@@ -594,7 +596,7 @@ function openEditItem(popup: PopupController, entryId: string, items: Items): vo
 			{
 				label: "Save",
 				onPress: () => {
-					const inv = currentInventory().map((e) => {
+					let inv = currentInventory().map((e) => {
 						if (e.id !== entryId) return e;
 						const name = values.name.trim();
 						const keepName = !e.custom && (name === "" || name === item?.name);
@@ -604,6 +606,11 @@ function openEditItem(popup: PopupController, entryId: string, items: Items): vo
 							custom: e.custom ? customFromValues(values) : undefined,
 						};
 					});
+					// No longer a container: its contents move to where it sits.
+					const edited = inv.find((e) => e.id === entryId);
+					if (edited && !containerInfo(edited, itemFor(edited, items))) {
+						inv = inv.map((e) => (e.containerId === entryId ? { ...e, containerId: edited.containerId } : e));
+					}
 					void saveInventory(inv);
 				},
 			},

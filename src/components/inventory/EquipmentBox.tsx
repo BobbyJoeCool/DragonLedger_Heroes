@@ -2,7 +2,8 @@
  * The Inventory pane's Equipment box: worn items with WORN and ✦ ATTUNED
  * chips and the attunement count, then weapon sets as named cards (the
  * equipped one solid, the others dimmed with "tap to equip"). **+** adds a
- * set; long press a set, or tap the equipped one, to edit it.
+ * set; long press a set, or tap the equipped one, to edit it. Each set lists
+ * its items, which open their details and actions like items elsewhere.
  */
 
 import React, { useState } from "react";
@@ -79,7 +80,9 @@ export function EquipmentBox({ worn, items }: { worn: InventoryEntry[]; items: R
 }
 
 /**
- * One weapon set card.
+ * One weapon set card: a header that equips the set (tap) or edits it (long
+ * press, or tap when equipped), then a row for each of its items with their
+ * details (tap) and actions (long press).
  *
  * @param props.set - The set.
  * @param props.inventory - The inventory.
@@ -123,20 +126,37 @@ function SetCard({
 			],
 		});
 	return (
-		<Touchable
-			onPress={() => (set.equipped ? openEditSet(popup, set.id, items) : equip())}
-			onLongPress={() => openEditSet(popup, set.id, items)}
-			longPressLabel="Edit set"
-			accessibilityLabel={`${set.name}, ${summary}, ${set.equipped ? "equipped" : "not equipped"}`}
-			style={[styles.card, { borderColor: t.accent, backgroundColor: t.surface, opacity: set.equipped ? 1 : 0.6 }]}
-			testID={`weapon-set-${set.id}`}
-		>
-			<View style={styles.cardTop}>
-				<Text style={[styles.cardName, { color: t.accent, fontFamily: t.fontDisplay }]}>{set.name}</Text>
-				{set.equipped ? <Chip label="EQUIPPED" variant="filled" /> : <Text style={[styles.tap, { color: t.muted }]}>tap to equip</Text>}
-			</View>
-			<Text style={[styles.cardSub, { color: t.ink }]}>{summary}</Text>
-		</Touchable>
+		<View style={[styles.card, { borderColor: t.accent, backgroundColor: t.surface, opacity: set.equipped ? 1 : 0.6 }]}>
+			<Touchable
+				onPress={() => (set.equipped ? openEditSet(popup, set.id, items) : equip())}
+				onLongPress={() => openEditSet(popup, set.id, items)}
+				longPressLabel="Edit set"
+				accessibilityLabel={`${set.name}, ${summary}, ${set.equipped ? "equipped" : "not equipped"}`}
+				testID={`weapon-set-${set.id}`}
+			>
+				<View style={styles.cardTop}>
+					<Text style={[styles.cardName, { color: t.accent, fontFamily: t.fontDisplay }]}>{set.name}</Text>
+					{set.equipped ? <Chip label="EQUIPPED" variant="filled" /> : <Text style={[styles.tap, { color: t.muted }]}>tap to equip</Text>}
+				</View>
+				<Text style={[styles.cardSub, { color: t.ink }]}>{summary}</Text>
+			</Touchable>
+			{/* The set's items, with the usual details (tap) and actions (long press). */}
+			{entries.map((e) => {
+				const it = itemFor(e, items);
+				return (
+					<ItemRow
+						key={e.id}
+						name={itemName(e, it)}
+						quantity={e.quantity}
+						sub={itemSubLine(e, it)}
+						weight={unitWeight(e, it) * e.quantity}
+						onPress={() => openItemDetail(popup, e.id, items)}
+						onLongPress={() => openItemActions(popup, e.id, items)}
+						testID={`weapon-set-${set.id}-item-${e.id}`}
+					/>
+				);
+			})}
+		</View>
 	);
 }
 
