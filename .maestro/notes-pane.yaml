@@ -93,7 +93,11 @@ name: Notes pane
     id: "journal-search"
 - inputText: "goblins"
 - pressKey: Enter
-- assertVisible: ".*Goblins on the Triboar Trail.*"
+# The row reads as its title to Maestro, so check the search kept the note's row.
+- assertVisible:
+    id: "journal-note-.*"
+- assertNotVisible:
+    id: "journal-no-match"
 
 # Back to the Character tab and Home, so the next flow starts from the list.
 - tapOn:

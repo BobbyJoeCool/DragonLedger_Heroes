@@ -11,7 +11,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react-n
 import { PopupProvider } from "../../components/ui/Popup";
 import { NotesPane } from "../../screens/sheet/NotesPane";
 import { saveDetail } from "../../components/notes/CharacterBox";
-import { saveFeatureOverride } from "../../components/notes/featurePopups";
+import { addCustomFeature, saveFeatureOverride } from "../../components/notes/featurePopups";
 import { useCharacterStore } from "../../store/characterStore";
 import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
 import { EMPTY_COMBAT } from "../../engine/vitals";
@@ -385,6 +385,24 @@ describe("saveFeatureOverride", () => {
 		expect((charDb.saveCharacterSettings as jest.Mock).mock.calls.at(-1)).toEqual([
 			"c1",
 			{ cardTint: "blue", featureOverrides: { aura: { pinned: true }, loh: { hidden: true } } },
+		]);
+		expect(store().activeSettings).toEqual({ cardTint: "red" });
+	});
+});
+
+describe("addCustomFeature", () => {
+	it("tracks the new feature's uses on the character it was added to, after switching", async () => {
+		let release = (_id: string) => {};
+		(charDb.addCharacterFeature as jest.Mock).mockImplementationOnce(() => new Promise<string>((r) => (release = r)));
+		const adding = addCustomFeature({ name: "Lucky", source: "", description: "", uses: { max: 3, resetOn: "longRest" } });
+		useCharacterStore.setState({ activeCharacterId: "c2", activeSettings: { cardTint: "red" } });
+		await act(async () => {
+			release("f9");
+			await adding;
+		});
+		expect((charDb.saveCharacterSettings as jest.Mock).mock.calls.at(-1)).toEqual([
+			"c1",
+			{ cardTint: "blue", featureOverrides: { "custom:f9": { uses: { name: "Lucky", max: 3, resetOn: "longRest" } } } },
 		]);
 		expect(store().activeSettings).toEqual({ cardTint: "red" });
 	});

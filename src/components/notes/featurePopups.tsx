@@ -42,25 +42,33 @@ const pendingOverrides = new Map<string, Record<string, FeatureOverride>>();
  *
  * @param key - The feature key.
  * @param change - The fields to change (undefined clears one).
- * @returns Resolves when this save is done; at once with no active character.
+ * @param characterId - The character it belongs to; defaults to the active one.
+ * @returns Resolves when this save is done; at once with no character.
  */
-export function saveFeatureOverride(key: string, change: Partial<Record<keyof FeatureOverride, FeatureOverride[keyof FeatureOverride] | undefined>>): Promise<void> {
+export function saveFeatureOverride(
+	key: string,
+	change: Partial<Record<keyof FeatureOverride, FeatureOverride[keyof FeatureOverride] | undefined>>,
+	characterId?: string,
+): Promise<void> {
 	const store = useCharacterStore.getState();
-	const id = store.activeCharacterId;
+	const id = characterId ?? store.activeCharacterId;
 	if (!id) return Promise.resolve();
-	const featureOverrides = setFeatureOverride(pendingOverrides.get(id) ?? store.activeSettings.featureOverrides, key, change);
-	pendingOverrides.set(id, featureOverrides);
+	// Worked out now while the character is open; otherwise from its saved settings when the save runs.
+	const featureOverrides =
+		store.activeCharacterId === id ? setFeatureOverride(pendingOverrides.get(id) ?? store.activeSettings.featureOverrides, key, change) : null;
+	if (featureOverrides) pendingOverrides.set(id, featureOverrides);
 	overrideQueue = overrideQueue
 		.catch(() => {})
 		.then(async () => {
 			const latest = useCharacterStore.getState();
 			if (latest.activeCharacterId !== id) {
-				// The character was closed: merge into its saved settings instead.
+				// The character isn't open: merge into its saved settings instead.
 				const saved = await getCharacterSettings(id);
-				await saveCharacterSettings(id, { ...saved, featureOverrides });
+				await saveCharacterSettings(id, { ...saved, featureOverrides: featureOverrides ?? setFeatureOverride(saved.featureOverrides, key, change) });
 				return;
 			}
-			await latest.saveSettings({ ...latest.activeSettings, featureOverrides });
+			const next = featureOverrides ?? setFeatureOverride(latest.activeSettings.featureOverrides, key, change);
+			await latest.saveSettings({ ...latest.activeSettings, featureOverrides: next });
 			if (!("uses" in change)) return;
 			const now = useCharacterStore.getState();
 			if (now.activeCharacterId !== id) return;
@@ -71,7 +79,7 @@ export function saveFeatureOverride(key: string, change: Partial<Record<keyof Fe
 			await now.updateResources(pools);
 		})
 		.finally(() => {
-			if (pendingOverrides.get(id) === featureOverrides) pendingOverrides.delete(id);
+			if (featureOverrides && pendingOverrides.get(id) === featureOverrides) pendingOverrides.delete(id);
 		});
 	return overrideQueue;
 }
@@ -338,7 +346,7 @@ export async function addCustomFeature(feature: NewFeature): Promise<void> {
 		name: feature.name,
 		description: feature.description || null,
 	});
-	if (feature.uses) await saveFeatureOverride(`custom:${id}`, { uses: { name: feature.name, ...feature.uses } });
+	if (feature.uses) await saveFeatureOverride(`custom:${id}`, { uses: { name: feature.name, ...feature.uses } }, characterId);
 }
 
 /**
