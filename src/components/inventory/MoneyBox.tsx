@@ -24,7 +24,8 @@ import {
 	type MoneySettings,
 } from "../../engine/money";
 import type { CoinKey, Purse } from "../../types/character";
-import { CoinDisc, formStyles } from "./inventoryShared";
+import type { ContentItem } from "../../types/content";
+import { CoinDisc, dragLimitBlock, formStyles } from "./inventoryShared";
 
 /** Add or Spend. */
 type MoneyMode = "add" | "spend";
@@ -46,9 +47,11 @@ export function useMoneySettings(): MoneySettings {
 /**
  * Renders the Money box.
  *
+ * @param props.items - Content rows by id (for the load when coins have weight).
+ * @param props.size - The character's size (for the drag limit).
  * @returns The box, or null with no character.
  */
-export function MoneyBox() {
+export function MoneyBox({ items, size }: { items: Record<string, ContentItem>; size: string | null }) {
 	const t = useTheme();
 	const popup = usePopup();
 	const money = useCharacterStore((s) => s.activeState?.money);
@@ -62,7 +65,7 @@ export function MoneyBox() {
 				{coins.map((c) => (
 					<Touchable
 						key={c}
-						onPress={() => openMoneyPopup(popup, "add", settings)}
+						onPress={() => openMoneyPopup(popup, "add", settings, items, size)}
 						accessibilityLabel={`${purse[c]} ${c}`}
 						style={styles.coin}
 						testID={`money-coin-${c}`}
@@ -79,8 +82,8 @@ export function MoneyBox() {
 					≈ {goldText(purse)} in all
 				</Text>
 				<View style={styles.buttons}>
-					<Button label="− Spend" size="sm" variant="secondary" onPress={() => openMoneyPopup(popup, "spend", settings)} testID="money-spend" />
-					<Button label="+ Add" size="sm" onPress={() => openMoneyPopup(popup, "add", settings)} testID="money-add" />
+					<Button label="− Spend" size="sm" variant="secondary" onPress={() => openMoneyPopup(popup, "spend", settings, items, size)} testID="money-spend" />
+					<Button label="+ Add" size="sm" onPress={() => openMoneyPopup(popup, "add", settings, items, size)} testID="money-add" />
 				</View>
 			</View>
 		</SubBox>
@@ -95,34 +98,58 @@ export function MoneyBox() {
  * @param popup - The popup controller.
  * @param mode - The side to open on.
  * @param settings - Money settings.
+ * @param items - Content rows by id (for the load when coins have weight).
+ * @param size - The character's size (for the drag limit).
  */
-export function openMoneyPopup(popup: PopupController, mode: MoneyMode, settings: MoneySettings): void {
+export function openMoneyPopup(
+	popup: PopupController,
+	mode: MoneyMode,
+	settings: MoneySettings,
+	items: Record<string, ContentItem>,
+	size: string | null,
+): void {
 	let close = () => {};
 	close = popup.open({
 		title: mode === "add" ? "Add money" : "Spend money",
 		subtitle: "Money",
 		testID: "money-popup",
-		children: <MoneyPanel initialMode={mode} settings={settings} onDone={() => close()} />,
+		children: <MoneyPanel initialMode={mode} settings={settings} items={items} size={size} onDone={() => close()} />,
 	});
 }
 
 /**
  * The Add/Spend popup's body: switch, coin fields, preview, note and buttons.
  *
- * Side effect: confirming saves the purse and writes the money log.
+ * Side effect: confirming saves the purse and writes the money log, unless
+ * the coins' weight would pass the drag limit (then it says so instead).
  *
  * @param props.initialMode - Add or Spend to start.
  * @param props.settings - Money settings.
+ * @param props.items - Content rows by id.
+ * @param props.size - The character's size.
  * @param props.onDone - Closes the popup.
  * @returns The panel.
  */
-function MoneyPanel({ initialMode, settings, onDone }: { initialMode: MoneyMode; settings: MoneySettings; onDone: () => void }) {
+function MoneyPanel({
+	initialMode,
+	settings,
+	items,
+	size,
+	onDone,
+}: {
+	initialMode: MoneyMode;
+	settings: MoneySettings;
+	items: Record<string, ContentItem>;
+	size: string | null;
+	onDone: () => void;
+}) {
 	const t = useTheme();
 	const money = useCharacterStore((s) => s.activeState?.money ?? EMPTY_PURSE);
 	const saveMoneyChange = useCharacterStore((s) => s.saveMoneyChange);
 	const [mode, setMode] = useState<MoneyMode>(initialMode);
 	const [fields, setFields] = useState<Record<CoinKey, string>>({ pp: "", gp: "", ep: "", sp: "", cp: "" });
 	const [note, setNote] = useState("");
+	const [heavy, setHeavy] = useState<string | null>(null);
 	const coins = enabledCoins(settings);
 	const entered: Purse = { ...EMPTY_PURSE };
 	for (const c of coins) entered[c] = Math.max(0, Math.floor(Number(fields[c]) || 0));
@@ -137,6 +164,9 @@ function MoneyPanel({ initialMode, settings, onDone }: { initialMode: MoneyMode;
 	const confirm = () => {
 		const state = useCharacterStore.getState().activeState;
 		if (!state || empty || !change.ok) return;
+		const blocked = dragLimitBlock(state.inventory, items, size, change.after);
+		setHeavy(blocked);
+		if (blocked) return;
 		void saveMoneyChange({ ...state, money: change.after }, { kind: mode, coins: entered, note: note.trim() || null });
 		onDone();
 	};
@@ -168,6 +198,11 @@ function MoneyPanel({ initialMode, settings, onDone }: { initialMode: MoneyMode;
 					</View>
 				))}
 			</View>
+			{heavy ? (
+				<Text style={[formStyles.note, { color: t.danger }]} testID="money-heavy">
+					{heavy}
+				</Text>
+			) : null}
 			<View style={[formStyles.preview, { backgroundColor: t.surface }]} testID="money-preview">
 				<Text style={[formStyles.previewText, { color: t.ink }]}>{previewText(mode, entered, empty, change)}</Text>
 				<Text style={[formStyles.previewText, { color: t.ink }]}>

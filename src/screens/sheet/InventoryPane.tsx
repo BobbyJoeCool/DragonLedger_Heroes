@@ -55,7 +55,7 @@ export function InventoryPane() {
 
 	return (
 		<ScrollView testID="inventory-pane" contentContainerStyle={styles.content}>
-			<MoneyBox />
+			<MoneyBox items={items} size={size} />
 			<CarryingBox weight={weight} limits={limits} status={carryingStatus(weight, limits)} strength={scores.STR} size={size} />
 			<EquipmentBox worn={sections.worn} items={items} size={size} />
 			<ContainersBox containers={sections.containers} items={items} size={size} />

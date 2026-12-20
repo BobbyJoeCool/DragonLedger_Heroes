@@ -211,6 +211,25 @@ describe("money", () => {
 		expect(lastLog()).toMatchObject({ kind: "add", coins: { gp: 5 }, note: "Loot", characterId: "c1" });
 	});
 
+	it("refuses adding coins whose weight passes the drag limit", async () => {
+		// With coin weight on: 84 lb of gear, 165 lb of chain mail, a 50 lb load and 0.38 lb of coins.
+		seed({
+			inventory: [
+				...INVENTORY,
+				entry("chain2", "chain", { quantity: 3 }),
+				entry("load", "custom", { customName: "Load", custom: { type: "Gear", weight: 50, costCp: 0, description: "" } }),
+			],
+		});
+		// Keep coins, so the 100 gp stay as 100 coins (2 lb).
+		useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings!, trackCoinWeight: true, coinHandling: "keep" } });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("money-add"));
+		fireEvent.changeText(await screen.findByTestId("money-field-gp"), "100");
+		fireEvent.press(screen.getByTestId("money-confirm"));
+		expect(await screen.findByTestId("money-heavy")).toHaveTextContent(/Too heavy/);
+		expect(charDb.saveCharacterState).not.toHaveBeenCalled();
+	});
+
 	it("spends with change made, and refuses more than the purse holds", async () => {
 		await renderPane();
 		fireEvent.press(screen.getByTestId("money-spend"));
