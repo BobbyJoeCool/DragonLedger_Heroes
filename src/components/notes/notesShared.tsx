@@ -59,14 +59,17 @@ export function ActionList({ rows, onPick, testID }: { rows: NotesAction[]; onPi
  *
  * @param props.label - The label (also the field's screen reader label).
  * @param props.multiline - A tall field for longer text.
- * @param props - Other TextInput props (value, onChangeText, placeholder, testID…).
+ * @param props - Other TextInput props (value, onChangeText, placeholder, testID…); the label gets `${testID}-label`.
+ *   Tapping the label closes the keyboard (the popup's scroll view does that for taps outside a field).
  * @returns The field.
  */
 export function LabelledField({ label, multiline, ...props }: { label: string; multiline?: boolean } & TextInputProps) {
 	const t = useTheme();
 	return (
 		<View>
-			<Text style={[styles.label, { color: t.accent, fontFamily: t.fontDisplay }]}>{label}</Text>
+			<Text style={[styles.label, { color: t.accent, fontFamily: t.fontDisplay }]} testID={props.testID ? `${props.testID}-label` : undefined}>
+				{label}
+			</Text>
 			<TextInput
 				placeholderTextColor={t.muted}
 				accessibilityLabel={label}
