@@ -31,6 +31,11 @@ interface SettingsStore {
 	 * old order comes back and the error is rethrown.
 	 */
 	setSkillOrder: (order: SkillOrder) => Promise<void>;
+	/**
+	 * Turns the over-capacity rule on or off at once, then saves it. If the save
+	 * fails the old value comes back and the error is rethrown.
+	 */
+	setOverCapacityRule: (enabled: boolean) => Promise<void>;
 	update: (fields: Partial<Omit<AppSettings, "id">>) => Promise<void>;
 	addCustomTheme: (
 		name: string,
@@ -101,6 +106,26 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
 		apply(skillOrder);
 		try {
 			await updateAppSettings({ skillOrder });
+		} catch (e) {
+			apply(before);
+			throw e;
+		}
+	},
+
+	setOverCapacityRule: async (enabled) => {
+		const before = get().settings?.overCapacityRule;
+		/**
+		 * Sets the rule in the store (not the database).
+		 *
+		 * @param value - The value, or undefined to leave it.
+		 */
+		const apply = (value: boolean | undefined) => {
+			const prev = get().settings;
+			if (prev && value !== undefined) set({ settings: { ...prev, overCapacityRule: value } });
+		};
+		apply(enabled);
+		try {
+			await updateAppSettings({ overCapacityRule: enabled });
 		} catch (e) {
 			apply(before);
 			throw e;

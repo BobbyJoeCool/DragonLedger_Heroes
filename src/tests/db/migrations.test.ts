@@ -7,7 +7,56 @@
  */
 
 import Database from "better-sqlite3";
-import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, overridesToEntries, type MigrationDb } from "../../db/migrations";
+import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, overridesToEntries, type MigrationDb } from "../../db/migrations";
+describe("migrateV7ToV8", () => {
+	let db: Database.Database;
+
+	beforeEach(() => {
+		db = new Database(":memory:");
+	});
+
+	afterEach(() => db.close());
+
+	it("adds the purse to every character and the money and carrying settings with their defaults", async () => {
+		db.exec(`CREATE TABLE characterState (characterId TEXT PRIMARY KEY, currentHp INTEGER NOT NULL)`);
+		db.exec(V3_APP_SETTINGS);
+		db.prepare(`INSERT INTO characterState VALUES ('c1', 12)`).run();
+		db.prepare(`INSERT INTO appSettings (id) VALUES ('settings')`).run();
+
+		await migrateV7ToV8(adapt(db));
+
+		const row = db.prepare("SELECT money FROM characterState").get() as { money: string };
+		expect(JSON.parse(row.money)).toEqual({ pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 });
+		expect(db.prepare("SELECT coinHandling, usePlatinum, useElectrum, trackCoinWeight, overCapacityRule FROM appSettings").get()).toEqual({
+			coinHandling: "lowest",
+			usePlatinum: 1,
+			useElectrum: 0,
+			trackCoinWeight: 0,
+			overCapacityRule: 1,
+		});
+	});
+
+	it("keeps an existing purse on a second run", async () => {
+		db.exec(`CREATE TABLE characterState (characterId TEXT PRIMARY KEY, currentHp INTEGER NOT NULL)`);
+		db.prepare(`INSERT INTO characterState VALUES ('c1', 12)`).run();
+		await migrateV7ToV8(adapt(db));
+		db.prepare(`UPDATE characterState SET money = '{"pp":0,"gp":5,"ep":0,"sp":0,"cp":0}'`).run();
+		await migrateV7ToV8(adapt(db));
+		expect(db.prepare("SELECT money FROM characterState").get()).toEqual({ money: '{"pp":0,"gp":5,"ep":0,"sp":0,"cp":0}' });
+	});
+
+	it("is safe on a new database or with no tables, and a new database gets the money log", async () => {
+		db.exec(CREATE_TABLES_SQL);
+		await expect(migrateV7ToV8(adapt(db))).resolves.toBeUndefined();
+		expect(await hasTable(adapt(db), "moneyLog")).toBe(true);
+		expect(await hasColumn(adapt(db), "characterState", "money")).toBe(true);
+		const empty = new Database(":memory:");
+		await migrateV7ToV8(adapt(empty));
+		expect(await hasTable(adapt(empty), "characterState")).toBe(false);
+		empty.close();
+	});
+});
+
 import { CREATE_TABLES_SQL } from "../../db/schemaSql";
 
 /**

@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { View, Text, Pressable, StyleSheet, Alert } from "react-native";
 import { useTheme } from "../../theme/ThemeContext";
+import { EMPTY_PURSE } from "../../engine/money";
 import { typography, spacing, radii } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
 import * as charDb from "../../db/characterDb";
@@ -100,6 +101,7 @@ export function CreateWizardScreen({ navigation }: RootStackProps<"CreateWizard"
 			hitDiceUsed: {},
 			inspiration: false,
 			maxHpOverride: null,
+			money: EMPTY_PURSE,
 		};
 		await charDb.saveCharacterState(character.id, charState);
 

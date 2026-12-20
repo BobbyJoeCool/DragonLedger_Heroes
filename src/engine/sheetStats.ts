@@ -94,9 +94,15 @@ export interface SpeedInfo {
  * @param baseSpeed - The species' speed in feet (30 when unknown).
  * @param resolved - Resolved feature effects.
  * @param exhaustionLevel - Current Exhaustion level.
+ * @param limit - A cap on walking Speed and why (the over-capacity rule), or null.
  * @returns Speed, other movement and the breakdown.
  */
-export function speed(baseSpeed: number, resolved: ResolvedEffects, exhaustionLevel: number): SpeedInfo {
+export function speed(
+	baseSpeed: number,
+	resolved: ResolvedEffects,
+	exhaustionLevel: number,
+	limit: { feet: number; label: string } | null = null,
+): SpeedInfo {
 	const parts: BonusPart[] = [];
 	const walk = resolved.speedModifiers.walk;
 	if (walk.set !== null && walk.set > baseSpeed) parts.push({ label: "Set by a feature", amount: walk.set });
@@ -104,7 +110,11 @@ export function speed(baseSpeed: number, resolved: ResolvedEffects, exhaustionLe
 	if (walk.add) parts.push({ label: "Features", amount: walk.add });
 	const slow = EXHAUSTION_EFFECTS.speedReduction(exhaustionLevel);
 	if (slow > 0) parts.push({ label: `Exhaustion ${exhaustionLevel}`, amount: -slow });
-	const walkFeet = Math.max(0, sumParts(parts));
+	let walkFeet = Math.max(0, sumParts(parts));
+	if (limit && walkFeet > limit.feet) {
+		parts.push({ label: limit.label, amount: limit.feet - walkFeet });
+		walkFeet = limit.feet;
+	}
 	const modes = ["fly", "swim", "climb", "burrow"] as const;
 	const mode = modes.find((m) => resolved.speeds[m] > 0);
 	const other = mode ? { mode, feet: Math.max(0, resolved.speeds[mode] - slow) } : null;

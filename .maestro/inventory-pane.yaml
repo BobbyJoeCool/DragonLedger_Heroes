@@ -1,0 +1,122 @@
+# Inventory pane (Phase 9.6c): add money, open a container, drink a potion,
+# move an item into a container, and buy an item from the picker.
+# Uses Elara (1 pp 15 gp 3 sp 8 cp; a Backpack with Rations and a Bedroll;
+# 2 Potions of Healing and 5 Torches loose).
+appId: host.exp.Exponent
+name: Inventory pane
+---
+- runFlow: subflows/open-app.yaml
+
+- tapOn: "Elara Brightleaf.*"
+- tapOn:
+    id: "sheet-tab-inventory"
+- assertVisible:
+    id: "inventory-pane"
+- assertVisible:
+    id: "money-count-gp"
+    text: "15"
+
+# Add 5 gp. Lowest coins keeps the purse in the fewest coins: 1 pp + 20 gp = 3 pp.
+- tapOn:
+    id: "money-add"
+- assertVisible:
+    id: "money-popup"
+- tapOn:
+    id: "money-field-gp"
+- inputText: "5"
+# The number pad has no Return key; the note field's Return closes the keyboard.
+- tapOn:
+    id: "money-note"
+- inputText: "Loot"
+- pressKey: Enter
+- tapOn:
+    id: "money-confirm"
+- assertNotVisible:
+    id: "money-popup"
+- waitForAnimationToEnd:
+    timeout: 3000
+- assertVisible:
+    id: "money-count-pp"
+    text: "3"
+
+# Open the Backpack.
+- scrollUntilVisible:
+    element:
+      id: "container-seed-inv-14-header"
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "container-seed-inv-14-header"
+- assertVisible:
+    id: "item-seed-inv-15"
+
+# Drink a Potion of Healing from its detail card.
+- scrollUntilVisible:
+    element:
+      id: "item-seed-inv-17"
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "item-seed-inv-17"
+- assertVisible:
+    id: "item-detail"
+- tapOn: "Drink: roll 2d4 \\+ 2"
+- assertVisible:
+    id: "item-heal-result"
+- tapOn:
+    id: "item-heal-result-close"
+- assertNotVisible:
+    id: "item-heal-result"
+- waitForAnimationToEnd:
+    timeout: 3000
+- assertVisible: "Potion of Healing, 1, .*"
+
+# Long press the Torches: Move to… the Backpack.
+- scrollUntilVisible:
+    element:
+      id: "item-seed-inv-18"
+    visibilityPercentage: 100
+    centerElement: true
+- longPressOn:
+    id: "item-seed-inv-18"
+- assertVisible:
+    id: "item-actions"
+- tapOn:
+    id: "item-action-move"
+- tapOn:
+    id: "item-action-seed-inv-14"
+- assertNotVisible:
+    id: "item-move"
+- waitForAnimationToEnd:
+    timeout: 3000
+- scrollUntilVisible:
+    element:
+      id: "container-seed-inv-14-contents"
+    direction: UP
+- assertVisible: "Torch, 5, .*"
+
+# Buy a Rope from the picker.
+- scrollUntilVisible:
+    element:
+      id: "inventory-add"
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "inventory-add"
+- assertVisible:
+    id: "add-item"
+- tapOn:
+    id: "add-item-search"
+- inputText: "Rope"
+- pressKey: Enter
+- tapOn:
+    id: "add-item-pay"
+- tapOn:
+    id: "add-item-row-srd-2024_rope-add"
+- assertVisible:
+    id: "add-item-message"
+    text: "Bought 1 × Rope.*"
+- tapOn:
+    id: "add-item-close"
+- assertNotVisible:
+    id: "add-item"

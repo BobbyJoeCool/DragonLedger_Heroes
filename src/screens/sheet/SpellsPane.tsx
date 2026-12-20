@@ -450,7 +450,8 @@ function speciesSourceStub(speciesName: string | null): SpellSource {
 
 const styles = StyleSheet.create({
 	center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
-	content: { paddingBottom: 32 },
+	// Room at the end so the last row can scroll clear of the floating dice button.
+	content: { paddingBottom: 96 },
 	top: { paddingHorizontal: 12, paddingTop: 12 },
 	titleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
 	title: { fontSize: 24 },

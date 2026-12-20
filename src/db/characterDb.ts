@@ -12,9 +12,11 @@ import type {
 	CharacterState,
 	CharacterTransform,
 	ConditionEntry,
+	MoneyLogEntry,
 	NewCharacterInput,
 	RollHistoryEntry,
 } from "../types/character";
+import { toPurse } from "../engine/money";
 
 // ─── Private helpers ──────────────────────────────────────────────────────────
 
@@ -48,6 +50,12 @@ function parseCharacterRow(
 	};
 }
 
+/**
+ * Turns a characterState row into a CharacterState, parsing its JSON columns.
+ *
+ * @param row - The database row.
+ * @returns The state; missing JSON columns fall back to empty values.
+ */
 function parseStateRow(row: Record<string, unknown>): CharacterState {
 	return {
 		currentHp: row.currentHp as number,
@@ -69,6 +77,7 @@ function parseStateRow(row: Record<string, unknown>): CharacterState {
 		hitDiceUsed: parseJson(row.hitDiceUsed, {}),
 		inspiration: (row.inspiration as number | undefined) === 1,
 		maxHpOverride: (row.maxHpOverride as number | null | undefined) ?? null,
+		money: toPurse(parseJson(row.money, {})),
 	};
 }
 
@@ -209,10 +218,20 @@ export async function updateCharacterIdentity(
 	);
 }
 
+/**
+ * Deletes a character and every row that belongs to it (rolls, money log, notes, settings, state, and the rest).
+ *
+ * Side effect: deletes rows in one transaction.
+ * @param id - The character id.
+ * @returns Resolves when done.
+ */
 export async function deleteCharacter(id: string): Promise<void> {
 	const db = getDb();
 	await db.withTransactionAsync(async () => {
 		await db.runAsync(`DELETE FROM rollHistory         WHERE characterId = ?`, [
+			id,
+		]);
+		await db.runAsync(`DELETE FROM moneyLog            WHERE characterId = ?`, [
 			id,
 		]);
 		await db.runAsync(`DELETE FROM characterNotes      WHERE characterId = ?`, [
@@ -255,6 +274,14 @@ export async function getCharacterState(id: string): Promise<CharacterState> {
 	return parseStateRow(row);
 }
 
+/**
+ * Saves a character's state (all its columns, the purse included) and bumps its updatedAt.
+ *
+ * Side effect: writes characterState and characters.
+ * @param id - The character id.
+ * @param state - The state to save.
+ * @returns Resolves when saved.
+ */
 export async function saveCharacterState(
 	id: string,
 	state: CharacterState,
@@ -280,7 +307,8 @@ export async function saveCharacterState(
        quickAccessPins       = ?,
        hitDiceUsed           = ?,
        inspiration           = ?,
-       maxHpOverride         = ?
+       maxHpOverride         = ?,
+       money                 = ?
      WHERE characterId = ?`,
 		[
 			state.currentHp,
@@ -302,6 +330,7 @@ export async function saveCharacterState(
 			JSON.stringify(state.hitDiceUsed ?? {}),
 			state.inspiration ? 1 : 0,
 			state.maxHpOverride ?? null,
+			JSON.stringify(toPurse(state.money)),
 			id,
 		],
 	);
@@ -637,6 +666,50 @@ export async function saveCharacterSettings(
      ON CONFLICT(characterId) DO UPDATE SET preferences = ?`,
 		[characterId, JSON.stringify(settings), JSON.stringify(settings)],
 	);
+}
+
+// ─── Money Log ──────────────────────────────────────────────────────────────
+
+/**
+ * Reads a character's money log, newest first.
+ *
+ * Side effect: reads the database.
+ *
+ * @param characterId - The character.
+ * @param limit - Most entries to return.
+ * @returns The entries.
+ */
+export async function getMoneyLog(characterId: string, limit = 100): Promise<MoneyLogEntry[]> {
+	const rows = await getDb().getAllAsync<Record<string, unknown>>(
+		`SELECT * FROM moneyLog WHERE characterId = ? ORDER BY createdAt DESC LIMIT ?`,
+		[characterId, limit],
+	);
+	return rows.map((r) => ({
+		id: r.id as string,
+		characterId: r.characterId as string,
+		createdAt: r.createdAt as number,
+		kind: r.kind as MoneyLogEntry["kind"],
+		coins: toPurse(parseJson(r.coins, {})),
+		after: toPurse(parseJson(r.after, {})),
+		note: (r.note as string | null) ?? null,
+	}));
+}
+
+/**
+ * Adds an entry to a character's money log.
+ *
+ * Side effect: writes to the database.
+ *
+ * @param entry - The entry, without id and time.
+ * @returns The new entry's id.
+ */
+export async function addMoneyLogEntry(entry: Omit<MoneyLogEntry, "id" | "createdAt">): Promise<string> {
+	const id = generateId();
+	await getDb().runAsync(
+		`INSERT INTO moneyLog (id, characterId, createdAt, kind, coins, after, note) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		[id, entry.characterId, Date.now(), entry.kind, JSON.stringify(entry.coins), JSON.stringify(entry.after), entry.note],
+	);
+	return id;
 }
 
 // ─── Roll History ───────────────────────────────────────────────────────────

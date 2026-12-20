@@ -131,6 +131,7 @@ CREATE TABLE IF NOT EXISTS characterState (
   inspiration          INTEGER NOT NULL DEFAULT 0,  -- v6, Heroic Inspiration 0/1
   maxHpOverride        INTEGER,                     -- v6, replaces computed max HP when set
   skillEntries         TEXT NOT NULL DEFAULT '[]',  -- v7, JSON: SkillEntry[] (changed, copied, custom and tool rows)
+  money                TEXT NOT NULL DEFAULT '{"pp":0,"gp":0,"ep":0,"sp":0,"cp":0}',  -- v8, JSON: Purse
   FOREIGN KEY (characterId) REFERENCES characters(id)
 );
 
@@ -168,6 +169,19 @@ CREATE TABLE IF NOT EXISTS rollHistory (
   FOREIGN KEY (characterId) REFERENCES characters(id)
 );
 
+-- Money log: every add, spend, buy and sell (v8).
+CREATE TABLE IF NOT EXISTS moneyLog (
+  id          TEXT PRIMARY KEY,
+  characterId TEXT NOT NULL,
+  createdAt   INTEGER NOT NULL,
+  kind        TEXT NOT NULL,  -- 'add'|'spend'|'buy'|'sell'
+  coins       TEXT NOT NULL,  -- JSON: Purse, the coins added or paid
+  after       TEXT NOT NULL,  -- JSON: Purse, the purse afterwards
+  note        TEXT,
+  FOREIGN KEY (characterId) REFERENCES characters(id)
+);
+CREATE INDEX IF NOT EXISTS moneyLogByCharacter ON moneyLog (characterId, createdAt);
+
 -- ─────────────────────────────────────────────────────────────────────────────
 -- APP-WIDE SETTINGS (singleton row)
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -185,6 +199,11 @@ CREATE TABLE IF NOT EXISTS appSettings (
   critRule                  TEXT NOT NULL DEFAULT 'rollTwice',  -- v6: rollTwice|maxPlusRoll|double
   fastRollAutoAdvantage     INTEGER NOT NULL DEFAULT 1,  -- v6
   skillOrder                TEXT NOT NULL DEFAULT 'alphabetical',  -- v7: alphabetical|byAbility
+  coinHandling              TEXT NOT NULL DEFAULT 'lowest',  -- v8: lowest|keep
+  usePlatinum               INTEGER NOT NULL DEFAULT 1,  -- v8
+  useElectrum               INTEGER NOT NULL DEFAULT 0,  -- v8
+  trackCoinWeight           INTEGER NOT NULL DEFAULT 0,  -- v8
+  overCapacityRule          INTEGER NOT NULL DEFAULT 1,  -- v8
   proTrialStart             INTEGER
 );
 

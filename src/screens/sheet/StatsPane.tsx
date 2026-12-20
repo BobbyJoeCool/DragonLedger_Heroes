@@ -197,7 +197,8 @@ export function StatsPane() {
 
 const styles = StyleSheet.create({
 	center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
-	content: { padding: 12, paddingBottom: 32 },
+	// Room at the end so the last row can scroll clear of the floating dice button.
+	content: { padding: 12, paddingBottom: 96 },
 	profRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 6 },
 	profLabel: { fontSize: 20 },
 	profValue: { fontFamily: FONTS.bodyBold, fontSize: 30 },

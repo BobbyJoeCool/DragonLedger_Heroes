@@ -1,0 +1,400 @@
+/**
+ * Component tests for the Inventory pane: money (add, spend, not enough),
+ * carrying (load, status, the over-capacity switch), worn items and
+ * attunement, weapon sets (make one, equip one), containers (load, fold
+ * open), item detail and drinking a potion, item actions (move, sell,
+ * delete), the Add item picker (pay for it, not enough money) and the empty
+ * state. Content and character tables are mocked; the stores are real.
+ */
+
+import React from "react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
+import { PopupProvider } from "../../components/ui/Popup";
+import { InventoryPane } from "../../screens/sheet/InventoryPane";
+import { useCharacterStore } from "../../store/characterStore";
+import { useSettingsStore } from "../../store/settingsStore";
+import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
+import type { AppSettings, CharacterState, InventoryEntry, Loadout } from "../../types/character";
+import type { ContentItem } from "../../types/content";
+import * as charDb from "../../db/characterDb";
+import * as contentDb from "../../db/contentDb";
+
+jest.mock("../../db/characterDb", () => ({
+	saveCharacterState: jest.fn(async () => {}),
+	addRollHistoryEntry: jest.fn(async () => "roll-id"),
+	addMoneyLogEntry: jest.fn(async () => "log-id"),
+	getRollHistory: jest.fn(async () => []),
+}));
+
+let mockIdCount = 0;
+jest.mock("../../utils/uuid", () => ({ newId: () => `new-${++mockIdCount}` }));
+
+/**
+ * A content item for the mocked table.
+ *
+ * @param id - Id.
+ * @param name - Name.
+ * @param fields - Other fields.
+ * @returns The item.
+ */
+function mockItem(id: string, name: string, fields: Partial<ContentItem> = {}): ContentItem {
+	return {
+		id,
+		sourceId: "srd",
+		name,
+		type: "adventuring-gear",
+		weight: 1,
+		cost: "1.00 gp",
+		featureIds: null,
+		actionIds: null,
+		damageDice: null,
+		damageType: null,
+		weaponProperties: null,
+		weaponRange: null,
+		baseAc: null,
+		armorType: null,
+		stealthDisadvantage: null,
+		maxDexBonus: null,
+		requiresAttunement: null,
+		charges: null,
+		rechargeOn: null,
+		rarity: null,
+		description: null,
+		extraData: null,
+		...fields,
+	};
+}
+
+const mockItems: Record<string, ContentItem> = {
+	backpack: mockItem("backpack", "Backpack", { weight: 5, type: "equipment-pack", cost: "2.00 gp", description: "A Backpack holds up to 30 pounds within 1 cubic foot." }),
+	chain: mockItem("chain", "Chain Mail", { weight: 55, type: "armor", baseAc: 16, armorType: "heavy", cost: "75.00 gp" }),
+	axe: mockItem("axe", "Greataxe", { weight: 7, type: "weapon", damageDice: "1d12", damageType: "slashing", cost: "30.00 gp" }),
+	rations: mockItem("rations", "Rations", { weight: 2, cost: "0.50 gp" }),
+	torch: mockItem("torch", "Torch", { weight: 1, cost: "0.01 gp" }),
+	potion: mockItem("potion", "Potion of Healing", {
+		weight: 0.5,
+		type: "potion",
+		cost: "50.00 gp",
+		description: "The creature that drinks the magical red fluid in this vial regains 2d4 + 2 Hit Points.",
+	}),
+	cloak: mockItem("cloak", "Cloak of Protection", { type: "wondrous-item", rarity: "uncommon", requiresAttunement: true, cost: "500.00 gp" }),
+};
+
+jest.mock("../../db/contentDb", () => ({
+	getById: jest.fn(async (table: string, id: string) => (table === "contentItems" ? mockItems[id] ?? null : null)),
+	getAll: jest.fn(async (table: string) => (table === "contentItems" ? Object.values(mockItems) : [])),
+	updateAppSettings: jest.fn(async () => {}),
+}));
+
+/**
+ * An inventory entry.
+ *
+ * @param id - Entry id.
+ * @param itemContentId - Item id.
+ * @param fields - Other fields.
+ * @returns The entry.
+ */
+function entry(id: string, itemContentId: string, fields: Partial<InventoryEntry> = {}): InventoryEntry {
+	return { id, itemContentId, quantity: 1, equipped: false, attuned: false, ...fields };
+}
+
+const INVENTORY: InventoryEntry[] = [
+	entry("chain", "chain", { equipped: true }),
+	entry("cloak", "cloak", { equipped: true, attuned: true }),
+	entry("bp", "backpack", { equipped: true }),
+	entry("rat", "rations", { quantity: 5, containerId: "bp" }),
+	entry("axe", "axe"),
+	entry("pot", "potion", { quantity: 2 }),
+	entry("tor", "torch", { quantity: 5 }),
+];
+
+/**
+ * Puts a STR 10 character (capacity 150 lb) with the sample inventory in the stores.
+ *
+ * @param change - State fields to override.
+ */
+function seed(change: Partial<CharacterState> = {}) {
+	useCharacterStore.setState({
+		activeCharacterId: "c1",
+		activeCharacter: { id: "c1", name: "Drake", raceId: null } as never,
+		activeState: {
+			currentHp: 10,
+			tempHp: 0,
+			exhaustionLevel: 0,
+			inventory: INVENTORY,
+			spellSlots: {},
+			knownSpells: [],
+			classResources: {},
+			conditions: [],
+			loadouts: [],
+			deathSaveSuccesses: 0,
+			deathSaveFailures: 0,
+			inCombat: false,
+			activeTransformId: null,
+			transformTempHp: null,
+			skillEntries: [],
+			quickAccessPins: [],
+			hitDiceUsed: {},
+			inspiration: false,
+			maxHpOverride: null,
+			money: { pp: 1, gp: 7, ep: 0, sp: 3, cp: 8 },
+			...change,
+		},
+		activeClasses: [],
+		resolvedEffects: resolveMechanicalEffects([], 1),
+		effectiveScores: { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 },
+		characterLevel: 1,
+		computedMaxHp: 20,
+	});
+	useSettingsStore.setState({
+		settings: {
+			coinHandling: "lowest",
+			usePlatinum: true,
+			useElectrum: false,
+			trackCoinWeight: false,
+			overCapacityRule: true,
+		} as AppSettings,
+	});
+}
+
+/**
+ * Renders the pane in a popup host and waits for its content to load.
+ */
+async function renderPane() {
+	render(
+		<PopupProvider>
+			<InventoryPane />
+		</PopupProvider>,
+	);
+	await screen.findByTestId("inventory-pane");
+}
+
+/** The latest state. */
+const state = (): CharacterState => useCharacterStore.getState().activeState!;
+
+/** The last money log entry written. */
+const lastLog = () => (charDb.addMoneyLogEntry as jest.Mock).mock.calls.at(-1)[0];
+
+/** Queries that see under an open popup. */
+const hidden = { includeHiddenElements: true };
+
+beforeEach(() => {
+	jest.clearAllMocks();
+	seed();
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+describe("money", () => {
+	it("shows the coins and the total", async () => {
+		await renderPane();
+		expect(screen.getByTestId("money-count-gp")).toHaveTextContent("7");
+		expect(screen.getByTestId("money-total")).toHaveTextContent("≈ 17.38 gp in all");
+		expect(screen.queryByTestId("money-count-ep")).toBeNull();
+	});
+
+	it("adds coins and logs it", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("money-add"));
+		fireEvent.changeText(await screen.findByTestId("money-field-gp"), "5");
+		fireEvent.changeText(screen.getByTestId("money-note"), "Loot");
+		expect(screen.getByTestId("money-preview")).toHaveTextContent(/Adds 5 gp\./);
+		fireEvent.press(screen.getByTestId("money-confirm"));
+		await waitFor(() => expect(state().money).toEqual({ pp: 2, gp: 2, ep: 0, sp: 3, cp: 8 }));
+		expect(lastLog()).toMatchObject({ kind: "add", coins: { gp: 5 }, note: "Loot", characterId: "c1" });
+	});
+
+	it("spends with change made, and refuses more than the purse holds", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("money-spend"));
+		fireEvent.changeText(await screen.findByTestId("money-field-gp"), "9");
+		expect(screen.getByTestId("money-preview")).toHaveTextContent(/Pays 9 gp\. Breaks 1 pp into 10 gp to make change\./);
+		fireEvent.changeText(screen.getByTestId("money-field-gp"), "99");
+		expect(screen.getByTestId("money-preview")).toHaveTextContent(/Not enough money/);
+		fireEvent.press(screen.getByTestId("money-confirm"));
+		expect(charDb.addMoneyLogEntry).not.toHaveBeenCalled();
+		fireEvent.changeText(screen.getByTestId("money-field-gp"), "9");
+		fireEvent.press(screen.getByTestId("money-confirm"));
+		await waitFor(() => expect(state().money).toEqual({ pp: 0, gp: 8, ep: 0, sp: 3, cp: 8 }));
+		expect(lastLog()).toMatchObject({ kind: "spend", coins: { gp: 9 } });
+	});
+});
+
+describe("carrying", () => {
+	it("shows the load against capacity and saves the over-capacity switch", async () => {
+		await renderPane();
+		// chain 55 + cloak 1 + backpack 5 + rations 10 + axe 7 + potions 1 + torches 5
+		expect(screen.getByTestId("carrying-load")).toHaveTextContent("84 / 150 lb");
+		expect(screen.getByTestId("carrying-status")).toHaveTextContent("Within capacity");
+		fireEvent(screen.getByTestId("carrying-rule"), "valueChange", false);
+		await waitFor(() => expect(contentDb.updateAppSettings).toHaveBeenCalledWith({ overCapacityRule: false }));
+		expect(useSettingsStore.getState().settings?.overCapacityRule).toBe(false);
+	});
+
+	it("shows over capacity", async () => {
+		seed({ inventory: [...INVENTORY, entry("chain2", "chain", { quantity: 2 })] });
+		await renderPane();
+		expect(screen.getByTestId("carrying-status")).toHaveTextContent("Over capacity");
+	});
+});
+
+describe("equipment", () => {
+	it("lists worn items with their chips and the attunement count", async () => {
+		await renderPane();
+		const worn = within(screen.getByTestId("equipment-box"));
+		expect(worn.getByLabelText(/Chain Mail, 1, Heavy armor · AC 16, WORN/)).toBeTruthy();
+		expect(worn.getByLabelText(/Cloak of Protection, 1, .*✦ ATTUNED/)).toBeTruthy();
+		expect(screen.getByTestId("attunement-count")).toHaveTextContent("Attunement 1 / 3");
+	});
+
+	it("makes a weapon set and equips it", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("weapon-set-add"));
+		fireEvent.changeText(await screen.findByTestId("weapon-set-name"), "Great Weapon");
+		fireEvent.press(screen.getByTestId("weapon-set-main-axe"));
+		fireEvent.press(screen.getByText("Save"));
+		await waitFor(() => expect(state().loadouts).toEqual([{ id: "new-1", name: "Great Weapon", equippedItemIds: ["axe"] }]));
+		// The axe now lives on the set card, not in the loose list.
+		await waitFor(() => expect(screen.queryByTestId("item-axe")).toBeNull());
+		fireEvent.press(screen.getByTestId("weapon-set-new-1"));
+		expect(await screen.findByTestId("weapon-set-equip")).toBeTruthy();
+		fireEvent.press(screen.getByText("Equip"));
+		await waitFor(() => expect(state().inventory.find((e) => e.id === "axe")!.equipped).toBe(true));
+	});
+
+	it("opens a set's editor on long press", async () => {
+		const loadouts: Loadout[] = [{ id: "s", name: "Set", equippedItemIds: ["axe", "tor"] }];
+		seed({ loadouts });
+		await renderPane();
+		fireEvent(screen.getByTestId("weapon-set-s"), "longPress");
+		expect(await screen.findByTestId("weapon-set-edit")).toBeTruthy();
+	});
+});
+
+describe("containers", () => {
+	it("shows a container's load and folds it open", async () => {
+		await renderPane();
+		expect(screen.getByTestId("container-bp-load")).toHaveTextContent("10 / 30 lb");
+		expect(screen.queryByTestId("item-rat")).toBeNull();
+		fireEvent.press(screen.getByTestId("container-bp-header"));
+		expect(screen.getByTestId("item-rat")).toBeTruthy();
+	});
+});
+
+describe("items", () => {
+	it("drinks a potion: heals, logs the roll and lowers the count", async () => {
+		jest.spyOn(Math, "random").mockReturnValue(0.99); // every die rolls its highest
+		await renderPane();
+		fireEvent.press(screen.getByTestId("item-pot"));
+		expect(await screen.findByTestId("item-detail")).toBeTruthy();
+		fireEvent.press(screen.getByText("Drink: roll 2d4 + 2"));
+		await waitFor(() => expect(state().currentHp).toBe(20));
+		expect(state().inventory.find((e) => e.id === "pot")!.quantity).toBe(1);
+		expect(await screen.findByTestId("item-heal-total")).toHaveTextContent("+10");
+		expect((charDb.addRollHistoryEntry as jest.Mock).mock.calls[0][0]).toMatchObject({ rollType: "healing", grandTotal: 10 });
+	});
+
+	it("changes the quantity from the detail card", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("item-tor"));
+		fireEvent.press(await screen.findByTestId("item-qty-plus"));
+		await waitFor(() => expect(state().inventory.find((e) => e.id === "tor")!.quantity).toBe(6));
+	});
+
+	it("moves an item into a container from its actions", async () => {
+		await renderPane();
+		fireEvent(screen.getByTestId("item-tor"), "longPress");
+		expect(await screen.findByTestId("item-actions")).toBeTruthy();
+		fireEvent.press(screen.getByTestId("item-action-move"));
+		fireEvent.press(await screen.findByTestId("item-action-bp"));
+		await waitFor(() => expect(state().inventory.find((e) => e.id === "tor")!.containerId).toBe("bp"));
+	});
+
+	it("shows Attune only for attunement items and Split only for stacks", async () => {
+		await renderPane();
+		fireEvent(screen.getByTestId("item-axe"), "longPress");
+		await screen.findByTestId("item-actions");
+		expect(screen.queryByTestId("item-action-attune")).toBeNull();
+		expect(screen.queryByTestId("item-action-split")).toBeNull();
+		expect(screen.getByTestId("item-action-wear")).toHaveTextContent(/Equip/);
+	});
+
+	it("sells at half price", async () => {
+		await renderPane();
+		fireEvent(screen.getByTestId("item-pot"), "longPress");
+		fireEvent.press(await screen.findByTestId("item-action-sell"));
+		expect(await screen.findByTestId("item-sell-count-note")).toHaveTextContent("Sells for 50 gp (half of 100 gp).");
+		fireEvent.press(screen.getByText("Sell"));
+		await waitFor(() => expect(state().inventory.find((e) => e.id === "pot")).toBeUndefined());
+		expect(state().money).toEqual({ pp: 6, gp: 7, ep: 0, sp: 3, cp: 8 });
+		expect(lastLog()).toMatchObject({ kind: "sell", note: "Sold 2 × Potion of Healing" });
+	});
+
+	it("deletes after asking, and a container's contents stay", async () => {
+		await renderPane();
+		fireEvent(screen.getByTestId("container-bp-header"), "longPress");
+		fireEvent.press(await screen.findByTestId("item-action-delete"));
+		expect(await screen.findByText(/Its contents stay in the inventory/)).toBeTruthy();
+		fireEvent.press(screen.getByText("Delete"));
+		await waitFor(() => expect(state().inventory.find((e) => e.id === "bp")).toBeUndefined());
+		expect(state().inventory.find((e) => e.id === "rat")!.containerId).toBeUndefined();
+	});
+});
+
+describe("Add item picker", () => {
+	it("buys an item into a container", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("inventory-add"));
+		fireEvent.changeText(await screen.findByTestId("add-item-search"), "ration");
+		expect(await screen.findByTestId("add-item-row-rations")).toBeTruthy();
+		expect(screen.queryByTestId("add-item-row-torch")).toBeNull();
+		fireEvent.press(screen.getByTestId("add-item-into-bp"));
+		fireEvent(screen.getByTestId("add-item-pay"), "valueChange", true);
+		fireEvent.press(screen.getByTestId("add-item-qty-plus"));
+		fireEvent.press(screen.getByTestId("add-item-row-rations-add"));
+		// 17.38 gp − 1 gp for two rations, kept in the fewest coins.
+		await waitFor(() => expect(state().money).toEqual({ pp: 1, gp: 6, ep: 0, sp: 3, cp: 8 }));
+		expect(state().inventory.find((e) => e.id === "rat")!.quantity).toBe(7);
+		expect(screen.getByTestId("add-item-message")).toHaveTextContent("Bought 2 × Rations for 1 gp.");
+		expect(lastLog()).toMatchObject({ kind: "buy", note: "Bought 2 × Rations" });
+	});
+
+	it("says when there isn't enough money, and adds nothing", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("inventory-add"));
+		fireEvent.changeText(await screen.findByTestId("add-item-search"), "cloak");
+		fireEvent(screen.getByTestId("add-item-pay"), "valueChange", true);
+		fireEvent.press(await screen.findByTestId("add-item-row-cloak-add"));
+		expect(screen.getByTestId("add-item-message")).toHaveTextContent("Not enough money: 1 × Cloak of Protection costs 500 gp.");
+		expect(charDb.saveCharacterState).not.toHaveBeenCalled();
+	});
+
+	it("blocks adding past the drag limit with the rule on", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("inventory-add"));
+		fireEvent.changeText(await screen.findByTestId("add-item-search"), "chain");
+		for (let i = 0; i < 3; i++) fireEvent.press(screen.getByTestId("add-item-qty-plus"));
+		fireEvent.press(await screen.findByTestId("add-item-row-chain-add"));
+		expect(screen.getByTestId("add-item-message")).toHaveTextContent(/Too heavy/);
+	});
+
+	it("adds a custom item", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("inventory-add"));
+		fireEvent.press(await screen.findByTestId("add-item-custom"));
+		fireEvent.changeText(await screen.findByTestId("item-form-name"), "Lucky Coin");
+		fireEvent.changeText(screen.getByTestId("item-form-weight"), "0.1");
+		fireEvent.press(screen.getByText("Add"));
+		await waitFor(() => expect(state().inventory.at(-1)).toMatchObject({ itemContentId: "custom", customName: "Lucky Coin", custom: { weight: 0.1 } }));
+		expect(screen.getByTestId("inventory-pane", hidden)).toBeTruthy();
+	});
+});
+
+describe("empty", () => {
+	it("shows the empty state with + Add item", async () => {
+		seed({ inventory: [] });
+		await renderPane();
+		expect(screen.getByTestId("inventory-empty")).toBeTruthy();
+		expect(screen.getByText("Nothing carried")).toBeTruthy();
+	});
+});

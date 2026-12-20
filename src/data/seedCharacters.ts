@@ -6,7 +6,8 @@
  */
 
 import * as charDb from "../db/characterDb";
-import type { AbilityScores, CharacterHpRoll, CharacterState, InventoryEntry, KnownSpellEntry } from "../types/character";
+import type { AbilityScores, CharacterHpRoll, CharacterState, InventoryEntry, KnownSpellEntry, Purse } from "../types/character";
+import { EMPTY_PURSE } from "../engine/money";
 import { abilityModifier } from "../engine/abilities";
 
 const DEFAULT_STATE: CharacterState = {
@@ -29,6 +30,7 @@ const DEFAULT_STATE: CharacterState = {
 	hitDiceUsed: {},
 	inspiration: false,
 	maxHpOverride: null,
+	money: EMPTY_PURSE,
 };
 
 /** One sample character's definition. */
@@ -42,6 +44,8 @@ export interface SeedDef {
 	knownSpells: KnownSpellEntry[];
 	spellSlots: Record<string, { current: number; max: number }>;
 	classResources: Record<string, { current: number; max: number }>;
+	/** Starting coins. */
+	money: Purse;
 }
 
 /** Hit die size of each class the samples use. */
@@ -107,6 +111,11 @@ export const SEEDS: SeedDef[] = [
 		inventory: [
 			{ id: "seed-inv-1", itemContentId: "srd-2024_quarterstaff", quantity: 1, equipped: true, attuned: false },
 			{ id: "seed-inv-2", itemContentId: "srd-2024_component-pouch", quantity: 1, equipped: true, attuned: false },
+			{ id: "seed-inv-14", itemContentId: "srd-2024_backpack", quantity: 1, equipped: true, attuned: false },
+			{ id: "seed-inv-15", itemContentId: "srd-2024_rations", quantity: 5, equipped: false, attuned: false, containerId: "seed-inv-14" },
+			{ id: "seed-inv-16", itemContentId: "srd-2024_bedroll", quantity: 1, equipped: false, attuned: false, containerId: "seed-inv-14" },
+			{ id: "seed-inv-17", itemContentId: "srd-2024_potion-of-healing", quantity: 2, equipped: false, attuned: false },
+			{ id: "seed-inv-18", itemContentId: "srd-2024_torch", quantity: 5, equipped: false, attuned: false },
 		],
 		knownSpells: [
 			{ contentId: "srd-2024_fire-bolt", isPrepared: true, source: "class", sourceClassId: "srd-2024_wizard", usesSlot: false },
@@ -117,6 +126,7 @@ export const SEEDS: SeedDef[] = [
 		],
 		spellSlots: { "1": { current: 3, max: 3 } },
 		classResources: { arcaneRecovery: { current: 1, max: 1 } },
+		money: { pp: 1, gp: 15, ep: 0, sp: 3, cp: 8 },
 	},
 	{
 		name: "Borin Stonehammer",
@@ -136,6 +146,7 @@ export const SEEDS: SeedDef[] = [
 			actionSurge: { current: 1, max: 1 },
 			secondWind: { current: 1, max: 1 },
 		},
+		money: { pp: 0, gp: 42, ep: 0, sp: 6, cp: 0 },
 	},
 	{
 		name: "Lyra Shadowmere",
@@ -159,6 +170,7 @@ export const SEEDS: SeedDef[] = [
 		],
 		spellSlots: { pact: { current: 2, max: 2 } },
 		classResources: { sneakAttack: { current: 1, max: 1 } },
+		money: { pp: 0, gp: 23, ep: 0, sp: 14, cp: 31 },
 	},
 	{
 		name: "Theron Dawnforge",
@@ -189,6 +201,7 @@ export const SEEDS: SeedDef[] = [
 			divineSense: { current: 4, max: 4 },
 			channelDivinity: { current: 1, max: 1 },
 		},
+		money: { pp: 6, gp: 7, ep: 0, sp: 3, cp: 8 },
 	},
 ];
 
@@ -233,6 +246,7 @@ export async function seedCharactersIfEmpty(): Promise<void> {
 			knownSpells: seed.knownSpells,
 			spellSlots: seed.spellSlots,
 			classResources: seed.classResources,
+			money: seed.money,
 		};
 		await charDb.saveCharacterState(character.id, state);
 		// Characters start as drafts (for the wizard); samples are complete, so Home opens their sheet.

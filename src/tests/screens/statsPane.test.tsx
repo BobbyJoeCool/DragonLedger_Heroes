@@ -80,6 +80,7 @@ function seed(change: Partial<CharacterState> = {}, settings: Partial<AppSetting
 			hitDiceUsed: {},
 			inspiration: false,
 			maxHpOverride: null,
+			money: { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 },
 			...change,
 		},
 		activeClasses: [],

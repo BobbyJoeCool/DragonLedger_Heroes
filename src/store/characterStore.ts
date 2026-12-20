@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { newId } from "../utils/uuid";
 import type {
+	MoneyLogEntry,
 	Character,
 	CharacterClass,
 	CharacterCompanion,
@@ -88,6 +89,12 @@ interface CharacterStore {
 	 * Side effect: inserts a rollHistory row. Does nothing with no active character.
 	 */
 	recordRoll: (entry: Omit<RollHistoryEntry, "id" | "createdAt" | "characterId">) => Promise<void>;
+	/**
+	 * Saves a state whose money changed (with any inventory change, e.g. a
+	 * purchase) and adds the change to the money log, with the new purse as `after`.
+	 * Side effects: writes characterState and inserts a moneyLog row. Does nothing with no active character.
+	 */
+	saveMoneyChange: (state: CharacterState, log: Pick<MoneyLogEntry, "kind" | "coins" | "note">) => Promise<void>;
 }
 
 function computeLevel(classes: CharacterClass[]): number {
@@ -353,5 +360,12 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 		const id = get().activeCharacterId;
 		if (!id) return;
 		await charDb.addRollHistoryEntry({ ...entry, characterId: id });
+	},
+
+	saveMoneyChange: async (state, log) => {
+		const id = get().activeCharacterId;
+		if (!id) return;
+		await get().saveState(state);
+		await charDb.addMoneyLogEntry({ ...log, characterId: id, after: state.money });
 	},
 }));

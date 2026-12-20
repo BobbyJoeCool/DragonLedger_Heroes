@@ -48,5 +48,6 @@ export function CharacterPane() {
 
 const styles = StyleSheet.create({
 	center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
-	content: { padding: 12, paddingBottom: 32, gap: 8 },
+	// Room at the end so the last row can scroll clear of the floating dice button.
+	content: { padding: 12, paddingBottom: 96, gap: 8 },
 });
