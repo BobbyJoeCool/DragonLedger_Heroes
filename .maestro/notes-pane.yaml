@@ -67,10 +67,15 @@ name: Notes pane
 - assertVisible: ".*The library of Candlekeep.*"
 
 # Journal: a new note starts as the next session; then search for it.
+# The Journal sits under the tab bar until scrolled, where Maestro still counts it
+# as visible, so scroll to the end of the pane first.
+- scroll
+- scroll
 - scrollUntilVisible:
     element:
       id: "journal-new"
     visibilityPercentage: 100
+    centerElement: true
 - tapOn:
     id: "journal-new"
 - assertVisible:

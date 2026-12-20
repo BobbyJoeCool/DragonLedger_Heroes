@@ -10,6 +10,7 @@ import React from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import { PopupProvider } from "../../components/ui/Popup";
 import { NotesPane } from "../../screens/sheet/NotesPane";
+import { saveDetail } from "../../components/notes/CharacterBox";
 import { useCharacterStore } from "../../store/characterStore";
 import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
 import { EMPTY_COMBAT } from "../../engine/vitals";
@@ -311,6 +312,25 @@ describe("Proficiencies and Character", () => {
 		await act(async () => fireEvent.press(screen.getByTestId("card-editor-save")));
 		expect(store().activeCharacter!.details).toEqual({ alignment: "Lawful Good", age: "52", bonds: "My clan's honor." });
 		expect(screen.getByTestId("character-card-bonds")).toHaveTextContent(/My clan's honor\./);
+	});
+});
+
+describe("saveDetail", () => {
+	it("keeps both fields when two saves overlap", async () => {
+		let release = () => {};
+		(charDb.updateCharacterIdentity as jest.Mock).mockImplementationOnce(() => new Promise<void>((r) => (release = r)));
+		const first = saveDetail("age", "52");
+		const second = saveDetail("faith", "Moradin");
+		await act(async () => {
+			// Wait for the first (queued) save to start writing, then let it finish.
+			while (!(charDb.updateCharacterIdentity as jest.Mock).mock.calls.length) await Promise.resolve();
+			expect(charDb.updateCharacterIdentity).toHaveBeenCalledTimes(1);
+			release();
+			await Promise.all([first, second]);
+		});
+		expect(charDb.updateCharacterIdentity).toHaveBeenCalledTimes(2);
+		expect(charDb.updateCharacterIdentity).toHaveBeenLastCalledWith("c1", { details: { alignment: "Lawful Good", age: "52", faith: "Moradin" } });
+		expect(store().activeCharacter!.details).toEqual({ alignment: "Lawful Good", age: "52", faith: "Moradin" });
 	});
 });
 

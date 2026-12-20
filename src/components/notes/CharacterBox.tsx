@@ -46,21 +46,31 @@ const PROMPTS: Record<CardKey, (name: string) => string> = {
 	backstory: (name) => `[Write ${name}’s story]`,
 };
 
+/** Detail saves run one after another, so each builds on the one before. */
+let detailQueue: Promise<void> = Promise.resolve();
+
 /**
- * Saves one field of the details on the latest copy.
+ * Saves one field of the details. Saves are queued: each waits for the
+ * previous one, then merges into the latest details, so two fields edited in
+ * quick succession both stick.
  *
  * Side effect: writes characters.details.
  *
  * @param key - The field.
  * @param value - Its new text.
- * @returns Resolves when saved.
+ * @returns Resolves when this save is done.
  */
-function saveDetail(key: keyof CharacterDetails, value: string): Promise<void> {
-	const store = useCharacterStore.getState();
-	const details = { ...(store.activeCharacter?.details ?? {}) };
-	if (value.trim()) details[key] = value.trim();
-	else delete details[key];
-	return store.saveDetails(details);
+export function saveDetail(key: keyof CharacterDetails, value: string): Promise<void> {
+	detailQueue = detailQueue
+		.catch(() => {})
+		.then(() => {
+			const store = useCharacterStore.getState();
+			const details = { ...(store.activeCharacter?.details ?? {}) };
+			if (value.trim()) details[key] = value.trim();
+			else delete details[key];
+			return store.saveDetails(details);
+		});
+	return detailQueue;
 }
 
 /**
