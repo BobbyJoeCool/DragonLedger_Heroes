@@ -11,7 +11,7 @@
 
 import React, { useMemo, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
-import { Chip, SegmentedControl, type PopupController, type SegmentOption } from "../ui";
+import { Button, Chip, SegmentedControl, type PopupController, type SegmentOption } from "../ui";
 import { Touchable } from "../gestures";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS, radii } from "../../theme/tokens";
@@ -20,6 +20,8 @@ import type { ContentSpell } from "../../types/content";
 import { addSpell, componentsOf, isKnownIn, levelName, onClassList, schoolName, type SpellSource } from "../../engine/spellbook";
 import { PopupText } from "../rolls/RollViews";
 import { SpellTag } from "./SpellRowView";
+import { castOptions, castSpell, type CastOption } from "../../engine/vitals";
+import { recordStateChange } from "../character/stateHistory";
 
 /** Most rows the picker draws at once. */
 export const PICKER_LIMIT = 50;
@@ -88,12 +90,15 @@ export interface SpellDetailOptions {
 	onRemove?: () => void;
 	/** A note under the title ("Granted by Paladin's Smite"). */
 	note?: string;
+	/** "Cast" button: how the spell's source spends slots. Omit for none. */
+	cast?: CastSource;
 }
 
 /**
  * Opens the spell detail card.
  *
- * Side effect: the Add and Remove buttons call their callbacks (which save).
+ * Side effects: the Add and Remove buttons call their callbacks (which save); Cast opens the
+ * Cast picker.
  *
  * @param popup - The popup controller.
  * @param spell - The spell.
@@ -110,8 +115,93 @@ export function openSpellDetail(popup: PopupController, spell: ContentSpell, opt
 			...(options.onRemove ? [{ label: "Remove", variant: "secondary" as const, onPress: options.onRemove }] : []),
 			{ label: options.add ? "Back" : "Close", variant: "secondary" as const },
 			...(options.add ? [{ label: options.add.label, onPress: options.add.onAdd }] : []),
+			...(options.cast ? [{ label: "Cast", onPress: () => openCastSpell(popup, spell, options.cast!) }] : []),
 		],
 	});
+}
+
+/** How a spell's source casts it, for the Cast picker (see `castOptions`). */
+export type CastSource = { pactLevel: number | null; species: boolean; prepared?: boolean; unpreparedRitual?: boolean; pactFirst?: boolean };
+
+/**
+ * Opens the Cast picker: each way to cast the spell (a slot level, a pact slot, a free cast,
+ * as a ritual). Casting spends it; a concentration spell also starts concentration, ending
+ * the one held.
+ *
+ * Side effects: opens a popup; choosing saves the character's state and adds a Roll history row.
+ *
+ * @param popup - The popup controller.
+ * @param spell - The spell.
+ * @param source - How its source spends slots, and whether the spell is prepared.
+ */
+export function openCastSpell(popup: PopupController, spell: ContentSpell, source: CastSource): void {
+	const state = useCharacterStore.getState().activeState;
+	if (!state) return;
+	const options = castOptions(state, spell, source);
+	const held = state.combat?.concentration;
+	let close = () => {};
+	close = popup.open({
+		title: `Cast ${spell.name}`,
+		subtitle: spell.concentration ? "Concentration" : spellKindLine(spell),
+		testID: "spell-cast",
+		children: (
+			<View style={styles.castList}>
+				{spell.concentration && held && held.spellId !== spell.id ? (
+					<PopupText testID="spell-cast-replaces">Casting this ends your concentration on {held.name}.</PopupText>
+				) : null}
+				{options.length === 0 ? (
+					<PopupText testID="spell-cast-none">
+						{source.prepared === false ? "Prepare this spell to cast it." : "No slots of this level or higher."}
+					</PopupText>
+				) : null}
+				{options.map((o, i) => (
+					<Button
+						key={o.label}
+						label={o.label}
+						variant={i === 0 ? "primary" : "secondary"}
+						disabled={!o.available}
+						onPress={() => {
+							close();
+							castWith(spell, o.choice, o.label);
+						}}
+						testID={`spell-cast-option-${i}`}
+					/>
+				))}
+			</View>
+		),
+		actions: [{ label: "Cancel", variant: "secondary" }],
+	});
+}
+
+/**
+ * Casts a spell the chosen way and logs it.
+ *
+ * Side effects: saves the character's state and adds a Roll history row.
+ *
+ * @param spell - The spell.
+ * @param choice - Slot or free cast.
+ * @param how - The option's label, for the log.
+ */
+function castWith(spell: ContentSpell, choice: CastOption["choice"], how: string): void {
+	const store = useCharacterStore.getState();
+	const state = store.activeState;
+	if (!state) return;
+	const next = castSpell(state, { ...choice, concentration: spell.concentration ? { spellId: spell.id, name: spell.name } : null });
+	if (!next) return;
+	void store.saveState(next);
+	void recordStateChange(
+		{
+			rollType: "cast",
+			label: `Cast ${spell.name} (${how.replace(/\s*\(.*\)$/, "")})`,
+			components: [],
+			grandTotal: null,
+			advantageState: null,
+			rawD20Rolls: null,
+			modifiers: null,
+			context: { spellId: spell.id, slotKey: choice.slotKey },
+		},
+		state,
+	);
 }
 
 /**
@@ -293,6 +383,7 @@ export function AddSpellPanel({
 }
 
 const styles = StyleSheet.create({
+	castList: { gap: 8 },
 	stat: { flexDirection: "row", gap: 8, paddingVertical: 2 },
 	statLabel: { fontSize: 14, width: 104 },
 	statValue: { flex: 1, fontFamily: FONTS.body, fontSize: 16 },

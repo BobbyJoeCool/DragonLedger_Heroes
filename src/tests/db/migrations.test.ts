@@ -7,7 +7,47 @@
  */
 
 import Database from "better-sqlite3";
-import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, overridesToEntries, type MigrationDb } from "../../db/migrations";
+import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, EMPTY_COMBAT_JSON, overridesToEntries, type MigrationDb } from "../../db/migrations";
+import { EMPTY_COMBAT } from "../../engine/vitals";
+
+describe("migrateV8ToV9", () => {
+	let db: Database.Database;
+
+	beforeEach(() => {
+		db = new Database(":memory:");
+	});
+
+	afterEach(() => db.close());
+
+	it("adds empty combat data to every character, matching the engine's default", async () => {
+		db.exec(`CREATE TABLE characterState (characterId TEXT PRIMARY KEY, currentHp INTEGER NOT NULL)`);
+		db.prepare(`INSERT INTO characterState VALUES ('c1', 12)`).run();
+		await migrateV8ToV9(adapt(db));
+		const row = db.prepare("SELECT combat FROM characterState").get() as { combat: string };
+		expect(JSON.parse(row.combat)).toEqual(EMPTY_COMBAT);
+		expect(JSON.parse(EMPTY_COMBAT_JSON)).toEqual(EMPTY_COMBAT);
+	});
+
+	it("keeps existing combat data on a second run", async () => {
+		db.exec(`CREATE TABLE characterState (characterId TEXT PRIMARY KEY, currentHp INTEGER NOT NULL)`);
+		db.prepare(`INSERT INTO characterState VALUES ('c1', 12)`).run();
+		await migrateV8ToV9(adapt(db));
+		db.prepare(`UPDATE characterState SET combat = '{"round":4}'`).run();
+		await migrateV8ToV9(adapt(db));
+		expect(db.prepare("SELECT combat FROM characterState").get()).toEqual({ combat: '{"round":4}' });
+	});
+
+	it("is safe on a new database or with no tables", async () => {
+		db.exec(CREATE_TABLES_SQL);
+		await expect(migrateV8ToV9(adapt(db))).resolves.toBeUndefined();
+		expect(await hasColumn(adapt(db), "characterState", "combat")).toBe(true);
+		await migrateV8ToV9(adapt(db));
+		const empty = new Database(":memory:");
+		await expect(migrateV8ToV9(adapt(empty))).resolves.toBeUndefined();
+		empty.close();
+	});
+});
+
 describe("migrateV7ToV8", () => {
 	let db: Database.Database;
 

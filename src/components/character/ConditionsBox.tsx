@@ -4,6 +4,7 @@
  * always-visible six-segment Exhaustion capsule.
  *
  * - Tap a badge: offer to remove it. Long press: its rules card.
+ * - While concentrating, a "Concentrating: Bless ✕" chip comes first (✕ drops it, long press shows the spell).
  * - Tap an Exhaustion segment: set the level (tap the current top segment to lower it by one).
  * - Long press the capsule: what Exhaustion does (its penalties apply automatically).
  */
@@ -17,8 +18,11 @@ import { FIXED_COLORS, FONTS } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
 import { applyCondition, removeCondition } from "../../engine/conditions";
 import { conditionKey } from "../../engine/rolls";
-import type { ContentCondition } from "../../types/content";
 import { PopupText } from "../rolls/RollViews";
+import { ConcentrationChip } from "./concentration";
+import { openSpellDetail } from "../spells/spellPopups";
+import { getById } from "../../db/contentDb";
+import type { ContentCondition, ContentSpell } from "../../types/content";
 
 /** Exhaustion's maximum level. */
 const EXHAUSTION_MAX = 6;
@@ -35,6 +39,20 @@ export function conditionName(id: string, all: ContentCondition[]): string {
 	if (row) return row.name;
 	const key = conditionKey(id);
 	return key.charAt(0).toUpperCase() + key.slice(1);
+}
+
+/**
+ * Opens the card of the spell being concentrated on.
+ *
+ * Side effects: reads the spell's content row; opens a popup.
+ *
+ * @param popup - The popup controller.
+ * @param spellId - The spell's content id.
+ * @returns Resolves once the card is open (or the spell isn't found).
+ */
+async function showSpell(popup: PopupController, spellId: string): Promise<void> {
+	const spell = await getById<ContentSpell>("contentSpells", spellId).catch(() => null);
+	if (spell) openSpellDetail(popup, spell, { note: "Concentrating" });
 }
 
 /**
@@ -70,6 +88,13 @@ export function ConditionsBox({ conditions }: { conditions: ContentCondition[] }
 	if (!state) return null;
 	const level = state.exhaustionLevel;
 
+	/**
+	 * Asks before removing a condition.
+	 *
+	 * Side effects: opens a popup; Remove saves the character's conditions.
+	 *
+	 * @param id - The condition's content id.
+	 */
 	const offerRemove = (id: string) => {
 		const name = conditionName(id, conditions);
 		popup.open({
@@ -89,6 +114,13 @@ export function ConditionsBox({ conditions }: { conditions: ContentCondition[] }
 		});
 	};
 
+	/**
+	 * Shows a condition's rules text.
+	 *
+	 * Side effect: opens a popup.
+	 *
+	 * @param id - The condition's content id.
+	 */
 	const showRules = (id: string) => {
 		const row = conditions.find((c) => c.id === id);
 		popup.open({
@@ -102,7 +134,8 @@ export function ConditionsBox({ conditions }: { conditions: ContentCondition[] }
 	return (
 		<SubBox label="Conditions" testID="conditions-box">
 			<View style={styles.badges}>
-				{state.conditions.length === 0 ? (
+				<ConcentrationChip onShowSpell={(id) => void showSpell(popup, id)} />
+				{state.conditions.length === 0 && !state.combat?.concentration ? (
 					<Text testID="conditions-none" style={[styles.none, { color: t.muted }]}>
 						No conditions
 					</Text>

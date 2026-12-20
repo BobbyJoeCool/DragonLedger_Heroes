@@ -2,13 +2,16 @@
  * Component tests for the Character pane (CharacterPane and its five boxes):
  * what each box shows, the roll popups (fast roll, automatic disadvantage,
  * roll options, damage, crits and the crit rule), the Hit points and maximum
- * HP popups, hit dice, conditions, Exhaustion, Inspiration, resources and
- * weapon sets. Content and character tables are mocked; the stores are real.
+ * HP popups, death saves, concentration, the Short and Long rest screens,
+ * hit dice, conditions, Exhaustion, Inspiration, resources and weapon sets. Content and character tables are mocked; the stores are real.
  */
 
 import React from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import { PopupProvider } from "../../components/ui/Popup";
+import { Button, usePopup } from "../../components/ui";
+import { openRestPopup } from "../../components/character/restPopup";
+import { RestType } from "../../types/character";
 import { CharacterPane } from "../../screens/sheet/CharacterPane";
 import { useCharacterStore } from "../../store/characterStore";
 import { useSettingsStore } from "../../store/settingsStore";
@@ -29,6 +32,13 @@ const mockClasses: Record<string, Partial<ContentClass>> = {
 	"srd-2024_paladin": { id: "srd-2024_paladin", name: "Paladin", hitDie: 10 },
 };
 const mockRace: Partial<ContentRace> = { id: "srd-2024_human", name: "Human", speed: 30 };
+/**
+ * Makes a weapon property entry as the content stores it.
+ *
+ * @param name - Property name.
+ * @param type - Property type ("Mastery"), or null.
+ * @returns The entry.
+ */
 const mockProp = (name: string, type: string | null = null) => ({ property: { name, type }, detail: null });
 const mockItems: Record<string, Partial<ContentItem>> = {
 	greataxe: {
@@ -108,6 +118,7 @@ function makeState(change: Partial<CharacterState> = {}): CharacterState {
 		inspiration: false,
 		maxHpOverride: null,
 		money: { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 },
+		combat: { concentration: null, round: 1, initiative: null, actionUsed: false, bonusUsed: false, reactionUsed: false, movementUsed: 0 },
 		...change,
 	};
 }
@@ -384,6 +395,322 @@ describe("hit points", () => {
 		});
 		expect(current().maxHpOverride).toBe(53);
 		expect(screen.getByText("40 / 53", { includeHiddenElements: true })).toBeTruthy();
+	});
+});
+
+/** A state at 0 HP, as the store's normalizing leaves it (Unconscious added). */
+const atZero = (change: Partial<CharacterState> = {}) =>
+	seed({ currentHp: 0, conditions: [{ conditionContentId: "srd-2024_unconscious", source: "0 HP" }], ...change });
+
+describe("death saves", () => {
+	it("turns the box into the death-save tracker at 0 HP", async () => {
+		atZero({ deathSaveSuccesses: 1, deathSaveFailures: 2 });
+		await renderPane();
+		expect(screen.getByText("0 / 52 · Unconscious")).toBeTruthy();
+		expect(screen.getByLabelText("Successes 1 of 3")).toBeTruthy();
+		expect(screen.getByLabelText("Failures 2 of 3")).toBeTruthy();
+		expect(screen.queryByTestId("hit-die-d10")).toBeNull();
+	});
+
+	it("dropping to 0 adds Unconscious and starts the saves", async () => {
+		seed({ currentHp: 5 });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("hp-capsule"));
+		fireEvent.press(screen.getByTestId("hp-add-10"));
+		expect(screen.getByTestId("hp-consequence")).toHaveTextContent(/Drops to 0 HP/);
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("hp-apply"));
+		});
+		expect(current().currentHp).toBe(0);
+		expect(current().conditions.map((c) => c.conditionContentId)).toContain("srd-2024_unconscious");
+		expect(screen.getByTestId("death-saves")).toBeTruthy();
+		expect(lastRoll().context.undoState.currentHp).toBe(5);
+	});
+
+	it("rolls a death save: 10 or more is a success, the third makes the character Stable", async () => {
+		atZero({ deathSaveSuccesses: 2 });
+		await renderPane();
+		rollFaces(20, 12);
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("death-save-roll"));
+		});
+		expect(screen.getByTestId("death-save-outcome")).toHaveTextContent("Third success: Stable.");
+		expect(current().deathSaveSuccesses).toBe(3);
+		expect(lastRoll()).toMatchObject({ rollType: "deathSave", grandTotal: 12, context: { result: "stable" } });
+		expect(screen.getByTestId("death-save-status", { includeHiddenElements: true })).toHaveTextContent(/Stable/);
+	});
+
+	it("takes Exhaustion off the death save", async () => {
+		atZero({ exhaustionLevel: 1 });
+		await renderPane();
+		rollFaces(20, 11);
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("death-save-roll"));
+		});
+		expect(screen.getByTestId("death-save-total")).toHaveTextContent("9");
+		expect(current().deathSaveFailures).toBe(1);
+	});
+
+	it("a natural 20 brings the character back with 1 HP", async () => {
+		atZero({ deathSaveFailures: 2 });
+		await renderPane();
+		rollFaces(20, 20);
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("death-save-roll"));
+		});
+		expect(current()).toMatchObject({ currentHp: 1, deathSaveFailures: 0, conditions: [] });
+	});
+
+	it("a critical hit at 0 HP adds two failures; the third is death, then Revive", async () => {
+		atZero({ deathSaveFailures: 1 });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("hp-capsule"));
+		fireEvent.press(screen.getByTestId("hp-add-1"));
+		fireEvent(screen.getByTestId("hp-crit"), "valueChange", true);
+		expect(screen.getByTestId("hp-consequence")).toHaveTextContent("This kills the character.");
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("hp-apply"));
+		});
+		expect(current().deathSaveFailures).toBe(3);
+		expect(lastRoll().label).toBe("Took 1 damage (critical)");
+		expect(screen.getByTestId("death-save-status")).toHaveTextContent(/Dead/);
+		fireEvent.press(screen.getByTestId("hp-capsule"));
+		fireEvent.press(screen.getByTestId("hp-mode-heal"));
+		fireEvent.press(screen.getByTestId("hp-add-5"));
+		expect(screen.getByTestId("hp-apply")).toBeDisabled();
+		fireEvent.press(screen.getByTestId("hp-change-close"));
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("death-save-revive"));
+		});
+		expect(current()).toMatchObject({ currentHp: 1, deathSaveFailures: 0 });
+	});
+
+	it("hides the Critical hit switch above 0 HP", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("hp-capsule"));
+		expect(screen.queryByTestId("hp-crit")).toBeNull();
+	});
+
+	it("massive damage kills outright", async () => {
+		seed({ currentHp: 10 });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("hp-capsule"));
+		for (let i = 0; i < 7; i++) fireEvent.press(screen.getByTestId("hp-add-10"));
+		expect(screen.getByTestId("hp-consequence")).toHaveTextContent("This kills the character.");
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("hp-apply"));
+		});
+		expect(current().deathSaveFailures).toBe(3);
+	});
+});
+
+describe("concentration", () => {
+	const concentrating = { concentration: { spellId: "bless", name: "Bless" }, round: 1, initiative: null, actionUsed: false, bonusUsed: false, reactionUsed: false, movementUsed: 0 };
+
+	it("shows the chip in Conditions and drops it with ✕", async () => {
+		seed({ combat: concentrating });
+		await renderPane();
+		expect(screen.getByLabelText("Concentrating on Bless")).toBeTruthy();
+		expect(screen.queryByText("No conditions")).toBeNull();
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("concentration-drop"));
+		});
+		expect(current().combat.concentration).toBeNull();
+		expect(lastRoll()).toMatchObject({ rollType: "concentration", label: "Dropped concentration (Bless)" });
+	});
+
+	it("damage opens the Concentration check; a failed save ends it", async () => {
+		seed({ combat: concentrating });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("hp-capsule"));
+		fireEvent.press(screen.getByTestId("hp-add-10"));
+		fireEvent.press(screen.getByTestId("hp-add-10"));
+		fireEvent.press(screen.getByTestId("hp-add-1"));
+		expect(screen.getByTestId("hp-consequence")).toHaveTextContent(/Concentration check: DC 10\./);
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("hp-apply"));
+		});
+		expect(screen.getByTestId("concentration-check")).toBeTruthy();
+		expect(screen.getByTestId("concentration-dc")).toHaveTextContent(/Save DC\s*10/);
+		rollFaces(20, 3);
+		await act(async () => {
+			fireEvent.press(screen.getByRole("button", { name: "Roll save" }));
+		});
+		expect(screen.getByTestId("concentration-outcome")).toHaveTextContent("Concentration on Bless ends.");
+		expect(current().combat.concentration).toBeNull();
+	});
+
+	it("opens the check only after the damage is saved, so the save can't undo the damage", async () => {
+		seed({ combat: concentrating });
+		let finish = () => {};
+		(charDb.saveCharacterState as jest.Mock).mockImplementationOnce(() => new Promise<void>((r) => (finish = r)));
+		await renderPane();
+		fireEvent.press(screen.getByTestId("hp-capsule"));
+		fireEvent.press(screen.getByTestId("hp-add-5"));
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("hp-apply"));
+		});
+		expect(screen.queryByTestId("concentration-check")).toBeNull();
+		await act(async () => finish());
+		expect(screen.getByTestId("concentration-check")).toBeTruthy();
+		rollFaces(20, 2);
+		await act(async () => {
+			fireEvent.press(screen.getByRole("button", { name: "Roll save" }));
+		});
+		expect(current()).toMatchObject({ currentHp: 35 });
+		expect(current().combat.concentration).toBeNull();
+	});
+
+	it("counts the first class's CON save proficiency", async () => {
+		mockClasses["srd-2024_paladin"].savingThrowProficiencies = JSON.stringify(["constitution"]);
+		try {
+			seed({ combat: concentrating });
+			await renderPane();
+			fireEvent.press(screen.getByTestId("hp-capsule"));
+			fireEvent.press(screen.getByTestId("hp-add-5"));
+			await act(async () => {
+				fireEvent.press(screen.getByTestId("hp-apply"));
+			});
+			// CON 14 (+2) and proficiency at level 5 (+3).
+			expect(screen.getByTestId("concentration-bonus")).toHaveTextContent(/Total bonus\s*\+5/);
+		} finally {
+			delete mockClasses["srd-2024_paladin"].savingThrowProficiencies;
+		}
+	});
+
+	it("a passed save keeps it", async () => {
+		seed({ combat: concentrating });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("hp-capsule"));
+		fireEvent.press(screen.getByTestId("hp-add-5"));
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("hp-apply"));
+		});
+		rollFaces(20, 15);
+		await act(async () => {
+			fireEvent.press(screen.getByRole("button", { name: "Roll save" }));
+		});
+		expect(screen.getByTestId("concentration-outcome")).toHaveTextContent(/holds/);
+		expect(current().combat.concentration?.name).toBe("Bless");
+	});
+});
+
+/**
+ * Buttons that open the rest screens, standing in for the ☰ menu.
+ *
+ * @returns The buttons.
+ */
+function RestButtons() {
+	const popup = usePopup();
+	return (
+		<>
+			<Button label="Short" onPress={() => openRestPopup(popup, RestType.Short)} testID="open-short-rest" />
+			<Button label="Long" onPress={() => openRestPopup(popup, RestType.Long)} testID="open-long-rest" />
+		</>
+	);
+}
+
+/**
+ * Renders the rest buttons in a popup host.
+ */
+function renderRest() {
+	render(
+		<PopupProvider>
+			<RestButtons />
+		</PopupProvider>,
+	);
+}
+
+describe("rest screens", () => {
+	it("short rest: spends chosen hit dice, recovers short-rest pools, and can roll again", async () => {
+		seed({ currentHp: 20, classResources: { channelDivinity: { current: 0, max: 2 }, layOnHands: { current: 5, max: 25 } } });
+		renderRest();
+		fireEvent.press(screen.getByTestId("open-short-rest"));
+		await screen.findByTestId("rest-dice-d10");
+		expect(screen.getByTestId("rest-line-resource:channelDivinity")).toHaveTextContent(/0 → 2/);
+		expect(screen.queryByTestId("rest-line-resource:layOnHands")).toBeNull();
+		fireEvent.press(screen.getByTestId("rest-dice-d10-count-plus"));
+		fireEvent.press(screen.getByTestId("rest-dice-d10-count-plus"));
+		expect(screen.getByTestId("rest-preview")).toHaveTextContent("Rolls 2d10 + 4. HP 20 / 52 now.");
+		rollFaces(10, 3, 5);
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("rest-confirm"));
+		});
+		expect(current()).toMatchObject({ currentHp: 32, hitDiceUsed: { d10: 2 } });
+		expect(current().classResources.channelDivinity.current).toBe(2);
+		expect(screen.getByTestId("rest-result")).toHaveTextContent("Rolled 3 + 5 + 4 → +12 HP. HP 32 / 52.");
+		expect(lastRoll()).toMatchObject({ rollType: "rest", label: "Short rest (2d10)", context: { undoState: { currentHp: 20 } } });
+		expect(screen.getByTestId("rest-confirm")).toBeDisabled();
+		fireEvent.press(screen.getByTestId("rest-dice-d10-count-plus"));
+		rollFaces(10, 4);
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("rest-confirm"));
+		});
+		expect(current()).toMatchObject({ currentHp: 38, hitDiceUsed: { d10: 3 } });
+	});
+
+	it("a dead character can't short rest", async () => {
+		atZero({ deathSaveFailures: 3 });
+		renderRest();
+		fireEvent.press(screen.getByTestId("open-short-rest"));
+		expect(await screen.findByTestId("rest-dead")).toBeTruthy();
+		expect(screen.queryByTestId("rest-confirm")).toBeNull();
+	});
+
+	it("short rest with nothing to spend or recover says so", async () => {
+		seed({ hitDiceUsed: { d10: 5 } });
+		renderRest();
+		fireEvent.press(screen.getByTestId("open-short-rest"));
+		await screen.findByTestId("rest-dice-d10");
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("rest-confirm"));
+		});
+		expect(screen.getByTestId("rest-result")).toHaveTextContent("Rested. Nothing else to recover.");
+	});
+
+	it("long rest shows every change and applies them", async () => {
+		seed({ currentHp: 20, tempHp: 3, exhaustionLevel: 1, hitDiceUsed: { d10: 2 }, deathSaveFailures: 0 });
+		renderRest();
+		fireEvent.press(screen.getByTestId("open-long-rest"));
+		await screen.findByTestId("rest-lines");
+		expect(screen.getByTestId("rest-line-hp")).toHaveTextContent(/20 → 52/);
+		expect(screen.getByTestId("rest-line-hitDice")).toHaveTextContent(/3 → 5 \(all\)/);
+		expect(screen.getByTestId("rest-line-exhaustion")).toHaveTextContent(/1 → 0/);
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("rest-confirm"));
+		});
+		expect(current()).toMatchObject({ currentHp: 52, tempHp: 0, hitDiceUsed: {}, exhaustionLevel: 0 });
+		expect(lastRoll()).toMatchObject({ rollType: "rest", label: "Long rest" });
+		expect(screen.queryByTestId("rest")).toBeNull();
+	});
+
+	it("interrupted long rest recovers only what's chosen", async () => {
+		seed({ currentHp: 20, hitDiceUsed: { d10: 2 } });
+		renderRest();
+		fireEvent.press(screen.getByTestId("open-long-rest"));
+		await screen.findByTestId("rest-lines");
+		fireEvent(screen.getByTestId("rest-interrupted"), "valueChange", true);
+		fireEvent(screen.getByTestId("rest-choose-hitDice"), "valueChange", true);
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("rest-confirm"));
+		});
+		expect(current()).toMatchObject({ currentHp: 20, hitDiceUsed: {} });
+		expect(lastRoll()).toMatchObject({ label: "Long rest (interrupted)", context: { interrupted: true } });
+	});
+
+	it("long rest needs at least 1 HP", async () => {
+		atZero();
+		renderRest();
+		fireEvent.press(screen.getByTestId("open-long-rest"));
+		expect(await screen.findByTestId("rest-needs-hp")).toHaveTextContent(/needs at least 1 HP/);
+		expect(screen.getByTestId("rest-confirm")).toBeDisabled();
+	});
+
+	it("says when a long rest has nothing to recover", async () => {
+		seed({ currentHp: 52 });
+		renderRest();
+		fireEvent.press(screen.getByTestId("open-long-rest"));
+		expect(await screen.findByTestId("rest-nothing")).toBeTruthy();
 	});
 });
 

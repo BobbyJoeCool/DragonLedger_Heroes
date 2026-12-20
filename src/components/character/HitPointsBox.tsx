@@ -7,11 +7,14 @@
  * - Long press HP: the maximum HP breakdown, recent HP changes and a max override.
  * - Tap a hit die: spend one, roll it plus Constitution and heal.
  * - Long press a hit die: choose how many to spend.
+ * - At 0 HP the box becomes the death-save tracker (successes, failures, Roll death save);
+ *   Stable and Dead have their own states, and Dead offers Revive.
+ * - Damage while concentrating opens the Concentration check.
  */
 
 import React, { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { SubBox, Stepper, SegmentedControl, Chip, Button, usePopup, type PopupController } from "../ui";
+import { SubBox, Stepper, SegmentedControl, Chip, Button, Switch, usePopup, type PopupController } from "../ui";
 import { Touchable } from "../gestures";
 import { useTheme } from "../../theme/ThemeContext";
 import { FIXED_COLORS, FONTS } from "../../theme/tokens";
@@ -22,9 +25,13 @@ import { rollDie } from "../../engine/dice";
 import { adjustForDamageType, applyHpChange, effectiveMaxHp, type HpChangeMode } from "../../engine/hp";
 import { hitDicePools, spendHitDice, type HitDicePool } from "../../engine/sheetStats";
 import type { BonusPart } from "../../engine/rolls";
+import { exhaustionParts, type BonusPart as RollPart } from "../../engine/rolls";
+import { applyDeathSaveRoll, isDead, isStable, revive, takeDamage, type DeathSaveResult } from "../../engine/vitals";
 import type { RollHistoryEntry } from "../../types/character";
 import type { ContentClass } from "../../types/content";
 import { BreakdownTable, DieFace, PopupText } from "../rolls/RollViews";
+import { openConcentrationCheck } from "./concentration";
+import { recordStateChange } from "./stateHistory";
 
 /** The 13 damage types, for the Damage mode's type chips. */
 export const DAMAGE_TYPES = [
@@ -70,6 +77,8 @@ export function HitPointsBox({ classes }: { classes: Record<string, ContentClass
 
 	const pools = hitDicePools(charClasses, classes, state.hitDiceUsed);
 	const pct = Math.max(0, Math.min(1, state.currentHp / maxHp));
+	const down = state.currentHp === 0;
+	const status = isDead(state) ? "Dead" : isStable(state) ? "Stable" : "Unconscious";
 
 	return (
 		<SubBox
@@ -86,19 +95,158 @@ export function HitPointsBox({ classes }: { classes: Record<string, ContentClass
 				accessibilityLabel={`Hit points ${state.currentHp} of ${maxHp}${state.tempHp ? `, ${state.tempHp} temporary` : ""}`}
 				accessibilityHint="Opens damage and healing"
 				longPressLabel="Show maximum HP"
-				onPress={() => openHpChange(popup)}
+				onPress={() => openHpChange(popup, classes)}
 				onLongPress={() => openMaxHp(popup, classes)}
 				style={[styles.capsule, { borderColor: FIXED_COLORS.hpEdge, backgroundColor: t.surface }]}
 			>
 				<View style={[styles.fill, { width: `${pct * 100}%`, backgroundColor: FIXED_COLORS.hp }]} />
-				<Text style={[styles.capsuleText, { fontFamily: t.fontDisplay }]}>
+				<Text style={[styles.capsuleText, { fontFamily: t.fontDisplay }, down && { color: t.danger, textShadowRadius: 0 }]}>
 					{state.currentHp} / {maxHp}
+					{down ? ` · ${status}` : ""}
 				</Text>
 			</Touchable>
-			{pools.map((pool) => (
-				<HitDiceRow key={pool.die} pool={pool} popup={popup} classes={classes} />
-			))}
+			{down ? (
+				<DeathSaves popup={popup} />
+			) : (
+				pools.map((pool) => <HitDiceRow key={pool.die} pool={pool} popup={popup} classes={classes} />)
+			)}
 		</SubBox>
+	);
+}
+
+/**
+ * The death-save tracker shown at 0 HP: three success and three failure marks, then Roll death
+ * save while dying, "Stable" once stable, or "Dead" with Revive.
+ *
+ * Side effects: Roll death save and Revive save the character's state and add Roll history rows.
+ *
+ * @param props.popup - The popup controller.
+ * @returns The tracker, or nothing before the character loads.
+ */
+function DeathSaves({ popup }: { popup: PopupController }) {
+	const t = useTheme();
+	const state = useCharacterStore((s) => s.activeState);
+	if (!state) return null;
+	const dead = isDead(state);
+	const stable = isStable(state);
+	/**
+	 * One row of three marks.
+	 *
+	 * @param label - "Successes" or "Failures".
+	 * @param count - How many are marked.
+	 * @param color - The marked fill.
+	 * @param glyph - Shown in a marked circle.
+	 * @param id - Test id prefix.
+	 * @returns The row.
+	 */
+	const marks = (label: string, count: number, color: string, glyph: string, id: string) => (
+		<View style={styles.marksRow} testID={id} accessibilityLabel={`${label} ${count} of 3`}>
+			<Text style={[styles.marksLabel, { color: t.muted, fontFamily: t.fontDisplay }]}>{label}</Text>
+			{[0, 1, 2].map((i) => (
+				<View key={i} style={[styles.mark, { borderColor: color, backgroundColor: i < count ? color : "transparent" }]}>
+					{i < count ? <Text style={styles.markGlyph}>{glyph}</Text> : null}
+				</View>
+			))}
+		</View>
+	);
+	return (
+		<View style={styles.deathSaves} testID="death-saves">
+			{marks("Successes", state.deathSaveSuccesses, t.success, "✓", "death-save-successes")}
+			{marks("Failures", state.deathSaveFailures, t.danger, "✕", "death-save-failures")}
+			{dead ? (
+				<>
+					<Text testID="death-save-status" style={[styles.deathStatus, { color: t.danger, fontFamily: t.fontDisplay }]}>
+						Dead
+					</Text>
+					<Button label="Revive (1 HP)" variant="secondary" onPress={() => reviveCharacter()} testID="death-save-revive" />
+				</>
+			) : stable ? (
+				<Text testID="death-save-status" style={[styles.deathStatus, { color: t.ink, fontFamily: t.fontDisplay }]}>
+					Stable
+				</Text>
+			) : (
+				<Button label="Roll death save" onPress={() => rollDeathSave(popup)} testID="death-save-roll" />
+			)}
+			<Text style={[styles.note, { color: t.muted }]}>
+				{dead
+					? "Three failures. Revive is for a raise-dead ruling."
+					: stable
+						? "Stable: no more death saves. Healing brings you back; damage starts the saves again."
+						: "Natural 20: back up with 1 HP. Natural 1: two failures. Any healing ends this and clears the marks."}
+			</Text>
+		</View>
+	);
+}
+
+/**
+ * Rolls a death save (with bonuses to all saves and the Exhaustion penalty) and shows the result.
+ *
+ * Side effects: saves the character's state, adds a Roll history row, opens a popup.
+ *
+ * @param popup - The popup controller.
+ */
+function rollDeathSave(popup: PopupController) {
+	const store = useCharacterStore.getState();
+	const state = store.activeState;
+	if (!state) return;
+	const parts: RollPart[] = [];
+	const all = store.resolvedEffects?.flatBonuses.savingThrowAll ?? 0;
+	if (all) parts.push({ label: "Bonus to all saves", amount: all });
+	parts.push(...exhaustionParts(state.exhaustionLevel));
+	const natural = rollDie(20);
+	const total = natural + parts.reduce((n, p) => n + p.amount, 0);
+	const { state: next, result } = applyDeathSaveRoll(state, natural, total);
+	void store.saveState(next);
+	const words: Record<DeathSaveResult, string> = {
+		revived: "Natural 20! Back up with 1 HP.",
+		success: "Success.",
+		stable: "Third success: Stable.",
+		failure: natural === 1 ? "Natural 1: two failures." : "Failure.",
+		dead: "Third failure: dead.",
+	};
+	void recordStateChange(
+		{
+			rollType: "deathSave",
+			label: `Death save: ${result}`,
+			components: [{ label: "d20", formula: "1d20", rolls: [natural], subtotal: natural }],
+			grandTotal: total,
+			advantageState: null,
+			rawD20Rolls: [natural],
+			modifiers: parts.length ? parts : null,
+			context: { result },
+		},
+		state,
+	);
+	popup.open({
+		title: "Death save",
+		subtitle: `${next.deathSaveSuccesses} successes · ${next.deathSaveFailures} failures`,
+		testID: "death-save-result",
+		children: (
+			<View style={styles.result}>
+				<DieFace value={natural} />
+				<Text testID="death-save-total" style={[styles.bigTotal]}>
+					{total}
+				</Text>
+				<PopupText testID="death-save-outcome">{words[result]}</PopupText>
+			</View>
+		),
+		actions: [{ label: "Done", variant: "secondary" }],
+	});
+}
+
+/**
+ * Brings the character back with 1 HP (a raise-dead ruling).
+ *
+ * Side effects: saves the character's state and adds a Roll history row.
+ */
+function reviveCharacter() {
+	const store = useCharacterStore.getState();
+	const state = store.activeState;
+	if (!state) return;
+	void store.saveState(revive(state));
+	void recordStateChange(
+		{ rollType: "hp", label: "Revived with 1 HP", components: [], grandTotal: 1, advantageState: null, rawD20Rolls: null, modifiers: null },
+		state,
 	);
 }
 
@@ -182,16 +330,19 @@ function spendAndShow(popup: PopupController, die: string, count: number, classe
 	const maxHp = effectiveMaxHp(store.computedMaxHp, state.maxHpOverride);
 	const currentHp = Math.min(maxHp, state.currentHp + spend.healed);
 	void store.saveState({ ...state, currentHp, hitDiceUsed: spend.used });
-	void store.recordRoll({
-		rollType: "hitDie",
-		label: `Hit dice (${spend.rolls.length}${die})`,
-		components: [{ label: "Hit dice", formula: `${spend.rolls.length}${die}`, rolls: spend.rolls, subtotal: spend.rolls.reduce((a, b) => a + b, 0) }],
-		grandTotal: spend.healed,
-		advantageState: null,
-		rawD20Rolls: null,
-		modifiers: [{ label: "Constitution per die", amount: con }],
-		context: { before: { currentHp: state.currentHp }, after: { currentHp } },
-	});
+	void recordStateChange(
+		{
+			rollType: "hitDie",
+			label: `Hit dice (${spend.rolls.length}${die})`,
+			components: [{ label: "Hit dice", formula: `${spend.rolls.length}${die}`, rolls: spend.rolls, subtotal: spend.rolls.reduce((a, b) => a + b, 0) }],
+			grandTotal: spend.healed,
+			advantageState: null,
+			rawD20Rolls: null,
+			modifiers: [{ label: "Constitution per die", amount: con }],
+			context: { before: { currentHp: state.currentHp }, after: { currentHp } },
+		},
+		state,
+	);
 	const left = pool.remaining - spend.rolls.length;
 	const conText = con === 0 ? "" : ` ${con > 0 ? "+" : "−"} ${Math.abs(con * spend.rolls.length)}`;
 	popup.open({
@@ -314,39 +465,45 @@ function SpendCount({ pool, onChange }: { pool: HitDicePool; onChange: (n: numbe
  * Opens the Hit points popup.
  *
  * @param popup - The popup controller.
+ * @param classes - Class content rows by id (for the Concentration check).
  */
-function openHpChange(popup: PopupController) {
+function openHpChange(popup: PopupController, classes: Record<string, ContentClass>) {
 	const close = popup.open({
 		title: "Hit Points",
 		subtitle: "Damage, heal or temp HP",
 		testID: "hp-change",
-		children: <HpChangePanel onDone={() => close()} />,
+		children: <HpChangePanel popup={popup} classes={classes} onDone={() => close()} />,
 	});
 }
 
 /**
  * The Hit points popup's body: mode, amount, damage type, preview and Apply.
  *
- * Side effects (on Apply): saves character state and inserts a Roll history row.
+ * Side effects (on Apply): saves character state and inserts a Roll history row; damage while
+ * concentrating opens the Concentration check.
  *
+ * @param props.popup - The popup controller (for the Concentration check).
+ * @param props.classes - Class content rows by id (for the Concentration check's CON save).
  * @param props.onDone - Closes the popup after Apply.
  * @returns The panel.
  */
-function HpChangePanel({ onDone }: { onDone: () => void }) {
+function HpChangePanel({ popup, classes, onDone }: { popup: PopupController; classes: Record<string, ContentClass>; onDone: () => void }) {
 	const t = useTheme();
 	const state = useCharacterStore((s) => s.activeState);
 	const resolved = useCharacterStore((s) => s.resolvedEffects);
 	const saveState = useCharacterStore((s) => s.saveState);
-	const recordRoll = useCharacterStore((s) => s.recordRoll);
 	const maxHp = useMaxHp();
 	const [mode, setMode] = useState<HpChangeMode>("damage");
 	const [amount, setAmount] = useState(0);
 	const [damageType, setDamageType] = useState<string | null>(null);
+	const [crit, setCrit] = useState(false);
 	if (!state) return null;
 
+	const dead = isDead(state);
 	const adjusted =
 		mode === "damage" ? adjustForDamageType(amount, damageType, resolved?.damageResistances ?? {}) : { amount, note: null };
 	const after = applyHpChange(state, mode, adjusted.amount, maxHp);
+	const damage = mode === "damage" ? takeDamage(state, adjusted.amount, maxHp, crit) : null;
 	const maxFor: Record<HpChangeMode, number> = {
 		damage: state.currentHp + state.tempHp,
 		heal: Math.max(0, maxHp - state.currentHp),
@@ -358,28 +515,62 @@ function HpChangePanel({ onDone }: { onDone: () => void }) {
 			: `${state.currentHp}${state.tempHp && mode === "damage" ? ` (+${state.tempHp} temp)` : ""} → ${after.currentHp}${
 					after.tempHp && mode === "damage" ? ` (+${after.tempHp} temp)` : ""
 				}`;
+	/** What damage does beyond HP: death-save failures, death, a concentration check. */
+	const consequence = damage
+		? damage.died
+			? "This kills the character."
+			: damage.failuresAdded
+				? `Adds ${damage.failuresAdded} death save failure${damage.failuresAdded === 1 ? "" : "s"}.`
+				: damage.droppedToZero
+					? "Drops to 0 HP: Unconscious, death saves start."
+					: damage.concentrationDc
+						? `Concentration check: DC ${damage.concentrationDc}.`
+						: null
+		: null;
 
-	const apply = () => {
-		void saveState({ ...state, currentHp: after.currentHp, tempHp: after.tempHp });
-		const label = mode === "damage" ? `Took ${adjusted.amount}${damageType ? ` ${damageType}` : ""} damage` : mode === "heal" ? `Healed ${amount}` : `Temp HP set to ${amount}`;
-		void recordRoll({
-			rollType: "hp",
-			label,
-			components: [],
-			grandTotal: mode === "damage" ? -adjusted.amount : amount,
-			advantageState: null,
-			rawD20Rolls: null,
-			modifiers: null,
-			context: {
-				mode,
-				amount,
-				damageType,
-				note: adjusted.note,
-				before: { currentHp: state.currentHp, tempHp: state.tempHp },
-				after,
+	/**
+	 * Applies the change, logs it, and (once the save finishes) opens the Concentration check when
+	 * damage calls for one.
+	 *
+	 * @returns Resolves after the save and any popup opens.
+	 *
+	 * Side effects: saves the character's state, adds a Roll history row, may open a popup.
+	 */
+	const apply = async () => {
+		const next = damage ? damage.state : { ...state, currentHp: after.currentHp, tempHp: after.tempHp };
+		const saved = saveState(next);
+		const label =
+			mode === "damage"
+				? `Took ${adjusted.amount}${damageType ? ` ${damageType}` : ""} damage${crit && state.currentHp === 0 ? " (critical)" : ""}`
+				: mode === "heal"
+					? `Healed ${amount}`
+					: `Temp HP set to ${amount}`;
+		void recordStateChange(
+			{
+				rollType: "hp",
+				label,
+				components: [],
+				grandTotal: mode === "damage" ? -adjusted.amount : amount,
+				advantageState: null,
+				rawD20Rolls: null,
+				modifiers: null,
+				context: {
+					mode,
+					amount,
+					damageType,
+					note: adjusted.note,
+					before: { currentHp: state.currentHp, tempHp: state.tempHp },
+					after: { currentHp: next.currentHp, tempHp: next.tempHp },
+					died: damage?.died ?? false,
+					failuresAdded: damage?.failuresAdded ?? 0,
+				},
 			},
-		});
+			state,
+		);
 		onDone();
+		// The check's handlers read the saved state, so wait for the damage to be saved first.
+		await saved;
+		if (damage?.concentrationDc) openConcentrationCheck(popup, damage.concentrationDc, adjusted.amount, classes);
 	};
 
 	return (
@@ -418,6 +609,12 @@ function HpChangePanel({ onDone }: { onDone: () => void }) {
 					))}
 				</View>
 			) : null}
+			{mode === "damage" && state.currentHp === 0 && !dead ? (
+				<View style={styles.critRow}>
+					<Text style={[styles.note, { color: t.ink }]}>Critical hit (two failures)</Text>
+					<Switch value={crit} onValueChange={setCrit} accessibilityLabel="Critical hit" testID="hp-crit" />
+				</View>
+			) : null}
 			{adjusted.note ? (
 				<Text testID="hp-resistance-note" style={[styles.note, { color: t.muted }]}>
 					{adjusted.note}
@@ -426,7 +623,17 @@ function HpChangePanel({ onDone }: { onDone: () => void }) {
 			<Text testID="hp-preview" style={[styles.preview, { color: t.ink, fontFamily: t.fontDisplay }]}>
 				{preview}
 			</Text>
-			<Button label="Apply" onPress={apply} disabled={amount === 0 && mode !== "temp"} testID="hp-apply" />
+			{consequence ? (
+				<Text testID="hp-consequence" style={[styles.note, { color: t.danger, textAlign: "center" }]}>
+					{consequence}
+				</Text>
+			) : null}
+			{dead ? (
+				<Text testID="hp-dead-note" style={[styles.note, { color: t.muted, textAlign: "center" }]}>
+					The character is dead. Use Revive in the Hit Points box for a raise-dead ruling.
+				</Text>
+			) : null}
+			<Button label="Apply" onPress={apply} disabled={dead || (amount === 0 && mode !== "temp")} testID="hp-apply" />
 		</View>
 	);
 }
@@ -554,12 +761,19 @@ const styles = StyleSheet.create({
 	bar: { height: 36, borderRadius: 18, borderWidth: 2, overflow: "hidden", justifyContent: "center", alignItems: "center" },
 	barText: { color: "#F5F0E3", fontFamily: FONTS.bodyBold, fontSize: 17 },
 	result: { alignItems: "center", gap: 8 },
+	deathSaves: { gap: 8, marginTop: 10 },
+	marksRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+	marksLabel: { width: 96, fontSize: 15 },
+	mark: { width: 34, height: 34, borderRadius: 17, borderWidth: 2, alignItems: "center", justifyContent: "center" },
+	markGlyph: { color: "#F5F0E3", fontFamily: FONTS.bodyBold, fontSize: 18 },
+	deathStatus: { fontSize: 24, textAlign: "center" },
 	diceFaces: { flexDirection: "row", gap: 8, flexWrap: "wrap", justifyContent: "center" },
 	formula: { fontFamily: FONTS.body, fontSize: 16, textAlign: "center" },
 	bigTotal: { fontSize: 56, lineHeight: 64 },
 	panel: { gap: 12 },
 	quick: { flexDirection: "row", gap: 8, flexWrap: "wrap", justifyContent: "center" },
 	types: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+	critRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
 	note: { fontFamily: FONTS.bodyItalic, fontSize: 15 },
 	preview: { fontSize: 24, textAlign: "center" },
 	heading: { fontSize: 15, marginTop: 8, marginBottom: 4 },

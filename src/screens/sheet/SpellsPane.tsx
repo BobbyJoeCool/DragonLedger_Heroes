@@ -181,15 +181,24 @@ export function SpellsPane() {
 		if (next !== known()) void updateKnownSpells(next);
 	};
 	/**
-	 * Opens a spell's detail card, with Remove for spells the character added.
+	 * Opens a spell's detail card, with Cast, and Remove for spells the character added.
 	 *
-	 * Side effects: opens a popup; Remove saves the known spells.
+	 * Side effects: opens a popup; Remove saves the known spells; Cast opens the Cast picker.
 	 * @param row - The row.
 	 * @param source - Its source.
 	 */
 	const detail = (row: SpellRow, source: SpellSource) =>
 		openSpellDetail(popup, row.spell, {
 			note: row.grantedBy ? `Always prepared: ${row.grantedBy}` : undefined,
+			cast: {
+				// The character's pact slot level, whichever source the spell is from (2024 multiclassing).
+				pactLevel: sources.find((s) => usesPactSlots(s))?.maxLevel ?? null,
+				pactFirst: usesPactSlots(source),
+				species: source.kind === "species",
+				prepared: row.state !== "unprepared",
+				// 2024 Wizards cast rituals from their spellbook without preparing them.
+				unpreparedRitual: row.known && /wizard$/i.test(source.id),
+			},
 			onRemove: row.entry && !row.grantedBy ? () => void updateKnownSpells(removeSpell(known(), row.spell.id, source)) : undefined,
 		});
 	/**

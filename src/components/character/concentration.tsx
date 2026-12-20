@@ -1,0 +1,200 @@
+/**
+ * Concentration on the sheet (docs/UI_DESIGN.md, "HP, rests, combat and
+ * dice"; design 31, panel D):
+ *
+ * - The Concentration check that opens by itself after damage while
+ *   concentrating: the DC (10 or half the damage), the Constitution save's
+ *   breakdown, Roll save and Drop concentration. A failed save ends it.
+ * - The "Concentrating: Bless ✕" chip shown in the Conditions box.
+ */
+
+import React from "react";
+import { StyleSheet, Text, View } from "react-native";
+import { Chip, type PopupController } from "../ui";
+import { Touchable } from "../gestures";
+import { useTheme } from "../../theme/ThemeContext";
+import { FONTS } from "../../theme/tokens";
+import { useCharacterStore } from "../../store/characterStore";
+import { useSettingsStore } from "../../store/settingsStore";
+import { conditionAdvantage, describeAdvantage, exhaustionParts, rollD20Test, type BonusPart } from "../../engine/rolls";
+import { saveBreakdown, withContentProficiencies } from "../../engine/skills";
+import type { ContentClass } from "../../types/content";
+import { dropConcentration, EMPTY_COMBAT } from "../../engine/vitals";
+import { BreakdownTable, D20ResultView, PopupText } from "../rolls/RollViews";
+import { recordStateChange } from "./stateHistory";
+
+/**
+ * The Constitution save's parts for the active character (with the first class's save
+ * proficiencies, as the Stats pane counts them), plus any Exhaustion penalty.
+ *
+ * @param classes - Class content rows by id.
+ * @returns The parts, or null with no character.
+ */
+function conSaveParts(classes: Record<string, ContentClass>): BonusPart[] | null {
+	const s = useCharacterStore.getState();
+	if (!s.activeState || !s.effectiveScores || !s.resolvedEffects) return null;
+	const firstId = [...s.activeClasses].sort((a, b) => a.order - b.order)[0]?.classId;
+	const effects = withContentProficiencies(s.resolvedEffects, firstId ? classes[firstId] ?? null : null, null);
+	const save = saveBreakdown("CON", s.effectiveScores, s.characterLevel, effects);
+	return [...save.parts, ...exhaustionParts(s.activeState.exhaustionLevel)];
+}
+
+/**
+ * Opens the Concentration check after damage.
+ *
+ * Side effects: opens a popup; Roll save and Drop concentration save the character's state
+ * (when concentration ends) and add a Roll history row.
+ *
+ * @param popup - The popup controller.
+ * @param dc - The save DC.
+ * @param damage - The damage taken (for the subtitle).
+ * @param classes - Class content rows by id (for the CON save proficiency).
+ */
+export function openConcentrationCheck(popup: PopupController, dc: number, damage: number, classes: Record<string, ContentClass>): void {
+	const spell = useCharacterStore.getState().activeState?.combat?.concentration;
+	const parts = conSaveParts(classes);
+	if (!spell || !parts) return;
+	const total = parts.reduce((n, p) => n + p.amount, 0);
+	let close = () => {};
+	close = popup.open({
+		title: "Concentration check",
+		subtitle: `${spell.name} · you took ${damage} damage`,
+		testID: "concentration-check",
+		children: (
+			<View>
+				<BreakdownTable
+					parts={[{ label: "DC (10 or half the damage)", amount: dc }]}
+					totalLabel="Save DC"
+					total={dc}
+					unsigned
+					testID="concentration-dc"
+				/>
+				<BreakdownTable parts={parts} totalLabel="Total bonus" total={total} testID="concentration-bonus" />
+			</View>
+		),
+		actions: [
+			{
+				label: "Roll save",
+				closes: false,
+				onPress: () => {
+					close();
+					rollConcentrationSave(popup, dc, classes);
+				},
+			},
+			{
+				label: "Drop concentration",
+				variant: "secondary",
+				onPress: () => endConcentration("Dropped concentration"),
+			},
+		],
+	});
+}
+
+/**
+ * Ends concentration and logs why.
+ *
+ * Side effects: saves the character's state and adds a Roll history row.
+ *
+ * @param label - What happened ("Dropped concentration").
+ */
+export function endConcentration(label: string): void {
+	const store = useCharacterStore.getState();
+	const state = store.activeState;
+	const spell = state?.combat?.concentration;
+	if (!state || !spell) return;
+	void store.saveState(dropConcentration(state));
+	void recordStateChange(
+		{
+			rollType: "concentration",
+			label: `${label} (${spell.name})`,
+			components: [],
+			grandTotal: null,
+			advantageState: null,
+			rawD20Rolls: null,
+			modifiers: null,
+		},
+		state,
+	);
+}
+
+/**
+ * Rolls the concentration save and shows the result; a failure ends concentration.
+ *
+ * Side effects: adds a Roll history row; on a failure saves the character's state; opens a popup.
+ *
+ * @param popup - The popup controller.
+ * @param dc - The save DC.
+ * @param classes - Class content rows by id (for the CON save proficiency).
+ */
+function rollConcentrationSave(popup: PopupController, dc: number, classes: Record<string, ContentClass>): void {
+	const store = useCharacterStore.getState();
+	const state = store.activeState;
+	const spell = state?.combat?.concentration;
+	const parts = conSaveParts(classes);
+	if (!state || !spell || !parts) return;
+	const auto = useSettingsStore.getState().settings?.fastRollAutoAdvantage ?? true;
+	const sources = auto ? conditionAdvantage(state.conditions.map((c) => c.conditionContentId), "save", "CON") : [];
+	const result = rollD20Test(parts, null, sources);
+	const kept = result.total >= dc;
+	if (!kept) void store.saveState(dropConcentration(state));
+	void recordStateChange(
+		{
+			rollType: "concentration",
+			label: `Concentration (${spell.name}) ${kept ? "kept" : "lost"}`,
+			components: [{ label: "d20", formula: result.dice.length > 1 ? "2d20" : "1d20", rolls: result.dice, subtotal: result.natural }],
+			grandTotal: result.total,
+			advantageState: result.advantage,
+			rawD20Rolls: result.dice,
+			modifiers: parts,
+			context: { dc, kept },
+		},
+		state,
+	);
+	popup.open({
+		title: "Concentration save",
+		subtitle: `${spell.name} · DC ${dc}`,
+		testID: "concentration-result",
+		children: (
+			<View>
+				<D20ResultView result={result} reason={describeAdvantage(sources)} testID="concentration" />
+				<PopupText testID="concentration-outcome">
+					{kept ? `Concentration on ${spell.name} holds.` : `Concentration on ${spell.name} ends.`}
+				</PopupText>
+			</View>
+		),
+		actions: [{ label: "Done", variant: "secondary" }],
+	});
+}
+
+/**
+ * The "Concentrating: Bless ✕" chip for the Conditions box: tap ✕ to drop it, long press for the spell.
+ *
+ * @param props.onShowSpell - Opens the spell's card (long press), or undefined.
+ * @returns The chip, or nothing when not concentrating.
+ */
+export function ConcentrationChip({ onShowSpell }: { onShowSpell?: (spellId: string) => void }) {
+	const t = useTheme();
+	const spell = useCharacterStore((s) => (s.activeState?.combat ?? EMPTY_COMBAT).concentration);
+	if (!spell) return null;
+	return (
+		<View style={[styles.chip, { borderColor: t.accent }]} testID="concentration-chip">
+			<Touchable
+				onLongPress={onShowSpell ? () => onShowSpell(spell.spellId) : undefined}
+				longPressLabel="Show the spell"
+				accessibilityLabel={`Concentrating on ${spell.name}`}
+				testID="concentration-chip-label"
+			>
+				<Text style={[styles.text, { color: t.ink }]}>
+					⟳ Concentrating: <Text style={styles.bold}>{spell.name}</Text>
+				</Text>
+			</Touchable>
+			<Chip label="✕" size="sm" variant="muted" onPress={() => endConcentration("Dropped concentration")} testID="concentration-drop" />
+		</View>
+	);
+}
+
+const styles = StyleSheet.create({
+	chip: { flexDirection: "row", alignItems: "center", gap: 6, borderWidth: 1.5, borderStyle: "dashed", borderRadius: 999, paddingLeft: 12, paddingRight: 4, paddingVertical: 2 },
+	text: { fontFamily: FONTS.body, fontSize: 16 },
+	bold: { fontFamily: FONTS.bodyBold },
+});

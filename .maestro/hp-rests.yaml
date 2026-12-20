@@ -1,0 +1,120 @@
+# HP, death saves, concentration and rests (Phase 9.7a): drop to 0 HP, roll a
+# death save, heal, cast a concentration ritual and drop it from the chip, then
+# a Short rest spending a hit die and a Long rest. Uses Elara (Wizard 2, 12 HP,
+# Detect Magic prepared).
+appId: host.exp.Exponent
+name: HP and rests
+---
+- runFlow: subflows/open-app.yaml
+
+- tapOn: "Elara Brightleaf.*"
+- assertVisible:
+    id: "hp-capsule"
+
+# Damage equal to her HP: down to 0, the box becomes the death-save tracker.
+- tapOn:
+    id: "hp-capsule"
+- tapOn:
+    id: "hp-add-max"
+- assertVisible:
+    id: "hp-consequence"
+- tapOn:
+    id: "hp-apply"
+- assertVisible:
+    id: "death-saves"
+- assertVisible: "Hit points 0 of 12.*"
+
+# Roll a death save (any result; a natural 20 brings her back with 1 HP).
+- tapOn:
+    id: "death-save-roll"
+- assertVisible:
+    id: "death-save-result"
+- tapOn: "Done"
+
+# Heal 5: the tracker gives way to the hit dice again.
+- tapOn:
+    id: "hp-capsule"
+- tapOn:
+    id: "hp-mode-heal"
+- tapOn:
+    id: "hp-add-5"
+- tapOn:
+    id: "hp-apply"
+- assertNotVisible:
+    id: "death-saves"
+- assertVisible:
+    id: "hit-die-d6"
+
+# Cast Detect Magic as a ritual: concentration starts.
+- tapOn:
+    id: "sheet-tab-spells"
+- scrollUntilVisible:
+    element:
+      id: "spell-srd-2024_wizard-srd-2024_detect-magic-name"
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "spell-srd-2024_wizard-srd-2024_detect-magic-name"
+- assertVisible:
+    id: "spell-detail"
+- tapOn: "Cast"
+- assertVisible:
+    id: "spell-cast"
+- tapOn: "As a ritual.*"
+- assertNotVisible:
+    id: "spell-cast"
+
+# The chip shows in Conditions; ✕ drops it.
+- tapOn:
+    id: "sheet-tab-character"
+- scrollUntilVisible:
+    element:
+      id: "concentration-chip"
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "Concentrating on Detect Magic"
+- tapOn:
+    id: "concentration-drop"
+- assertNotVisible:
+    id: "concentration-chip"
+
+# ☰ → Short rest: spend one hit die.
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-short-rest"
+- assertVisible:
+    id: "rest"
+- tapOn:
+    id: "rest-dice-d6-count-plus"
+- assertVisible: "Rolls 1d6.*"
+- tapOn:
+    id: "rest-confirm"
+- assertVisible:
+    id: "rest-result"
+- tapOn:
+    id: "rest-cancel"
+- assertNotVisible:
+    id: "rest"
+
+# ☰ → Long rest: every change listed, then back to full HP.
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-long-rest"
+- assertVisible:
+    id: "rest-line-hp"
+- tapOn:
+    id: "rest-confirm"
+- assertNotVisible:
+    id: "rest"
+- scrollUntilVisible:
+    element:
+      id: "hp-capsule"
+    direction: UP
+- assertVisible: "Hit points 12 of 12.*"
+
+# Back to Home.
+- tapOn:
+    id: "sheet-home"
+- assertVisible: "Elara Brightleaf.*"

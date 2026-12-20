@@ -132,6 +132,7 @@ CREATE TABLE IF NOT EXISTS characterState (
   maxHpOverride        INTEGER,                     -- v6, replaces computed max HP when set
   skillEntries         TEXT NOT NULL DEFAULT '[]',  -- v7, JSON: SkillEntry[] (changed, copied, custom and tool rows)
   money                TEXT NOT NULL DEFAULT '{"pp":0,"gp":0,"ep":0,"sp":0,"cp":0}',  -- v8, JSON: Purse
+  combat               TEXT NOT NULL DEFAULT '{"concentration":null,"round":1,"initiative":null,"actionUsed":false,"bonusUsed":false,"reactionUsed":false,"movementUsed":0}',  -- v9, JSON: CombatState
   FOREIGN KEY (characterId) REFERENCES characters(id)
 );
 

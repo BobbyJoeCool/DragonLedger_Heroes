@@ -53,7 +53,7 @@ function mockSpell(id: string, name: string, level: number, classes: string[] = 
 }
 
 const mockSpells = [
-	mockSpell("bless", "Bless", 1),
+	{ ...mockSpell("bless", "Bless", 1), concentration: true },
 	mockSpell("command", "Command", 1),
 	mockSpell("cure-wounds", "Cure Wounds", 1),
 	mockSpell("heroism", "Heroism", 1),
@@ -138,6 +138,7 @@ function seed(change: Partial<CharacterState> = {}, classes: CharacterClass[] = 
 			inspiration: false,
 			maxHpOverride: null,
 			money: { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 },
+			combat: { concentration: null, round: 1, initiative: null, actionUsed: false, bonusUsed: false, reactionUsed: false, movementUsed: 0 },
 			...change,
 		},
 		activeClasses: classes,
@@ -232,6 +233,40 @@ describe("the Paladin source", () => {
 		expect(screen.getByText("Bless text.")).toBeTruthy();
 		fireEvent.press(screen.getByText("Remove"));
 		await waitFor(() => expect(known()).toEqual([]));
+	});
+
+	it("casts from the detail card: spends the chosen slot and starts concentration", async () => {
+		seed({ spellSlots: { "1": { current: 0, max: 3 }, "2": { current: 1, max: 2 } } });
+		await renderPane();
+		fireEvent.press(screen.getByTestId(`spell-${PALADIN}-bless-name`));
+		await screen.findByTestId("spell-detail");
+		fireEvent.press(screen.getByText("Cast"));
+		expect(screen.getByTestId("spell-cast-option-0")).toBeDisabled();
+		expect(screen.getByText("1st-level slot (0 left)")).toBeTruthy();
+		fireEvent.press(screen.getByText("2nd-level slot (1 left)"));
+		await waitFor(() => expect(useCharacterStore.getState().activeState!.spellSlots["2"]).toEqual({ current: 0, max: 2 }));
+		expect(useCharacterStore.getState().activeState!.combat.concentration).toEqual({ spellId: "bless", name: "Bless" });
+		expect(screen.queryByTestId("spell-cast")).toBeNull();
+	});
+
+	it("won't cast an unprepared spell", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId(`spell-${PALADIN}-command-name`));
+		await screen.findByTestId("spell-detail");
+		fireEvent.press(screen.getByText("Cast"));
+		expect(screen.getByTestId("spell-cast-none")).toHaveTextContent("Prepare this spell to cast it.");
+		expect(screen.queryByTestId("spell-cast-option-0")).toBeNull();
+	});
+
+	it("warns that casting replaces the concentration held", async () => {
+		seed({
+			combat: { concentration: { spellId: "aid", name: "Aid" }, round: 1, initiative: null, actionUsed: false, bonusUsed: false, reactionUsed: false, movementUsed: 0 },
+		});
+		await renderPane();
+		fireEvent.press(screen.getByTestId(`spell-${PALADIN}-bless-name`));
+		await screen.findByTestId("spell-detail");
+		fireEvent.press(screen.getByText("Cast"));
+		expect(screen.getByTestId("spell-cast-replaces")).toHaveTextContent(/ends your concentration on Aid/);
 	});
 
 	it("notes where a granted spell comes from, with no Remove", async () => {

@@ -17,6 +17,7 @@ import type {
 	RollHistoryEntry,
 } from "../types/character";
 import { toPurse } from "../engine/money";
+import { toCombatState } from "../engine/vitals";
 
 // ─── Private helpers ──────────────────────────────────────────────────────────
 
@@ -78,6 +79,7 @@ function parseStateRow(row: Record<string, unknown>): CharacterState {
 		inspiration: (row.inspiration as number | undefined) === 1,
 		maxHpOverride: (row.maxHpOverride as number | null | undefined) ?? null,
 		money: toPurse(parseJson(row.money, {})),
+		combat: toCombatState(parseJson(row.combat, {})),
 	};
 }
 
@@ -308,7 +310,8 @@ export async function saveCharacterState(
        hitDiceUsed           = ?,
        inspiration           = ?,
        maxHpOverride         = ?,
-       money                 = ?
+       money                 = ?,
+       combat                = ?
      WHERE characterId = ?`,
 		[
 			state.currentHp,
@@ -331,6 +334,7 @@ export async function saveCharacterState(
 			state.inspiration ? 1 : 0,
 			state.maxHpOverride ?? null,
 			JSON.stringify(toPurse(state.money)),
+			JSON.stringify(toCombatState(state.combat)),
 			id,
 		],
 	);

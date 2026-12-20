@@ -7,6 +7,7 @@
 
 import * as charDb from "../db/characterDb";
 import type { AbilityScores, CharacterHpRoll, CharacterState, InventoryEntry, KnownSpellEntry, Purse } from "../types/character";
+import { EMPTY_COMBAT } from "../engine/vitals";
 import { EMPTY_PURSE } from "../engine/money";
 import { abilityModifier } from "../engine/abilities";
 
@@ -31,6 +32,7 @@ const DEFAULT_STATE: CharacterState = {
 	inspiration: false,
 	maxHpOverride: null,
 	money: EMPTY_PURSE,
+	combat: EMPTY_COMBAT,
 };
 
 /** One sample character's definition. */
