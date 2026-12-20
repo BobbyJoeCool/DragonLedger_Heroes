@@ -146,6 +146,33 @@ export async function migrateV6ToV7(db: MigrationDb): Promise<void> {
 }
 
 /**
+ * Schema v7 → v8: adds what the Inventory pane stores.
+ *
+ * - `characterState.money`: coins held, JSON `{pp, gp, ep, sp, cp}`, default all zero.
+ * - `moneyLog` (one row per add, spend, buy or sell) is a new table, so CREATE_TABLES_SQL makes it.
+ * - `appSettings`: `coinHandling` ('lowest' default, or 'keep'), `usePlatinum` (1), `useElectrum` (0),
+ *   `trackCoinWeight` (0) and `overCapacityRule` (1).
+ *
+ * Does nothing on a new database or one that already has these.
+ *
+ * Side effects: alters characterState and appSettings.
+ *
+ * @param db - Database to migrate.
+ * @returns Resolves when done.
+ */
+export async function migrateV7ToV8(db: MigrationDb): Promise<void> {
+	await addColumnIfMissing(db, "characterState", "money", `TEXT NOT NULL DEFAULT '${EMPTY_PURSE_JSON}'`);
+	await addColumnIfMissing(db, "appSettings", "coinHandling", "TEXT NOT NULL DEFAULT 'lowest'");
+	await addColumnIfMissing(db, "appSettings", "usePlatinum", "INTEGER NOT NULL DEFAULT 1");
+	await addColumnIfMissing(db, "appSettings", "useElectrum", "INTEGER NOT NULL DEFAULT 0");
+	await addColumnIfMissing(db, "appSettings", "trackCoinWeight", "INTEGER NOT NULL DEFAULT 0");
+	await addColumnIfMissing(db, "appSettings", "overCapacityRule", "INTEGER NOT NULL DEFAULT 1");
+}
+
+/** An empty purse as stored JSON. */
+export const EMPTY_PURSE_JSON = '{"pp":0,"gp":0,"ep":0,"sp":0,"cp":0}';
+
+/**
  * Turns the pre-v7 `skillAbilityOverrides` JSON into skill entries (one changed skill per override).
  *
  * @param raw - The column's JSON text, or null.

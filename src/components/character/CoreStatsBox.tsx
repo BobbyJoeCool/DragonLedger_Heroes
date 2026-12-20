@@ -14,6 +14,8 @@ import { Touchable } from "../gestures";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
+import { useSettingsStore } from "../../store/settingsStore";
+import { carriedWeight, carryingLimits, carryingSpeedLimit, carryingStatus } from "../../engine/inventory";
 import { armorClass, initiativeBreakdown, passiveBreakdown, speed, type Breakdown } from "../../engine/sheetStats";
 import { skillBreakdown } from "../../engine/skills";
 import { signed } from "../../engine/rolls";
@@ -64,12 +66,16 @@ export function CoreStatsBox({
 	const resolved = useSheetEffects(classes, background);
 	const level = useCharacterStore((s) => s.characterLevel);
 	const saveState = useCharacterStore((s) => s.saveState);
+	const settings = useSettingsStore((s) => s.settings);
 	if (!state || !scores || !resolved) return null;
 
 	const equipped = state.inventory.filter((e) => e.equipped).map((e) => items[e.itemContentId]).filter((i): i is ContentItem => !!i);
 	const ac = armorClass(scores, resolved, equipped);
 	const init = initiativeBreakdown(scores, resolved);
-	const spd = speed(race?.speed ?? 30, resolved, state.exhaustionLevel);
+	// The over-capacity rule caps Speed when the load is over carrying capacity.
+	const load = carriedWeight(state.inventory, items, settings?.trackCoinWeight ? state.money : undefined);
+	const carrying = carryingStatus(load, carryingLimits(scores.STR, race?.size));
+	const spd = speed(race?.speed ?? 30, resolved, state.exhaustionLevel, carryingSpeedLimit(carrying, settings?.overCapacityRule ?? true));
 	const perception = passiveBreakdown(skillBreakdown("perception", scores, level, resolved, state.skillEntries));
 	const insight = passiveBreakdown(skillBreakdown("insight", scores, level, resolved, state.skillEntries));
 

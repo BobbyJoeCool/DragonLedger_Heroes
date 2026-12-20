@@ -67,7 +67,48 @@ export interface InventoryEntry {
 	customName?: string;
 	charges?: { current: number; max: number };
 	isTrackedResource?: boolean;
+	/** The inventory entry id of the container this item is in; unset when it's loose. */
 	containerId?: string;
+	/** A custom item's details (its itemContentId is "custom" and its name is customName). */
+	custom?: CustomItem;
+}
+
+/** A custom item made in the Add item picker or + Add container. */
+export interface CustomItem {
+	/** Type line, e.g. "Gear" or "Container". */
+	type: string;
+	/** Weight of one, in pounds. */
+	weight: number;
+	/** Value of one, in copper pieces. */
+	costCp: number;
+	description: string | null;
+	/** Pounds it holds when it's a container; unset for other items. */
+	capacity?: number;
+	/** A container whose contents don't count toward the load (like a Bag of Holding). */
+	contentsWeightless?: boolean;
+}
+
+/** A coin: platinum, gold, electrum, silver or copper. */
+export type CoinKey = "pp" | "gp" | "ep" | "sp" | "cp";
+
+/** Coins held, by kind. */
+export type Purse = Record<CoinKey, number>;
+
+/** How the purse makes change (Settings → Money). */
+export type CoinHandling = "lowest" | "keep";
+
+/** One add or spend in a character's money log. */
+export interface MoneyLogEntry {
+	id: string;
+	characterId: string;
+	createdAt: number;
+	/** add and spend from the Money box; buy and sell from items. */
+	kind: "add" | "spend" | "buy" | "sell";
+	/** Coins added or paid. */
+	coins: Purse;
+	/** The purse afterwards. */
+	after: Purse;
+	note: string | null;
 }
 
 export interface KnownSpellEntry {
@@ -173,6 +214,8 @@ export interface CharacterState {
 	inspiration: boolean;
 	/** A maximum HP set by hand, replacing the computed one; null when unset. */
 	maxHpOverride: number | null;
+	/** Coins held. */
+	money: Purse;
 }
 
 /** A proficiency set by hand on a skill or tool row. */
@@ -321,6 +364,16 @@ export interface AppSettings {
 	fastRollAutoAdvantage: boolean;
 	/** Skills list order (Settings → Sheet, and the Skills header switch). */
 	skillOrder: SkillOrder;
+	/** Lowest coins (fewest coins after every change) or Keep coins (Settings → Money). */
+	coinHandling: CoinHandling;
+	/** Platinum is used (Settings → Money). */
+	usePlatinum: boolean;
+	/** Electrum is used (Settings → Money). */
+	useElectrum: boolean;
+	/** Coins weigh 1 lb per 50 (Settings → Money). */
+	trackCoinWeight: boolean;
+	/** A load over capacity counts as dragging: Speed 5 ft, and adding past the drag limit is blocked (Settings → Carrying). */
+	overCapacityRule: boolean;
 	proTrialStart: number | null;
 }
 

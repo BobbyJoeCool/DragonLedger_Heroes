@@ -89,14 +89,20 @@ export interface SpeedInfo {
  * Works out speed: the species' speed (or a speed a feature sets, when
  * higher), plus feature bonuses, less 5 ft per Exhaustion level (2024 rules).
  * Other movement modes come from features and lose the same 5 ft per
- * Exhaustion level, never below 0.
+ * Exhaustion level, never below 0. A carrying limit caps every speed.
  *
  * @param baseSpeed - The species' speed in feet (30 when unknown).
  * @param resolved - Resolved feature effects.
  * @param exhaustionLevel - Current Exhaustion level.
+ * @param limit - A cap on Speed, walking and other modes, and why (the over-capacity rule), or null.
  * @returns Speed, other movement and the breakdown.
  */
-export function speed(baseSpeed: number, resolved: ResolvedEffects, exhaustionLevel: number): SpeedInfo {
+export function speed(
+	baseSpeed: number,
+	resolved: ResolvedEffects,
+	exhaustionLevel: number,
+	limit: { feet: number; label: string } | null = null,
+): SpeedInfo {
 	const parts: BonusPart[] = [];
 	const walk = resolved.speedModifiers.walk;
 	if (walk.set !== null && walk.set > baseSpeed) parts.push({ label: "Set by a feature", amount: walk.set });
@@ -104,10 +110,15 @@ export function speed(baseSpeed: number, resolved: ResolvedEffects, exhaustionLe
 	if (walk.add) parts.push({ label: "Features", amount: walk.add });
 	const slow = EXHAUSTION_EFFECTS.speedReduction(exhaustionLevel);
 	if (slow > 0) parts.push({ label: `Exhaustion ${exhaustionLevel}`, amount: -slow });
-	const walkFeet = Math.max(0, sumParts(parts));
+	let walkFeet = Math.max(0, sumParts(parts));
+	if (limit && walkFeet > limit.feet) {
+		parts.push({ label: limit.label, amount: limit.feet - walkFeet });
+		walkFeet = limit.feet;
+	}
 	const modes = ["fly", "swim", "climb", "burrow"] as const;
 	const mode = modes.find((m) => resolved.speeds[m] > 0);
-	const other = mode ? { mode, feet: Math.max(0, resolved.speeds[mode] - slow) } : null;
+	const otherFeet = mode ? Math.max(0, resolved.speeds[mode] - slow) : 0;
+	const other = mode ? { mode, feet: limit ? Math.min(otherFeet, limit.feet) : otherFeet } : null;
 	return { walk: walkFeet, other, parts };
 }
 
@@ -339,7 +350,8 @@ export function weaponSets(loadouts: Loadout[], inventory: InventoryEntry[]): We
 
 /**
  * Equips a weapon set: unequips the items of every other set, then equips
- * this set's items. Items in no set keep their state.
+ * this set's items, taking them out of any container. Items in no set keep
+ * their state.
  *
  * @param inventory - The character's inventory.
  * @param sets - Every weapon set.
@@ -352,7 +364,7 @@ export function equipWeaponSet(inventory: InventoryEntry[], sets: WeaponSet[], s
 	const keep = new Set(target.entryIds);
 	const others = new Set(sets.filter((s) => s.id !== setId).flatMap((s) => s.entryIds));
 	return inventory.map((e) => {
-		if (keep.has(e.id)) return { ...e, equipped: true };
+		if (keep.has(e.id)) return { ...e, equipped: true, containerId: undefined };
 		if (others.has(e.id)) return { ...e, equipped: false };
 		return e;
 	});

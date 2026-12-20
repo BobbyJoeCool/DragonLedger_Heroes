@@ -275,6 +275,12 @@ describe("weaponSets and equipWeaponSet", () => {
 		expect(weaponSets(loadouts, equipWeaponSet(swordOnly, sets, "sd"))[0]).toMatchObject({ id: "sd", equipped: true });
 	});
 
+	it("takes a set's items out of their container when it's equipped", () => {
+		const stored = [{ ...entry("sword", false), containerId: "bag" }, entry("bag", false)];
+		const sets = weaponSets([{ id: "s", name: "Sword", equippedItemIds: ["sword"] }], stored);
+		expect(equipWeaponSet(stored, sets, "s").find((e) => e.id === "sword")).toMatchObject({ equipped: true, containerId: undefined });
+	});
+
 	it("marks no set equipped when none is fully equipped", () => {
 		const sets = weaponSets([{ id: "a", name: "A", equippedItemIds: ["x", "y"] }], [entry("x"), entry("y", false)]);
 		expect(sets).toEqual([{ id: "a", name: "A", entryIds: ["x", "y"], equipped: false }]);

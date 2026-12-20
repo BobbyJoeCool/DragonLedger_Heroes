@@ -35,7 +35,7 @@ function mockPage(label: string) {
 jest.mock("../../screens/sheet/CharacterPane", () => ({ CharacterPane: mockPage("Character page") }));
 jest.mock("../../screens/sheet/StatsPane", () => ({ StatsPane: mockPage("Stats page") }));
 jest.mock("../../screens/sheet/SpellsPane", () => ({ SpellsPane: mockPage("Spells page") }));
-jest.mock("../../screens/sheet/InventoryScreen", () => ({ InventoryScreen: mockPage("Inventory page") }));
+jest.mock("../../screens/sheet/InventoryPane", () => ({ InventoryPane: mockPage("Inventory page") }));
 jest.mock("../../screens/sheet/more/NotesScreen", () => ({ NotesScreen: mockPage("Notes page") }));
 
 /** A node in the rendered test tree. */
@@ -348,6 +348,7 @@ describe("sheet menu and dice button", () => {
 				deathSaveSuccesses: 0,
 				deathSaveFailures: 0,
 				maxHpOverride: null,
+				money: { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 },
 			} as never,
 			resolvedEffects: { resources: [] } as never,
 			computedMaxHp: 52,

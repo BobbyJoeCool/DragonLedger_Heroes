@@ -19,6 +19,7 @@ const EXPECTED_TABLES = [
 	"characterSettings",
 	"characterNotes",
 	"rollHistory",
+	"moneyLog",
 	"appSettings",
 	"customThemes",
 	"contentSources",

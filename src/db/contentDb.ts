@@ -182,6 +182,11 @@ export async function getAppSettings(): Promise<AppSettings> {
 		critRule: parseCritRule(row.critRule),
 		fastRollAutoAdvantage: (row.fastRollAutoAdvantage as number | undefined) !== 0,
 		skillOrder: row.skillOrder === "byAbility" ? "byAbility" : "alphabetical",
+		coinHandling: row.coinHandling === "keep" ? "keep" : "lowest",
+		usePlatinum: (row.usePlatinum as number | undefined) !== 0,
+		useElectrum: (row.useElectrum as number | undefined) === 1,
+		trackCoinWeight: (row.trackCoinWeight as number | undefined) === 1,
+		overCapacityRule: (row.overCapacityRule as number | undefined) !== 0,
 		proTrialStart: (row.proTrialStart as number | null) ?? null,
 	};
 }
@@ -276,6 +281,15 @@ export async function updateAppSettings(
 	if (fields.skillOrder !== undefined) {
 		sets.push("skillOrder = ?");
 		params.push(fields.skillOrder);
+	}
+	if (fields.coinHandling !== undefined) {
+		sets.push("coinHandling = ?");
+		params.push(fields.coinHandling);
+	}
+	for (const key of ["usePlatinum", "useElectrum", "trackCoinWeight", "overCapacityRule"] as const) {
+		if (fields[key] === undefined) continue;
+		sets.push(`${key} = ?`);
+		params.push(fields[key] ? 1 : 0);
 	}
 	if (fields.proTrialStart !== undefined) {
 		sets.push("proTrialStart = ?");
