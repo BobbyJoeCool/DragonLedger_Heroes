@@ -186,6 +186,25 @@ export async function migrateV8ToV9(db: MigrationDb): Promise<void> {
 	await addColumnIfMissing(db, "characterState", "combat", `TEXT NOT NULL DEFAULT '${EMPTY_COMBAT_JSON}'`);
 }
 
+/**
+ * Migrates a v9 database to v10 (the Notes pane): adds characters.details
+ * (character details and personality cards, JSON) and the journal columns on
+ * characterNotes (tags, pinned, noteDate, sessionNumber). Existing notes stay
+ * untagged and unpinned. Safe to run again or on a database without the tables.
+ *
+ * Side effects: alters characters and characterNotes.
+ *
+ * @param db - Database to migrate.
+ * @returns Resolves when done.
+ */
+export async function migrateV9ToV10(db: MigrationDb): Promise<void> {
+	await addColumnIfMissing(db, "characters", "details", "TEXT NOT NULL DEFAULT '{}'");
+	await addColumnIfMissing(db, "characterNotes", "tags", "TEXT NOT NULL DEFAULT '[]'");
+	await addColumnIfMissing(db, "characterNotes", "pinned", "INTEGER NOT NULL DEFAULT 0");
+	await addColumnIfMissing(db, "characterNotes", "noteDate", "INTEGER");
+	await addColumnIfMissing(db, "characterNotes", "sessionNumber", "INTEGER");
+}
+
 /** No concentration and a fresh turn, as stored JSON. */
 export const EMPTY_COMBAT_JSON =
 	'{"concentration":null,"round":1,"initiative":null,"actionUsed":false,"bonusUsed":false,"reactionUsed":false,"movementUsed":0}';

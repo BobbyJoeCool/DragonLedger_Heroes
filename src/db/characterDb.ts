@@ -7,6 +7,7 @@ import type {
 	CharacterCompanion,
 	CharacterFeature,
 	CharacterHpRoll,
+	CharacterDetails,
 	CharacterNote,
 	CharacterSettings,
 	CharacterState,
@@ -30,6 +31,30 @@ function parseJson<T>(raw: unknown, fallback: T): T {
 	return JSON.parse(raw) as T;
 }
 
+/**
+ * Reads the characters.details column.
+ *
+ * @param raw - The column's JSON text (missing on rows read before v10).
+ * @returns The details; empty when the text is missing, not JSON or not an object.
+ */
+function parseDetails(raw: unknown): CharacterDetails {
+	let parsed: unknown;
+	try {
+		parsed = parseJson<unknown>(raw, {});
+	} catch {
+		return {};
+	}
+	return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as CharacterDetails) : {};
+}
+
+/**
+ * Turns a characters row and its class rows into a Character, parsing its JSON columns.
+ *
+ * @param row - The characters row.
+ * @param classes - Its characterClasses rows.
+ * @returns The character.
+ * @throws When baseAbilityScores isn't valid JSON.
+ */
 function parseCharacterRow(
 	row: Record<string, unknown>,
 	classes: CharacterClass[],
@@ -45,6 +70,7 @@ function parseCharacterRow(
 		) as AbilityScores,
 		portraitUri: (row.portraitUri as string | null) ?? null,
 		isDraft: (row.isDraft as number) === 1,
+		details: parseDetails(row.details),
 		classes,
 		createdAt: row.createdAt as number,
 		updatedAt: row.updatedAt as number,
@@ -161,6 +187,17 @@ export async function createCharacter(
 	return getCharacter(id);
 }
 
+/**
+ * Updates a character's identity fields (name, species, background, scores,
+ * portrait, draft flag, Notes pane details), stamping updatedAt. Fields left
+ * undefined are kept.
+ *
+ * Side effect: writes the characters row.
+ *
+ * @param id - The character.
+ * @param fields - The fields to change.
+ * @returns Resolves when saved (at once when nothing changes).
+ */
 export async function updateCharacterIdentity(
 	id: string,
 	fields: Partial<
@@ -173,6 +210,7 @@ export async function updateCharacterIdentity(
 			| "baseAbilityScores"
 			| "portraitUri"
 			| "isDraft"
+			| "details"
 		>
 	>,
 ): Promise<void> {
@@ -207,6 +245,10 @@ export async function updateCharacterIdentity(
 	if (fields.isDraft !== undefined) {
 		sets.push("isDraft = ?");
 		params.push(fields.isDraft ? 1 : 0);
+	}
+	if (fields.details !== undefined) {
+		sets.push("details = ?");
+		params.push(JSON.stringify(fields.details));
 	}
 
 	if (sets.length === 0) return;
@@ -422,6 +464,14 @@ export async function getCharacterFeatures(
 	}));
 }
 
+/**
+ * Inserts a feature row for a character (custom features from the Notes pane).
+ *
+ * Side effect: inserts a characterFeatures row.
+ *
+ * @param feature - The feature, without an id.
+ * @returns The new row's id.
+ */
 export async function addCharacterFeature(
 	feature: Omit<CharacterFeature, "id">,
 ): Promise<string> {
@@ -453,6 +503,14 @@ export async function addCharacterFeature(
 	return id;
 }
 
+/**
+ * Deletes one feature row.
+ *
+ * Side effect: deletes a characterFeatures row.
+ *
+ * @param id - The row id.
+ * @returns Resolves when deleted.
+ */
 export async function removeCharacterFeature(id: string): Promise<void> {
 	const db = getDb();
 	await db.runAsync(`DELETE FROM characterFeatures WHERE id = ?`, [id]);
@@ -609,39 +667,81 @@ export async function removeTransform(id: string): Promise<void> {
 
 // ─── Notes ──────────────────────────────────────────────────────────────────
 
+/**
+ * Reads a character's journal notes, parsing their tags.
+ *
+ * Side effect: reads characterNotes.
+ *
+ * @param characterId - The character.
+ * @returns The notes in sort order.
+ */
 export async function getCharacterNotes(
 	characterId: string,
 ): Promise<CharacterNote[]> {
 	const db = getDb();
-	return db.getAllAsync<CharacterNote>(
+	const rows = await db.getAllAsync<Record<string, unknown>>(
 		`SELECT * FROM characterNotes WHERE characterId = ? ORDER BY sortOrder`,
 		[characterId],
 	);
+	return rows.map((r) => {
+		const tags = parseJson<unknown>(r.tags, []);
+		return {
+			id: r.id as string,
+			characterId: r.characterId as string,
+			title: r.title as string,
+			body: r.body as string,
+			sortOrder: r.sortOrder as number,
+			updatedAt: r.updatedAt as number,
+			tags: Array.isArray(tags) ? tags.filter((t): t is string => typeof t === "string") : [],
+			pinned: (r.pinned as number | null) === 1,
+			noteDate: (r.noteDate as number | null) ?? null,
+			sessionNumber: (r.sessionNumber as number | null) ?? null,
+		};
+	});
 }
 
+/**
+ * Inserts a journal note, or replaces every field of an existing one, stamping updatedAt.
+ *
+ * Side effect: writes characterNotes.
+ *
+ * @param note - The note.
+ * @returns Resolves when saved.
+ */
 export async function upsertNote(
 	note: Omit<CharacterNote, "updatedAt">,
 ): Promise<void> {
 	const db = getDb();
+	const now = Date.now();
 	await db.runAsync(
-		`INSERT INTO characterNotes (id, characterId, title, body, sortOrder, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET title = ?, body = ?, sortOrder = ?, updatedAt = ?`,
+		`INSERT INTO characterNotes (id, characterId, title, body, sortOrder, updatedAt, tags, pinned, noteDate, sessionNumber)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET title = excluded.title, body = excluded.body, sortOrder = excluded.sortOrder,
+       updatedAt = excluded.updatedAt, tags = excluded.tags, pinned = excluded.pinned,
+       noteDate = excluded.noteDate, sessionNumber = excluded.sessionNumber`,
 		[
 			note.id,
 			note.characterId,
 			note.title,
 			note.body,
 			note.sortOrder,
-			Date.now(),
-			note.title,
-			note.body,
-			note.sortOrder,
-			Date.now(),
+			now,
+			JSON.stringify(note.tags),
+			note.pinned ? 1 : 0,
+			note.noteDate,
+			note.sessionNumber,
 		],
 	);
 }
 
+/**
+ * Deletes a journal note.
+ *
+ * Side effect: deletes a characterNotes row.
+ *
+ * @param id - The note id.
+ * @returns Resolves when deleted.
+ */
 export async function removeNote(id: string): Promise<void> {
 	const db = getDb();
 	await db.runAsync(`DELETE FROM characterNotes WHERE id = ?`, [id]);

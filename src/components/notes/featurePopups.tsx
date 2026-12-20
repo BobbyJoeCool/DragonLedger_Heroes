@@ -1,0 +1,431 @@
+/**
+ * The Notes pane's feature popups (docs/UI_DESIGN.md, "Notes pane"; board 24):
+ * the long-press actions (pin, edit text, track uses, restore rules text,
+ * hide), and adding a custom feature. Changes to content features are saved
+ * as overrides in the character's settings; custom features are "manual"
+ * characterFeatures rows.
+ */
+
+import React, { useState } from "react";
+import { Text, View } from "react-native";
+import { Button, SegmentedControl, Stepper, Switch, type PopupController } from "../ui";
+import { useTheme } from "../../theme/ThemeContext";
+import { useCharacterStore } from "../../store/characterStore";
+import { getCharacterSettings, getCharacterState, saveCharacterSettings, saveCharacterState } from "../../db/characterDb";
+import { featureResourceKey, setFeatureOverride, type CustomFeatureOptions, type FeatureRow } from "../../engine/features";
+import type { FeatureOverride } from "../../types/character";
+import { ActionList, LabelledField, notesStyles, type NotesAction } from "./notesShared";
+
+type Uses = NonNullable<FeatureOverride["uses"]>;
+type ResetOn = Uses["resetOn"];
+
+const RESET_OPTIONS = [
+	{ value: "longRest" as const, label: "Long rest" },
+	{ value: "shortRest" as const, label: "Short rest" },
+];
+
+/** Override saves run one after another, so they reach the database in order. */
+let overrideQueue: Promise<void> = Promise.resolve();
+
+/** Overrides with saves still queued, by character id: later changes build on these. */
+const pendingOverrides = new Map<string, Record<string, FeatureOverride>>();
+
+/**
+ * Saves a change to one feature's override, and resets its pool when its uses
+ * change. The new overrides are worked out at once (on top of any save still
+ * queued for that character) and written in order against the character the
+ * change was made on, so quick changes all stick and switching characters
+ * can't move one to another.
+ *
+ * Side effects: saves the character's settings; when `uses` is given, saves
+ * its pool too (on the saved state if the character has been closed).
+ *
+ * @param key - The feature key.
+ * @param change - The fields to change (undefined clears one).
+ * @param characterId - The character it belongs to; defaults to the active one.
+ * @returns Resolves when this save is done; at once with no character.
+ */
+export function saveFeatureOverride(
+	key: string,
+	change: Partial<Record<keyof FeatureOverride, FeatureOverride[keyof FeatureOverride] | undefined>>,
+	characterId?: string,
+): Promise<void> {
+	const store = useCharacterStore.getState();
+	const id = characterId ?? store.activeCharacterId;
+	if (!id) return Promise.resolve();
+	// Worked out now while the character is open; otherwise from its saved settings when the save runs.
+	const featureOverrides =
+		store.activeCharacterId === id ? setFeatureOverride(pendingOverrides.get(id) ?? store.activeSettings.featureOverrides, key, change) : null;
+	if (featureOverrides) pendingOverrides.set(id, featureOverrides);
+	overrideQueue = overrideQueue
+		.catch(() => {})
+		.then(async () => {
+			const latest = useCharacterStore.getState();
+			if (latest.activeCharacterId !== id) {
+				// The character isn't open: merge into its saved settings instead.
+				const saved = await getCharacterSettings(id);
+				await saveCharacterSettings(id, { ...saved, featureOverrides: featureOverrides ?? setFeatureOverride(saved.featureOverrides, key, change) });
+			} else {
+				const next = featureOverrides ?? setFeatureOverride(latest.activeSettings.featureOverrides, key, change);
+				await latest.saveSettings({ ...latest.activeSettings, featureOverrides: next });
+			}
+			if ("uses" in change) await savePool(id, featureResourceKey(key), change.uses as Uses | undefined);
+		})
+		.finally(() => {
+			if (featureOverrides && pendingOverrides.get(id) === featureOverrides) pendingOverrides.delete(id);
+		});
+	return overrideQueue;
+}
+
+/**
+ * Resets a feature's pool to its new maximum (or removes it), on the open
+ * character's state, or on the saved state of a character that has been closed.
+ *
+ * Side effect: saves the character's state.
+ *
+ * @param characterId - The character the pool belongs to.
+ * @param poolKey - The pool's key in classResources.
+ * @param uses - The new uses, or undefined to remove the pool.
+ * @returns Resolves when saved.
+ */
+async function savePool(characterId: string, poolKey: string, uses: Uses | undefined): Promise<void> {
+	/**
+	 * The pools with this one changed.
+	 *
+	 * @param pools - The current pools.
+	 * @returns The new pools.
+	 */
+	const change = (pools: Record<string, { current: number; max: number }>) => {
+		const next = { ...pools };
+		if (uses) next[poolKey] = { current: uses.max, max: uses.max };
+		else delete next[poolKey];
+		return next;
+	};
+	const store = useCharacterStore.getState();
+	if (store.activeCharacterId === characterId && store.activeState) {
+		await store.updateResources(change(store.activeState.classResources));
+		return;
+	}
+	const state = await getCharacterState(characterId);
+	await saveCharacterState(characterId, { ...state, classResources: change(state.classResources) });
+}
+
+/**
+ * Opens a feature's long-press actions.
+ *
+ * Side effects: opens a popup; each action saves the character's settings (or deletes a custom feature).
+ *
+ * @param popup - The popup controller.
+ * @param row - The feature.
+ */
+export function openFeatureActions(popup: PopupController, row: FeatureRow): void {
+	const rows: NotesAction[] = [
+		{
+			key: "pin",
+			icon: "📌",
+			label: row.pinned ? "Unpin" : "Pin to top",
+			hint: row.pinned ? undefined : "stays at the top of Notes",
+			run: () => void saveFeatureOverride(row.key, { pinned: !row.pinned }),
+		},
+		{ key: "edit", icon: "✎", label: "Edit text", hint: "your own wording", run: () => openEditFeatureText(popup, row) },
+		{ key: "uses", icon: "◐", label: row.uses ? "Change uses" : "Track uses", hint: "adds pips to Resources", run: () => openTrackUses(popup, row) },
+	];
+	if (row.edited && !row.customId) {
+		rows.push({ key: "restore", icon: "⇅", label: "Restore rules text", run: () => void saveFeatureOverride(row.key, { text: undefined }) });
+	}
+	if (row.customId) {
+		rows.push({ key: "delete", icon: "✕", label: "Delete", danger: true, run: () => openDeleteCustom(popup, row) });
+	} else {
+		rows.push({
+			key: "hide",
+			icon: row.hidden ? "◉" : "✕",
+			label: row.hidden ? "Show" : "Hide",
+			hint: row.hidden ? undefined : "Show hidden brings it back",
+			danger: !row.hidden,
+			run: () => void saveFeatureOverride(row.key, { hidden: !row.hidden }),
+		});
+	}
+	let close = () => {};
+	close = popup.open({
+		title: row.name,
+		subtitle: "Feature actions",
+		testID: "feature-actions",
+		children: (
+			<ActionList
+				rows={rows}
+				testID="feature-action"
+				onPick={(r) => {
+					close();
+					r.run();
+				}}
+			/>
+		),
+	});
+}
+
+/**
+ * Opens the text editor for a feature: the player's own wording replaces the rules text.
+ *
+ * Side effects: opens a popup; Save saves the character's settings.
+ *
+ * @param popup - The popup controller.
+ * @param row - The feature.
+ */
+export function openEditFeatureText(popup: PopupController, row: FeatureRow): void {
+	let close = () => {};
+	close = popup.open({
+		title: row.name,
+		subtitle: "Edit text",
+		testID: "feature-edit",
+		children: (
+			<TextForm
+				initial={row.text}
+				label="Text"
+				onCancel={() => close()}
+				onSave={(text) => {
+					close();
+					void saveFeatureOverride(row.key, { text });
+				}}
+			/>
+		),
+	});
+}
+
+/**
+ * A text field with Cancel and Save.
+ *
+ * @param props.initial - The starting text.
+ * @param props.label - The field label.
+ * @param props.onCancel - Called by Cancel.
+ * @param props.onSave - Called by Save with the text.
+ * @returns The form.
+ */
+function TextForm({ initial, label, onCancel, onSave }: { initial: string; label: string; onCancel: () => void; onSave: (text: string) => void }) {
+	const [text, setText] = useState(initial);
+	return (
+		<View style={notesStyles.form}>
+			<LabelledField label={label} value={text} onChangeText={setText} multiline testID="feature-edit-text" />
+			<View style={notesStyles.buttons}>
+				<View style={notesStyles.flex}>
+					<Button label="Cancel" variant="secondary" onPress={onCancel} testID="feature-edit-cancel" />
+				</View>
+				<View style={notesStyles.flex}>
+					<Button label="Save" onPress={() => onSave(text)} testID="feature-edit-save" />
+				</View>
+			</View>
+		</View>
+	);
+}
+
+/**
+ * Opens Track uses: how many uses and when they come back; Stop tracking removes the pool.
+ *
+ * Side effects: opens a popup; saving saves the character's settings and resources.
+ *
+ * @param popup - The popup controller.
+ * @param row - The feature.
+ */
+export function openTrackUses(popup: PopupController, row: FeatureRow): void {
+	let close = () => {};
+	close = popup.open({
+		title: row.name,
+		subtitle: "Track uses",
+		testID: "feature-uses",
+		children: (
+			<UsesForm
+				initial={row.uses ?? null}
+				onStop={
+					row.uses
+						? () => {
+								close();
+								void saveFeatureOverride(row.key, { uses: undefined });
+							}
+						: undefined
+				}
+				onSave={(max, resetOn) => {
+					close();
+					void saveFeatureOverride(row.key, { uses: { name: row.name, max, resetOn } });
+				}}
+			/>
+		),
+	});
+}
+
+/**
+ * The uses count, reset choice and buttons.
+ *
+ * @param props.initial - The current uses, or null.
+ * @param props.onStop - Called by Stop tracking; omit to hide it.
+ * @param props.onSave - Called with the count and reset.
+ * @returns The form.
+ */
+function UsesForm({ initial, onStop, onSave }: { initial: Uses | null; onStop?: () => void; onSave: (max: number, resetOn: ResetOn) => void }) {
+	const t = useTheme();
+	const [max, setMax] = useState(initial?.max ?? 1);
+	const [resetOn, setResetOn] = useState<ResetOn>(initial?.resetOn ?? "longRest");
+	return (
+		<View style={notesStyles.form}>
+			<Text style={[notesStyles.body, { color: t.ink }]}>The uses show as pips here and in Resources, and come back on the rest you pick.</Text>
+			<View style={notesStyles.row}>
+				<Text style={[notesStyles.body, { color: t.ink }]}>Uses</Text>
+				<Stepper value={max} onChange={setMax} min={1} max={20} accessibilityLabel="Uses" testID="feature-uses-max" />
+			</View>
+			<SegmentedControl options={RESET_OPTIONS} value={resetOn} onChange={setResetOn} grow testID="feature-uses-reset" />
+			<View style={notesStyles.buttons}>
+				{onStop ? (
+					<View style={notesStyles.flex}>
+						<Button label="Stop tracking" variant="secondary" onPress={onStop} testID="feature-uses-stop" />
+					</View>
+				) : null}
+				<View style={notesStyles.flex}>
+					<Button label="Save" onPress={() => onSave(max, resetOn)} testID="feature-uses-save" />
+				</View>
+			</View>
+		</View>
+	);
+}
+
+/**
+ * Asks before deleting a custom feature.
+ *
+ * Side effects: opens a popup; Delete removes the feature row, its override and its pool.
+ *
+ * @param popup - The popup controller.
+ * @param row - The custom feature.
+ */
+function openDeleteCustom(popup: PopupController, row: FeatureRow): void {
+	popup.open({
+		title: `Delete ${row.name}?`,
+		subtitle: "Custom feature",
+		testID: "feature-delete",
+		actions: [
+			{ label: "Cancel", variant: "secondary" },
+			{
+				label: "Delete",
+				onPress: () => {
+					void (async () => {
+						await saveFeatureOverride(row.key, { pinned: undefined, hidden: undefined, text: undefined, uses: undefined });
+						if (row.customId) await useCharacterStore.getState().removeFeature(row.customId);
+					})();
+				},
+			},
+		],
+	});
+}
+
+/**
+ * Opens + Add custom feature: name, source, uses and description.
+ *
+ * Side effects: opens a popup; Add inserts a characterFeatures row (and saves its uses).
+ *
+ * @param popup - The popup controller.
+ */
+export function openAddCustomFeature(popup: PopupController): void {
+	let close = () => {};
+	close = popup.open({
+		title: "New feature",
+		subtitle: "Features & Traits",
+		testID: "feature-new",
+		children: (
+			<CustomFeatureForm
+				onCancel={() => close()}
+				onAdd={(feature) => {
+					close();
+					void addCustomFeature(feature);
+				}}
+			/>
+		),
+	});
+}
+
+/** What the custom feature form collects. */
+interface NewFeature {
+	name: string;
+	source: string;
+	description: string;
+	uses: { max: number; resetOn: ResetOn } | null;
+}
+
+/**
+ * Saves a new custom feature, then its tracked uses.
+ *
+ * Side effects: inserts a characterFeatures row; saves settings and resources when it has uses.
+ *
+ * @param feature - The new feature.
+ * @returns Resolves when saved.
+ */
+export async function addCustomFeature(feature: NewFeature): Promise<void> {
+	const store = useCharacterStore.getState();
+	const characterId = store.activeCharacterId;
+	if (!characterId) return;
+	const options: CustomFeatureOptions = feature.source ? { customSource: feature.source } : {};
+	const id = await store.addFeature({
+		characterId,
+		grantSource: "manual",
+		sourceContentId: null,
+		grantedById: null,
+		grantedAtLevel: null,
+		isAutomatic: false,
+		chosenOptions: options,
+		mechanicalEffectsOverride: null,
+		snapshot: null,
+		name: feature.name,
+		description: feature.description || null,
+	});
+	if (feature.uses) await saveFeatureOverride(`custom:${id}`, { uses: { name: feature.name, ...feature.uses } }, characterId);
+}
+
+/**
+ * The custom feature form.
+ *
+ * @param props.onCancel - Called by Cancel.
+ * @param props.onAdd - Called by Add with the trimmed fields.
+ * @returns The form.
+ */
+function CustomFeatureForm({ onCancel, onAdd }: { onCancel: () => void; onAdd: (f: NewFeature) => void }) {
+	const t = useTheme();
+	const [name, setName] = useState("");
+	const [source, setSource] = useState("");
+	const [hasUses, setHasUses] = useState(false);
+	const [max, setMax] = useState(1);
+	const [resetOn, setResetOn] = useState<ResetOn>("longRest");
+	const [description, setDescription] = useState("");
+	return (
+		<View style={notesStyles.form}>
+			<LabelledField label="Name" value={name} onChangeText={setName} placeholder="Blessing of the Forge" autoFocus testID="feature-new-name" />
+			<LabelledField label="Source" value={source} onChangeText={setSource} placeholder="Boon (DM)" testID="feature-new-source" />
+			<View style={notesStyles.row}>
+				<View>
+					<Text style={[notesStyles.body, { color: t.ink, fontWeight: "600" }]}>Has uses</Text>
+					{hasUses ? <Text style={{ color: t.muted }}>{`${max} per ${resetOn === "longRest" ? "long" : "short"} rest`}</Text> : null}
+				</View>
+				<Switch value={hasUses} onValueChange={setHasUses} accessibilityLabel="Has uses" testID="feature-new-uses" />
+			</View>
+			{hasUses ? (
+				<>
+					<View style={notesStyles.row}>
+						<Text style={[notesStyles.body, { color: t.ink }]}>Uses</Text>
+						<Stepper value={max} onChange={setMax} min={1} max={20} accessibilityLabel="Uses" testID="feature-new-max" />
+					</View>
+					<SegmentedControl options={RESET_OPTIONS} value={resetOn} onChange={setResetOn} grow testID="feature-new-reset" />
+				</>
+			) : null}
+			<LabelledField label="Description" value={description} onChangeText={setDescription} placeholder="What it does…" multiline testID="feature-new-description" />
+			<View style={notesStyles.buttons}>
+				<View style={notesStyles.flex}>
+					<Button label="Cancel" variant="secondary" onPress={onCancel} testID="feature-new-cancel" />
+				</View>
+				<View style={notesStyles.flex}>
+					<Button
+						label="Add"
+						disabled={!name.trim()}
+						onPress={() =>
+							onAdd({ name: name.trim(), source: source.trim(), description: description.trim(), uses: hasUses ? { max, resetOn } : null })
+						}
+						testID="feature-new-add"
+					/>
+				</View>
+			</View>
+		</View>
+	);
+}

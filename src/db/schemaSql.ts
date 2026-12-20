@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS characters (
   baseAbilityScores TEXT NOT NULL,   -- JSON: {STR,DEX,CON,INT,WIS,CHA}
   portraitUri       TEXT,            -- local file URI from OS picker
   isDraft           INTEGER NOT NULL DEFAULT 0,
+  details           TEXT NOT NULL DEFAULT '{}',  -- v10, JSON: CharacterDetails (alignment, age…, personality cards)
   createdAt         INTEGER NOT NULL,
   updatedAt         INTEGER NOT NULL,
   FOREIGN KEY (raceId)       REFERENCES contentRaces(id),
@@ -143,14 +144,18 @@ CREATE TABLE IF NOT EXISTS characterSettings (
   FOREIGN KEY (characterId) REFERENCES characters(id)
 );
 
--- Freeform character notes (Ideals, Bonds, Flaws, Backstory, custom).
+-- Journal notes (Notes pane).
 CREATE TABLE IF NOT EXISTS characterNotes (
-  id          TEXT PRIMARY KEY,
-  characterId TEXT NOT NULL,
-  title       TEXT NOT NULL,
-  body        TEXT NOT NULL,
-  sortOrder   INTEGER NOT NULL,
-  updatedAt   INTEGER NOT NULL,
+  id            TEXT PRIMARY KEY,
+  characterId   TEXT NOT NULL,
+  title         TEXT NOT NULL,
+  body          TEXT NOT NULL,
+  sortOrder     INTEGER NOT NULL,
+  updatedAt     INTEGER NOT NULL,
+  tags          TEXT NOT NULL DEFAULT '[]',  -- v10, JSON: string[]
+  pinned        INTEGER NOT NULL DEFAULT 0,  -- v10
+  noteDate      INTEGER,                     -- v10, ms timestamp of the note's day
+  sessionNumber INTEGER,                     -- v10
   FOREIGN KEY (characterId) REFERENCES characters(id)
 );
 

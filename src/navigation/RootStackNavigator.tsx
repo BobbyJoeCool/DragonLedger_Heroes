@@ -4,7 +4,6 @@ import type { RootStackParamList } from "./types";
 import { CharacterListScreen } from "../screens/CharacterListScreen";
 import { CharacterSheetScreen } from "../screens/sheet/CharacterSheetScreen";
 import { ResourcesScreen } from "../screens/sheet/more/ResourcesScreen";
-import { FeaturesScreen } from "../screens/sheet/more/FeaturesScreen";
 import { CompanionsScreen } from "../screens/sheet/more/CompanionsScreen";
 import { CompanionDetailScreen } from "../screens/sheet/more/CompanionDetailScreen";
 import { ComponentGalleryScreen } from "../screens/dev/ComponentGalleryScreen";
@@ -59,7 +58,6 @@ export function RootStackNavigator() {
 				options={{ title: "Edit Theme", presentation: "modal" }}
 			/>
 			<Stack.Screen name="Resources" component={ResourcesScreen} />
-			<Stack.Screen name="Features" component={FeaturesScreen} options={{ title: "Features & Traits" }} />
 			<Stack.Screen name="Companions" component={CompanionsScreen} />
 			<Stack.Screen name="CompanionDetail" component={CompanionDetailScreen} options={{ title: "Companion" }} />
 			{__DEV__ ? (

@@ -37,7 +37,7 @@ jest.mock("../../screens/sheet/CharacterPane", () => ({ CharacterPane: mockPage(
 jest.mock("../../screens/sheet/StatsPane", () => ({ StatsPane: mockPage("Stats page") }));
 jest.mock("../../screens/sheet/SpellsPane", () => ({ SpellsPane: mockPage("Spells page") }));
 jest.mock("../../screens/sheet/InventoryPane", () => ({ InventoryPane: mockPage("Inventory page") }));
-jest.mock("../../screens/sheet/more/NotesScreen", () => ({ NotesScreen: mockPage("Notes page") }));
+jest.mock("../../screens/sheet/NotesPane", () => ({ NotesPane: mockPage("Notes page") }));
 
 /** A node in the rendered test tree. */
 type TestNode = ReturnType<typeof screen.getByText>;

@@ -37,7 +37,7 @@ import { RestType } from "../../types/character";
 import { StatsPane } from "./StatsPane";
 import { SpellsPane } from "./SpellsPane";
 import { InventoryPane } from "./InventoryPane";
-import { NotesScreen } from "./more/NotesScreen";
+import { NotesPane } from "./NotesPane";
 
 type Props = NativeStackScreenProps<RootStackParamList, "CharacterSheet">;
 
@@ -47,7 +47,7 @@ const TAB_CONTENT: Record<TabId, React.ComponentType> = {
 	stats: StatsPane,
 	spells: SpellsPane,
 	inventory: InventoryPane,
-	notes: NotesScreen,
+	notes: NotesPane,
 };
 
 /**
@@ -182,7 +182,6 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 			title: "More",
 			items: [
 				{ label: "Resources", onPress: () => navigation.navigate("Resources"), testID: "menu-resources" },
-				{ label: "Features & Traits", onPress: () => navigation.navigate("Features"), testID: "menu-features" },
 				{ label: "Companions", onPress: () => navigation.navigate("Companions"), testID: "menu-companions" },
 				...(__DEV__
 					? [{ label: "Component gallery (dev)", onPress: () => navigation.navigate("ComponentGallery"), testID: "menu-gallery" }]
