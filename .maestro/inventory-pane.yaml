@@ -120,3 +120,10 @@ name: Inventory pane
     id: "add-item-close"
 - assertNotVisible:
     id: "add-item"
+
+# Back to the Character tab and Home, so the next flow starts from the list.
+- tapOn:
+    id: "sheet-tab-character"
+- tapOn:
+    id: "sheet-home"
+- assertVisible: "Elara Brightleaf.*"

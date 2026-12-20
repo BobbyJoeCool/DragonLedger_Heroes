@@ -242,7 +242,7 @@ function AddItemPanel({ initialCategory, size, popup }: { initialCategory: ItemC
 				</Text>
 			) : null}
 			<Touchable
-				onPress={() => openCustomItem(popup, category === "containers", category === "containers" ? null : into)}
+				onPress={() => openCustomItem(popup, category === "containers", category === "containers" ? null : into, byId, size)}
 				accessibilityLabel="Custom item"
 				style={[styles.custom, { borderColor: t.accent }]}
 				testID="add-item-custom"
@@ -261,6 +261,30 @@ function AddItemPanel({ initialCategory, size, popup }: { initialCategory: ItemC
 function moneySettings(): MoneySettings {
 	const s = useSettingsStore.getState().settings;
 	return { coinHandling: s?.coinHandling ?? "lowest", usePlatinum: s?.usePlatinum ?? true, useElectrum: s?.useElectrum ?? false };
+}
+
+/**
+ * Checks a new inventory against the drag limit, when the over-capacity rule
+ * is on. Compares the load before and after, so items going into a Bag of
+ * Holding add nothing.
+ *
+ * @param inventory - The inventory after the change.
+ * @param byId - Every item by id.
+ * @param size - The character's size.
+ * @returns Why it's refused ("Too heavy: …"), or null when it's allowed.
+ */
+function tooHeavy(inventory: InventoryEntry[], byId: Record<string, ContentItem>, size: string | null): string | null {
+	const store = useCharacterStore.getState();
+	const state = store.activeState;
+	const scores = store.effectiveScores;
+	if (!state || !scores) return null;
+	const settings = useSettingsStore.getState().settings;
+	const purse = settings?.trackCoinWeight ? state.money : undefined;
+	const limits = carryingLimits(scores.STR, size);
+	const now = carriedWeight(state.inventory, byId, purse);
+	const adding = carriedWeight(inventory, byId, purse) - now;
+	if (canCarry(now, adding, limits, settings?.overCapacityRule ?? true)) return null;
+	return `Too heavy: that would take you past your ${limits.drag} lb drag limit.`;
 }
 
 /**
@@ -290,7 +314,6 @@ export function addToInventory(
 	const state = store.activeState;
 	const scores = store.effectiveScores;
 	if (!state || !scores) return "No character is open.";
-	const settings = useSettingsStore.getState().settings;
 	let inventory: InventoryEntry[] = state.inventory;
 	const missing: string[] = [];
 	for (let i = 0; i < (isPack(item) ? qty : 1); i++) {
@@ -300,14 +323,8 @@ export function addToInventory(
 			missing.push(...r.missing);
 		} else inventory = addItem(inventory, item.id, qty, into);
 	}
-	// Compare the load before and after, so items going into a Bag of Holding add nothing.
-	const purse = settings?.trackCoinWeight ? state.money : undefined;
-	const limits = carryingLimits(scores.STR, size);
-	const now = carriedWeight(state.inventory, byId, purse);
-	const adding = carriedWeight(inventory, byId, purse) - now;
-	if (!canCarry(now, adding, limits, settings?.overCapacityRule ?? true)) {
-		return `Too heavy: that would take you past your ${limits.drag} lb drag limit.`;
-	}
+	const heavy = tooHeavy(inventory, byId, size);
+	if (heavy) return heavy;
 	const label = `${qty} × ${item.name}`;
 	const missingNote = missing.length ? ` Not found: ${[...new Set(missing)].join(", ")}.` : "";
 	if (!pay) {
@@ -326,15 +343,24 @@ export function addToInventory(
 /**
  * Opens + Custom item (or a custom container).
  *
- * Side effects: opens a popup; Add saves the inventory.
+ * Side effects: opens a popup; Add saves the inventory, or, past the drag
+ * limit, opens a "Too heavy" notice and leaves the form open.
  *
  * @param popup - The popup controller.
  * @param container - Start with the container fields on.
  * @param into - Where to put it, or null for loose.
+ * @param byId - Every item by id (for the load).
+ * @param size - The character's size (for the drag limit).
  */
-export function openCustomItem(popup: PopupController, container: boolean, into: string | null): void {
+export function openCustomItem(
+	popup: PopupController,
+	container: boolean,
+	into: string | null,
+	byId: Record<string, ContentItem>,
+	size: string | null,
+): void {
 	let values = { ...EMPTY_EDIT_VALUES };
-	popup.open({
+	const close = popup.open({
 		title: container ? "Custom container" : "Custom item",
 		subtitle: "Inventory",
 		testID: "custom-item",
@@ -343,13 +369,38 @@ export function openCustomItem(popup: PopupController, container: boolean, into:
 			{ label: "Cancel", variant: "secondary" },
 			{
 				label: "Add",
+				closes: false,
 				onPress: () => {
 					const name = values.name.trim() || (container ? "Container" : "Custom item");
-					void saveInventory(addCustomItem(currentInventory(), name, customFromValues(values), 1, into));
+					const inventory = addCustomItem(currentInventory(), name, customFromValues(values), 1, into);
+					const heavy = tooHeavy(inventory, byId, size);
+					if (heavy) {
+						popup.open({
+							title: "Too heavy",
+							subtitle: name,
+							testID: "custom-item-heavy",
+							children: <Notice text={heavy} />,
+							actions: [{ label: "OK", variant: "secondary" }],
+						});
+						return;
+					}
+					void saveInventory(inventory);
+					close();
 				},
 			},
 		],
 	});
+}
+
+/**
+ * A one-line notice in the theme's ink.
+ *
+ * @param props.text - The text.
+ * @returns The notice.
+ */
+function Notice({ text }: { text: string }) {
+	const t = useTheme();
+	return <Text style={[formStyles.note, { color: t.ink }]}>{text}</Text>;
 }
 
 const styles = StyleSheet.create({

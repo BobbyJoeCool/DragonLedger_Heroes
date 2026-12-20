@@ -349,7 +349,8 @@ export function weaponSets(loadouts: Loadout[], inventory: InventoryEntry[]): We
 
 /**
  * Equips a weapon set: unequips the items of every other set, then equips
- * this set's items. Items in no set keep their state.
+ * this set's items, taking them out of any container. Items in no set keep
+ * their state.
  *
  * @param inventory - The character's inventory.
  * @param sets - Every weapon set.
@@ -362,7 +363,7 @@ export function equipWeaponSet(inventory: InventoryEntry[], sets: WeaponSet[], s
 	const keep = new Set(target.entryIds);
 	const others = new Set(sets.filter((s) => s.id !== setId).flatMap((s) => s.entryIds));
 	return inventory.map((e) => {
-		if (keep.has(e.id)) return { ...e, equipped: true };
+		if (keep.has(e.id)) return { ...e, equipped: true, containerId: undefined };
 		if (others.has(e.id)) return { ...e, equipped: false };
 		return e;
 	});

@@ -373,6 +373,19 @@ describe("items", () => {
 	});
 });
 
+describe("charges", () => {
+	it("shows an item's charges and spends one", async () => {
+		seed({ inventory: [...INVENTORY, entry("wand", "cloak", { charges: { current: 2, max: 7 } })] });
+		await renderPane();
+		expect(screen.getByLabelText(/Cloak of Protection, 1, .*2\/7 charges/)).toBeTruthy();
+		fireEvent.press(screen.getByTestId("item-wand"));
+		expect(await screen.findByText("2 / 7")).toBeTruthy();
+		fireEvent.press(screen.getByTestId("item-charge-use"));
+		await waitFor(() => expect(state().inventory.find((e) => e.id === "wand")!.charges).toEqual({ current: 1, max: 7 }));
+		expect(await screen.findByText("1 / 7")).toBeTruthy();
+	});
+});
+
 describe("editing a custom container", () => {
 	it("moves the contents out when it stops being a container", async () => {
 		const sack = entry("sack", "custom", {
@@ -439,6 +452,19 @@ describe("Add item picker", () => {
 		fireEvent.press(await screen.findByTestId("add-item-row-chain-add"));
 		expect(screen.getByTestId("add-item-message")).toHaveTextContent("Added 4 × Chain Mail.");
 		await waitFor(() => expect(state().inventory.at(-1)).toMatchObject({ itemContentId: "chain", quantity: 4, containerId: "bag" }));
+	});
+
+	it("refuses a custom item past the drag limit and keeps the form open", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("inventory-add"));
+		fireEvent.press(await screen.findByTestId("add-item-custom"));
+		fireEvent.changeText(await screen.findByTestId("item-form-name"), "Anvil");
+		fireEvent.changeText(screen.getByTestId("item-form-weight"), "301");
+		fireEvent.press(screen.getByText("Add"));
+		expect(await screen.findByTestId("custom-item-heavy")).toBeTruthy();
+		expect(screen.getByText(/Too heavy: that would take you past your 300 lb drag limit/)).toBeTruthy();
+		expect(screen.getByTestId("custom-item", hidden)).toBeTruthy();
+		expect(charDb.saveCharacterState).not.toHaveBeenCalled();
 	});
 
 	it("adds a custom item", async () => {

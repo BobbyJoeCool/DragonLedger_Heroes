@@ -7,7 +7,7 @@
 
 import React, { useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
-import { Stepper, Switch, type PopupController } from "../ui";
+import { Button, Stepper, Switch, type PopupController } from "../ui";
 import { Touchable } from "../gestures";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS, radii } from "../../theme/tokens";
@@ -25,6 +25,7 @@ import {
 	deleteItem,
 	healingRoll,
 	itemFor,
+	spendCharge,
 	itemName,
 	itemValueCp,
 	moveItem,
@@ -99,9 +100,10 @@ export function openItemDetail(popup: PopupController, entryId: string, items: I
 }
 
 /**
- * The detail card's body: text, stat lines and a quantity stepper. Follows the live entry.
+ * The detail card's body: text, stat lines (charges included), a Use a
+ * charge button for charged items, and a quantity stepper. Follows the live entry.
  *
- * Side effect: the stepper saves the inventory.
+ * Side effect: the stepper and Use a charge save the inventory.
  *
  * @param props.entryId - The entry.
  * @param props.items - Content rows by id.
@@ -133,8 +135,20 @@ function ItemDetailPanel({ entryId, items }: { entryId: string; items: Items }) 
 				{line("Weight", `${weightText(unitWeight(entry, item))}${entry.quantity > 1 ? " each" : ""}`)}
 				{line("Value", priceText(itemValueCp(entry, item)))}
 				{info ? line("Holds", `${info.capacity} lb${info.contentsWeightless ? ", contents weightless" : ""}`) : null}
+				{entry.charges ? line("Charges", `${entry.charges.current} / ${entry.charges.max}`) : null}
 				{line("Location", locationText(entry, items))}
 			</View>
+			{entry.charges ? (
+				<View style={styles.stepper}>
+					<Button
+						label="Use a charge"
+						variant="secondary"
+						disabled={entry.charges.current <= 0}
+						onPress={() => void saveInventory(spendCharge(currentInventory(), entryId))}
+						testID="item-charge-use"
+					/>
+				</View>
+			) : null}
 			<View style={styles.stepper}>
 				<Stepper
 					value={entry.quantity}

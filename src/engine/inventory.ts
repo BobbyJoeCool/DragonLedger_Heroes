@@ -562,7 +562,7 @@ export function toggleEquip(inventory: InventoryEntry[], itemId: string): Invent
  * @param itemId - The entry.
  * @returns The new inventory (unchanged with no charges left).
  */
-export function useCharge(inventory: InventoryEntry[], itemId: string): InventoryEntry[] {
+export function spendCharge(inventory: InventoryEntry[], itemId: string): InventoryEntry[] {
 	return inventory.map((e) => {
 		if (e.id !== itemId || !e.charges || e.charges.current <= 0) return e;
 		return { ...e, charges: { ...e.charges, current: e.charges.current - 1 } };

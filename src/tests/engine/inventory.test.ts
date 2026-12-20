@@ -28,6 +28,7 @@ import {
 	packContents,
 	pruneLoadouts,
 	setQuantity,
+	spendCharge,
 	splitStack,
 	toggleAttune,
 	toggleWear,
@@ -306,6 +307,16 @@ describe("item actions", () => {
 		const freed = toggleAttune(inv, "1");
 		expect(attunementCount(freed)).toBe(2);
 		expect(toggleAttune(freed, "4").find((e) => e.id === "4")).toMatchObject({ attuned: true, equipped: true });
+	});
+});
+
+describe("charges", () => {
+	it("spends one charge and stops at zero", () => {
+		const inv = [entry("w", "cloak", { charges: { current: 1, max: 7 } })];
+		const once = spendCharge(inv, "w");
+		expect(once[0].charges).toEqual({ current: 0, max: 7 });
+		expect(spendCharge(once, "w")[0].charges).toEqual({ current: 0, max: 7 });
+		expect(spendCharge([entry("t", "torch")], "t")[0].charges).toBeUndefined();
 	});
 });
 

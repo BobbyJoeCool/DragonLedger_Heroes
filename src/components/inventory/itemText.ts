@@ -27,6 +27,7 @@ export function itemSubLine(entry: InventoryEntry, item: ContentItem | null): st
 	if (item.requiresAttunement && !entry.attuned) parts.push("requires attunement");
 	if ((isBodyArmor(item) || isShield(item)) && !entry.equipped) parts.push("not worn");
 	if (isWeapon(item) && entry.equipped) parts.push("equipped");
+	if (entry.charges) parts.push(`${entry.charges.current}/${entry.charges.max} charges`);
 	if (healingRoll(item)) parts.push(`tap to ${actionVerb(item).toLowerCase()}`);
 	return parts.join(" · ");
 }
