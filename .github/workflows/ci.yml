@@ -84,7 +84,7 @@ jobs:
       - name: Run Maestro flows
         env:
           # Maestro's iOS driver can take minutes to start on hosted runners (default 15 s).
-          MAESTRO_DRIVER_STARTUP_TIME: "180000"
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: "180000"
         # Warm-up, then every flow; retries once only for startup failures (see the script).
         run: scripts/ci/run-e2e.sh
 
