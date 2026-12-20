@@ -103,7 +103,6 @@ describe("Settings page", () => {
 		const cases: [string, keyof AppSettings, boolean][] = [
 			["settings-match-device", "matchDevice", true],
 			["settings-auto-advantage", "fastRollAutoAdvantage", false],
-			["settings-dice-animation", "diceRollAnimationsEnabled", false],
 			["settings-remember-panes", "rememberPaneLayout", false],
 			["settings-haptics", "hapticsOnLongPress", false],
 			["settings-platinum", "usePlatinum", false],
@@ -131,12 +130,13 @@ describe("Settings page", () => {
 		expect(screen.getByLabelText("Keep coins, Exactly the coins entered").props.accessibilityState).toMatchObject({ checked: true });
 	});
 
-	it("says the 2014 rules, Larger text, Import and Back up now are coming soon, and changes nothing", async () => {
+	it("says the 2014 rules, Larger text, Dice animation, Import and Back up now are coming soon, and changes nothing", async () => {
 		renderPage();
 		fireEvent.press(screen.getByTestId("settings-rules-2014"));
 		expect(screen.getByText("2014 rules isn't ready yet. It's planned for a later update.")).toBeTruthy();
 		fireEvent.press(screen.getByLabelText("OK"));
 		expect(screen.getByTestId("settings-larger-text").props.accessibilityState).toMatchObject({ disabled: true });
+		expect(screen.getByTestId("settings-dice-animation").props.accessibilityState).toMatchObject({ disabled: true });
 		expect(screen.getByTestId("settings-source-legacy2014").props.accessibilityState).toMatchObject({ disabled: true, checked: false });
 		fireEvent.press(screen.getByTestId("settings-import"));
 		expect(screen.getByText("Import isn't ready yet. It's planned for a later update.")).toBeTruthy();

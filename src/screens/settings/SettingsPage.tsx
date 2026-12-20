@@ -215,11 +215,13 @@ export function SettingsPage() {
 						onChange={(v) => save({ fastRollAutoAdvantage: v })}
 						testID="settings-auto-advantage"
 					/>
+					{/* Rolls show their result at once; there is no dice animation yet. */}
 					<SwitchRow
 						label="Dice animation"
-						note="Show the dice tumbling before the total"
+						note="Show the dice tumbling before the total · coming soon"
 						value={settings.diceRollAnimationsEnabled}
-						onChange={(v) => save({ diceRollAnimationsEnabled: v })}
+						onChange={() => soon("Dice animation")}
+						disabled
 						testID="settings-dice-animation"
 					/>
 				</>,
