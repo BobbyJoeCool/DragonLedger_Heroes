@@ -52,7 +52,7 @@ export interface CharacterCardProps {
  * Renders one character's trading card.
  *
  * @param props - See {@link CharacterCardProps}.
- * @returns The card. Its open target reads "<name>, level <n>, <type line>"; the
+ * @returns The card. Its open target reads "<name>, level <n>, <type line>[, draft][, <tagline>]"; the
  *   ⋮ button is `home-card-menu-<id>`, the move buttons `home-card-earlier-<id>` and `home-card-later-<id>`.
  */
 export function CharacterCard({ id, name, text, classKey, color, marble, portraitUri, width, isDraft, onOpen, onMenu, reorder, glow }: CharacterCardProps) {
@@ -67,7 +67,7 @@ export function CharacterCard({ id, name, text, classKey, color, marble, portrai
 		Animated.timing(glowAnim, { toValue: 0, duration: 2200, delay: 400, useNativeDriver: true }).start();
 	}, [glow, glowAnim]);
 
-	const label = `${name}, level ${text.level}, ${text.typeLine}${isDraft ? ", draft" : ""}`;
+	const label = `${name}, level ${text.level}, ${text.typeLine}${isDraft ? ", draft" : ""}${text.tagline ? `, ${text.tagline}` : ""}`;
 	const fontSize = nameFontSize(name) * Math.min(1.3, Math.max(0.8, k));
 
 	return (

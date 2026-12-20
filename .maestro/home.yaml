@@ -37,7 +37,8 @@ name: Home
     id: "edit-card-tagline-label"
 - tapOn:
     id: "edit-card-save"
-- assertVisible: "Keeper of the flame"
+# The card reads as one element whose label ends with the tagline.
+- assertVisible: "Elara Brightleaf, .*Keeper of the flame"
 
 # Card color: pick Emerald, then turn the marble texture off and on.
 - tapOn: "Elara Brightleaf card menu"

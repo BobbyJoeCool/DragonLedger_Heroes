@@ -161,6 +161,7 @@ describe("Home cards", () => {
 		expect(screen.getByText("Ranger 5")).toBeTruthy();
 		expect(screen.getAllByText("No multiclass").length).toBe(3);
 		expect(screen.getByText("Old soldier")).toBeTruthy();
+		expect(screen.getByLabelText("Vigo, level 2, Fighter, Old soldier")).toBeTruthy();
 	});
 
 	it("opens the sheet on tap, and the builder for a draft", async () => {
