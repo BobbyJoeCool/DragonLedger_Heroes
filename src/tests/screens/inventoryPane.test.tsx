@@ -446,6 +446,19 @@ describe("Add item picker", () => {
 		expect(lastLog()).toMatchObject({ kind: "buy", note: "Bought 2 × Rations" });
 	});
 
+	it("counts the coins spent when checking a purchase against the drag limit", async () => {
+		// 1 lb short of the 300 lb drag limit, with 50 coins (1 lb) in the purse and coin weight on.
+		seed({ inventory: [...INVENTORY, entry("chain2", "chain", { quantity: 3 }), entry("rope", "custom", { custom: { type: "Gear", weight: 50, costCp: 0, description: "" } })], money: { pp: 0, gp: 50, ep: 0, sp: 0, cp: 0 } });
+		useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings!, trackCoinWeight: true } });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("inventory-add"));
+		fireEvent.changeText(await screen.findByTestId("add-item-search"), "potion");
+		fireEvent(screen.getByTestId("add-item-pay"), "valueChange", true);
+		// The 0.5 lb potion costs all 50 gp, so the load drops by half a pound.
+		fireEvent.press(await screen.findByTestId("add-item-row-potion-add"));
+		expect(await screen.findByTestId("add-item-message")).toHaveTextContent("Bought 1 × Potion of Healing for 50 gp.");
+	});
+
 	it("ignores a second Add while the first is still saving", async () => {
 		await renderPane();
 		fireEvent.press(screen.getByTestId("inventory-add"));

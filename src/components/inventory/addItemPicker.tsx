@@ -310,11 +310,11 @@ export async function addToInventory(
 			missing.push(...r.missing);
 		} else inventory = addItem(inventory, item.id, qty, into);
 	}
-	const heavy = dragLimitBlock(inventory, byId, size);
-	if (heavy) return heavy;
 	const label = `${qty} × ${item.name}`;
 	const missingNote = missing.length ? ` Not found: ${[...new Set(missing)].join(", ")}.` : "";
 	if (!pay) {
+		const heavy = dragLimitBlock(inventory, byId, size);
+		if (heavy) return heavy;
 		await saveInventory(inventory);
 		return `Added ${label}.${missingNote}`;
 	}
@@ -323,6 +323,9 @@ export async function addToInventory(
 	const coins = priceCoins(cost, money);
 	const spent = spendCoins(state.money, coins, money);
 	if (!spent.ok) return `Not enough money: ${label} costs ${priceText(cost)}.`;
+	// Paying changes the coins carried, so check the load with the purse after paying.
+	const heavy = dragLimitBlock(inventory, byId, size, spent.after);
+	if (heavy) return heavy;
 	await store.saveMoneyChange({ ...state, inventory, money: spent.after }, { kind: "buy", coins, note: `Bought ${label}` });
 	return `Bought ${label} for ${priceText(cost)}.${missingNote}`;
 }

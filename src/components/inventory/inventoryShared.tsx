@@ -12,7 +12,7 @@ import { FIXED_COLORS, FONTS, radii } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { canCarry, carriedWeight, carryingLimits, pruneLoadouts } from "../../engine/inventory";
-import type { CoinKey, InventoryEntry, Loadout } from "../../types/character";
+import type { CoinKey, InventoryEntry, Loadout, Purse } from "../../types/character";
 import type { ContentItem } from "../../types/content";
 
 /**
@@ -52,18 +52,24 @@ export async function saveInventory(inventory: InventoryEntry[], loadouts?: Load
  * @param inventory - The inventory after the change.
  * @param items - Content rows by id.
  * @param size - The character's size.
+ * @param purseAfter - The purse after the change, when it changes too (a purchase); omit to keep the current one.
  * @returns Why it's refused ("Too heavy: …"), or null when it's allowed.
  */
-export function dragLimitBlock(inventory: InventoryEntry[], items: Record<string, ContentItem>, size: string | null): string | null {
+export function dragLimitBlock(
+	inventory: InventoryEntry[],
+	items: Record<string, ContentItem>,
+	size: string | null,
+	purseAfter?: Purse,
+): string | null {
 	const store = useCharacterStore.getState();
 	const state = store.activeState;
 	const scores = store.effectiveScores;
 	if (!state || !scores) return null;
 	const settings = useSettingsStore.getState().settings;
-	const purse = settings?.trackCoinWeight ? state.money : undefined;
+	const coins = !!settings?.trackCoinWeight;
 	const limits = carryingLimits(scores.STR, size);
-	const now = carriedWeight(state.inventory, items, purse);
-	const adding = carriedWeight(inventory, items, purse) - now;
+	const now = carriedWeight(state.inventory, items, coins ? state.money : undefined);
+	const adding = carriedWeight(inventory, items, coins ? (purseAfter ?? state.money) : undefined) - now;
 	if (canCarry(now, adding, limits, settings?.overCapacityRule ?? true)) return null;
 	return `Too heavy: that would take you past your ${limits.drag} lb drag limit.`;
 }
