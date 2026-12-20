@@ -5,9 +5,10 @@
 #    retried once if the app or Maestro's driver fails to start.
 # 2. Runs every flow and writes maestro-report.xml (JUnit).
 # 3. If Maestro wrote no report (its driver never started), runs every flow again. Otherwise, if
-#    every failed flow failed at startup (app crash, driver not ready, app never reaching Home),
-#    runs just those flows again, one report each (maestro-report-retry-N.xml). Any other failure is real
-#    and fails the job without a retry.
+#    every failed flow failed during startup (its open-app subflow never finished: simulator,
+#    driver or Expo Go trouble; see startup_failures.py), runs just those flows again, one report
+#    each (maestro-report-retry-N.xml). A failure after the app reached Home, crashes included,
+#    is real and fails the job without a retry.
 #
 # Side effects: drives the booted simulator; writes maestro-report*.xml in the working directory.
 # Exit status: 0 when every flow passed (on the first run or the retry), otherwise 1.
@@ -15,8 +16,7 @@ set -uo pipefail
 
 REPORT=maestro-report.xml
 RETRY_REPORT=maestro-report-retry.xml
-# Failure messages that mean the simulator, Expo Go or Maestro failed to start, not the app.
-STARTUP_ERRORS='App crashed|driver not ready|not ready in time|"\(Elara Brightleaf\)\.\*" is visible'
+TESTS_DIR="$HOME/.maestro/tests"
 
 echo "::group::Warm-up"
 maestro test .maestro/subflows/warm-up.yaml || maestro test .maestro/subflows/warm-up.yaml || echo "Warm-up failed; the flows will report it."
@@ -30,21 +30,13 @@ if [ ! -s "$REPORT" ]; then
   exit $?
 fi
 
-# Failed flows: "file<TAB>message", one per line.
-FAILED=$(python3 -I - "$REPORT" <<'PY'
-import sys
-import xml.etree.ElementTree as ET
-for case in ET.parse(sys.argv[1]).getroot().iter("testcase"):
-    failure = case.find("failure")
-    if failure is not None:
-        print(f"{case.get('file')}\t{(failure.text or '').strip()}")
-PY
-)
+# Failed flows: "startup<TAB>file" or "real<TAB>file<TAB>message", one per line.
+FAILED=$(python3 -I "$(dirname "$0")/startup_failures.py" "$REPORT" "$TESTS_DIR")
 echo "Failed flows:"
 echo "$FAILED"
 
-if echo "$FAILED" | cut -f2 | grep -Evq "$STARTUP_ERRORS"; then
-  echo "A flow failed a real check; not retrying."
+if [ -z "$FAILED" ] || echo "$FAILED" | grep -q "^real"; then
+  echo "A flow failed after startup (or the report lists no failures); not retrying."
   exit 1
 fi
 
@@ -54,5 +46,5 @@ N=0
 while IFS= read -r FLOW; do
   N=$((N + 1))
   maestro test "$FLOW" --format junit --output "maestro-report-retry-$N.xml" || STATUS=1
-done < <(echo "$FAILED" | cut -f1)
+done < <(echo "$FAILED" | cut -f2)
 exit $STATUS
