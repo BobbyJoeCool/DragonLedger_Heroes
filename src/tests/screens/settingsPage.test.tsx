@@ -147,11 +147,14 @@ describe("Settings page", () => {
 		expect(current().rulesVersion).toBe("2024");
 	});
 
-	it("switches content sources, keeping the others", async () => {
+	it("shows the content source switches with their values, turned off until pickers use them", async () => {
+		useSettingsStore.setState({ settings: { ...DEFAULTS, contentSources: { srd: true, open5e: false, homebrew: true, legacy2014: false } } });
 		renderPage();
-		await act(async () => fireEvent.press(screen.getByTestId("settings-source-open5e")));
-		expect(current().contentSources).toEqual({ srd: true, open5e: false, homebrew: true, legacy2014: false });
-		expect(contentDb.updateAppSettings).toHaveBeenLastCalledWith({ contentSources: { srd: true, open5e: false, homebrew: true, legacy2014: false } });
+		expect(screen.getByTestId("settings-source-srd").props.accessibilityState).toMatchObject({ checked: true, disabled: true });
+		expect(screen.getByTestId("settings-source-open5e").props.accessibilityState).toMatchObject({ checked: false, disabled: true });
+		await act(async () => fireEvent.press(screen.getByTestId("settings-source-homebrew")));
+		expect(contentDb.updateAppSettings).not.toHaveBeenCalled();
+		expect(screen.getByText("Coming soon: switching a source off will hide it in pickers and the Compendium.")).toBeTruthy();
 	});
 
 	it("puts a setting back and says so when the save fails", async () => {

@@ -224,6 +224,19 @@ describe("card menu", () => {
 		expect(screen.queryByText("Old soldier")).toBeNull();
 	});
 
+	it("moves an edited card to the front when sorted by Last updated", async () => {
+		await renderHome();
+		fireEvent.press(screen.getByTestId("home-sort-button"));
+		fireEvent.press(screen.getByTestId("home-sort-updated"));
+		expect(cardNames()).toEqual(["Noah Glowstorm", "Vigo", "Drake"]);
+		jest.mocked(charDb.updateCharacterIdentity).mockResolvedValueOnce(99);
+		fireEvent.press(screen.getByTestId("home-card-menu-d"));
+		fireEvent.press(screen.getByTestId("card-menu-edit"));
+		fireEvent.changeText(screen.getByTestId("edit-card-tagline"), "Back again");
+		await act(async () => fireEvent.press(screen.getByTestId("edit-card-save")));
+		expect(cardNames()).toEqual(["Drake", "Noah Glowstorm", "Vigo"]);
+	});
+
 	it("won't save a blank name", async () => {
 		await renderHome();
 		fireEvent.press(screen.getByTestId("home-card-menu-d"));

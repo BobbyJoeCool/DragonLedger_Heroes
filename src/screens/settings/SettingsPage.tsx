@@ -271,18 +271,19 @@ export function SettingsPage() {
 			{section(
 				"Content sources",
 				<>
+					{/* Pickers and the Compendium don't filter by source yet (Phase 9.8b), so the switches show their values but are off for now. */}
 					{SOURCES.map((s) => (
 						<SwitchRow
 							key={s.key}
 							label={s.label}
 							note={s.note}
 							value={s.soon ? false : sources[s.key]}
-							disabled={s.soon}
+							disabled
 							onChange={(v) => save({ contentSources: { ...sources, [s.key]: v } })}
 							testID={`settings-source-${s.key}`}
 						/>
 					))}
-					<Text style={[styles.note, { color: t.muted }]}>Sources that are off are hidden in pickers and the Compendium.</Text>
+					<Text style={[styles.note, { color: t.muted }]}>Coming soon: switching a source off will hide it in pickers and the Compendium.</Text>
 				</>,
 			)}
 			{section(

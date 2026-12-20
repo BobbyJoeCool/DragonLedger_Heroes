@@ -215,7 +215,7 @@ export async function createCharacter(
  *
  * @param id - The character.
  * @param fields - The fields to change.
- * @returns Resolves when saved (at once when nothing changes).
+ * @returns The updatedAt written (ms), or null when nothing changed (nothing is written).
  */
 export async function updateCharacterIdentity(
 	id: string,
@@ -232,7 +232,7 @@ export async function updateCharacterIdentity(
 			| "details"
 		>
 	>,
-): Promise<void> {
+): Promise<number | null> {
 	const db = getDb();
 	const sets: string[] = [];
 	const params: (string | number | null)[] = [];
@@ -270,15 +270,17 @@ export async function updateCharacterIdentity(
 		params.push(JSON.stringify(fields.details));
 	}
 
-	if (sets.length === 0) return;
+	if (sets.length === 0) return null;
+	const updatedAt = Date.now();
 	sets.push("updatedAt = ?");
-	params.push(Date.now());
+	params.push(updatedAt);
 	params.push(id);
 
 	await db.runAsync(
 		`UPDATE characters SET ${sets.join(", ")} WHERE id = ?`,
 		params,
 	);
+	return updatedAt;
 }
 
 /**

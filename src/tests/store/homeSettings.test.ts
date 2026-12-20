@@ -58,6 +58,25 @@ describe("updateListedCharacter", () => {
 		expect(charDb.updateCharacterIdentity).toHaveBeenCalledWith("b", { name: "Bee", details: { tagline: "Buzz" } });
 	});
 
+	it("takes the saved time from the write, so Last updated sorting moves the card", async () => {
+		jest.mocked(charDb.updateCharacterIdentity).mockResolvedValueOnce(5000);
+		await useCharacterStore.getState().updateListedCharacter("a", { name: "Ay" });
+		expect(useCharacterStore.getState().characters[0]).toMatchObject({ name: "Ay", updatedAt: 5000 });
+	});
+
+	it("keeps the old time when the write changed nothing", async () => {
+		jest.mocked(charDb.updateCharacterIdentity).mockResolvedValueOnce(null);
+		await useCharacterStore.getState().updateListedCharacter("a", {});
+		expect(useCharacterStore.getState().characters[0].updatedAt).toBeUndefined();
+	});
+
+	it("stamps the listed and open copy when Notes saves details", async () => {
+		jest.mocked(charDb.updateCharacterIdentity).mockResolvedValueOnce(7000);
+		await useCharacterStore.getState().saveDetails({ tagline: "Hi" }, "b");
+		expect(useCharacterStore.getState().characters[1]).toMatchObject({ details: { tagline: "Hi" }, updatedAt: 7000 });
+		expect(useCharacterStore.getState().activeCharacter).toMatchObject({ updatedAt: 7000 });
+	});
+
 	it("puts the old values back and rethrows when the write fails", async () => {
 		jest.mocked(charDb.updateCharacterIdentity).mockRejectedValueOnce(new Error("disk"));
 		await expect(useCharacterStore.getState().updateListedCharacter("a", { name: "Ay" })).rejects.toThrow("disk");

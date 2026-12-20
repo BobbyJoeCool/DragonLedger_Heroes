@@ -73,6 +73,14 @@ interface CharacterStore {
 	 * @throws When the write fails.
 	 */
 	reorderCharacters: (ids: string[]) => Promise<void>;
+	/**
+	 * Saves identity fields of the open character, reloads it, and puts the
+	 * saved character in the Home list.
+	 *
+	 * Side effect: writes the characters row.
+	 *
+	 * @throws When the write or the reload fails.
+	 */
 	updateIdentity: (
 		fields: Parameters<typeof charDb.updateCharacterIdentity>[1],
 	) => Promise<void>;
@@ -265,23 +273,26 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 
 	updateListedCharacter: async (id, fields) => {
 		/**
-		 * Puts name/details on the listed and the active copy of the character.
+		 * Puts name/details (and the saved time) on the listed and the active copy of the character.
 		 *
 		 * @param values - The fields to set.
 		 */
-		const apply = (values: { name?: string; details?: CharacterDetails }) => {
+		const apply = (values: { name?: string; details?: CharacterDetails; updatedAt?: number }) => {
 			set({ characters: get().characters.map((c) => (c.id === id ? { ...c, ...values } : c)) });
 			const active = get().activeCharacter;
 			if (active?.id === id) set({ activeCharacter: { ...active, ...values } });
 		};
 		const before = get().characters.find((c) => c.id === id);
 		apply(fields);
+		let updatedAt: number | null;
 		try {
-			await charDb.updateCharacterIdentity(id, fields);
+			updatedAt = await charDb.updateCharacterIdentity(id, fields);
 		} catch (e) {
 			if (before) apply({ name: before.name, details: before.details });
 			throw e;
 		}
+		// Keep Last updated sorting right without reloading the list.
+		if (typeof updatedAt === "number") apply({ updatedAt });
 	},
 
 	reorderCharacters: async (ids) => {
@@ -304,6 +315,9 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 		if (!id) return;
 		await charDb.updateCharacterIdentity(id, fields);
 		await get().loadCharacter(id);
+		// The Home list shows the saved character too (name, details, Last updated).
+		const fresh = get().activeCharacter;
+		if (fresh?.id === id) set({ characters: get().characters.map((c) => (c.id === id ? fresh : c)) });
 	},
 
 	saveState: async (raw) => {
@@ -445,9 +459,10 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	saveDetails: async (details, characterId) => {
 		const id = characterId ?? get().activeCharacter?.id;
 		if (!id) return;
-		await charDb.updateCharacterIdentity(id, { details });
-		if (get().activeCharacter?.id === id) set({ activeCharacter: { ...get().activeCharacter!, details } });
-		set({ characters: get().characters.map((c) => (c.id === id ? { ...c, details } : c)) });
+		const updatedAt = await charDb.updateCharacterIdentity(id, { details });
+		const stamp = typeof updatedAt === "number" ? { updatedAt } : {};
+		if (get().activeCharacter?.id === id) set({ activeCharacter: { ...get().activeCharacter!, details, ...stamp } });
+		set({ characters: get().characters.map((c) => (c.id === id ? { ...c, details, ...stamp } : c)) });
 	},
 
 	updateCompanionHp: async (companionId, currentHp) => {
