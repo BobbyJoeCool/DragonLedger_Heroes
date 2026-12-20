@@ -17,20 +17,25 @@ import { FONTS } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { conditionAdvantage, describeAdvantage, exhaustionParts, rollD20Test, type BonusPart } from "../../engine/rolls";
-import { saveBreakdown } from "../../engine/skills";
+import { saveBreakdown, withContentProficiencies } from "../../engine/skills";
+import type { ContentClass } from "../../types/content";
 import { dropConcentration, EMPTY_COMBAT } from "../../engine/vitals";
 import { BreakdownTable, D20ResultView, PopupText } from "../rolls/RollViews";
 import { recordStateChange } from "./stateHistory";
 
 /**
- * The Constitution save's parts for the active character, with any Exhaustion penalty.
+ * The Constitution save's parts for the active character (with the first class's save
+ * proficiencies, as the Stats pane counts them), plus any Exhaustion penalty.
  *
+ * @param classes - Class content rows by id.
  * @returns The parts, or null with no character.
  */
-function conSaveParts(): BonusPart[] | null {
+function conSaveParts(classes: Record<string, ContentClass>): BonusPart[] | null {
 	const s = useCharacterStore.getState();
 	if (!s.activeState || !s.effectiveScores || !s.resolvedEffects) return null;
-	const save = saveBreakdown("CON", s.effectiveScores, s.characterLevel, s.resolvedEffects);
+	const firstId = [...s.activeClasses].sort((a, b) => a.order - b.order)[0]?.classId;
+	const effects = withContentProficiencies(s.resolvedEffects, firstId ? classes[firstId] ?? null : null, null);
+	const save = saveBreakdown("CON", s.effectiveScores, s.characterLevel, effects);
 	return [...save.parts, ...exhaustionParts(s.activeState.exhaustionLevel)];
 }
 
@@ -43,10 +48,11 @@ function conSaveParts(): BonusPart[] | null {
  * @param popup - The popup controller.
  * @param dc - The save DC.
  * @param damage - The damage taken (for the subtitle).
+ * @param classes - Class content rows by id (for the CON save proficiency).
  */
-export function openConcentrationCheck(popup: PopupController, dc: number, damage: number): void {
+export function openConcentrationCheck(popup: PopupController, dc: number, damage: number, classes: Record<string, ContentClass>): void {
 	const spell = useCharacterStore.getState().activeState?.combat?.concentration;
-	const parts = conSaveParts();
+	const parts = conSaveParts(classes);
 	if (!spell || !parts) return;
 	const total = parts.reduce((n, p) => n + p.amount, 0);
 	let close = () => {};
@@ -72,7 +78,7 @@ export function openConcentrationCheck(popup: PopupController, dc: number, damag
 				closes: false,
 				onPress: () => {
 					close();
-					rollConcentrationSave(popup, dc);
+					rollConcentrationSave(popup, dc, classes);
 				},
 			},
 			{
@@ -118,12 +124,13 @@ export function endConcentration(label: string): void {
  *
  * @param popup - The popup controller.
  * @param dc - The save DC.
+ * @param classes - Class content rows by id (for the CON save proficiency).
  */
-function rollConcentrationSave(popup: PopupController, dc: number): void {
+function rollConcentrationSave(popup: PopupController, dc: number, classes: Record<string, ContentClass>): void {
 	const store = useCharacterStore.getState();
 	const state = store.activeState;
 	const spell = state?.combat?.concentration;
-	const parts = conSaveParts();
+	const parts = conSaveParts(classes);
 	if (!state || !spell || !parts) return;
 	const auto = useSettingsStore.getState().settings?.fastRollAutoAdvantage ?? true;
 	const sources = auto ? conditionAdvantage(state.conditions.map((c) => c.conditionContentId), "save", "CON") : [];

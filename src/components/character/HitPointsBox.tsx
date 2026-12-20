@@ -95,7 +95,7 @@ export function HitPointsBox({ classes }: { classes: Record<string, ContentClass
 				accessibilityLabel={`Hit points ${state.currentHp} of ${maxHp}${state.tempHp ? `, ${state.tempHp} temporary` : ""}`}
 				accessibilityHint="Opens damage and healing"
 				longPressLabel="Show maximum HP"
-				onPress={() => openHpChange(popup)}
+				onPress={() => openHpChange(popup, classes)}
 				onLongPress={() => openMaxHp(popup, classes)}
 				style={[styles.capsule, { borderColor: FIXED_COLORS.hpEdge, backgroundColor: t.surface }]}
 			>
@@ -465,13 +465,14 @@ function SpendCount({ pool, onChange }: { pool: HitDicePool; onChange: (n: numbe
  * Opens the Hit points popup.
  *
  * @param popup - The popup controller.
+ * @param classes - Class content rows by id (for the Concentration check).
  */
-function openHpChange(popup: PopupController) {
+function openHpChange(popup: PopupController, classes: Record<string, ContentClass>) {
 	const close = popup.open({
 		title: "Hit Points",
 		subtitle: "Damage, heal or temp HP",
 		testID: "hp-change",
-		children: <HpChangePanel popup={popup} onDone={() => close()} />,
+		children: <HpChangePanel popup={popup} classes={classes} onDone={() => close()} />,
 	});
 }
 
@@ -482,10 +483,11 @@ function openHpChange(popup: PopupController) {
  * concentrating opens the Concentration check.
  *
  * @param props.popup - The popup controller (for the Concentration check).
+ * @param props.classes - Class content rows by id (for the Concentration check's CON save).
  * @param props.onDone - Closes the popup after Apply.
  * @returns The panel.
  */
-function HpChangePanel({ popup, onDone }: { popup: PopupController; onDone: () => void }) {
+function HpChangePanel({ popup, classes, onDone }: { popup: PopupController; classes: Record<string, ContentClass>; onDone: () => void }) {
 	const t = useTheme();
 	const state = useCharacterStore((s) => s.activeState);
 	const resolved = useCharacterStore((s) => s.resolvedEffects);
@@ -568,7 +570,7 @@ function HpChangePanel({ popup, onDone }: { popup: PopupController; onDone: () =
 		onDone();
 		// The check's handlers read the saved state, so wait for the damage to be saved first.
 		await saved;
-		if (damage?.concentrationDc) openConcentrationCheck(popup, damage.concentrationDc, adjusted.amount);
+		if (damage?.concentrationDc) openConcentrationCheck(popup, damage.concentrationDc, adjusted.amount, classes);
 	};
 
 	return (

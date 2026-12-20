@@ -561,6 +561,23 @@ describe("concentration", () => {
 		expect(current().combat.concentration).toBeNull();
 	});
 
+	it("counts the first class's CON save proficiency", async () => {
+		mockClasses["srd-2024_paladin"].savingThrowProficiencies = JSON.stringify(["constitution"]);
+		try {
+			seed({ combat: concentrating });
+			await renderPane();
+			fireEvent.press(screen.getByTestId("hp-capsule"));
+			fireEvent.press(screen.getByTestId("hp-add-5"));
+			await act(async () => {
+				fireEvent.press(screen.getByTestId("hp-apply"));
+			});
+			// CON 14 (+2) and proficiency at level 5 (+3).
+			expect(screen.getByTestId("concentration-bonus")).toHaveTextContent(/Total bonus\s*\+5/);
+		} finally {
+			delete mockClasses["srd-2024_paladin"].savingThrowProficiencies;
+		}
+	});
+
 	it("a passed save keeps it", async () => {
 		seed({ combat: concentrating });
 		await renderPane();
