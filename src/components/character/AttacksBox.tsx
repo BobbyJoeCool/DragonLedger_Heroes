@@ -30,6 +30,8 @@ import { formatDamage, signed } from "../../engine/rolls";
 import type { InventoryEntry } from "../../types/character";
 import type { ContentClass, ContentItem } from "../../types/content";
 import { useRoller, type D20Request } from "../rolls/useRoller";
+import { currentInventory } from "../inventory/inventoryShared";
+import { saveIfCarryable } from "../inventory/itemPopups";
 
 /** One card in the Attacks box. */
 interface AttackCard {
@@ -45,9 +47,18 @@ interface AttackCard {
  *
  * @param props.items - Item content rows by id.
  * @param props.classes - Class content rows by id (weapon training).
+ * @param props.size - The character's size (for the drag limit when equipping a set).
  * @returns The box, or nothing before the character loads.
  */
-export function AttacksBox({ items, classes }: { items: Record<string, ContentItem>; classes: Record<string, ContentClass> }) {
+export function AttacksBox({
+	items,
+	classes,
+	size = "Medium",
+}: {
+	items: Record<string, ContentItem>;
+	classes: Record<string, ContentClass>;
+	size?: string | null;
+}) {
 	const t = useTheme();
 	const popup = usePopup();
 	const roller = useRoller();
@@ -56,7 +67,6 @@ export function AttacksBox({ items, classes }: { items: Record<string, ContentIt
 	const resolved = useCharacterStore((s) => s.resolvedEffects);
 	const level = useCharacterStore((s) => s.characterLevel);
 	const charClasses = useCharacterStore((s) => s.activeClasses);
-	const updateInventory = useCharacterStore((s) => s.updateInventory);
 	if (!state || !scores || !resolved) return null;
 
 	const training = charClasses.map((c) => ({ name: classes[c.classId]?.name ?? c.classId.split("_").pop() ?? "", order: c.order }));
@@ -114,10 +124,8 @@ export function AttacksBox({ items, classes }: { items: Record<string, ContentIt
 				{ label: "Cancel", variant: "secondary" },
 				{
 					label: "Equip",
-					onPress: () => {
-						const inv = useCharacterStore.getState().activeState?.inventory ?? [];
-						void updateInventory(equipWeaponSet(inv, sets, set.id));
-					},
+					// Equipping takes items out of their container, which can pass the drag limit.
+					onPress: () => saveIfCarryable(popup, equipWeaponSet(currentInventory(), sets, set.id), items, size),
 				},
 			],
 		});

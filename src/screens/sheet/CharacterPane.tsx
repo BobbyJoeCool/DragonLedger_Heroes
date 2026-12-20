@@ -41,7 +41,7 @@ export function CharacterPane() {
 			<ConditionsBox conditions={content.conditions} />
 			<CoreStatsBox items={content.items} race={content.race} classes={content.classes} background={content.background} />
 			<ResourcesBox />
-			<AttacksBox items={content.items} classes={content.classes} />
+			<AttacksBox items={content.items} classes={content.classes} size={content.race?.size ?? "Medium"} />
 		</ScrollView>
 	);
 }

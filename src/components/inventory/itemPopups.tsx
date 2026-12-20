@@ -99,11 +99,23 @@ export function saveIfCarryable(popup: PopupController, inventory: InventoryEntr
 		void saveInventory(inventory);
 		return;
 	}
+	showTooHeavy(popup, heavy);
+}
+
+/**
+ * Opens the "Too heavy" notice.
+ *
+ * Side effect: opens a popup.
+ *
+ * @param popup - The popup controller.
+ * @param text - Why the change is refused.
+ */
+function showTooHeavy(popup: PopupController, text: string): void {
 	popup.open({
 		title: "Too heavy",
 		subtitle: "Carrying",
 		testID: "too-heavy",
-		children: <TooHeavyNote text={heavy} />,
+		children: <TooHeavyNote text={text} />,
 		actions: [{ label: "OK", variant: "secondary" }],
 	});
 }
@@ -379,7 +391,7 @@ export function openItemActions(popup: PopupController, entryId: string, items: 
 		});
 	}
 	rows.push({ key: "edit", icon: "✎", label: "Edit", run: () => openEditItem(popup, entryId, items, size) });
-	rows.push({ key: "sell", icon: "◎", label: "Sell", hint: "half price", run: () => openSell(popup, entryId, items) });
+	rows.push({ key: "sell", icon: "◎", label: "Sell", hint: "half price", run: () => openSell(popup, entryId, items, size) });
 	rows.push({ key: "delete", icon: "✕", label: "Delete", danger: true, run: () => openDelete(popup, entryId, items, size) });
 
 	let close = () => {};
@@ -542,8 +554,9 @@ function CountPanel({
  * @param popup - The popup controller.
  * @param entryId - The entry.
  * @param items - Content rows by id.
+ * @param size - The character's size (for the drag limit).
  */
-function openSell(popup: PopupController, entryId: string, items: Items): void {
+function openSell(popup: PopupController, entryId: string, items: Items, size: string | null): void {
 	const entry = liveEntry(entryId);
 	if (!entry) return;
 	const item = itemFor(entry, items);
@@ -566,7 +579,7 @@ function openSell(popup: PopupController, entryId: string, items: Items): void {
 		),
 		actions: [
 			{ label: "Cancel", variant: "secondary" },
-			{ label: "Sell", onPress: () => sellItem(entryId, count, each * count, `Sold ${count} × ${name}`) },
+			{ label: "Sell", onPress: () => sellItem(popup, entryId, count, each * count, `Sold ${count} × ${name}`, items, size) },
 		],
 	});
 }
@@ -574,14 +587,19 @@ function openSell(popup: PopupController, entryId: string, items: Items): void {
 /**
  * Sells items: removes them and adds the coins.
  *
- * Side effects: saves the character's state and writes the money log.
+ * Side effects: saves the character's state and writes the money log; or,
+ * when the result would pass the drag limit (a sold Bag of Holding's contents
+ * spill out, or the coins weigh too much), opens a "Too heavy" notice instead.
  *
+ * @param popup - The popup controller.
  * @param entryId - The entry.
  * @param count - How many.
  * @param cp - Coins received, in copper.
  * @param note - Log note.
+ * @param items - Content rows by id.
+ * @param size - The character's size.
  */
-function sellItem(entryId: string, count: number, cp: number, note: string): void {
+function sellItem(popup: PopupController, entryId: string, count: number, cp: number, note: string, items: Items, size: string | null): void {
 	const store = useCharacterStore.getState();
 	const state = store.activeState;
 	const entry = liveEntry(entryId);
@@ -590,8 +608,14 @@ function sellItem(entryId: string, count: number, cp: number, note: string): voi
 	const money = { coinHandling: settings?.coinHandling ?? "lowest", usePlatinum: settings?.usePlatinum ?? true, useElectrum: settings?.useElectrum ?? false } as const;
 	const coins = priceCoins(cp, money);
 	const inventory = setQuantity(state.inventory, entryId, entry.quantity - count);
+	const after = addCoins(state.money, coins, money).after;
+	const heavy = dragLimitBlock(inventory, items, size, after);
+	if (heavy) {
+		showTooHeavy(popup, heavy);
+		return;
+	}
 	void store.saveMoneyChange(
-		{ ...state, inventory, loadouts: pruneLoadouts(state.loadouts, inventory), money: addCoins(state.money, coins, money).after },
+		{ ...state, inventory, loadouts: pruneLoadouts(state.loadouts, inventory), money: after },
 		{ kind: "sell", coins, note },
 	);
 }

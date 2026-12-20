@@ -444,6 +444,24 @@ describe("items", () => {
 		expect(state().loadouts[0].equippedItemIds).toEqual(["tor"]);
 	});
 
+	it("refuses selling a Bag of Holding when its contents would pass the drag limit", async () => {
+		// 84 lb of gear, 165 lb of chain mail and a 5 lb bag: 254 lb. Selling the bag spills its 60 lb: 309 lb.
+		seed({
+			inventory: [
+				...INVENTORY,
+				entry("chain2", "chain", { quantity: 3 }),
+				entry("bag", "bag"),
+				entry("load", "custom", { containerId: "bag", customName: "Load", custom: { type: "Gear", weight: 60, costCp: 0, description: "" } }),
+			],
+		});
+		await renderPane();
+		fireEvent(screen.getByTestId("container-bag-header"), "longPress");
+		fireEvent.press(await screen.findByTestId("item-action-sell"));
+		fireEvent.press(await screen.findByText("Sell"));
+		expect(await screen.findByTestId("too-heavy")).toBeTruthy();
+		expect(charDb.saveCharacterState).not.toHaveBeenCalled();
+	});
+
 	it("deletes after asking, and a container's contents stay", async () => {
 		await renderPane();
 		fireEvent(screen.getByTestId("container-bp-header"), "longPress");
