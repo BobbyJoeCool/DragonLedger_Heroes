@@ -216,6 +216,34 @@ export interface CharacterState {
 	maxHpOverride: number | null;
 	/** Coins held. */
 	money: Purse;
+	/** Concentration and turn-by-turn combat tracking. */
+	combat: CombatState;
+}
+
+/** The spell a character is concentrating on. */
+export interface Concentration {
+	/** The spell's content id. */
+	spellId: string;
+	/** The spell's name, for the chip. */
+	name: string;
+}
+
+/**
+ * Concentration and the combat bar's turn tracking (schema v9, one JSON
+ * column). The turn fields are used by the combat bar.
+ */
+export interface CombatState {
+	/** The spell held, or null. */
+	concentration: Concentration | null;
+	/** The combat round (1 at the start of combat). */
+	round: number;
+	/** The character's initiative roll, or null before it's rolled. */
+	initiative: number | null;
+	actionUsed: boolean;
+	bonusUsed: boolean;
+	reactionUsed: boolean;
+	/** Feet of movement used this turn. */
+	movementUsed: number;
 }
 
 /** A proficiency set by hand on a skill or tool row. */

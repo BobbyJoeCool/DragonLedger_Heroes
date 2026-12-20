@@ -145,6 +145,7 @@ function seed(change: Partial<CharacterState> = {}) {
 			inspiration: false,
 			maxHpOverride: null,
 			money: { pp: 1, gp: 7, ep: 0, sp: 3, cp: 8 },
+			combat: { concentration: null, round: 1, initiative: null, actionUsed: false, bonusUsed: false, reactionUsed: false, movementUsed: 0 },
 			...change,
 		},
 		activeClasses: [],
@@ -343,6 +344,17 @@ describe("items", () => {
 		expect(state().inventory.find((e) => e.id === "pot")!.quantity).toBe(1);
 		expect(await screen.findByTestId("item-heal-total")).toHaveTextContent("+10");
 		expect((charDb.addRollHistoryEntry as jest.Mock).mock.calls[0][0]).toMatchObject({ rollType: "healing", grandTotal: 10 });
+	});
+
+	it("won't heal a dead character", async () => {
+		seed({ currentHp: 0, deathSaveFailures: 3 });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("item-pot"));
+		await screen.findByTestId("item-detail");
+		fireEvent.press(screen.getByText("Drink: roll 2d4 + 2"));
+		expect(await screen.findByTestId("item-heal-dead")).toBeTruthy();
+		expect(state().currentHp).toBe(0);
+		expect(state().inventory.find((e) => e.id === "pot")!.quantity).toBe(2);
 	});
 
 	it("changes the quantity from the detail card", async () => {

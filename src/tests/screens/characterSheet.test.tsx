@@ -333,50 +333,48 @@ describe("sheet menu and dice button", () => {
 		expect(navigate).not.toHaveBeenCalled();
 	});
 
-	it("takes a long rest from the menu after showing what resets", async () => {
-		const saveState = jest.fn(async () => {});
-		const recordRoll = jest.fn(async () => {});
+	it("opens the Long rest screen from the menu", async () => {
 		useCharacterStore.setState({
 			activeState: {
 				currentHp: 20,
-				tempHp: 3,
-				exhaustionLevel: 1,
-				hitDiceUsed: { d10: 2 },
+				tempHp: 0,
+				exhaustionLevel: 0,
+				hitDiceUsed: {},
 				classResources: {},
 				spellSlots: {},
+				knownSpells: [],
+				inventory: [],
 				conditions: [],
 				deathSaveSuccesses: 0,
 				deathSaveFailures: 0,
 				maxHpOverride: null,
 				money: { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 },
+				combat: { concentration: null, round: 1, initiative: null, actionUsed: false, bonusUsed: false, reactionUsed: false, movementUsed: 0 },
 			} as never,
+			activeClasses: [],
 			resolvedEffects: { resources: [] } as never,
+			effectiveScores: { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 },
 			computedMaxHp: 52,
-			saveState,
-			recordRoll,
 		} as never);
 		renderSheet();
 		fireEvent.press(screen.getByTestId("sheet-menu-button"));
 		fireEvent.press(screen.getByTestId("menu-long-rest"));
-		expect(screen.getByText(/HP 20 → 52/)).toBeTruthy();
-		expect(screen.getByText(/All hit dice back \(2 regained\)/)).toBeTruthy();
-		expect(screen.getByText(/Exhaustion 1 → 0/)).toBeTruthy();
-		await act(async () => {
-			fireEvent.press(screen.getByRole("button", { name: "Rest" }));
-		});
-		expect(saveState).toHaveBeenCalledWith(expect.objectContaining({ currentHp: 52, tempHp: 0, hitDiceUsed: {}, exhaustionLevel: 0 }));
-		expect(recordRoll).toHaveBeenCalledWith(expect.objectContaining({ rollType: "rest", label: "Long rest" }));
+		expect(screen.getByText("Long Rest")).toBeTruthy();
+		expect(await screen.findByTestId("rest-line-hp")).toBeTruthy();
 	});
 
-	it("says when a short rest has nothing to recover", () => {
+	it("opens the Short rest screen from the menu", async () => {
 		useCharacterStore.setState({
-			activeState: { classResources: {}, hitDiceUsed: {}, maxHpOverride: null } as never,
+			activeState: { currentHp: 20, classResources: {}, hitDiceUsed: {}, inventory: [], maxHpOverride: null } as never,
+			activeClasses: [],
 			resolvedEffects: { resources: [] } as never,
+			effectiveScores: { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 },
 		} as never);
 		renderSheet();
 		fireEvent.press(screen.getByTestId("sheet-menu-button"));
 		fireEvent.press(screen.getByTestId("menu-short-rest"));
-		expect(screen.getByTestId("rest-nothing")).toBeTruthy();
+		expect(screen.getByText("Short Rest")).toBeTruthy();
+		expect(await screen.findByTestId("rest-preview")).toHaveTextContent(/HP 20 \/ 52 now/);
 	});
 
 	it("toggles automatic advantage from the menu", async () => {

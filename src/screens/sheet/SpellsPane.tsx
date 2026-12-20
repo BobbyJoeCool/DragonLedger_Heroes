@@ -181,15 +181,16 @@ export function SpellsPane() {
 		if (next !== known()) void updateKnownSpells(next);
 	};
 	/**
-	 * Opens a spell's detail card, with Remove for spells the character added.
+	 * Opens a spell's detail card, with Cast, and Remove for spells the character added.
 	 *
-	 * Side effects: opens a popup; Remove saves the known spells.
+	 * Side effects: opens a popup; Remove saves the known spells; Cast opens the Cast picker.
 	 * @param row - The row.
 	 * @param source - Its source.
 	 */
 	const detail = (row: SpellRow, source: SpellSource) =>
 		openSpellDetail(popup, row.spell, {
 			note: row.grantedBy ? `Always prepared: ${row.grantedBy}` : undefined,
+			cast: { pactLevel: usesPactSlots(source) ? source.maxLevel : null, species: source.kind === "species" },
 			onRemove: row.entry && !row.grantedBy ? () => void updateKnownSpells(removeSpell(known(), row.spell.id, source)) : undefined,
 		});
 	/**

@@ -2,6 +2,7 @@ import React, { useCallback, useMemo, useState } from "react";
 import { View, Text, Pressable, StyleSheet, Alert } from "react-native";
 import { useTheme } from "../../theme/ThemeContext";
 import { EMPTY_PURSE } from "../../engine/money";
+import { EMPTY_COMBAT } from "../../engine/vitals";
 import { typography, spacing, radii } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
 import * as charDb from "../../db/characterDb";
@@ -17,6 +18,14 @@ import { SpellsStep } from "./steps/SpellsStep";
 import { ReviewStep } from "./steps/ReviewStep";
 import type { RootStackProps } from "../../navigation/types";
 
+/**
+ * The character creation wizard: one step at a time, then creates the character.
+ *
+ * Side effects: on finishing, creates the character and its state in the database.
+ *
+ * @param props.navigation - The root stack navigation.
+ * @returns The screen.
+ */
 export function CreateWizardScreen({ navigation }: RootStackProps<"CreateWizard">) {
 	const t = useTheme();
 	const createCharacter = useCharacterStore((s) => s.createCharacter);
@@ -102,6 +111,7 @@ export function CreateWizardScreen({ navigation }: RootStackProps<"CreateWizard"
 			inspiration: false,
 			maxHpOverride: null,
 			money: EMPTY_PURSE,
+			combat: EMPTY_COMBAT,
 		};
 		await charDb.saveCharacterState(character.id, charState);
 

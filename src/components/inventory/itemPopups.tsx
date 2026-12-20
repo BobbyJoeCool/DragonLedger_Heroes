@@ -16,6 +16,8 @@ import { useSettingsStore } from "../../store/settingsStore";
 import { DieFace } from "../rolls/RollViews";
 import { rollDice } from "../../engine/dice";
 import { effectiveMaxHp } from "../../engine/hp";
+import { isDead } from "../../engine/vitals";
+import { recordStateChange } from "../character/stateHistory";
 import { addCoins, priceCoins, priceText } from "../../engine/money";
 import { isWeapon } from "../../engine/sheetStats";
 import {
@@ -257,6 +259,16 @@ function applyHealingItem(popup: PopupController, entryId: string, items: Items)
 	const item = itemFor(entry, items);
 	const heal = healingRoll(item);
 	if (!item || !heal) return;
+	if (isDead(state)) {
+		popup.open({
+			title: item.name,
+			subtitle: "Can't heal",
+			testID: "item-heal-dead",
+			children: <TooHeavyNote text="The character is dead. Use Revive in the Hit Points box for a raise-dead ruling." />,
+			actions: [{ label: "OK", variant: "secondary" }],
+		});
+		return;
+	}
 	const [count, sides] = heal.dice.split("d").map(Number);
 	const rolls = rollDice(count, sides);
 	const total = rolls.reduce((a, b) => a + b, 0) + heal.bonus;
@@ -264,16 +276,19 @@ function applyHealingItem(popup: PopupController, entryId: string, items: Items)
 	const currentHp = Math.max(state.currentHp, Math.min(maxHp, state.currentHp + total));
 	const inventory = setQuantity(state.inventory, entryId, entry.quantity - 1);
 	void store.saveState({ ...state, currentHp, inventory });
-	void store.recordRoll({
-		rollType: "healing",
-		label: `${actionVerb(item)}: ${item.name}`,
-		components: [{ label: item.name, formula: heal.dice, rolls, subtotal: rolls.reduce((a, b) => a + b, 0) }],
-		grandTotal: total,
-		advantageState: null,
-		rawD20Rolls: null,
-		modifiers: heal.bonus ? [{ label: "Bonus", amount: heal.bonus }] : null,
-		context: { before: { currentHp: state.currentHp }, after: { currentHp } },
-	});
+	void recordStateChange(
+		{
+			rollType: "healing",
+			label: `${actionVerb(item)}: ${item.name}`,
+			components: [{ label: item.name, formula: heal.dice, rolls, subtotal: rolls.reduce((a, b) => a + b, 0) }],
+			grandTotal: total,
+			advantageState: null,
+			rawD20Rolls: null,
+			modifiers: heal.bonus ? [{ label: "Bonus", amount: heal.bonus }] : null,
+			context: { before: { currentHp: state.currentHp }, after: { currentHp } },
+		},
+		state,
+	);
 	popup.open({
 		title: item.name,
 		subtitle: "Healed",

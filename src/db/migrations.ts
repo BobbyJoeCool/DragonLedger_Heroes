@@ -169,6 +169,27 @@ export async function migrateV7ToV8(db: MigrationDb): Promise<void> {
 	await addColumnIfMissing(db, "appSettings", "overCapacityRule", "INTEGER NOT NULL DEFAULT 1");
 }
 
+/**
+ * Migrates a version 8 database to version 9:
+ *
+ * - `characterState.combat`: concentration and the combat bar's turn tracking,
+ *   JSON CombatState, default no concentration, round 1, nothing used.
+ *
+ * Does nothing on a new database or one that already has it.
+ *
+ * Side effects: alters characterState.
+ *
+ * @param db - Database to migrate.
+ * @returns Resolves when done.
+ */
+export async function migrateV8ToV9(db: MigrationDb): Promise<void> {
+	await addColumnIfMissing(db, "characterState", "combat", `TEXT NOT NULL DEFAULT '${EMPTY_COMBAT_JSON}'`);
+}
+
+/** No concentration and a fresh turn, as stored JSON. */
+export const EMPTY_COMBAT_JSON =
+	'{"concentration":null,"round":1,"initiative":null,"actionUsed":false,"bonusUsed":false,"reactionUsed":false,"movementUsed":0}';
+
 /** An empty purse as stored JSON. */
 export const EMPTY_PURSE_JSON = '{"pp":0,"gp":0,"ep":0,"sp":0,"cp":0}';
 

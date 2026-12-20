@@ -1,7 +1,7 @@
 import * as SQLite from "expo-sqlite";
 import { newId } from "../utils/uuid";
 import { CREATE_TABLES_SQL } from "./schemaSql";
-import { migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8 } from "./migrations";
+import { migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9 } from "./migrations";
 
 /**
  * Current schema version. v4 added appSettings.hapticsOnLongPress, v5
@@ -9,12 +9,17 @@ import { migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7To
  * spent, inspiration, max HP override, crit rule, fast-roll auto advantage),
  * v7 the Stats pane (skill entries, skill order, the contentSkills table).
  */
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 const DB_NAME = "heroes.db";
 
 const db = SQLite.openDatabaseSync(DB_NAME);
 
+/**
+ * The app's open SQLite database.
+ *
+ * @returns The database handle (opened once, when this module loads).
+ */
 export function getDb(): SQLite.SQLiteDatabase {
 	return db;
 }
@@ -40,11 +45,20 @@ export async function initializeDatabase(): Promise<void> {
 		await migrateV5ToV6(db);
 		await migrateV6ToV7(db);
 		await migrateV7ToV8(db);
+		await migrateV8ToV9(db);
 		await db.execAsync(CREATE_TABLES_SQL);
 		await ensureAppSettings();
 	});
 }
 
+/**
+ * Drops the v1 tables when an old v1 database (characters with a lastSynced column) is found,
+ * so the current schema can be created fresh.
+ *
+ * Side effect: drops tables.
+ *
+ * @returns Resolves when done.
+ */
 async function dropV1TablesIfNeeded(): Promise<void> {
 	const hasCharacters = await db.getFirstAsync<{ cnt: number }>(
 		`SELECT COUNT(*) AS cnt FROM sqlite_master
@@ -86,6 +100,14 @@ async function dropV1TablesIfNeeded(): Promise<void> {
 	}
 }
 
+/**
+ * Migrates a v2 database to v3: adds characterFeatures.snapshot and characterState.quickAccessPins
+ * when they're missing (does nothing on a database without characterFeatures).
+ *
+ * Side effect: adds columns.
+ *
+ * @returns Resolves when done.
+ */
 async function migrateV2ToV3(): Promise<void> {
 	const hasFeatures = await db.getFirstAsync<{ cnt: number }>(
 		`SELECT COUNT(*) AS cnt FROM sqlite_master
@@ -114,6 +136,13 @@ async function migrateV2ToV3(): Promise<void> {
 	}
 }
 
+/**
+ * Inserts the single appSettings row (with its defaults) if it's missing.
+ *
+ * Side effect: may insert a row.
+ *
+ * @returns Resolves when done.
+ */
 async function ensureAppSettings(): Promise<void> {
 	const row = await db.getFirstAsync<{ cnt: number }>(
 		`SELECT COUNT(*) AS cnt FROM appSettings`,

@@ -28,6 +28,7 @@ import {
 } from "../engine/mechanicalEffects";
 import { effectiveAbilityScores } from "../engine/abilities";
 import { maxHp } from "../engine/hp";
+import { normalizeVitals } from "../engine/vitals";
 
 interface CharacterStore {
 	characters: Character[];
@@ -55,6 +56,11 @@ interface CharacterStore {
 		fields: Parameters<typeof charDb.updateCharacterIdentity>[1],
 	) => Promise<void>;
 
+	/**
+	 * Saves the character's state, made consistent first (normalizeVitals: Unconscious at 0 HP,
+	 * death saves cleared above 0, concentration ended when incapacitated).
+	 * Side effect: writes characterState. Does nothing with no active character.
+	 */
 	saveState: (state: CharacterState) => Promise<void>;
 	updateHp: (currentHp: number, tempHp?: number) => Promise<void>;
 	updateInventory: (inventory: InventoryEntry[]) => Promise<void>;
@@ -97,10 +103,23 @@ interface CharacterStore {
 	saveMoneyChange: (state: CharacterState, log: Pick<MoneyLogEntry, "kind" | "coins" | "note">) => Promise<void>;
 }
 
+/**
+ * The character's total level across its classes.
+ *
+ * @param classes - The character's classes.
+ * @returns The sum of their levels.
+ */
 function computeLevel(classes: CharacterClass[]): number {
 	return classes.reduce((sum, c) => sum + c.level, 0);
 }
 
+/**
+ * Resolves the mechanical effects of a character's features (their saved overrides).
+ *
+ * @param features - The character's features.
+ * @param level - The character's total level (for scaling).
+ * @returns The resolved effects.
+ */
 function resolveAllEffects(
 	features: CharacterFeature[],
 	level: number,
@@ -211,9 +230,11 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 		await get().loadCharacter(id);
 	},
 
-	saveState: async (state) => {
+	saveState: async (raw) => {
 		const id = get().activeCharacterId;
 		if (!id) return;
+		// Keep 0 HP, death saves, Unconscious and concentration consistent whatever changed.
+		const state = normalizeVitals(raw);
 		await charDb.saveCharacterState(id, state);
 		set({ activeState: state });
 	},
