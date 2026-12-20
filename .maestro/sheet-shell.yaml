@@ -23,10 +23,10 @@ name: Sheet shell
 - tapOn:
     id: "sheet-menu-button"
 - assertVisible: "Rest"
-- assertVisible: "Roll history, coming soon"
+- assertVisible: "Settings, coming soon"
 - tapOn:
-    id: "menu-combat"
-- assertVisible: "Combat"
+    id: "menu-resources"
+- assertVisible: "Resources"
 # iOS has no system back; use the header's back button, labelled with the sheet's title.
 - tapOn: "Sheet"
 - assertVisible:
@@ -35,8 +35,10 @@ name: Sheet shell
 # Dice button.
 - tapOn:
     id: "sheet-dice-button"
-- assertVisible: "The dice roller arrives in a later update."
-- tapOn: "OK"
+- assertVisible:
+    id: "dice-roller"
+- tapOn:
+    id: "dice-roller-close"
 
 # Tablets only: long-press pane picker, active pane, swap and drag.
 - runFlow:

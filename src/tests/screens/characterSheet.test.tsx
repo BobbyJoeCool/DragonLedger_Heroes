@@ -14,6 +14,7 @@ import { useCharacterStore } from "../../store/characterStore";
 import { useSessionStore } from "../../store/sessionStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import type { AppSettings, CharacterSettings } from "../../types/character";
+import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
 
 /** Window size the sheet sees; changed per test. */
 let mockWindow = { width: 390, height: 844, scale: 2, fontScale: 1 };
@@ -320,16 +321,17 @@ describe("sheet menu and dice button", () => {
 		expect(navigate).toHaveBeenCalledWith("LevelUpWizard", { characterId: "c1" });
 
 		fireEvent.press(screen.getByTestId("sheet-menu-button"));
-		fireEvent.press(screen.getByTestId("menu-combat"));
-		expect(navigate).toHaveBeenCalledWith("Combat");
+		fireEvent.press(screen.getByTestId("menu-resources"));
+		expect(navigate).toHaveBeenCalledWith("Resources");
+		expect(screen.queryByTestId("menu-combat")).toBeNull();
 	});
 
 	it("marks items not built yet as coming soon and ignores them", () => {
 		renderSheet();
 		fireEvent.press(screen.getByTestId("sheet-menu-button"));
-		const history = screen.getByLabelText("Roll history, coming soon");
-		expect(history.props.accessibilityState).toMatchObject({ disabled: true });
-		fireEvent.press(history);
+		const settings = screen.getByLabelText("Settings, coming soon");
+		expect(settings.props.accessibilityState).toMatchObject({ disabled: true });
+		fireEvent.press(settings);
 		expect(navigate).not.toHaveBeenCalled();
 	});
 
@@ -386,6 +388,37 @@ describe("sheet menu and dice button", () => {
 		expect(setFastRollAutoAdvantage).toHaveBeenCalledWith(false);
 	});
 
+	it("In combat rolls initiative, shows the combat bar, and turns off again", async () => {
+		/** The state the sheet saves, kept in the store as the real saveState would. */
+		const saveState = jest.fn(async (next: unknown) => {
+			useCharacterStore.setState({ activeState: next as never });
+		});
+		useCharacterStore.setState({
+			activeState: { inCombat: false, conditions: [], inventory: [], exhaustionLevel: 0, combat: undefined } as never,
+			activeClasses: [],
+			resolvedEffects: resolveMechanicalEffects([], 6),
+			effectiveScores: { STR: 10, DEX: 14, CON: 10, INT: 10, WIS: 10, CHA: 10 },
+			saveState,
+			recordRoll: jest.fn(async () => {}),
+		} as never);
+		renderSheet();
+		fireEvent.press(screen.getByTestId("sheet-menu-button"));
+		jest.spyOn(Math, "random").mockReturnValueOnce(0.5); // d20 = 11
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("menu-in-combat"));
+		});
+		expect(saveState).toHaveBeenCalledWith(expect.objectContaining({ inCombat: true, combat: expect.objectContaining({ round: 1, initiative: 13 }) }));
+		expect(screen.getByTestId("combat-bar", { includeHiddenElements: true })).toBeTruthy();
+		fireEvent.press(screen.getByTestId("combat-initiative-roll-result-close"));
+		fireEvent.press(screen.getByTestId("sheet-menu-button"));
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("menu-in-combat"));
+		});
+		expect(saveState).toHaveBeenLastCalledWith(expect.objectContaining({ inCombat: false }));
+		expect(screen.queryByTestId("combat-bar", { includeHiddenElements: true })).toBeNull();
+		jest.restoreAllMocks();
+	});
+
 	it("is hidden from screen readers while closed, and the backdrop closes it", () => {
 		renderSheet();
 		expect(screen.queryByText("Rest")).toBeNull();
@@ -413,10 +446,11 @@ describe("sheet menu and dice button", () => {
 		expect(screen.getByTestId("theme-choice-parchment").props.accessibilityState).toMatchObject({ selected: true });
 	});
 
-	it("opens the dice popup from the floating button", () => {
+	it("opens the dice roller from the floating button", () => {
 		renderSheet();
 		fireEvent.press(screen.getByTestId("sheet-dice-button"));
-		expect(screen.getByText("The dice roller arrives in a later update.")).toBeTruthy();
+		expect(screen.getByTestId("dice-roller")).toBeTruthy();
+		expect(screen.getByTestId("dice-expression")).toHaveTextContent("Tap a die to add it");
 	});
 });
 

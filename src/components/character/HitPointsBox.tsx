@@ -216,6 +216,7 @@ function rollDeathSave(popup: PopupController) {
 			context: { result },
 		},
 		state,
+		next,
 	);
 	popup.open({
 		title: "Death save",
@@ -243,10 +244,12 @@ function reviveCharacter() {
 	const store = useCharacterStore.getState();
 	const state = store.activeState;
 	if (!state) return;
-	void store.saveState(revive(state));
+	const next = revive(state);
+	void store.saveState(next);
 	void recordStateChange(
 		{ rollType: "hp", label: "Revived with 1 HP", components: [], grandTotal: 1, advantageState: null, rawD20Rolls: null, modifiers: null },
 		state,
+		next,
 	);
 }
 
@@ -329,7 +332,8 @@ function spendAndShow(popup: PopupController, die: string, count: number, classe
 	const spend = spendHitDice(pool, count, con, state.hitDiceUsed, rollDie);
 	const maxHp = effectiveMaxHp(store.computedMaxHp, state.maxHpOverride);
 	const currentHp = Math.min(maxHp, state.currentHp + spend.healed);
-	void store.saveState({ ...state, currentHp, hitDiceUsed: spend.used });
+	const next = { ...state, currentHp, hitDiceUsed: spend.used };
+	void store.saveState(next);
 	void recordStateChange(
 		{
 			rollType: "hitDie",
@@ -342,6 +346,7 @@ function spendAndShow(popup: PopupController, die: string, count: number, classe
 			context: { before: { currentHp: state.currentHp }, after: { currentHp } },
 		},
 		state,
+		next,
 	);
 	const left = pool.remaining - spend.rolls.length;
 	const conText = con === 0 ? "" : ` ${con > 0 ? "+" : "−"} ${Math.abs(con * spend.rolls.length)}`;
@@ -566,6 +571,7 @@ function HpChangePanel({ popup, classes, onDone }: { popup: PopupController; cla
 				},
 			},
 			state,
+			next,
 		);
 		onDone();
 		// The check's handlers read the saved state, so wait for the damage to be saved first.

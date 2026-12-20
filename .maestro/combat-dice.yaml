@@ -1,0 +1,92 @@
+# Combat bar, dice roller and Roll history (Phase 9.7b): start combat from the
+# ☰ menu (rolls initiative), mark an action and spend movement, End turn, take
+# damage and undo it from Roll history, roll dice, then leave combat.
+# Uses Elara (Wizard 2, 12 HP).
+appId: host.exp.Exponent
+name: Combat and dice
+---
+- runFlow: subflows/open-app.yaml
+
+- tapOn: "Elara Brightleaf.*"
+- assertVisible:
+    id: "hp-capsule"
+
+# ☰ → In combat: initiative rolls, the combat bar appears at round 1.
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-in-combat"
+- assertVisible:
+    id: "combat-initiative-roll-result"
+- tapOn:
+    id: "combat-initiative-roll-result-close"
+- assertVisible:
+    id: "combat-bar"
+- assertVisible: "Round 1"
+
+# Mark the Action used, spend 5 ft, then End turn.
+- tapOn:
+    id: "combat-action"
+- tapOn:
+    id: "combat-move-minus"
+- assertVisible:
+    id: "combat-movement-left"
+- tapOn:
+    id: "combat-end-turn"
+- assertVisible: "Round 2"
+
+# Take 5 damage, then undo it from Roll history.
+- tapOn:
+    id: "hp-capsule"
+- tapOn:
+    id: "hp-add-5"
+- tapOn:
+    id: "hp-apply"
+- assertVisible: "Hit points 7 of 12.*"
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-roll-history"
+- assertVisible:
+    id: "roll-history"
+- assertVisible: "Took 5 damage"
+- tapOn:
+    id: "roll-undo"
+- assertVisible:
+    id: "roll-undo-confirm"
+- tapOn: "Undo"
+- assertNotVisible: "Took 5 damage"
+- tapOn:
+    id: "roll-history-done"
+- assertVisible: "Hit points 12 of 12.*"
+
+# ⚂: roll 2d6 + 1.
+- tapOn:
+    id: "sheet-dice-button"
+- assertVisible:
+    id: "dice-roller"
+- tapOn:
+    id: "dice-d6"
+- tapOn:
+    id: "dice-d6"
+- tapOn:
+    id: "dice-modifier-plus"
+- assertVisible: "2d6 \\+ 1"
+- tapOn:
+    id: "dice-roll"
+- assertVisible:
+    id: "dice-result-total"
+- tapOn: "Done"
+- tapOn:
+    id: "dice-roller-close"
+
+# Leave combat: the bar goes away.
+- tapOn:
+    id: "combat-leave"
+- assertNotVisible:
+    id: "combat-bar"
+
+# Back to Home.
+- tapOn:
+    id: "sheet-home"
+- assertVisible: "Elara Brightleaf.*"

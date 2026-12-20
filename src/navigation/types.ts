@@ -10,7 +10,6 @@ export type RootStackParamList = {
 	LevelUpWizard: { characterId: string };
 	ThemeEditor: { basedOn: string; editId?: string };
 	/** Sheet pages not yet folded into the panes; opened from the ☰ menu's More group. */
-	Combat: undefined;
 	Resources: undefined;
 	Features: undefined;
 	Companions: undefined;

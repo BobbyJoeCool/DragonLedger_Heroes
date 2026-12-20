@@ -150,6 +150,7 @@ function ShortRestPanel({ onClose }: { onClose: () => void }) {
 				context: { restType: RestType.Short, recovered: lines.map((l) => l.label) },
 			},
 			before,
+			next,
 		);
 		rested.current = true;
 		setCounts({});
@@ -264,7 +265,8 @@ function LongRestPanel({ onClose }: { onClose: () => void }) {
 		if (!now) return;
 		const keys = interrupted ? chosen : undefined;
 		const applied = lines.filter((l) => !keys || keys.has(l.key));
-		void useCharacterStore.getState().saveState(applyRest(now.state, RestType.Long, now.ctx, keys));
+		const next = applyRest(now.state, RestType.Long, now.ctx, keys);
+		void useCharacterStore.getState().saveState(next);
 		void recordStateChange(
 			{
 				rollType: "rest",
@@ -277,6 +279,7 @@ function LongRestPanel({ onClose }: { onClose: () => void }) {
 				context: { restType: RestType.Long, interrupted, changes: applied.map((l) => `${l.label}: ${l.before} → ${l.after}`) },
 			},
 			now.state,
+			next,
 		);
 		onClose();
 	};

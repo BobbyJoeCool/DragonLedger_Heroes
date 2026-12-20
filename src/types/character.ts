@@ -352,6 +352,8 @@ export interface CharacterSettings {
 	 * (including the old {left, right} shape).
 	 */
 	paneLayout?: Record<string, unknown>;
+	/** Saved dice roller presets (read through `toPresets` in engine/freeRoll). */
+	dicePresets?: unknown[];
 }
 
 export interface RollHistoryEntry {

@@ -424,7 +424,9 @@ describe("death saves", () => {
 		expect(current().currentHp).toBe(0);
 		expect(current().conditions.map((c) => c.conditionContentId)).toContain("srd-2024_unconscious");
 		expect(screen.getByTestId("death-saves")).toBeTruthy();
-		expect(lastRoll().context.undoState.currentHp).toBe(5);
+		// Undo keeps only what changed: HP, Unconscious; not the inventory.
+		expect(lastRoll().context.undoPatch).toMatchObject({ currentHp: 5, conditions: [] });
+		expect(lastRoll().context.undoPatch.inventory).toBeUndefined();
 	});
 
 	it("rolls a death save: 10 or more is a success, the third makes the character Stable", async () => {
@@ -639,7 +641,7 @@ describe("rest screens", () => {
 		expect(current()).toMatchObject({ currentHp: 32, hitDiceUsed: { d10: 2 } });
 		expect(current().classResources.channelDivinity.current).toBe(2);
 		expect(screen.getByTestId("rest-result")).toHaveTextContent("Rolled 3 + 5 + 4 → +12 HP. HP 32 / 52.");
-		expect(lastRoll()).toMatchObject({ rollType: "rest", label: "Short rest (2d10)", context: { undoState: { currentHp: 20 } } });
+		expect(lastRoll()).toMatchObject({ rollType: "rest", label: "Short rest (2d10)", context: { undoPatch: { currentHp: 20, hitDiceUsed: {} } } });
 		expect(screen.getByTestId("rest-confirm")).toBeDisabled();
 		fireEvent.press(screen.getByTestId("rest-dice-d10-count-plus"));
 		rollFaces(10, 4);

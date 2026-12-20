@@ -1,15 +1,16 @@
 /**
  * The character sheet (docs/UI_DESIGN.md, "Character sheet shell"): header,
- * panes, one bottom tab bar, the floating dice button and the ☰ menu.
+ * the combat bar (while In combat is on), panes, one bottom tab bar, the
+ * floating dice button and the ☰ menu.
  *
  * The panes show the existing sheet pages until the redesigned panes replace
  * them: Character, Stats (Attributes), Spells, Inventory and Notes.
- * Pages that are not tabs (Combat, Resources, Features, Companions) open from
+ * Pages that are not tabs (Resources, Features, Companions) open from
  * the menu's "More" group until they are folded into the panes.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../../navigation/types";
 import { useCharacterStore } from "../../store/characterStore";
@@ -29,6 +30,9 @@ import { usePaneLayout } from "../../components/sheet/usePaneLayout";
 import { TAB_LABELS, paneNames, type TabId } from "../../components/sheet/paneLayout";
 import { CharacterPane } from "./CharacterPane";
 import { openRestPopup } from "../../components/character/restPopup";
+import { CombatBar, useCombatControls } from "../../components/play/CombatBar";
+import { openDiceRoller } from "../../components/play/diceRoller";
+import { openRollHistory } from "../../components/play/rollHistory";
 import { RestType } from "../../types/character";
 import { StatsPane } from "./StatsPane";
 import { SpellsPane } from "./SpellsPane";
@@ -72,6 +76,8 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 	const loaded = useCharacterStore((s) => s.activeCharacterId === characterId && s.activeState !== null);
 	const layout = usePaneLayout();
 	const [menuOpen, setMenuOpen] = useState(false);
+	const inCombat = useCharacterStore((s) => s.activeState?.inCombat ?? false);
+	const combat = useCombatControls();
 	const closePicker = useRef<(() => void) | null>(null);
 
 	useEffect(() => {
@@ -127,14 +133,8 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 		popup.open({ title: "Theme", children: <ThemeChoice />, actions: [{ label: "Done" }] });
 	}, [popup]);
 
-	/** Says the dice roller is on its way (it arrives with the HP and dice work). */
-	const openDice = useCallback(() => {
-		popup.open({
-			title: "Dice roller",
-			children: <Text style={[styles.note, { color: t.ink }]}>The dice roller arrives in a later update.</Text>,
-			actions: [{ label: "OK" }],
-		});
-	}, [popup, t.ink]);
+	/** Opens the dice roller. */
+	const openDice = useCallback(() => openDiceRoller(popup), [popup]);
 
 	const groups: SheetMenuGroup[] = [
 		{
@@ -147,9 +147,19 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 		{
 			title: "Play",
 			items: [
-				{ label: "In combat", soon: true },
+				{
+					label: "In combat",
+					switchValue: inCombat,
+					onPress: () => {
+						// Close the menu so the initiative roll (or the sheet) is in view.
+						setMenuOpen(false);
+						if (inCombat) combat.leave();
+						else combat.start();
+					},
+					testID: "menu-in-combat",
+				},
 				{ label: "Dice roller", onPress: openDice, testID: "menu-dice" },
-				{ label: "Roll history", soon: true },
+				{ label: "Roll history", onPress: () => openRollHistory(popup), testID: "menu-roll-history" },
 				{
 					label: "Automatic advantage",
 					switchValue: autoAdvantage,
@@ -171,7 +181,6 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 		{
 			title: "More",
 			items: [
-				{ label: "Combat", onPress: () => navigation.navigate("Combat"), testID: "menu-combat" },
 				{ label: "Resources", onPress: () => navigation.navigate("Resources"), testID: "menu-resources" },
 				{ label: "Features & Traits", onPress: () => navigation.navigate("Features"), testID: "menu-features" },
 				{ label: "Companions", onPress: () => navigation.navigate("Companions"), testID: "menu-companions" },
@@ -196,6 +205,7 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 				onHome={() => navigation.popTo("CharacterList")}
 				onMenu={() => setMenuOpen(true)}
 			/>
+			{loaded ? <CombatBar controls={combat} compact={layout.kind === "phone"} popup={popup} /> : null}
 			<View style={[styles.panes, { backgroundColor: t.background }]}>
 				{layout.tabs.map((tab, i) => {
 					const Content = TAB_CONTENT[tab];
@@ -255,6 +265,5 @@ function ThemeChoice() {
 const styles = StyleSheet.create({
 	screen: { flex: 1 },
 	panes: { flex: 1, flexDirection: "row", gap: spacing.md, padding: spacing.md },
-	note: { fontSize: 17 },
 	loading: { flex: 1 },
 });

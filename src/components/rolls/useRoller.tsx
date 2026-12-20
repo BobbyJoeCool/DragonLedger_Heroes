@@ -62,6 +62,8 @@ export interface D20Request {
 	damage?: DamageRequest;
 	/** Test id prefix for the popups. */
 	testID: string;
+	/** Called with the result right after rolling (e.g. to store initiative). */
+	onResult?: (result: D20TestResult) => void;
 }
 
 /** The roll actions a component can call. */
@@ -129,6 +131,7 @@ export function useRoller(): Roller {
 			const sources = useAuto ? conditionAdvantage(conditionsNow(), req.kind, req.saveAbility) : [];
 			const parts = [...req.parts, ...exhaustionParts(exhaustionNow())];
 			const result: D20TestResult = rollD20Test(parts, chosen, sources);
+			req.onResult?.(result);
 			// Explain automatic sources together with the player's choice, so a cancelled roll says so.
 			const reason = sources.length
 				? describeAdvantage(chosen ? [{ state: chosen, reason: "your choice" }, ...sources] : sources)
@@ -183,6 +186,12 @@ export function useRoller(): Roller {
 		(req: D20Request) => {
 			const parts = [...req.parts, ...exhaustionParts(exhaustionNow())];
 			const total = parts.reduce((s, p) => s + p.amount, 0);
+			/**
+			 * Makes the handler for one of the three roll buttons.
+			 *
+			 * @param state - Advantage, disadvantage or null.
+			 * @returns The button's handler.
+			 */
 			const pick = (state: AdvantageState) => () => showD20(req, state, autoNow());
 			popup.open({
 				title: req.title,
