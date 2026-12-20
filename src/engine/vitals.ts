@@ -317,18 +317,24 @@ export interface CastOption {
 /**
  * The ways a spell can be cast: a cantrip needs nothing; a species spell may have a free cast;
  * otherwise each slot level at or above the spell's (pact slots for a Warlock source); a ritual
- * can also be cast without a slot.
+ * can also be cast without a slot. An unprepared spell can't be cast, except as a ritual when
+ * the source allows that (a Wizard's spellbook).
  *
  * @param state - The state.
  * @param spell - The spell's id, level and whether it's a ritual.
- * @param opts - The source's slots: pact (Warlock) with its slot level, or numbered.
- * @returns The options, in order.
+ * @param opts - The source's slots (pact with its slot level, or numbered), whether it's a species
+ *   source, whether the spell is prepared (default true), and whether an unprepared ritual can
+ *   still be cast as one.
+ * @returns The options, in order; empty when the spell can't be cast.
  */
 export function castOptions(
 	state: Pick<CharacterState, "spellSlots" | "knownSpells">,
 	spell: { id: string; level: number; ritual: boolean },
-	opts: { pactLevel: number | null; species: boolean },
+	opts: { pactLevel: number | null; species: boolean; prepared?: boolean; unpreparedRitual?: boolean },
 ): CastOption[] {
+	if (opts.prepared === false) {
+		return spell.ritual && opts.unpreparedRitual ? [{ label: "As a ritual (no slot)", choice: { slotKey: null }, available: true }] : [];
+	}
 	if (spell.level === 0) return [{ label: "Cast (cantrip)", choice: { slotKey: null }, available: true }];
 	const options: CastOption[] = [];
 	const free = state.knownSpells.find((k) => k.contentId === spell.id && k.freeCasts);

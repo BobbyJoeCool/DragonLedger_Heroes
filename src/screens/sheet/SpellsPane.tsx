@@ -190,7 +190,13 @@ export function SpellsPane() {
 	const detail = (row: SpellRow, source: SpellSource) =>
 		openSpellDetail(popup, row.spell, {
 			note: row.grantedBy ? `Always prepared: ${row.grantedBy}` : undefined,
-			cast: { pactLevel: usesPactSlots(source) ? source.maxLevel : null, species: source.kind === "species" },
+			cast: {
+				pactLevel: usesPactSlots(source) ? source.maxLevel : null,
+				species: source.kind === "species",
+				prepared: row.state !== "unprepared",
+				// 2024 Wizards cast rituals from their spellbook without preparing them.
+				unpreparedRitual: row.known && /wizard$/i.test(source.id),
+			},
 			onRemove: row.entry && !row.grantedBy ? () => void updateKnownSpells(removeSpell(known(), row.spell.id, source)) : undefined,
 		});
 	/**

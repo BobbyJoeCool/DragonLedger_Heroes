@@ -268,6 +268,15 @@ describe("castOptions", () => {
 		expect(o).toEqual([{ label: "3rd-level pact slot (1 left)", choice: { slotKey: "pact" }, available: true }]);
 	});
 
+	it("an unprepared spell can't be cast, except a spellbook ritual", () => {
+		const opts = { pactLevel: null, species: false, prepared: false };
+		expect(castOptions(state({ spellSlots: slots }), { id: "x", level: 1, ritual: true }, opts)).toEqual([]);
+		expect(castOptions(state({ spellSlots: slots }), { id: "x", level: 1, ritual: true }, { ...opts, unpreparedRitual: true })).toEqual([
+			{ label: "As a ritual (no slot)", choice: { slotKey: null }, available: true },
+		]);
+		expect(castOptions(state({ spellSlots: slots }), { id: "x", level: 1, ritual: false }, { ...opts, unpreparedRitual: true })).toEqual([]);
+	});
+
 	it("offers a species free cast first", () => {
 		const knownSpells = [{ contentId: "x", isPrepared: false, source: "racial" as const, usesSlot: false, freeCasts: { used: 0, max: 1 } }];
 		const o = castOptions(state({ knownSpells, spellSlots: slots }), { id: "x", level: 1, ritual: false }, { pactLevel: null, species: true });

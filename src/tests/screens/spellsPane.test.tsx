@@ -249,6 +249,15 @@ describe("the Paladin source", () => {
 		expect(screen.queryByTestId("spell-cast")).toBeNull();
 	});
 
+	it("won't cast an unprepared spell", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId(`spell-${PALADIN}-command-name`));
+		await screen.findByTestId("spell-detail");
+		fireEvent.press(screen.getByText("Cast"));
+		expect(screen.getByTestId("spell-cast-none")).toHaveTextContent("Prepare this spell to cast it.");
+		expect(screen.queryByTestId("spell-cast-option-0")).toBeNull();
+	});
+
 	it("warns that casting replaces the concentration held", async () => {
 		seed({
 			combat: { concentration: { spellId: "aid", name: "Aid" }, round: 1, initiative: null, actionUsed: false, bonusUsed: false, reactionUsed: false, movementUsed: 0 },

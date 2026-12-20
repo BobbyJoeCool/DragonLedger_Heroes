@@ -91,7 +91,7 @@ export interface SpellDetailOptions {
 	/** A note under the title ("Granted by Paladin's Smite"). */
 	note?: string;
 	/** "Cast" button: how the spell's source spends slots. Omit for none. */
-	cast?: { pactLevel: number | null; species: boolean };
+	cast?: CastSource;
 }
 
 /**
@@ -120,6 +120,9 @@ export function openSpellDetail(popup: PopupController, spell: ContentSpell, opt
 	});
 }
 
+/** How a spell's source casts it, for the Cast picker (see `castOptions`). */
+export type CastSource = { pactLevel: number | null; species: boolean; prepared?: boolean; unpreparedRitual?: boolean };
+
 /**
  * Opens the Cast picker: each way to cast the spell (a slot level, a pact slot, a free cast,
  * as a ritual). Casting spends it; a concentration spell also starts concentration, ending
@@ -129,9 +132,9 @@ export function openSpellDetail(popup: PopupController, spell: ContentSpell, opt
  *
  * @param popup - The popup controller.
  * @param spell - The spell.
- * @param source - How its source spends slots.
+ * @param source - How its source spends slots, and whether the spell is prepared.
  */
-export function openCastSpell(popup: PopupController, spell: ContentSpell, source: { pactLevel: number | null; species: boolean }): void {
+export function openCastSpell(popup: PopupController, spell: ContentSpell, source: CastSource): void {
 	const state = useCharacterStore.getState().activeState;
 	if (!state) return;
 	const options = castOptions(state, spell, source);
@@ -146,7 +149,11 @@ export function openCastSpell(popup: PopupController, spell: ContentSpell, sourc
 				{spell.concentration && held && held.spellId !== spell.id ? (
 					<PopupText testID="spell-cast-replaces">Casting this ends your concentration on {held.name}.</PopupText>
 				) : null}
-				{options.length === 0 ? <PopupText testID="spell-cast-none">No slots of this level or higher.</PopupText> : null}
+				{options.length === 0 ? (
+					<PopupText testID="spell-cast-none">
+						{source.prepared === false ? "Prepare this spell to cast it." : "No slots of this level or higher."}
+					</PopupText>
+				) : null}
 				{options.map((o, i) => (
 					<Button
 						key={o.label}
