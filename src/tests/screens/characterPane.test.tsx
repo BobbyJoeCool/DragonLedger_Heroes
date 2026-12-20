@@ -741,6 +741,8 @@ describe("hit dice", () => {
 		});
 		expect(current().currentHp).toBe(52);
 		expect(current().hitDiceUsed).toEqual({ d10: 2 });
+		// Constitution counts per die, so Roll history adds up.
+		expect(lastRoll().modifiers).toEqual([{ label: "Constitution (+2 × 2 dice)", amount: 4 }]);
 	});
 
 	it("does nothing on tap when none are left, and explains on long press", async () => {

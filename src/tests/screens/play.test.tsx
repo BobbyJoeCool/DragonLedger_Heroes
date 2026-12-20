@@ -381,6 +381,21 @@ describe("roll history", () => {
 		expect(screen.getByText("1d8 (4) + 3")).toBeTruthy();
 	});
 
+	it("shows the doubled dice of a double-damage crit", async () => {
+		const crit = entry("r5", "damage", "Longsword damage (critical)", {
+			components: [{ label: "Longsword", formula: "Roll once and double: (1d8 × 2) + 3", rolls: [4], subtotal: 4 }],
+			modifiers: [{ label: "STR", amount: 3 }],
+			grandTotal: 11,
+			context: { crit: "double" },
+		});
+		(charDb.getRollHistory as jest.Mock).mockResolvedValue([crit]);
+		await renderHarness();
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("open-history"));
+		});
+		expect(screen.getByText("(1d8 (4)) × 2 + 3")).toBeTruthy();
+	});
+
 	it("has nothing to undo with only rolls", async () => {
 		(charDb.getRollHistory as jest.Mock).mockResolvedValue([attack]);
 		await renderHarness();

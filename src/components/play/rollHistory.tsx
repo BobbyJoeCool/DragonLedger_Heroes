@@ -81,13 +81,15 @@ export function matchesFilter(entry: Pick<RollHistoryEntry, "rollType">, filter:
  * @returns The text, or null when there's nothing to add.
  */
 export function rollDetail(entry: RollHistoryEntry): string | null {
-	const ctx = entry.context as { before?: { currentHp?: number }; after?: { currentHp?: number } } | null;
+	const ctx = entry.context as { before?: { currentHp?: number }; after?: { currentHp?: number }; crit?: string | null } | null;
 	// Damage formulas carry their modifier ("1d8 + 3"); keep only the dice, the modifier is added once below.
 	const dice = entry.components
 		.filter((c) => c.rolls.length)
 		.map((c) => `${c.formula.match(/\d*d\d+/g)?.join(" + ") ?? c.formula} (${c.rolls.join(", ")})`);
 	const mod = (entry.modifiers ?? []).reduce((n, m) => n + m.amount, 0);
-	if (dice.length) return `${dice.join(" + ")}${mod ? ` ${mod > 0 ? "+" : "−"} ${Math.abs(mod)}` : ""}`;
+	const modText = mod ? ` ${mod > 0 ? "+" : "−"} ${Math.abs(mod)}` : "";
+	// The "double" crit rule rolls the dice once and doubles them.
+	if (dice.length) return ctx?.crit === "double" ? `(${dice.join(" + ")}) × 2${modText}` : `${dice.join(" + ")}${modText}`;
 	if (typeof ctx?.before?.currentHp === "number" && typeof ctx?.after?.currentHp === "number") {
 		return `HP ${ctx.before.currentHp} → ${ctx.after.currentHp}`;
 	}

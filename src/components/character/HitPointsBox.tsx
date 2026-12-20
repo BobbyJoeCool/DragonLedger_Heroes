@@ -342,7 +342,8 @@ function spendAndShow(popup: PopupController, die: string, count: number, classe
 			grandTotal: spend.healed,
 			advantageState: null,
 			rawD20Rolls: null,
-			modifiers: [{ label: "Constitution per die", amount: con }],
+			// Constitution counts once per die; log the total so Roll history adds up.
+			modifiers: con ? [{ label: `Constitution (${con > 0 ? "+" : ""}${con} × ${spend.rolls.length} dice)`, amount: con * spend.rolls.length }] : null,
 			context: { before: { currentHp: state.currentHp }, after: { currentHp } },
 		},
 		state,
