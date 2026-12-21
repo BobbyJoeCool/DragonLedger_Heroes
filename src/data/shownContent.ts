@@ -19,6 +19,19 @@ export function shownRows<T extends { sourceId: string }>(rows: readonly T[]): T
 }
 
 /**
+ * Keeps the rows whose source is switched on, plus any the character already
+ * has (so a class can still be leveled after its source is switched off).
+ *
+ * @param rows - Content rows.
+ * @param ownedIds - Ids of rows the character already has.
+ * @returns The rows shown, in the same order.
+ */
+export function shownOrOwned<T extends { id: string; sourceId: string }>(rows: readonly T[], ownedIds: readonly string[]): T[] {
+	const shown = new Set(shownRows(rows).map((r) => r.id));
+	return rows.filter((r) => shown.has(r.id) || ownedIds.includes(r.id));
+}
+
+/**
  * Reads a content table, leaving out sources that are switched off.
  *
  * Side effect: reads the database.

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { newId } from "../../../utils/uuid";
 import { FlatList, View, Text, Pressable, StyleSheet } from "react-native";
-import { getAll } from "../../../db/contentDb";
+import { getAllShown } from "../../../data/shownContent";
 import type { ContentItem } from "../../../types/content";
 import { useTheme } from "../../../theme/ThemeContext";
 import { typography, spacing } from "../../../theme/tokens";
@@ -15,12 +15,22 @@ interface Props {
 	update: (patch: Partial<WizardState>) => void;
 }
 
+/**
+ * The builder's Equipment step: weapons, armor and gear to start with
+ * (sources switched off in Settings are left out).
+ *
+ * Side effects: reads contentItems; picking calls `update`.
+ *
+ * @param props.state - The builder's state so far.
+ * @param props.update - Saves changes to the builder's state.
+ * @returns The step.
+ */
 export function EquipmentStep({ state, update }: Props) {
 	const t = useTheme();
 	const [items, setItems] = useState<ContentItem[]>([]);
 
 	useEffect(() => {
-		getAll<ContentItem>("contentItems").then((all) => {
+		getAllShown<ContentItem>("contentItems").then((all) => {
 			const starter = all.filter(
 				(i) => i.type === "weapon" || i.type === "armor" || i.type === "adventuringGear",
 			);

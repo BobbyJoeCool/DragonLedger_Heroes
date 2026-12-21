@@ -7,6 +7,7 @@ import { SectionHeader } from "../../components/shared/SectionHeader";
 import { Badge } from "../../components/shared/Badge";
 import { useCharacterStore } from "../../store/characterStore";
 import { getAll, getById } from "../../db/contentDb";
+import { shownOrOwned } from "../../data/shownContent";
 import { rollDie } from "../../engine/dice";
 import { abilityModifier } from "../../engine/abilities";
 import { ABILITY_KEYS, type AbilityKey } from "../../types/character";
@@ -24,6 +25,11 @@ interface LevelUpState {
 	removedSpells: string[];
 }
 
+/**
+ * A level-up with nothing chosen yet (average HP).
+ *
+ * @returns The starting state.
+ */
 function initialState(): LevelUpState {
 	return {
 		classId: null,
@@ -35,6 +41,16 @@ function initialState(): LevelUpState {
 	};
 }
 
+/**
+ * The Level up wizard: choose the class to level (an existing one, or a new
+ * class from a source that's switched on), then HP and any choices, then confirm.
+ *
+ * Side effects: loads the character and the classes; confirming saves the class level and the HP roll.
+ *
+ * @param props.navigation - Stack navigation (goes back when done).
+ * @param props.route - Route params; `characterId` is the character leveling up.
+ * @returns The screen.
+ */
 export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"LevelUpWizard">) {
 	const t = useTheme();
 	const { characterId } = route.params;
@@ -118,12 +134,17 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 		navigation.goBack();
 	}, [state, classes, upsertClass, addHpRoll, characterId, newLevel, averageHp, conMod, navigation]);
 
+	/**
+	 * The current step's body.
+	 *
+	 * @returns The step.
+	 */
 	const renderStep = () => {
 		switch (step) {
 			case 0:
 				return (
 					<FlatList
-						data={contentClasses}
+						data={shownOrOwned(contentClasses, classes.map((c) => c.classId))}
 						keyExtractor={(c) => c.id}
 						contentContainerStyle={styles.pad}
 						renderItem={({ item }) => {
