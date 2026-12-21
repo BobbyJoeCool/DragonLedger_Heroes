@@ -63,8 +63,10 @@ export const ADDABLE_CATEGORIES: ReadonlySet<CompendiumCategory> = new Set(["spe
  * @param entry - The entry.
  * @returns True when Add to is offered.
  */
-export function canAddEntry(entry: Pick<CompendiumEntry, "category" | "group">): boolean {
-	return ADDABLE_CATEGORIES.has(entry.category) && !(entry.category === "equipment" && entry.group === "Mount");
+export function canAddEntry(entry: Pick<CompendiumEntry, "category" | "group"> & { name?: string }): boolean {
+	if (!ADDABLE_CATEGORIES.has(entry.category)) return false;
+	if (entry.category === "equipment" && entry.group === "Mount") return false;
+	return !(entry.name && isVehicle({ type: "", name: entry.name }));
 }
 
 /** One row in the Compendium's list. */
@@ -270,14 +272,30 @@ const MAGIC_TYPES: ReadonlySet<string> = new Set(["wondrous-item", "ring", "rod"
 const MOUNT_TYPES: ReadonlySet<string> = new Set(["mount", "land-vehicle", "waterborne-vehicle"]);
 
 /**
+ * Whether an item is a mount or vehicle (not carried). Open5e files the SRD
+ * Airship as a wondrous item, so it's recognised by name.
+ *
+ * @param item - The item row.
+ * @returns True for mounts and vehicles.
+ */
+export function isVehicle(item: Pick<ContentItem, "type" | "name">): boolean {
+	return MOUNT_TYPES.has(item.type) || /^airship$/i.test((item.name ?? "").trim());
+}
+
+/** Magic items Open5e serves from its ordinary items list, with no rarity: potions of healing, giant strength, and spell scrolls. */
+const MAGIC_NAMES = /^(potions? of |spell scroll\b)/i;
+
+/**
  * Whether an item is magic: it has a rarity or an attunement value (the
- * importer sets both on magic items), or is a magic-only type.
+ * importer sets both on magic items), is a magic-only type, or is one of the
+ * SRD's magic potions and scrolls served without a rarity. Vehicles aren't.
  *
  * @param item - The item row.
  * @returns True for magic items.
  */
-export function isMagicItem(item: Pick<ContentItem, "rarity" | "requiresAttunement" | "type">): boolean {
-	return !!item.rarity || (item.requiresAttunement !== null && item.requiresAttunement !== undefined) || MAGIC_TYPES.has(item.type);
+export function isMagicItem(item: Pick<ContentItem, "rarity" | "requiresAttunement" | "type"> & { name?: string }): boolean {
+	if (item.name && isVehicle({ type: item.type, name: item.name })) return false;
+	return !!item.rarity || (item.requiresAttunement !== null && item.requiresAttunement !== undefined) || MAGIC_TYPES.has(item.type) || MAGIC_NAMES.test(item.name ?? "");
 }
 
 /** Feat types, as labels, in filter-chip order. */
@@ -440,7 +458,7 @@ function equipmentGroup(item: ContentItem): { label: string; rank: number } {
 	if (item.damageDice) label = "Weapon";
 	else if (item.baseAc !== null && item.baseAc !== undefined) label = "Armor";
 	else if (item.type === "tools") label = "Tools";
-	else if (MOUNT_TYPES.has(item.type)) label = "Mount";
+	else if (isVehicle(item)) label = "Mount";
 	return { label, rank: EQUIPMENT_GROUPS.indexOf(label) };
 }
 
@@ -695,8 +713,9 @@ export interface MonsterAttack {
  * any damage joined to it with "plus" ("Hit: 13 (2d6 + 6) Slashing damage plus
  * 4 (1d8) Acid damage" gives 2d6 + 6 slashing and 1d8 acid). Alternative
  * damage ("or 12 (2d8 + 3) Piercing damage if the target is Grappled") and
- * later damage (at the start of a turn) are left out, but a "plus" after an
- * alternative still counts. Flat damage ("Hit: 1 Bludgeoning damage") is read too.
+ * later or conditional damage ("plus 2 (1d4) Slashing damage if the attack
+ * roll had Advantage", "at the start of each turn") are left out, but a "plus"
+ * after an alternative still counts. Flat damage ("Hit: 1 Bludgeoning damage") is read too.
  *
  * @param text - The action's description.
  * @returns The damage parts in order; empty when the text names none.
@@ -715,6 +734,8 @@ export function damageFromText(text: string | null | undefined): { formula: stri
 		one.lastIndex = at;
 		const m = one.exec(from);
 		if (!m) break;
+		// A "plus" that only applies sometimes ("if the attack roll had Advantage", "at the start of each turn") isn't rolled.
+		if (out.length && /^\s*(?:if|when|while|unless|against|at the start|at the end)\b/i.test(from.slice(one.lastIndex))) break;
 		out.push({ formula: m[2] ?? m[3], type: m[4].toLowerCase() });
 		// Skip an alternative ("—or 12 (2d8 + 3) Piercing damage if the target is Grappled—"), keeping the "plus" after it.
 		const next = /^(?:\s*[,—–]\s*or\b[^.]*?(?:[—–]|,)\s*(?=plus\b))?,?\s*plus\s+/i.exec(from.slice(one.lastIndex));

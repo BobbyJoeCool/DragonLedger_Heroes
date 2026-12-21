@@ -148,6 +148,14 @@ describe("Settings page", () => {
 		expect(current().rulesVersion).toBe("2024");
 	});
 
+	it("keeps the SRD 5.2 switch working before anything downloads (its rules glossary is bundled)", async () => {
+		jest.mocked(contentDb.getContentSources).mockResolvedValueOnce([]);
+		useSettingsStore.setState({ settings: { ...DEFAULTS, contentSources: { srd: true, open5e: false, homebrew: false, legacy2014: false } } });
+		renderPage();
+		await waitFor(() => expect(screen.getByTestId("settings-source-srd").props.accessibilityState).toMatchObject({ checked: true, disabled: false }));
+		expect(screen.getByTestId("settings-source-open5e").props.accessibilityState).toMatchObject({ disabled: true });
+	});
+
 	it("lets the SRD 5.2 switch hide its content, and keeps sources with no entries switched off", async () => {
 		useSettingsStore.setState({ settings: { ...DEFAULTS, contentSources: { srd: true, open5e: false, homebrew: true, legacy2014: false } } });
 		renderPage();

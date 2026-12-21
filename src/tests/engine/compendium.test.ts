@@ -133,6 +133,14 @@ describe("categories", () => {
 		expect(isMagicItem({ rarity: null, requiresAttunement: null, type: "potion" })).toBe(false);
 		expect(isMagicItem({ rarity: null, requiresAttunement: null, type: "scroll" })).toBe(false);
 		expect(isMagicItem({ rarity: "common", requiresAttunement: 0 as never, type: "potion" })).toBe(true);
+		// Served from the ordinary items list with no rarity, but magic.
+		expect(isMagicItem({ rarity: null, requiresAttunement: null, type: "potion", name: "Potion of Healing" })).toBe(true);
+		expect(isMagicItem({ rarity: null, requiresAttunement: null, type: "potion", name: "Potions of Healing" })).toBe(true);
+		expect(isMagicItem({ rarity: null, requiresAttunement: null, type: "scroll", name: "Spell Scroll" })).toBe(true);
+		expect(isMagicItem({ rarity: null, requiresAttunement: null, type: "potion", name: "Antitoxin" })).toBe(false);
+		expect(isMagicItem({ rarity: null, requiresAttunement: null, type: "scroll", name: "Case, Map or Scroll" })).toBe(false);
+		// The Airship is filed as a wondrous item, but it's a vehicle.
+		expect(isMagicItem({ rarity: null, requiresAttunement: null, type: "wondrous-item", name: "Airship" })).toBe(false);
 	});
 });
 
@@ -332,6 +340,15 @@ describe("damage from action text", () => {
 			{ formula: "2d6 + 3", type: "bludgeoning" },
 		]);
 		expect(damageFromText("Strength Saving Throw: DC 13. Failure: the target is pushed.")).toEqual([]);
+		// Conditional and ongoing "plus" damage isn't rolled on every hit.
+		expect(damageFromText("Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Slashing damage, plus 2 (1d4) Slashing damage if the attack roll had Advantage.")).toEqual([
+			{ formula: "1d6 + 2", type: "slashing" },
+		]);
+		expect(damageFromText("Hit: 20 (3d8 + 7) Piercing damage plus 10 (3d6) Fire damage at the start of each of the remorhaz's turns.")).toEqual([{ formula: "3d8 + 7", type: "piercing" }]);
+		expect(damageFromText("Hit: 7 (1d6 + 4) Piercing damage plus 17 (5d6) Poison damage, and the target has the Poisoned condition.")).toEqual([
+			{ formula: "1d6 + 4", type: "piercing" },
+			{ formula: "5d6", type: "poison" },
+		]);
 		// The Mimic's Bite: the alternative is skipped, the acid after it is kept.
 		expect(damageFromText("Melee Attack Roll: +5, reach 5 ft. Hit: 7 (1d8 + 3) Piercing damage—or 12 (2d8 + 3) Piercing damage if the target is Grappled—plus 4 (1d8) Acid damage.")).toEqual([
 			{ formula: "1d8 + 3", type: "piercing" },
@@ -356,6 +373,7 @@ describe("adding entries", () => {
 		expect(canAddEntry({ category: "magicItems", group: null })).toBe(true);
 		expect(canAddEntry({ category: "equipment", group: "Mount" })).toBe(false);
 		expect(canAddEntry({ category: "monsters", group: null })).toBe(false);
+		expect(canAddEntry({ category: "magicItems", group: null, name: "Airship" })).toBe(false);
 	});
 });
 

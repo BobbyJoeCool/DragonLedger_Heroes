@@ -15,6 +15,7 @@ import { getCharacterSettings, getCharacterState, saveCharacterSettings, saveCha
 import { featureResourceKey, setFeatureOverride, type CustomFeatureOptions, type FeatureRow } from "../../engine/features";
 import type { FeatureOverride } from "../../types/character";
 import { ActionList, LabelledField, notesStyles, type NotesAction } from "./notesShared";
+import { PopupText } from "../rolls/RollViews";
 
 type Uses = NonNullable<FeatureOverride["uses"]>;
 type ResetOn = Uses["resetOn"];
@@ -318,8 +319,9 @@ function openDeleteCustom(popup: PopupController, row: FeatureRow): void {
 /**
  * Asks before removing a feat the player added, then removes it.
  *
- * Side effects: opens a popup; Remove clears the feat's overrides, deletes its
- * characterFeatures row and reloads the character.
+ * Side effects: opens a popup; Remove deletes the feat's characterFeatures row
+ * and reloads the character, then clears its overrides. If the delete fails,
+ * the overrides are kept and a notice says so.
  *
  * @param popup - The popup controller.
  * @param row - The feat (row.removableId is its characterFeatures id).
@@ -335,8 +337,21 @@ function openRemoveFeat(popup: PopupController, row: FeatureRow): void {
 				label: "Remove",
 				onPress: () => {
 					void (async () => {
+						if (!row.removableId) return;
+						// Remove first: if that fails, the feat keeps its text, pin and uses, and the player is told.
+						try {
+							await useCharacterStore.getState().removeFeature(row.removableId);
+						} catch {
+							popup.open({
+								title: "Couldn't remove it",
+								subtitle: row.name,
+								testID: "feature-remove-failed",
+								children: <PopupText>{`${row.name} is still on this character. Try again.`}</PopupText>,
+								actions: [{ label: "OK" }],
+							});
+							return;
+						}
 						await saveFeatureOverride(row.key, { pinned: undefined, hidden: undefined, text: undefined, uses: undefined });
-						if (row.removableId) await useCharacterStore.getState().removeFeature(row.removableId);
 					})();
 				},
 			},

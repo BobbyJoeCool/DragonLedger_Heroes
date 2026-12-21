@@ -123,10 +123,13 @@ export function useCompendium(): CompendiumData {
 	}, [all, toggles]);
 }
 
+/** Sources with content bundled in the app (the rules glossary), so their switch works before any download. */
+const BUNDLED_SOURCE_IDS: readonly string[] = [...new Set(RULES_GLOSSARY.map((r) => r.sourceId))];
+
 /**
- * Which source switches have imported content behind them (the SRD 5.2 once
- * it's downloaded; Open5e and Homebrew once they have entries). Read again
- * after each content import.
+ * Which source switches have content behind them: the SRD 5.2 always (its
+ * rules glossary is bundled with the app), Open5e and Homebrew once they have
+ * imported entries. Read again after each content import.
  *
  * Side effect: reads contentSources.
  *
@@ -138,8 +141,8 @@ export function useSourcesWithContent(): Set<ContentSourceKey> | null {
 	useEffect(() => {
 		let cancelled = false;
 		getContentSources()
-			.then((rows) => !cancelled && setKeys(sourceKeysWithContent(rows.map((r) => r.id))))
-			.catch(() => !cancelled && setKeys(new Set()));
+			.then((rows) => !cancelled && setKeys(sourceKeysWithContent([...rows.map((r) => r.id), ...BUNDLED_SOURCE_IDS])))
+			.catch(() => !cancelled && setKeys(sourceKeysWithContent(BUNDLED_SOURCE_IDS)));
 		return () => {
 			cancelled = true;
 		};
