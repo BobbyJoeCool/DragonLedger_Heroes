@@ -38,6 +38,7 @@ import { StatsPane } from "./StatsPane";
 import { SpellsPane } from "./SpellsPane";
 import { InventoryPane } from "./InventoryPane";
 import { NotesPane } from "./NotesPane";
+import { exportTitle, shareCharacters } from "../../data/characterExport";
 
 type Props = NativeStackScreenProps<RootStackParamList, "CharacterSheet">;
 
@@ -133,6 +134,13 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 		popup.open({ title: "Theme", children: <ThemeChoice />, actions: [{ label: "Done" }] });
 	}, [popup]);
 
+	/** Shares the character as Dragon Ledger JSON; a failure shows a popup. */
+	const exportCharacter = useCallback(() => {
+		shareCharacters([characterId], exportTitle(name)).catch(() =>
+			popup.open({ title: "Couldn't export", actions: [{ label: "OK" }] }),
+		);
+	}, [characterId, name, popup]);
+
 	/** Opens the dice roller. */
 	const openDice = useCallback(() => openDiceRoller(popup), [popup]);
 
@@ -173,9 +181,9 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 			items: [
 				{ label: "Level up", onPress: () => navigation.navigate("LevelUpWizard", { characterId }), testID: "menu-level-up" },
 				{ label: "Edit character", soon: true },
-				{ label: "Export as JSON", soon: true },
+				{ label: "Export as JSON", onPress: exportCharacter, testID: "menu-export" },
 				{ label: "Theme", onPress: openThemePicker, testID: "menu-theme" },
-				{ label: "Settings", soon: true },
+				{ label: "Settings", onPress: () => navigation.navigate("Settings"), testID: "menu-settings" },
 			],
 		},
 		{

@@ -1,0 +1,51 @@
+# Settings (Phase 9.8a): the Settings tab on Home, a switch that saves,
+# a choice not built yet ("coming soon"), the section chips, and Settings
+# opened from the sheet's ☰ menu.
+appId: host.exp.Exponent
+name: Settings
+---
+- runFlow: subflows/open-app.yaml
+
+- tapOn:
+    id: "home-tab-settings"
+- assertVisible:
+    id: "settings-page"
+
+# 2014 rules aren't built yet.
+- tapOn:
+    id: "settings-rules-2014"
+- assertVisible: "2014 rules isn't ready yet.*"
+- tapOn: "OK"
+
+# Scroll to Money and turn electrum on, then off again.
+- scrollUntilVisible:
+    element:
+      id: "settings-electrum"
+    centerElement: true
+- tapOn:
+    id: "settings-electrum"
+- assertVisible:
+    id: "settings-electrum"
+    checked: true
+- tapOn:
+    id: "settings-electrum"
+- assertVisible:
+    id: "settings-electrum"
+    checked: false
+
+# About shows the version and license.
+- scrollUntilVisible:
+    element:
+      id: "settings-about"
+- assertVisible: "DragonLedger Heroes .* · Rules content from SRD 5.2 \\(CC-BY-4.0\\)"
+
+# From a character's sheet, ☰ → Settings opens the same page.
+- tapOn:
+    id: "home-tab-characters"
+- tapOn: "Elara Brightleaf.*"
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-settings"
+- assertVisible:
+    id: "settings-page"

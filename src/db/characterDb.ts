@@ -71,6 +71,7 @@ function parseCharacterRow(
 		portraitUri: (row.portraitUri as string | null) ?? null,
 		isDraft: (row.isDraft as number) === 1,
 		details: parseDetails(row.details),
+		sortOrder: (row.sortOrder as number | undefined) ?? 0,
 		classes,
 		createdAt: row.createdAt as number,
 		updatedAt: row.updatedAt as number,
@@ -111,10 +112,18 @@ function parseStateRow(row: Record<string, unknown>): CharacterState {
 
 // ─── Character CRUD ─────────────────────────────────────────────────────────
 
+/**
+ * Reads every character with its classes, in Home's My order (sortOrder, then creation time).
+ *
+ * Side effect: reads the database.
+ *
+ * @returns The characters.
+ * @throws When a row's ability scores aren't valid JSON.
+ */
 export async function getAllCharacters(): Promise<Character[]> {
 	const db = getDb();
 	const rows = await db.getAllAsync<Record<string, unknown>>(
-		`SELECT * FROM characters ORDER BY updatedAt DESC`,
+		`SELECT * FROM characters ORDER BY sortOrder, createdAt`,
 	);
 	return Promise.all(
 		rows.map(async (row) => {
@@ -143,6 +152,15 @@ export async function getCharacter(id: string): Promise<Character> {
 	return parseCharacterRow(row, classes);
 }
 
+/**
+ * Creates a draft character with empty state and settings, placed last in Home's My order.
+ *
+ * Side effect: inserts the characters, characterState and characterSettings rows in one transaction.
+ *
+ * @param input - Name, ability scores, and optional species and background.
+ * @returns The new character.
+ * @throws When an insert fails (nothing is written).
+ */
 export async function createCharacter(
 	input: NewCharacterInput,
 ): Promise<Character> {
@@ -154,8 +172,9 @@ export async function createCharacter(
 		await db.runAsync(
 			`INSERT INTO characters
          (id, name, raceId, subraceId, backgroundId, baseAbilityScores,
-          portraitUri, isDraft, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)`,
+          portraitUri, isDraft, sortOrder, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, NULL, 1,
+               (SELECT COALESCE(MAX(sortOrder) + 1, 0) FROM characters), ?, ?)`,
 			[
 				id,
 				input.name,
@@ -196,7 +215,7 @@ export async function createCharacter(
  *
  * @param id - The character.
  * @param fields - The fields to change.
- * @returns Resolves when saved (at once when nothing changes).
+ * @returns The updatedAt written (ms), or null when nothing changed (nothing is written).
  */
 export async function updateCharacterIdentity(
 	id: string,
@@ -213,7 +232,7 @@ export async function updateCharacterIdentity(
 			| "details"
 		>
 	>,
-): Promise<void> {
+): Promise<number | null> {
 	const db = getDb();
 	const sets: string[] = [];
 	const params: (string | number | null)[] = [];
@@ -251,15 +270,36 @@ export async function updateCharacterIdentity(
 		params.push(JSON.stringify(fields.details));
 	}
 
-	if (sets.length === 0) return;
+	if (sets.length === 0) return null;
+	const updatedAt = Date.now();
 	sets.push("updatedAt = ?");
-	params.push(Date.now());
+	params.push(updatedAt);
 	params.push(id);
 
 	await db.runAsync(
 		`UPDATE characters SET ${sets.join(", ")} WHERE id = ?`,
 		params,
 	);
+	return updatedAt;
+}
+
+/**
+ * Saves Home's My order: each character's sortOrder becomes its index in the list.
+ * Characters left out keep their numbers. updatedAt isn't changed (reordering
+ * isn't an edit to the character).
+ *
+ * Side effect: writes characters rows in one transaction.
+ *
+ * @param ids - Character ids, first to last.
+ * @returns Resolves when saved.
+ */
+export async function saveCharacterOrder(ids: string[]): Promise<void> {
+	const db = getDb();
+	await db.withTransactionAsync(async () => {
+		for (let i = 0; i < ids.length; i++) {
+			await db.runAsync(`UPDATE characters SET sortOrder = ? WHERE id = ?`, [i, ids[i]]);
+		}
+	});
 }
 
 /**

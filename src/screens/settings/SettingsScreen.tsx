@@ -1,0 +1,20 @@
+/** Settings as its own stack page, opened from the character sheet's ☰ menu. */
+
+import React from "react";
+import { View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SettingsPage } from "./SettingsPage";
+
+/**
+ * The Settings page under the stack header (back returns to the sheet).
+ *
+ * @returns The screen.
+ */
+export function SettingsScreen() {
+	const insets = useSafeAreaInsets();
+	return (
+		<View style={{ flex: 1, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }}>
+			<SettingsPage />
+		</View>
+	);
+}

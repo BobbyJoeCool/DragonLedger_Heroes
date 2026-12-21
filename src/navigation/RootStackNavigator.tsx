@@ -1,7 +1,8 @@
 import React from "react";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "./types";
-import { CharacterListScreen } from "../screens/CharacterListScreen";
+import { HomeScreen } from "../screens/home/HomeScreen";
+import { SettingsScreen } from "../screens/settings/SettingsScreen";
 import { CharacterSheetScreen } from "../screens/sheet/CharacterSheetScreen";
 import { ResourcesScreen } from "../screens/sheet/more/ResourcesScreen";
 import { CompanionsScreen } from "../screens/sheet/more/CompanionsScreen";
@@ -33,9 +34,11 @@ export function RootStackNavigator() {
 		>
 			<Stack.Screen
 				name="CharacterList"
-				component={CharacterListScreen}
-				options={{ title: "DragonLedger Heroes" }}
+				component={HomeScreen}
+				// Home draws its own top bar; the title is what back buttons say.
+				options={{ headerShown: false, title: "Home" }}
 			/>
+			<Stack.Screen name="Settings" component={SettingsScreen} />
 			<Stack.Screen
 				name="CharacterSheet"
 				component={CharacterSheetScreen}

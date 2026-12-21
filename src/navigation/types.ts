@@ -4,7 +4,10 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 /** Every root stack route and the params it takes. */
 export type RootStackParamList = {
-	CharacterList: undefined;
+	/** Home; `tab` opens it on Characters, Compendium or Settings. */
+	CharacterList: { tab?: "characters" | "compendium" | "settings" } | undefined;
+	/** Settings on its own page (opened from the sheet's ☰ menu). */
+	Settings: undefined;
 	CharacterSheet: { characterId: string };
 	CreateWizard: undefined;
 	LevelUpWizard: { characterId: string };
