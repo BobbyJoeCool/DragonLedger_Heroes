@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { FlatList, View, Text, Pressable, StyleSheet } from "react-native";
 import { getById } from "../../../db/contentDb";
-import { getAllShown } from "../../../data/shownContent";
+import { getAllShownWithTotal } from "../../../data/shownContent";
 import { stepEmptyText } from "./stepEmptyText";
 import type { ContentSpell, ContentClass } from "../../../types/content";
 import { useTheme } from "../../../theme/ThemeContext";
@@ -29,6 +29,7 @@ export function SpellsStep({ state, update }: Props) {
 	const t = useTheme();
 	const [spells, setSpells] = useState<ContentSpell[]>([]);
 	const [loaded, setLoaded] = useState(false);
+	const [total, setTotal] = useState(0);
 	const [className, setClassName] = useState<string | null>(null);
 	const [isCaster, setIsCaster] = useState(false);
 
@@ -43,7 +44,8 @@ export function SpellsStep({ state, update }: Props) {
 
 	useEffect(() => {
 		if (!isCaster || !className) return;
-		getAllShown<ContentSpell>("contentSpells").then((all) => {
+		getAllShownWithTotal<ContentSpell>("contentSpells").then(({ rows: all, total: count }) => {
+			setTotal(count);
 			const classSpells = all.filter((s) => {
 				const spellClasses = s.classes.toLowerCase();
 				return spellClasses.includes(className!.toLowerCase()) && s.level <= 1;
@@ -121,7 +123,7 @@ export function SpellsStep({ state, update }: Props) {
 			}}
 			ListEmptyComponent={
 				<Text style={[typography.body, styles.empty, { color: t.muted }]}>
-					{stepEmptyText(loaded, "spells")}
+					{stepEmptyText(loaded, "spells", total)}
 				</Text>
 			}
 		/>

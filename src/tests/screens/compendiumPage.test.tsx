@@ -190,6 +190,8 @@ beforeEach(() => {
 describe("layout helpers", () => {
 	it("picks three columns, two, or one by width", () => {
 		expect(compendiumLayout(1180)).toBe("three");
+		expect(compendiumLayout(1366, 1024)).toBe("three");
+		expect(compendiumLayout(1024, 1366)).toBe("two");
 		expect(compendiumLayout(820)).toBe("two");
 		expect(compendiumLayout(390)).toBe("one");
 	});

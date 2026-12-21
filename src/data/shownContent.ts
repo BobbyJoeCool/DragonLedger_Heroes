@@ -42,3 +42,18 @@ export function shownOrOwned<T extends { id: string; sourceId: string }>(rows: r
 export async function getAllShown<T extends { sourceId: string }>(table: ContentTableName): Promise<T[]> {
 	return shownRows(await getAll<T>(table));
 }
+
+/**
+ * Reads every row of a content table, keeping those whose source is switched
+ * on, and says how many rows the table has in all (0 means nothing has been
+ * downloaded yet, rather than everything being switched off).
+ *
+ * Side effect: reads the database.
+ *
+ * @param table - The table.
+ * @returns The rows shown, and the table's row count before filtering.
+ */
+export async function getAllShownWithTotal<T extends { sourceId: string }>(table: ContentTableName): Promise<{ rows: T[]; total: number }> {
+	const all = await getAll<T>(table);
+	return { rows: shownRows(all), total: all.length };
+}

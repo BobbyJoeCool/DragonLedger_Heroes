@@ -171,6 +171,8 @@ describe("buildFeatureGroups", () => {
 			["saved:r1", "Great Weapon Master", 4],
 		]);
 		expect(groups.flatMap((g) => g.rows).filter((r) => r.name === "Lay On Hands")).toHaveLength(1);
+		// Only a feat the player added can be removed.
+		expect(bg.rows.map((r) => r.removableId ?? null)).toEqual([null, null, "r1"]);
 		const noBackground = buildFeatureGroups(sources({ background: null, saved: [feat] }), undefined).groups.find((g) => g.id === "background")!;
 		expect(noBackground.title).toBe("Feats");
 	});

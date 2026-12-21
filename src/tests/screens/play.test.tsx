@@ -12,7 +12,7 @@ import { PopupProvider } from "../../components/ui/Popup";
 import { Button, usePopup } from "../../components/ui";
 import { CombatBar, useCombatControls } from "../../components/play/CombatBar";
 import { openDiceRoller } from "../../components/play/diceRoller";
-import { openRollHistory } from "../../components/play/rollHistory";
+import { openRollHistory, rollDetail } from "../../components/play/rollHistory";
 import { useCharacterStore } from "../../store/characterStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
@@ -318,6 +318,20 @@ function entry(id: string, rollType: string, label: string, extra: Partial<RollH
 }
 
 describe("roll history", () => {
+	it("shows each damage type's total for a roll of several types", () => {
+		const entry = {
+			rollType: "damage",
+			components: [
+				{ label: "Rend (slashing)", formula: "2d4 + 4 slashing", rolls: [3, 2], subtotal: 9 },
+				{ label: "Rend (acid)", formula: "1d6 acid", rolls: [4], subtotal: 4 },
+			],
+			modifiers: [{ label: "Damage bonus", amount: 4 }],
+			advantageState: null,
+			context: { crit: null, parts: [{ damageType: "slashing", total: 9 }, { damageType: "acid", total: 4 }] },
+		} as unknown as RollHistoryEntry;
+		expect(rollDetail(entry)).toBe("2d4 (3, 2) + 1d6 (4) + 4 · 9 slashing + 4 acid");
+	});
+
 	const attack = entry("r1", "attack", "Greataxe attack roll", {
 		components: [{ label: "d20", formula: "1d20", rolls: [9], subtotal: 9 }],
 		modifiers: [{ label: "STR", amount: 3 }],

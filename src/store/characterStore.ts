@@ -31,6 +31,7 @@ import { effectiveAbilityScores } from "../engine/abilities";
 import { maxHp } from "../engine/hp";
 import { trackedUseEffects } from "../engine/features";
 import { normalizeVitals } from "../engine/vitals";
+import { queueSettled } from "../data/characterQueue";
 
 interface CharacterStore {
 	characters: Character[];
@@ -224,6 +225,8 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	},
 
 	loadCharacter: async (id) => {
+		// A Compendium addition still saving to this character finishes first, so the sheet doesn't load the old state.
+		await queueSettled(id);
 		const [character, state, classes, features, hpRolls, companions, transforms, notes, settings] =
 			await Promise.all([
 				charDb.getCharacter(id),

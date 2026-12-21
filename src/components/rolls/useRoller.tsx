@@ -136,7 +136,7 @@ export function useRoller(): Roller {
 				advantageState: null,
 				rawD20Rolls: null,
 				modifiers: req.parts,
-				context: { crit: rule, damageType: result.damageType },
+				context: { crit: rule, damageType: result.damageType, ...(result.parts ? { parts: result.parts.map((r) => ({ damageType: r.damageType, total: r.total })) } : {}) },
 			}, req.characterId).catch((e: unknown) => req.onSaveError?.(e));
 			const close = popup.open({
 				title: req.title,

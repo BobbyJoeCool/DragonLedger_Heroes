@@ -332,6 +332,15 @@ describe("damage from action text", () => {
 			{ formula: "2d6 + 3", type: "bludgeoning" },
 		]);
 		expect(damageFromText("Strength Saving Throw: DC 13. Failure: the target is pushed.")).toEqual([]);
+		// The Mimic's Bite: the alternative is skipped, the acid after it is kept.
+		expect(damageFromText("Melee Attack Roll: +5, reach 5 ft. Hit: 7 (1d8 + 3) Piercing damage—or 12 (2d8 + 3) Piercing damage if the target is Grappled—plus 4 (1d8) Acid damage.")).toEqual([
+			{ formula: "1d8 + 3", type: "piercing" },
+			{ formula: "1d8", type: "acid" },
+		]);
+		expect(damageFromText("Hit: 8 (1d10 + 3) Piercing damage, or 6 (1d6 + 3) Piercing damage if the swarm is Bloodied, plus 10 (3d6) Poison damage.")).toEqual([
+			{ formula: "1d10 + 3", type: "piercing" },
+			{ formula: "3d6", type: "poison" },
+		]);
 		expect(damageFromText(null)).toEqual([]);
 		expect(attackBonusFromText("Ranged Attack Roll: +9, range 120 ft.")).toBe(9);
 		expect(attackBonusFromText("Melee Attack Roll: −1, reach 5 ft.")).toBe(-1);

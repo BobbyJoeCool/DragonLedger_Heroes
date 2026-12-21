@@ -3,9 +3,12 @@
  * (src/data/addToCharacter.ts): additions to one character run one at a
  * time, so quick repeated adds don't overwrite each other, and an item past
  * the character's drag limit is refused while the over-capacity rule is on.
+ * A sheet that loads during an addition loads after it's saved, and a feat
+ * the background grants isn't added again.
  */
 
-import { addItemTo, oneAtATime } from "../../data/addToCharacter";
+import { addFeatTo, addItemTo, oneAtATime } from "../../data/addToCharacter";
+import { useCharacterStore } from "../../store/characterStore";
 import * as charDb from "../../db/characterDb";
 import { useSettingsStore } from "../../store/settingsStore";
 import type { CharacterState } from "../../types/character";
@@ -28,12 +31,21 @@ jest.mock("../../db/characterDb", () => ({
 	getCharacterClasses: jest.fn(async () => []),
 	getCharacterFeatures: jest.fn(async () => []),
 	getCharacterSettings: jest.fn(async () => ({})),
+	getCharacterHpRolls: jest.fn(async () => []),
+	getCharacterCompanions: jest.fn(async () => []),
+	getCharacterTransforms: jest.fn(async () => []),
+	getCharacterNotes: jest.fn(async () => []),
+	addCharacterFeature: jest.fn(async () => "f1"),
 }));
 
 const ROPE = { id: "rope", name: "Rope", type: "adventuring-gear", weight: 5, description: null } as unknown as ContentItem;
 const ANVIL = { id: "anvil", name: "Anvil", type: "adventuring-gear", weight: 400, description: null } as unknown as ContentItem;
 
-jest.mock("../../db/contentDb", () => ({ getAll: jest.fn(async () => [ROPE, ANVIL]), getById: jest.fn(), getByIds: jest.fn(async () => []) }));
+jest.mock("../../db/contentDb", () => ({
+	getAll: jest.fn(async () => [ROPE, ANVIL]),
+	getById: jest.fn(async (table: string) => (table === "contentBackgrounds" ? { id: "criminal", featureIds: '["criminal_feat"]' } : null)),
+	getByIds: jest.fn(async (table: string) => (table === "contentFeatures" ? [{ id: "criminal_feat", name: "Feat", description: "Alert" }] : [])),
+}));
 
 beforeEach(() => {
 	mockSaved = { inventory: [], knownSpells: [] } as unknown as CharacterState;
@@ -65,6 +77,32 @@ describe("addItemTo and the drag limit", () => {
 		} finally {
 			useSettingsStore.setState({ settings: null });
 		}
+	});
+});
+
+describe("a sheet opened during an addition", () => {
+	it("loads after the addition is saved, so it shows the new item", async () => {
+		const adding = addItemTo("c1", "Theron", ROPE);
+		const loading = useCharacterStore.getState().loadCharacter("c1");
+		await Promise.all([adding, loading]);
+		expect(useCharacterStore.getState().activeState?.inventory.some((e) => e.itemContentId === "rope")).toBe(true);
+		useCharacterStore.getState().clearActiveCharacter();
+	});
+});
+
+describe("addFeatTo", () => {
+	it("won't add a feat the character's background already grants", async () => {
+		jest.mocked(charDb.getCharacter).mockResolvedValueOnce({ id: "c1", backgroundId: "criminal" } as never);
+		const ALERT = { id: "srd-2024_alert", name: "Alert", description: null, mechanicalEffects: "[]" } as never;
+		expect(await addFeatTo("c1", "Lyra", ALERT)).toBe("Lyra already has Alert.");
+		expect(charDb.addCharacterFeature).not.toHaveBeenCalled();
+	});
+
+	it("adds one the background doesn't grant", async () => {
+		jest.mocked(charDb.getCharacter).mockResolvedValueOnce({ id: "c1", backgroundId: "criminal" } as never);
+		const LUCKY = { id: "srd-2024_lucky", name: "Lucky", description: "Luck.", mechanicalEffects: "[]" } as never;
+		expect(await addFeatTo("c1", "Lyra", LUCKY)).toBe("Added Lucky to Lyra's feats.");
+		expect(charDb.addCharacterFeature).toHaveBeenCalledWith(expect.objectContaining({ grantSource: "feat", sourceContentId: "srd-2024_lucky" }));
 	});
 });
 

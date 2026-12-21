@@ -693,9 +693,10 @@ export interface MonsterAttack {
 /**
  * Reads the damage a hit deals from an action's text: the first damage, and
  * any damage joined to it with "plus" ("Hit: 13 (2d6 + 6) Slashing damage plus
- * 4 (1d8) Acid damage" gives 2d6 + 6 slashing and 1d8 acid). Later damage that
- * only happens sometimes (against a Bloodied target, at the start of a turn)
- * is left out. Flat damage ("Hit: 1 Bludgeoning damage") is read too.
+ * 4 (1d8) Acid damage" gives 2d6 + 6 slashing and 1d8 acid). Alternative
+ * damage ("or 12 (2d8 + 3) Piercing damage if the target is Grappled") and
+ * later damage (at the start of a turn) are left out, but a "plus" after an
+ * alternative still counts. Flat damage ("Hit: 1 Bludgeoning damage") is read too.
  *
  * @param text - The action's description.
  * @returns The damage parts in order; empty when the text names none.
@@ -715,7 +716,8 @@ export function damageFromText(text: string | null | undefined): { formula: stri
 		const m = one.exec(from);
 		if (!m) break;
 		out.push({ formula: m[2] ?? m[3], type: m[4].toLowerCase() });
-		const next = /^,?\s+plus\s+/i.exec(from.slice(one.lastIndex));
+		// Skip an alternative ("—or 12 (2d8 + 3) Piercing damage if the target is Grappled—"), keeping the "plus" after it.
+		const next = /^(?:\s*[,—–]\s*or\b[^.]*?(?:[—–]|,)\s*(?=plus\b))?,?\s*plus\s+/i.exec(from.slice(one.lastIndex));
 		if (!next) break;
 		at = one.lastIndex + next[0].length;
 	}

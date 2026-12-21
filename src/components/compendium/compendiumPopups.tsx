@@ -135,6 +135,12 @@ function openPickSpellTarget(popup: PopupController, entry: CompendiumEntry, row
 					key: t.id,
 					icon: t.kind === "species" ? "✧" : "✦",
 					label: t.kind === "species" ? `${t.name} (species, 1 free cast)` : t.name,
+					/**
+					 * Adds the spell to this target, then shows what happened.
+					 *
+					 * Side effects: saves the character's spells (addSpellTo); opens a notice
+					 * popup saying it was added or already there, or that saving failed.
+					 */
 					run: () => {
 						addSpellTo(characterId, name, row as unknown as ContentSpell, t)
 							.then((m) => showNotice(popup, entry.name, m))

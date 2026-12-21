@@ -113,7 +113,7 @@ async function savePool(characterId: string, poolKey: string, uses: Uses | undef
 /**
  * Opens a feature's long-press actions.
  *
- * Side effects: opens a popup; each action saves the character's settings (or deletes a custom feature).
+ * Side effects: opens a popup; each action saves the character's settings (or deletes a custom feature or an added feat).
  *
  * @param popup - The popup controller.
  * @param row - The feature.
@@ -135,6 +135,8 @@ export function openFeatureActions(popup: PopupController, row: FeatureRow): voi
 	}
 	if (row.customId) {
 		rows.push({ key: "delete", icon: "✕", label: "Delete", danger: true, run: () => openDeleteCustom(popup, row) });
+	} else if (row.removableId) {
+		rows.push({ key: "remove", icon: "✕", label: "Remove feat", hint: "takes it off this character", danger: true, run: () => openRemoveFeat(popup, row) });
 	} else {
 		rows.push({
 			key: "hide",
@@ -306,6 +308,35 @@ function openDeleteCustom(popup: PopupController, row: FeatureRow): void {
 					void (async () => {
 						await saveFeatureOverride(row.key, { pinned: undefined, hidden: undefined, text: undefined, uses: undefined });
 						if (row.customId) await useCharacterStore.getState().removeFeature(row.customId);
+					})();
+				},
+			},
+		],
+	});
+}
+
+/**
+ * Asks before removing a feat the player added, then removes it.
+ *
+ * Side effects: opens a popup; Remove clears the feat's overrides, deletes its
+ * characterFeatures row and reloads the character.
+ *
+ * @param popup - The popup controller.
+ * @param row - The feat (row.removableId is its characterFeatures id).
+ */
+function openRemoveFeat(popup: PopupController, row: FeatureRow): void {
+	popup.open({
+		title: `Remove ${row.name}?`,
+		subtitle: "Added feat",
+		testID: "feature-remove",
+		actions: [
+			{ label: "Cancel", variant: "secondary" },
+			{
+				label: "Remove",
+				onPress: () => {
+					void (async () => {
+						await saveFeatureOverride(row.key, { pinned: undefined, hidden: undefined, text: undefined, uses: undefined });
+						if (row.removableId) await useCharacterStore.getState().removeFeature(row.removableId);
 					})();
 				},
 			},

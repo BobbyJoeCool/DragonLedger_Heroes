@@ -10,6 +10,7 @@
  */
 
 import * as charDb from "../db/characterDb";
+import { oneAtATime } from "./characterQueue";
 import { getAll, getByIds, getById } from "../db/contentDb";
 import { effectiveScoresFor, useCharacterStore } from "../store/characterStore";
 import { useSettingsStore } from "../store/settingsStore";
@@ -17,30 +18,9 @@ import { addSpell, isKnownIn, SPELLCASTING_ABILITY } from "../engine/spellbook";
 import { addItem, canCarry, carriedWeight, carryingLimits, isPack, unpackPack } from "../engine/inventory";
 import { jsonList } from "../engine/compendium";
 import type { CharacterState, InventoryEntry } from "../types/character";
-import type { ContentClass, ContentFeature, ContentItem, ContentRace, ContentSpell } from "../types/content";
+import type { ContentBackground, ContentClass, ContentFeature, ContentItem, ContentRace, ContentSpell } from "../types/content";
 
-/** The last addition queued for each character, by id. */
-const queues = new Map<string, Promise<unknown>>();
-
-/**
- * Runs a read-change-save for a character after any addition already
- * running for them.
- *
- * @param characterId - The character.
- * @param work - The addition.
- * @returns What `work` returns.
- * @throws What `work` throws (later additions still run).
- */
-export function oneAtATime<T>(characterId: string, work: () => Promise<T>): Promise<T> {
-	const before = queues.get(characterId) ?? Promise.resolve();
-	const run = before.catch(() => undefined).then(work);
-	const settled = run.catch(() => undefined);
-	queues.set(characterId, settled);
-	void settled.then(() => {
-		if (queues.get(characterId) === settled) queues.delete(characterId);
-	});
-	return run;
-}
+export { oneAtATime } from "./characterQueue";
 
 /** Somewhere a spell can be added: a spellcasting class, or the species (free casts). */
 export interface SpellTarget {
@@ -261,7 +241,10 @@ export function featText(feat: Pick<ContentFeature, "description"> & { mechanica
 /**
  * Adds a feat to a character's features (Notes → Background & feats).
  *
- * Side effects: inserts a characterFeatures row; reloads the open character; refreshes Home's list.
+ * A feat the character already has (added before, or granted by their
+ * background) isn't added again.
+ *
+ * Side effects: reads the character, their features, classes and background; inserts a characterFeatures row; reloads the open character; refreshes Home's list.
  *
  * @param characterId - The character.
  * @param characterName - Their name, for the message.
@@ -269,13 +252,19 @@ export function featText(feat: Pick<ContentFeature, "description"> & { mechanica
  * @returns A message saying what happened.
  * @throws When reading or saving fails.
  */
-export function addFeatTo(characterId: string, characterName: string, feat: ContentFeature): Promise<string> {
-	return oneAtATime(characterId, async () => {
-		const [features, classes] = await Promise.all([charDb.getCharacterFeatures(characterId), charDb.getCharacterClasses(characterId)]);
-		if (features.some((f) => f.sourceContentId === feat.id)) return `${characterName} already has ${feat.name}.`;
+export async function addFeatTo(characterId: string, characterName: string, feat: ContentFeature): Promise<string> {
+	const result = await oneAtATime(characterId, async () => {
+		const [features, classes, character] = await Promise.all([
+			charDb.getCharacterFeatures(characterId),
+			charDb.getCharacterClasses(characterId),
+			charDb.getCharacter(characterId),
+		]);
+		if (features.some((f) => f.sourceContentId === feat.id) || (await backgroundGrants(character.backgroundId, feat.name))) {
+			return { message: `${characterName} already has ${feat.name}.`, added: false };
+		}
 		const text = featText(feat);
 		const level = classes.reduce((sum, c) => sum + c.level, 0);
-		const row = {
+		await charDb.addCharacterFeature({
 			characterId,
 			grantSource: "feat" as const,
 			sourceContentId: feat.id,
@@ -287,11 +276,32 @@ export function addFeatTo(characterId: string, characterName: string, feat: Cont
 			snapshot: { name: feat.name, text, mechanicalEffects: null },
 			name: feat.name,
 			description: text,
-		};
-		const store = useCharacterStore.getState();
-		if (store.activeCharacterId === characterId) await store.addFeature(row);
-		else await charDb.addCharacterFeature(row);
+		});
 		await refreshHome();
-		return `Added ${feat.name} to ${characterName}'s feats.`;
+		return { message: `Added ${feat.name} to ${characterName}'s feats.`, added: true };
 	});
+	// Reload the open sheet after the queue, since loading waits for the queue to finish.
+	const store = useCharacterStore.getState();
+	if (result.added && store.activeCharacterId === characterId) await store.loadCharacter(characterId).catch(() => undefined);
+	return result.message;
+}
+
+/**
+ * Whether a background grants a feat. SRD 5.2 backgrounds list theirs as a
+ * "Feat" feature whose text is the feat's name ("Alert").
+ *
+ * Side effects: reads the background and its features.
+ *
+ * @param backgroundId - The character's background, or null.
+ * @param featName - The feat's name.
+ * @returns True when the background grants it.
+ */
+async function backgroundGrants(backgroundId: string | null, featName: string): Promise<boolean> {
+	if (!backgroundId) return false;
+	const background = await getById<ContentBackground>("contentBackgrounds", backgroundId).catch(() => null);
+	const ids = jsonList(background?.featureIds ?? null);
+	if (!ids.length) return false;
+	const rows = await getByIds<ContentFeature>("contentFeatures", ids);
+	const name = featName.trim().toLowerCase();
+	return rows.some((r) => r.name.trim().toLowerCase() === name || (r.description ?? "").trim().toLowerCase() === name);
 }

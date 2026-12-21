@@ -63,13 +63,14 @@ const SOURCE_BOXES: { key: ContentSourceKey; label: string }[] = [
 export type CompendiumLayout = "three" | "two" | "one";
 
 /**
- * Picks the layout for a window width.
+ * Picks the layout for a window size.
  *
  * @param width - Window width in points.
- * @returns Three columns from 1000, list + entry from 700, else one at a time.
+ * @param height - Window height in points; omitted, the window counts as landscape.
+ * @returns Three columns from 1000 wide in landscape (a 12.9" iPad in portrait is 1024 wide but gets two), list + entry from 700, else one at a time.
  */
-export function compendiumLayout(width: number): CompendiumLayout {
-	if (width >= 1000) return "three";
+export function compendiumLayout(width: number, height = 0): CompendiumLayout {
+	if (width >= 1000 && width > height) return "three";
 	if (width >= 700) return "two";
 	return "one";
 }
@@ -101,8 +102,8 @@ export function CompendiumPage() {
 	const insets = useSafeAreaInsets();
 	const popup = usePopup();
 	const roller = useRoller();
-	const { width } = useWindowDimensions();
-	const layout = compendiumLayout(width);
+	const { width, height } = useWindowDimensions();
+	const layout = compendiumLayout(width, height);
 	const data = useCompendium();
 	const withContent = useSourcesWithContent();
 	const settings = useSettingsStore((s) => s.settings);
