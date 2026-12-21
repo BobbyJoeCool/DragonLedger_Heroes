@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { FlatList, Text, Pressable, StyleSheet } from "react-native";
-import { getAll } from "../../../db/contentDb";
+import { getAllShownWithTotal } from "../../../data/shownContent";
+import { stepEmptyText } from "./stepEmptyText";
 import type { ContentBackground } from "../../../types/content";
 import { useTheme } from "../../../theme/ThemeContext";
 import { typography, spacing } from "../../../theme/tokens";
@@ -12,12 +13,27 @@ interface Props {
 	update: (patch: Partial<WizardState>) => void;
 }
 
+/**
+ * The builder's Background step: a list of backgrounds to pick from (sources switched off in Settings are left out).
+ *
+ * Side effects: reads contentBackgrounds; picking calls `update`.
+ *
+ * @param props.state - The builder's state so far.
+ * @param props.update - Saves changes to the builder's state.
+ * @returns The step.
+ */
 export function BackgroundStep({ state, update }: Props) {
 	const t = useTheme();
 	const [backgrounds, setBackgrounds] = useState<ContentBackground[]>([]);
+	const [loaded, setLoaded] = useState(false);
+	const [total, setTotal] = useState(0);
 
 	useEffect(() => {
-		getAll<ContentBackground>("contentBackgrounds").then(setBackgrounds);
+		getAllShownWithTotal<ContentBackground>("contentBackgrounds").then(({ rows, total }) => {
+			setBackgrounds(rows);
+			setTotal(total);
+			setLoaded(true);
+		});
 	}, []);
 
 	return (
@@ -47,7 +63,7 @@ export function BackgroundStep({ state, update }: Props) {
 			}}
 			ListEmptyComponent={
 				<Text style={[typography.body, styles.empty, { color: t.muted }]}>
-					Loading backgrounds...
+					{stepEmptyText(loaded, "backgrounds", total)}
 				</Text>
 			}
 		/>

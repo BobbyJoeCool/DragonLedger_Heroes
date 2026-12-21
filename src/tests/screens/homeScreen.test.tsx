@@ -72,6 +72,8 @@ jest.mock("../../db/contentDb", () => ({
 		if (table === "contentRaces") return [{ id: "dwarf", name: "Hill Dwarf" }];
 		return [];
 	}),
+	getFeats: jest.fn(async () => []),
+	getContentSources: jest.fn(async () => [{ id: "srd2024", name: "SRD 2024 (Open5e)" }]),
 }));
 
 const mockShare = jest.fn((_ids: string[], _title: string) => Promise.resolve());
@@ -336,7 +338,7 @@ describe("bottom bar and tabs", () => {
 	it("switches to the Compendium and Settings tabs, hiding search", async () => {
 		await renderHome();
 		fireEvent.press(screen.getByTestId("home-tab-compendium"));
-		expect(screen.getByText("Compendium coming soon")).toBeTruthy();
+		expect(await screen.findByTestId("compendium")).toBeTruthy();
 		expect(screen.queryByTestId("home-search")).toBeNull();
 		fireEvent.press(screen.getByTestId("home-tab-settings"));
 		expect(screen.getByTestId("settings-page")).toBeTruthy();

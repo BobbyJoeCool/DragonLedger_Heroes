@@ -6,13 +6,17 @@
  * - After an attack: Roll damage and Roll crit (highlighted on a natural 20).
  * - Damage: tap rolls; long press shows the breakdown with Roll damage / Roll crit.
  *
- * Every roll is written to Roll history.
+ * Every roll is written to Roll history: the open character's, or, for a
+ * request with a `characterId` (a monster attack from the Compendium), that
+ * character's.
  */
 
 import React, { useCallback, useMemo } from "react";
 import { View } from "react-native";
 import { usePopup, RadioCard, Button } from "../ui";
 import { useCharacterStore } from "../../store/characterStore";
+import { addRollHistoryEntry } from "../../db/characterDb";
+import type { RollHistoryEntry } from "../../types/character";
 import { useSettingsStore } from "../../store/settingsStore";
 import type { AdvantageState } from "../../engine/dice";
 import {
@@ -41,6 +45,10 @@ export interface DamageRequest {
 	parts: BonusPart[];
 	/** Test id prefix for the damage popups. */
 	testID: string;
+	/** Save the roll to this character instead of the open one. */
+	characterId?: string;
+	/** Called when the roll can't be saved to Roll history. */
+	onSaveError?: (error: unknown) => void;
 }
 
 /** A d20 test to roll. */
@@ -64,6 +72,13 @@ export interface D20Request {
 	testID: string;
 	/** Called with the result right after rolling (e.g. to store initiative). */
 	onResult?: (result: D20TestResult) => void;
+	/**
+	 * Save the roll to this character instead of the open one. The open
+	 * character's conditions and Exhaustion then don't apply (a monster's attack).
+	 */
+	characterId?: string;
+	/** Called when the roll can't be saved to Roll history. */
+	onSaveError?: (error: unknown) => void;
 }
 
 /** The roll actions a component can call. */
@@ -87,7 +102,21 @@ export interface Roller {
  */
 export function useRoller(): Roller {
 	const popup = usePopup();
-	const recordRoll = useCharacterStore((s) => s.recordRoll);
+	const recordActive = useCharacterStore((s) => s.recordRoll);
+	const recordRoll = useCallback(
+		/**
+		 * Saves a roll to the given character, or the open one.
+		 *
+		 * Side effect: inserts a rollHistory row.
+		 *
+		 * @param entry - The roll.
+		 * @param characterId - Whose history it goes in; omit for the open character.
+		 * @returns Resolves when saved.
+		 */
+		(entry: Omit<RollHistoryEntry, "id" | "createdAt" | "characterId">, characterId?: string): Promise<unknown> =>
+			characterId ? addRollHistoryEntry({ ...entry, characterId }) : recordActive(entry),
+		[recordActive],
+	);
 
 	const showDamage = useCallback(
 		(req: DamageRequest, crit: boolean) => {
@@ -96,15 +125,19 @@ export function useRoller(): Roller {
 			void recordRoll({
 				rollType: "damage",
 				label: `${req.title} damage${crit ? " (critical)" : ""}`,
-				components: [
-					{ label: req.title, formula: result.formula, rolls: result.dice.map((d) => d.value), subtotal: result.total - result.modifier },
-				],
+				// One component per damage type, so each type's total is kept (for resistances).
+				components: (result.parts ?? [result]).map((r) => ({
+					label: result.parts ? `${req.title} (${r.damageType ?? "damage"})` : req.title,
+					formula: r.formula,
+					rolls: r.dice.map((d) => d.value),
+					subtotal: result.parts ? r.total : r.total - r.modifier,
+				})),
 				grandTotal: result.total,
 				advantageState: null,
 				rawD20Rolls: null,
 				modifiers: req.parts,
-				context: { crit: rule, damageType: result.damageType },
-			});
+				context: { crit: rule, damageType: result.damageType, ...(result.parts ? { parts: result.parts.map((r) => ({ damageType: r.damageType, total: r.total })) } : {}) },
+			}, req.characterId).catch((e: unknown) => req.onSaveError?.(e));
 			const close = popup.open({
 				title: req.title,
 				subtitle: crit ? "Damage roll · Critical" : "Damage roll",
@@ -128,8 +161,9 @@ export function useRoller(): Roller {
 
 	const showD20 = useCallback(
 		(req: D20Request, chosen: AdvantageState, useAuto: boolean) => {
-			const sources = useAuto ? conditionAdvantage(conditionsNow(), req.kind, req.saveAbility) : [];
-			const parts = [...req.parts, ...exhaustionParts(exhaustionNow())];
+			const own = !req.characterId;
+			const sources = useAuto && own ? conditionAdvantage(conditionsNow(), req.kind, req.saveAbility) : [];
+			const parts = own ? [...req.parts, ...exhaustionParts(exhaustionNow())] : req.parts;
 			const result: D20TestResult = rollD20Test(parts, chosen, sources);
 			req.onResult?.(result);
 			// Explain automatic sources together with the player's choice, so a cancelled roll says so.
@@ -145,7 +179,7 @@ export function useRoller(): Roller {
 				rawD20Rolls: result.dice,
 				modifiers: parts,
 				context: { reasons: sources.map((s) => s.reason), natural: result.natural },
-			});
+			}, req.characterId).catch((e: unknown) => req.onSaveError?.(e));
 			const sub = result.advantage ? `${req.kindLabel} · ${result.advantage}` : req.kindLabel;
 			const damage = req.damage;
 			const close = popup.open({
@@ -184,7 +218,7 @@ export function useRoller(): Roller {
 
 	const rollOptions = useCallback(
 		(req: D20Request) => {
-			const parts = [...req.parts, ...exhaustionParts(exhaustionNow())];
+			const parts = req.characterId ? req.parts : [...req.parts, ...exhaustionParts(exhaustionNow())];
 			const total = parts.reduce((s, p) => s + p.amount, 0);
 			/**
 			 * Makes the handler for one of the three roll buttons.

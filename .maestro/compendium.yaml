@@ -1,0 +1,100 @@
+# Compendium (Phase 9.8b), phone layout: browse Spells, search, open Shield of
+# Faith, bookmark it, add it to Theron (Paladin 17, who doesn't start with it),
+# find it under Bookmarks and Recently viewed, open the Owlbear's stat block and
+# roll its attack for Theron, then check the spell on Theron's Spells pane.
+# Uses Theron Dawnforge so the other flows' characters (Elara) are untouched.
+appId: host.exp.Exponent
+name: Compendium
+---
+- runFlow: subflows/open-app.yaml
+
+- tapOn:
+    id: "home-tab-compendium"
+- assertVisible:
+    id: "compendium-home"
+
+# Spells: search for Shield of Faith and open it.
+- tapOn:
+    id: "compendium-cat-spells"
+- tapOn:
+    id: "compendium-search"
+- inputText: "Shield of Faith"
+- pressKey: Enter
+- tapOn:
+    id: "compendium-row-spells-srd-2024_shield-of-faith"
+- assertVisible:
+    id: "compendium-entry-title"
+- assertVisible: "Shield of Faith"
+- assertVisible:
+    id: "compendium-spell-classes"
+
+# Bookmark it (on a retry it may be bookmarked already, so tap only when it isn't).
+- runFlow:
+    when:
+      visible: "☆ Bookmark"
+    commands:
+      - tapOn:
+          id: "compendium-bookmark"
+- assertVisible: "★ Bookmarked"
+
+# Add to Theron: he has one spellcasting class, so it goes straight to his Paladin spells.
+- tapOn:
+    id: "compendium-add"
+- tapOn: "Theron Dawnforge"
+- assertVisible: "(Added Shield of Faith to|Shield of Faith is already in) Theron Dawnforge's Paladin spells."
+- tapOn: "OK"
+
+# Back to the list, then to Bookmarks, where it shows as bookmarked and under Recently viewed.
+- tapOn:
+    id: "compendium-back"
+- tapOn:
+    id: "compendium-back-categories"
+- assertVisible:
+    id: "compendium-bookmarked-spells-srd-2024_shield-of-faith"
+- assertVisible:
+    id: "compendium-recent-spells-srd-2024_shield-of-faith"
+
+# Monsters: the Owlbear reads like a stat block; Roll attack asks whose history to use.
+- scrollUntilVisible:
+    element:
+      id: "compendium-cat-monsters"
+    direction: DOWN
+- tapOn:
+    id: "compendium-cat-monsters"
+- tapOn:
+    id: "compendium-search"
+- inputText: "Owlbear"
+- pressKey: Enter
+- tapOn: "Owlbear, CR 3.*"
+- assertVisible:
+    id: "compendium-monster-abilities"
+- tapOn:
+    id: "compendium-roll-attack"
+- tapOn: "Theron Dawnforge"
+- assertVisible:
+    id: "compendium-roll-result"
+- tapOn:
+    id: "compendium-roll-result-close"
+- assertVisible:
+    id: "compendium-rolls-for"
+
+# Theron's Spells pane lists the added spell under his Paladin spells.
+- tapOn:
+    id: "compendium-back"
+- tapOn:
+    id: "home-tab-characters"
+- tapOn: "Theron Dawnforge.*"
+- tapOn:
+    id: "sheet-tab-spells"
+- scrollUntilVisible:
+    element:
+      id: "spell-srd-2024_paladin-srd-2024_shield-of-faith"
+
+# The Owlbear's attack is in Theron's Roll history.
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-roll-history"
+- assertVisible:
+    id: "roll-history"
+- assertVisible: ".*Owlbear: .* attack roll.*"

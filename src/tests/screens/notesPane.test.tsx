@@ -291,6 +291,41 @@ describe("Features & Traits", () => {
 	});
 });
 
+describe("Added feats", () => {
+	it("removes a feat added from the Compendium, after asking", async () => {
+		const added = { id: "fa", characterId: "c1", grantSource: "feat", sourceContentId: "gwm", grantedById: null, grantedAtLevel: 6, isAutomatic: false, chosenOptions: null, mechanicalEffectsOverride: null, snapshot: { name: "Great Weapon Master", text: "Heavy hits.", mechanicalEffects: null }, name: "Great Weapon Master", description: "Heavy hits." };
+		seed([], [added as never]);
+		await renderPane();
+		longPress("feature-saved:fa");
+		expect(screen.queryByTestId("feature-action-hide")).toBeNull();
+		fireEvent.press(screen.getByTestId("feature-action-remove"));
+		await act(async () => fireEvent.press(within(screen.getByTestId("feature-remove")).getByText("Remove")));
+		await act(async () => {});
+		expect(charDb.removeCharacterFeature).toHaveBeenCalledWith("fa");
+	});
+
+	it("keeps the feat's settings and says so when removing fails", async () => {
+		const added = { id: "fa", characterId: "c1", grantSource: "feat", sourceContentId: "gwm", grantedById: null, grantedAtLevel: 6, isAutomatic: false, chosenOptions: null, mechanicalEffectsOverride: null, snapshot: { name: "Great Weapon Master", text: "Heavy hits.", mechanicalEffects: null }, name: "Great Weapon Master", description: "Heavy hits." };
+		seed([], [added as never]);
+		useCharacterStore.setState({ activeSettings: { featureOverrides: { "saved:fa": { pinned: true } } } as never });
+		jest.mocked(charDb.removeCharacterFeature).mockRejectedValueOnce(new Error("locked"));
+		await renderPane();
+		longPress("feature-saved:fa");
+		fireEvent.press(screen.getByTestId("feature-action-remove"));
+		await act(async () => fireEvent.press(within(screen.getByTestId("feature-remove")).getByText("Remove")));
+		await act(async () => {});
+		expect(await screen.findByTestId("feature-remove-failed")).toBeTruthy();
+		expect(store().activeSettings.featureOverrides).toEqual({ "saved:fa": { pinned: true } });
+	});
+
+	it("offers only Hide, not Remove, for a background's feat", async () => {
+		await renderPane();
+		longPress("feature-dark");
+		expect(screen.getByTestId("feature-action-hide")).toBeTruthy();
+		expect(screen.queryByTestId("feature-action-remove")).toBeNull();
+	});
+});
+
 describe("Proficiencies and Character", () => {
 	it("lists armor, weapons, tools and languages", async () => {
 		await renderPane();

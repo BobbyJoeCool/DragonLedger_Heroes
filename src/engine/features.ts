@@ -71,6 +71,8 @@ export interface FeatureRow {
 	uses: FeatureOverride["uses"] | null;
 	/** The characterFeatures row id, for custom features. */
 	customId: string | null;
+	/** The characterFeatures row id of a feat the player added (from the Compendium), so it can be removed. */
+	removableId?: string | null;
 }
 
 /** A group of rows under one header. */
@@ -278,7 +280,11 @@ export function buildFeatureGroups(
 	if (sources.background) for (const id of sources.background.featureIds) listed.add(id);
 	const saved = (sources.saved ?? [])
 		.filter((f) => f.grantSource !== "manual" && !listed.has(f.grantedById ?? f.sourceContentId ?? ""))
-		.map((f) => row(`saved:${f.id}`, f.snapshot?.name ?? f.name, f.description ?? f.snapshot?.text ?? null, f.grantedAtLevel, null));
+		.map((f) => ({
+			...row(`saved:${f.id}`, f.snapshot?.name ?? f.name, f.description ?? f.snapshot?.text ?? null, f.grantedAtLevel, null),
+			// Feats the player added can be removed; class and background grants can only be hidden.
+			removableId: f.grantSource === "feat" && !f.isAutomatic ? f.id : null,
+		}));
 	if (sources.background || saved.length) {
 		const rows = (sources.background?.featureIds ?? [])
 			.filter((id) => sources.features[id])

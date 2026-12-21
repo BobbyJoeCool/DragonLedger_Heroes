@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { FlatList, Text, Pressable, StyleSheet } from "react-native";
-import { getAll } from "../../../db/contentDb";
+import { getAllShownWithTotal } from "../../../data/shownContent";
+import { stepEmptyText } from "./stepEmptyText";
 import type { ContentRace } from "../../../types/content";
 import { useTheme } from "../../../theme/ThemeContext";
 import { typography, spacing, radii } from "../../../theme/tokens";
@@ -12,12 +13,27 @@ interface Props {
 	update: (patch: Partial<WizardState>) => void;
 }
 
+/**
+ * The builder's Species step: a list of species to pick from (sources switched off in Settings are left out).
+ *
+ * Side effects: reads contentRaces; picking calls `update`.
+ *
+ * @param props.state - The builder's state so far.
+ * @param props.update - Saves changes to the builder's state.
+ * @returns The step.
+ */
 export function RaceStep({ state, update }: Props) {
 	const t = useTheme();
 	const [races, setRaces] = useState<ContentRace[]>([]);
+	const [loaded, setLoaded] = useState(false);
+	const [total, setTotal] = useState(0);
 
 	useEffect(() => {
-		getAll<ContentRace>("contentRaces").then(setRaces);
+		getAllShownWithTotal<ContentRace>("contentRaces").then(({ rows, total }) => {
+			setRaces(rows);
+			setTotal(total);
+			setLoaded(true);
+		});
 	}, []);
 
 	return (
@@ -47,7 +63,7 @@ export function RaceStep({ state, update }: Props) {
 			}}
 			ListEmptyComponent={
 				<Text style={[typography.body, styles.empty, { color: t.muted }]}>
-					Loading races...
+					{stepEmptyText(loaded, "species", total)}
 				</Text>
 			}
 		/>

@@ -1,5 +1,6 @@
 # Inventory pane (Phase 9.6c): add money, open a container, drink a potion,
-# move an item into a container, and buy an item from the picker.
+# move an item into a container, buy an item from the picker, and add more of
+# it from its item card.
 # Uses Elara (1 pp 15 gp 3 sp 8 cp; a Backpack with Rations and a Bedroll;
 # 2 Potions of Healing and 5 Torches loose).
 appId: host.exp.Exponent
@@ -116,10 +117,30 @@ name: Inventory pane
 - assertVisible:
     id: "add-item-message"
     text: "Bought 1 × Rope.*"
+
+# Add 2 more from the Rope's item card, without paying: the card's + Add keeps the quantity.
+- tapOn:
+    id: "add-item-pay"
+- tapOn:
+    id: "add-item-qty-plus"
+- assertVisible:
+    id: "add-item-qty-value"
+    text: "2"
+- tapOn:
+    id: "add-item-row-srd-2024_rope-name"
+- assertVisible:
+    id: "item-card"
+- tapOn:
+    id: "item-card-action-1"
+- assertVisible:
+    id: "add-item-message"
+    text: "Added 2 × Rope.*"
 - tapOn:
     id: "add-item-close"
 - assertNotVisible:
     id: "add-item"
+- scrollUntilVisible:
+    element: "Rope, 3, .*"
 
 # Back to the Character tab and Home, so the next flow starts from the list.
 - tapOn:

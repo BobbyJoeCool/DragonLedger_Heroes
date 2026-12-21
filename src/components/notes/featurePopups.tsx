@@ -15,6 +15,7 @@ import { getCharacterSettings, getCharacterState, saveCharacterSettings, saveCha
 import { featureResourceKey, setFeatureOverride, type CustomFeatureOptions, type FeatureRow } from "../../engine/features";
 import type { FeatureOverride } from "../../types/character";
 import { ActionList, LabelledField, notesStyles, type NotesAction } from "./notesShared";
+import { PopupText } from "../rolls/RollViews";
 
 type Uses = NonNullable<FeatureOverride["uses"]>;
 type ResetOn = Uses["resetOn"];
@@ -113,7 +114,7 @@ async function savePool(characterId: string, poolKey: string, uses: Uses | undef
 /**
  * Opens a feature's long-press actions.
  *
- * Side effects: opens a popup; each action saves the character's settings (or deletes a custom feature).
+ * Side effects: opens a popup; each action saves the character's settings (or deletes a custom feature or an added feat).
  *
  * @param popup - The popup controller.
  * @param row - The feature.
@@ -135,6 +136,8 @@ export function openFeatureActions(popup: PopupController, row: FeatureRow): voi
 	}
 	if (row.customId) {
 		rows.push({ key: "delete", icon: "✕", label: "Delete", danger: true, run: () => openDeleteCustom(popup, row) });
+	} else if (row.removableId) {
+		rows.push({ key: "remove", icon: "✕", label: "Remove feat", hint: "takes it off this character", danger: true, run: () => openRemoveFeat(popup, row) });
 	} else {
 		rows.push({
 			key: "hide",
@@ -306,6 +309,49 @@ function openDeleteCustom(popup: PopupController, row: FeatureRow): void {
 					void (async () => {
 						await saveFeatureOverride(row.key, { pinned: undefined, hidden: undefined, text: undefined, uses: undefined });
 						if (row.customId) await useCharacterStore.getState().removeFeature(row.customId);
+					})();
+				},
+			},
+		],
+	});
+}
+
+/**
+ * Asks before removing a feat the player added, then removes it.
+ *
+ * Side effects: opens a popup; Remove deletes the feat's characterFeatures row
+ * and reloads the character, then clears its overrides. If the delete fails,
+ * the overrides are kept and a notice says so.
+ *
+ * @param popup - The popup controller.
+ * @param row - The feat (row.removableId is its characterFeatures id).
+ */
+function openRemoveFeat(popup: PopupController, row: FeatureRow): void {
+	popup.open({
+		title: `Remove ${row.name}?`,
+		subtitle: "Added feat",
+		testID: "feature-remove",
+		actions: [
+			{ label: "Cancel", variant: "secondary" },
+			{
+				label: "Remove",
+				onPress: () => {
+					void (async () => {
+						if (!row.removableId) return;
+						// Remove first: if that fails, the feat keeps its text, pin and uses, and the player is told.
+						try {
+							await useCharacterStore.getState().removeFeature(row.removableId);
+						} catch {
+							popup.open({
+								title: "Couldn't remove it",
+								subtitle: row.name,
+								testID: "feature-remove-failed",
+								children: <PopupText>{`${row.name} is still on this character. Try again.`}</PopupText>,
+								actions: [{ label: "OK" }],
+							});
+							return;
+						}
+						await saveFeatureOverride(row.key, { pinned: undefined, hidden: undefined, text: undefined, uses: undefined });
 					})();
 				},
 			},

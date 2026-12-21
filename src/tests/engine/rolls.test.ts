@@ -187,6 +187,34 @@ describe("rollDamage", () => {
 	});
 });
 
+describe("rollDamage with several damage types, and flat damage", () => {
+	const REND = {
+		dice: [{ count: 2, sides: 4 }, { count: 1, sides: 6 }],
+		modifier: 4,
+		damageType: "slashing + acid",
+		parts: [
+			{ dice: [{ count: 2, sides: 4 }], modifier: 4, damageType: "slashing" },
+			{ dice: [{ count: 1, sides: 6 }], modifier: 0, damageType: "acid" },
+		],
+	};
+
+	it("rolls each type on its own and keeps each one's total", () => {
+		const spy = jest.spyOn(Math, "random");
+		spy.mockReturnValueOnce(0.5001).mockReturnValueOnce(0.2501).mockReturnValueOnce(0.5001); // d4: 3, 2; d6: 4
+		const r = rollDamage(REND);
+		expect(r.parts?.map((p) => [p.damageType, p.total])).toEqual([["slashing", 9], ["acid", 4]]);
+		expect(r.total).toBe(13);
+		expect(r.breakdown).toBe("9 slashing + 4 acid");
+		expect(formatDamage(REND)).toBe("2d4 + 4 slashing plus 1d6 acid");
+	});
+
+	it("doesn't double flat damage on a critical hit", () => {
+		const flat = { dice: [], modifier: 1, damageType: "bludgeoning" };
+		expect(rollDamage(flat, "rollTwice")).toEqual(expect.objectContaining({ total: 1, dice: [], breakdown: "1 bludgeoning" }));
+		expect(formatDamage(flat)).toBe("1 bludgeoning");
+	});
+});
+
 describe("describeCritRule and signed", () => {
 	it("describes each rule with the example damage", () => {
 		expect(describeCritRule("rollTwice", GREATAXE)).toBe("Critical: 2d12 + 4");

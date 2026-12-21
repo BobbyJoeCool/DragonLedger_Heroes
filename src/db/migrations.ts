@@ -228,6 +228,19 @@ export async function migrateV10ToV11(db: MigrationDb): Promise<void> {
 	await addColumnIfMissing(db, "appSettings", "contentSources", "TEXT NOT NULL DEFAULT '{}'");
 }
 
+/**
+ * v11 → v12: adds the Compendium's bookmarks and recently viewed lists to appSettings.
+ *
+ * Side effect: alters appSettings (when it exists and lacks the columns).
+ *
+ * @param db - Database to migrate.
+ * @returns Resolves when done; a missing appSettings table is left for CREATE TABLE.
+ */
+export async function migrateV11ToV12(db: MigrationDb): Promise<void> {
+	await addColumnIfMissing(db, "appSettings", "compendiumBookmarks", "TEXT NOT NULL DEFAULT '[]'");
+	await addColumnIfMissing(db, "appSettings", "compendiumRecent", "TEXT NOT NULL DEFAULT '[]'");
+}
+
 /** No concentration and a fresh turn, as stored JSON. */
 export const EMPTY_COMBAT_JSON =
 	'{"concentration":null,"round":1,"initiative":null,"actionUsed":false,"bonusUsed":false,"reactionUsed":false,"movementUsed":0}';

@@ -15,6 +15,7 @@ import { Touchable } from "../../components/gestures";
 import { Button, Chip, RadioCard, SegmentedControl, Switch, TaperedDivider, usePopup } from "../../components/ui";
 import { DEFAULT_CONTENT_SOURCES } from "../../db/contentDb";
 import { exportTitle, shareCharacters } from "../../data/characterExport";
+import { useSourcesWithContent } from "../../components/compendium/useCompendium";
 import type { AppSettings, ContentSourceKey } from "../../types/character";
 
 const APP_VERSION: string = require("../../../app.json").expo.version;
@@ -59,7 +60,7 @@ export function sectionKey(section: string): string {
 /**
  * The Settings page.
  *
- * Side effects: changes write the appSettings row; Export all reads every character and opens the share sheet.
+ * Side effects: reads which content sources are imported; changes write the appSettings row; Export all reads every character and opens the share sheet.
  *
  * @returns The page (a loading line until settings are read).
  */
@@ -71,6 +72,7 @@ export function SettingsPage() {
 	const settings = useSettingsStore((s) => s.settings);
 	const setSettings = useSettingsStore((s) => s.setSettings);
 	const characters = useCharacterStore((s) => s.characters);
+	const withContent = useSourcesWithContent();
 	const scroll = useRef<ScrollView>(null);
 	const offsets = useRef<Partial<Record<SettingsSection, number>>>({});
 	const [current, setCurrent] = useState<SettingsSection>("Appearance");
@@ -273,19 +275,24 @@ export function SettingsPage() {
 			{section(
 				"Content sources",
 				<>
-					{/* Pickers and the Compendium don't filter by source yet (Phase 9.8b), so the switches show their values but are off for now. */}
-					{SOURCES.map((s) => (
-						<SwitchRow
-							key={s.key}
-							label={s.label}
-							note={s.note}
-							value={s.soon ? false : sources[s.key]}
-							disabled
-							onChange={(v) => save({ contentSources: { ...sources, [s.key]: v } })}
-							testID={`settings-source-${s.key}`}
-						/>
-					))}
-					<Text style={[styles.note, { color: t.muted }]}>Coming soon: switching a source off will hide it in pickers and the Compendium.</Text>
+					{SOURCES.map((s) => {
+						// A source with nothing imported yet has nothing to hide, so its switch waits.
+						const empty = !s.soon && withContent !== null && !withContent.has(s.key);
+						return (
+							<SwitchRow
+								key={s.key}
+								label={s.label}
+								note={empty ? `${s.note} · no entries yet` : s.note}
+								value={s.soon || empty ? false : sources[s.key]}
+								disabled={s.soon || empty || withContent === null}
+								onChange={(v) => save({ contentSources: { ...sources, [s.key]: v } })}
+								testID={`settings-source-${s.key}`}
+							/>
+						);
+					})}
+					<Text style={[styles.note, { color: t.muted }]}>
+						A source switched off is hidden in pickers, the Compendium and the builder. Characters keep everything they already have.
+					</Text>
 				</>,
 			)}
 			{section(

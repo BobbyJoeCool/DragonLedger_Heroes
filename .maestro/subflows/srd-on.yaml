@@ -1,0 +1,19 @@
+# Reopens the app and switches the SRD 5.2 content source on in Settings if it is off.
+# Used by compendium-sources.yaml, also from onFlowComplete so a failed run doesn't leave it off.
+appId: host.exp.Exponent
+---
+- runFlow: open-app.yaml
+- tapOn:
+    id: "home-tab-settings"
+- scrollUntilVisible:
+    element:
+      id: "settings-source-srd"
+    centerElement: true
+- runFlow:
+    when:
+      visible:
+        id: "settings-source-srd"
+        checked: false
+    commands:
+      - tapOn:
+          id: "settings-source-srd"

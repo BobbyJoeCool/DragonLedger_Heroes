@@ -1,0 +1,62 @@
+# Content sources (Phase 9.8b): switching the SRD 5.2 off in Settings hides
+# its entries everywhere (the Compendium says every source is off, and the
+# spell picker has nothing to add), then switching it back on restores them.
+# If a step fails, onFlowComplete still switches the SRD back on, so the flows after this one keep their content.
+appId: host.exp.Exponent
+name: Compendium sources
+onFlowComplete:
+  - runFlow: subflows/srd-on.yaml
+---
+- runFlow: subflows/open-app.yaml
+
+# Settings: switch the SRD 5.2 off.
+- tapOn:
+    id: "home-tab-settings"
+- scrollUntilVisible:
+    element:
+      id: "settings-source-srd"
+    centerElement: true
+- tapOn:
+    id: "settings-source-srd"
+- assertVisible:
+    id: "settings-source-srd"
+    checked: false
+
+# The Compendium has nothing left to show.
+- tapOn:
+    id: "home-tab-compendium"
+- assertVisible:
+    id: "compendium-all-off"
+
+# The spell picker on Elara's sheet finds nothing either.
+- tapOn:
+    id: "home-tab-characters"
+- tapOn: "Elara Brightleaf.*"
+- tapOn:
+    id: "sheet-tab-spells"
+- scrollUntilVisible:
+    element:
+      id: "spells-add"
+    direction: UP
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "spells-add"
+- tapOn:
+    id: "add-spell-search"
+- inputText: "Sleep"
+- pressKey: Enter
+- assertNotVisible:
+    id: "add-spell-row-srd-2024_sleep"
+- tapOn:
+    id: "add-spell-close"
+
+# Switch the SRD 5.2 on again, and the Compendium has entries.
+- runFlow: subflows/srd-on.yaml
+- assertVisible:
+    id: "settings-source-srd"
+    checked: true
+- tapOn:
+    id: "home-tab-compendium"
+- assertVisible:
+    id: "compendium-cat-spells"

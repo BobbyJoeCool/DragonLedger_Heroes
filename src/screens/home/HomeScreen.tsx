@@ -33,6 +33,7 @@ import {
 	type HomeSort,
 } from "../../engine/home";
 import { SettingsPage } from "../settings/SettingsPage";
+import { CompendiumPage } from "../compendium/CompendiumPage";
 import type { RootStackProps } from "../../navigation/types";
 import type { Character } from "../../types/character";
 
@@ -321,14 +322,7 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 
 			<View style={styles.flex}>
 				{tab === "characters" ? charactersPage() : null}
-				{tab === "compendium" ? (
-					<EmptyState
-						icon={<Icon category="menu" name="spells" size={34} color={t.accent} />}
-						title="Compendium coming soon"
-						message="Spells, classes, species, items and monsters will be browsable here in the next update."
-						testID="home-compendium-soon"
-					/>
-				) : null}
+				{tab === "compendium" ? <CompendiumPage /> : null}
 				{tab === "settings" ? <SettingsPage /> : null}
 			</View>
 

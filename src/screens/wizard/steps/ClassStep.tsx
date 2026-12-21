@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { FlatList, Text, Pressable, StyleSheet } from "react-native";
-import { getAll } from "../../../db/contentDb";
+import { getAllShownWithTotal } from "../../../data/shownContent";
+import { stepEmptyText } from "./stepEmptyText";
 import type { ContentClass } from "../../../types/content";
 import { useTheme } from "../../../theme/ThemeContext";
 import { typography, spacing } from "../../../theme/tokens";
@@ -12,12 +13,27 @@ interface Props {
 	update: (patch: Partial<WizardState>) => void;
 }
 
+/**
+ * The builder's Class step: a list of classes to pick from (sources switched off in Settings are left out).
+ *
+ * Side effects: reads contentClasses; picking calls `update`.
+ *
+ * @param props.state - The builder's state so far.
+ * @param props.update - Saves changes to the builder's state.
+ * @returns The step.
+ */
 export function ClassStep({ state, update }: Props) {
 	const t = useTheme();
 	const [classes, setClasses] = useState<ContentClass[]>([]);
+	const [loaded, setLoaded] = useState(false);
+	const [total, setTotal] = useState(0);
 
 	useEffect(() => {
-		getAll<ContentClass>("contentClasses").then(setClasses);
+		getAllShownWithTotal<ContentClass>("contentClasses").then(({ rows, total }) => {
+			setClasses(rows);
+			setTotal(total);
+			setLoaded(true);
+		});
 	}, []);
 
 	return (
@@ -48,7 +64,7 @@ export function ClassStep({ state, update }: Props) {
 			}}
 			ListEmptyComponent={
 				<Text style={[typography.body, styles.empty, { color: t.muted }]}>
-					Loading classes...
+					{stepEmptyText(loaded, "classes", total)}
 				</Text>
 			}
 		/>

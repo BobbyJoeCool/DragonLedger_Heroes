@@ -41,6 +41,12 @@ export interface MonsterTransformResult {
 
 // ─── Utilities ────────────────────────────────────────────────────────────────
 
+/**
+ * Turns text into a lowercase id fragment ("Dark Vision" → "dark-vision").
+ *
+ * @param text - The text.
+ * @returns The slug.
+ */
 export function slugify(text: string): string {
 	return text
 		.toLowerCase()
@@ -68,6 +74,12 @@ interface ApiCastingOption {
 	desc: string | null;
 }
 
+/**
+ * Whether a spell's casting options are only the plain default, so there's nothing to store.
+ *
+ * @param opts - The API's casting options.
+ * @returns True when there's one default option with no changes.
+ */
 function isDefaultCastingOptions(opts: ApiCastingOption[]): boolean {
 	if (opts.length !== 1) return false;
 	const o = opts[0];
@@ -83,6 +95,12 @@ function isDefaultCastingOptions(opts: ApiCastingOption[]): boolean {
 	);
 }
 
+/**
+ * Maps an Open5e spell to a contentSpells row.
+ *
+ * @param api - The API record.
+ * @returns The row.
+ */
 export function transformSpell(api: Record<string, unknown>): Row {
 	const castingOptions = api.casting_options as ApiCastingOption[] | undefined;
 	const storedOptions =
@@ -157,6 +175,12 @@ const CLASS_FEATURE_TYPE_MAP: Record<string, string> = {
 	CORE_TRAITS_TABLE: "CLASS",
 };
 
+/**
+ * Maps an Open5e class feature to a contentFeatures row.
+ *
+ * @param f - The API feature.
+ * @returns The row.
+ */
 function transformClassFeature(f: ApiClassFeature): Row {
 	return {
 		id: f.key,
@@ -173,6 +197,12 @@ function transformClassFeature(f: ApiClassFeature): Row {
 	};
 }
 
+/**
+ * The class's feature progression: every level each feature is gained at, in level order.
+ *
+ * @param features - The API features.
+ * @returns The progression JSON ([{level, featureId}]).
+ */
 function buildProgression(features: ApiClassFeature[]): string {
 	const entries: Array<{ level: number; featureId: string }> = [];
 	for (const f of features) {
@@ -184,12 +214,24 @@ function buildProgression(features: ApiClassFeature[]): string {
 	return JSON.stringify(entries);
 }
 
+/**
+ * Reads the die size from a hit die string ("D10" → 10).
+ *
+ * @param s - The string.
+ * @returns The size; 8 when missing or unreadable.
+ */
 function hitDieFromString(s: string | null | undefined): number {
 	if (!s) return 8;
 	const m = s.match(/\d+/);
 	return m ? parseInt(m[0], 10) : 8;
 }
 
+/**
+ * Maps an Open5e class (or subclass) to its row and feature rows.
+ *
+ * @param api - The API record.
+ * @returns The class or subclass row, and its features.
+ */
 export function transformClass(api: Record<string, unknown>): ClassTransformResult {
 	const features = (api.features as ApiClassFeature[] | undefined) ?? [];
 	const featureRows = features.map(transformClassFeature);
@@ -255,6 +297,12 @@ interface ApiTrait {
 	order: number;
 }
 
+/**
+ * Maps an Open5e species to a contentRaces row and its trait features, reading size and speed from the traits.
+ *
+ * @param api - The API record.
+ * @returns The row and its features.
+ */
 export function transformRace(api: Record<string, unknown>): RaceTransformResult {
 	const traits = (api.traits as ApiTrait[] | undefined) ?? [];
 	const featureRows: Row[] = [];
@@ -325,6 +373,12 @@ const LANG_WORDS: Record<string, number> = {
 	four: 4,
 };
 
+/**
+ * Maps an Open5e background to a contentBackgrounds row and its feature rows, reading proficiencies, languages and equipment from its benefits.
+ *
+ * @param api - The API record.
+ * @returns The row and its features.
+ */
 export function transformBackground(
 	api: Record<string, unknown>,
 ): BackgroundTransformResult {
@@ -410,6 +464,13 @@ export function transformBackground(
 
 // ─── Items ────────────────────────────────────────────────────────────────────
 
+/**
+ * Maps an Open5e item or magic item to a contentItems row.
+ *
+ * @param api - The API record.
+ * @param isMagic - It comes from the magic items endpoint.
+ * @returns The row.
+ */
 export function transformItem(
 	api: Record<string, unknown>,
 	isMagic = false,
@@ -505,6 +566,12 @@ const CR_PROF_TABLE: Array<[number, number]> = [
 	[Infinity, 7],
 ];
 
+/**
+ * A monster's proficiency bonus from its challenge rating.
+ *
+ * @param cr - The rating.
+ * @returns The bonus.
+ */
 export function crToProficiency(cr: number): number {
 	for (const [threshold, bonus] of CR_PROF_TABLE) {
 		if (cr <= threshold) return bonus;
@@ -521,6 +588,12 @@ const ACTION_ECONOMY_MAP: Record<string, string> = {
 	MYTHIC_ACTION: "action",
 };
 
+/**
+ * An attack's damage as a formula ("2d8+5").
+ *
+ * @param attack - The API attack, or null.
+ * @returns The formula, or null when the attack has no damage dice.
+ */
 function buildDamageDice(
 	attack: Record<string, unknown> | null,
 ): string | null {
@@ -535,6 +608,12 @@ function buildDamageDice(
 	return `${count}${die}`;
 }
 
+/**
+ * An attack's reach or range as text ("10 ft", "80/320 ft").
+ *
+ * @param attack - The API attack, or null.
+ * @returns The text, or null when it has neither.
+ */
 function buildActionRange(
 	attack: Record<string, unknown> | null,
 ): string | null {
@@ -548,6 +627,25 @@ function buildActionRange(
 	return null;
 }
 
+/**
+ * A monster's speeds for storage: the stat block's own speeds, with hover
+ * from speed_all, marked `explicit` so the stat block shows them all.
+ *
+ * @param speed - Open5e's `speed` (only the speeds the stat block lists).
+ * @param speedAll - Open5e's `speed_all` (every movement type), used when `speed` is missing.
+ * @returns The speeds to store.
+ */
+export function explicitSpeeds(speed: Record<string, unknown> | undefined, speedAll: Record<string, unknown> | undefined): Record<string, unknown> {
+	if (!speed) return { ...(speedAll ?? {}) };
+	return { ...speed, hover: speedAll?.hover === true, explicit: true };
+}
+
+/**
+ * Maps an Open5e creature to a contentMonsters row, plus its action and trait rows.
+ *
+ * @param api - The API record.
+ * @returns The monster, its actions and its features.
+ */
 export function transformMonster(
 	api: Record<string, unknown>,
 ): MonsterTransformResult {
@@ -634,6 +732,12 @@ export function transformMonster(
 
 	const rni =
 		(api.resistances_and_immunities as Record<string, unknown[]>) ?? {};
+	/**
+	 * A list of API objects as a JSON list of their keys.
+	 *
+	 * @param arr - The list.
+	 * @returns The JSON, or null when the list is empty or missing.
+	 */
 	const toKeyArray = (arr: unknown[] | undefined): string | null =>
 		arr?.length
 			? JSON.stringify((arr as { key: string }[]).map((x) => x.key))
@@ -682,7 +786,8 @@ export function transformMonster(
 			hitDice: api.hit_dice as string,
 			proficiencyBonus:
 				(api.proficiency_bonus as number | null) ?? crToProficiency(cr),
-			speeds: JSON.stringify(speedAll ?? {}),
+			// The stat block's own speeds (speed_all also lists half-speed climbing and swimming for every creature).
+			speeds: JSON.stringify(explicitSpeeds(api.speed as Record<string, unknown> | undefined, speedAll)),
 			abilityScores: JSON.stringify(abilityScores ?? {}),
 			savingThrows:
 				savingThrows && Object.keys(savingThrows).length
@@ -726,6 +831,12 @@ export function transformMonster(
 
 // ─── Conditions ───────────────────────────────────────────────────────────────
 
+/**
+ * Maps an Open5e condition to a contentConditions row, using its SRD 2024 description.
+ *
+ * @param api - The API record.
+ * @returns The row, or null when it has no SRD 2024 description.
+ */
 export function transformCondition(
 	api: Record<string, unknown>,
 ): Row | null {
@@ -777,6 +888,12 @@ const FEAT_TYPE_MAP: Record<string, string> = {
 	"Class Specific": "FEAT_CLASS",
 };
 
+/**
+ * Maps an Open5e feat to a contentFeatures row, with its benefits as mechanicalEffects.
+ *
+ * @param api - The API record.
+ * @returns The row.
+ */
 export function transformFeat(api: Record<string, unknown>): Row {
 	const benefits = api.benefits as Array<{ desc: string }> | undefined;
 	const mechanicalEffects = JSON.stringify(

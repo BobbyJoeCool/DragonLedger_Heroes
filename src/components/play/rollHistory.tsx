@@ -94,13 +94,19 @@ function advantageDetail(component: RollHistoryEntry["components"][number], adva
 }
 
 /**
- * The second line of a row: the dice rolled, or an HP change.
+ * The second line of a row: the dice rolled (with each damage type's total
+ * when a roll had several), or an HP change.
  *
  * @param entry - The entry.
  * @returns The text, or null when there's nothing to add.
  */
 export function rollDetail(entry: RollHistoryEntry): string | null {
-	const ctx = entry.context as { before?: { currentHp?: number }; after?: { currentHp?: number }; crit?: string | null } | null;
+	const ctx = entry.context as {
+		before?: { currentHp?: number };
+		after?: { currentHp?: number };
+		crit?: string | null;
+		parts?: { damageType: string | null; total: number }[];
+	} | null;
 	// Damage formulas carry their modifier ("1d8 + 3"); keep only the dice, the modifier is added once below.
 	const dice = entry.components
 		.filter((c) => c.rolls.length)
@@ -108,7 +114,10 @@ export function rollDetail(entry: RollHistoryEntry): string | null {
 	const mod = (entry.modifiers ?? []).reduce((n, m) => n + m.amount, 0);
 	const modText = mod ? ` ${mod > 0 ? "+" : "−"} ${Math.abs(mod)}` : "";
 	// The "double" crit rule rolls the dice once and doubles them.
-	if (dice.length) return ctx?.crit === "double" ? `(${dice.join(" + ")}) × 2${modText}` : `${dice.join(" + ")}${modText}`;
+	// Damage of several types: each type's own total too, for resistances ("… · 9 slashing + 4 acid").
+	const byType = ctx?.parts?.length ? ` · ${ctx.parts.map((p) => `${p.total}${p.damageType ? ` ${p.damageType}` : ""}`).join(" + ")}` : "";
+	if (dice.length) return (ctx?.crit === "double" ? `(${dice.join(" + ")}) × 2${modText}` : `${dice.join(" + ")}${modText}`) + byType;
+	if (byType) return byType.slice(3);
 	if (typeof ctx?.before?.currentHp === "number" && typeof ctx?.after?.currentHp === "number") {
 		return `HP ${ctx.before.currentHp} → ${ctx.after.currentHp}`;
 	}
