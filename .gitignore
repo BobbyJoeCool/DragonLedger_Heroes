@@ -161,3 +161,6 @@ yarn.lock
 #  GENERATED TEST DATA
 # ─────────────────────────────────────────────
 test-seed.db
+
+# Local Codex review instructions (not committed)
+/AGENTS.md
