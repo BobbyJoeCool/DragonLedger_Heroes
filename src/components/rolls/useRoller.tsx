@@ -47,6 +47,8 @@ export interface DamageRequest {
 	testID: string;
 	/** Save the roll to this character instead of the open one. */
 	characterId?: string;
+	/** Called when the roll can't be saved to Roll history. */
+	onSaveError?: (error: unknown) => void;
 }
 
 /** A d20 test to roll. */
@@ -75,6 +77,8 @@ export interface D20Request {
 	 * character's conditions and Exhaustion then don't apply (a monster's attack).
 	 */
 	characterId?: string;
+	/** Called when the roll can't be saved to Roll history. */
+	onSaveError?: (error: unknown) => void;
 }
 
 /** The roll actions a component can call. */
@@ -129,7 +133,7 @@ export function useRoller(): Roller {
 				rawD20Rolls: null,
 				modifiers: req.parts,
 				context: { crit: rule, damageType: result.damageType },
-			}, req.characterId).catch(() => undefined);
+			}, req.characterId).catch((e: unknown) => req.onSaveError?.(e));
 			const close = popup.open({
 				title: req.title,
 				subtitle: crit ? "Damage roll · Critical" : "Damage roll",
@@ -171,7 +175,7 @@ export function useRoller(): Roller {
 				rawD20Rolls: result.dice,
 				modifiers: parts,
 				context: { reasons: sources.map((s) => s.reason), natural: result.natural },
-			}, req.characterId).catch(() => undefined);
+			}, req.characterId).catch((e: unknown) => req.onSaveError?.(e));
 			const sub = result.advantage ? `${req.kindLabel} · ${result.advantage}` : req.kindLabel;
 			const damage = req.damage;
 			const close = popup.open({

@@ -56,6 +56,17 @@ export function categoryInfo(key: CompendiumCategory): CategoryInfo {
 /** Categories whose entries can be added to a character. */
 export const ADDABLE_CATEGORIES: ReadonlySet<CompendiumCategory> = new Set(["spells", "equipment", "magicItems", "feats"]);
 
+/**
+ * Whether an entry can be added to a character: spells, feats, and items
+ * that are carried (mounts and vehicles aren't).
+ *
+ * @param entry - The entry.
+ * @returns True when Add to is offered.
+ */
+export function canAddEntry(entry: Pick<CompendiumEntry, "category" | "group">): boolean {
+	return ADDABLE_CATEGORIES.has(entry.category) && !(entry.category === "equipment" && entry.group === "Mount");
+}
+
 /** One row in the Compendium's list. */
 export interface CompendiumEntry {
 	category: CompendiumCategory;
@@ -578,16 +589,25 @@ export function averageHp(hitDice: string): number | null {
 /**
  * A monster's speeds as text ("40 ft, climb 40 ft", "30 ft, fly 60 ft (hover)").
  *
- * @param raw - The speeds JSON ({walk, climb, fly, hover, …}).
+ * Rows imported with `explicit: true` hold only the stat block's own speeds.
+ * Older rows hold Open5e's speed_all, which adds every creature's ordinary
+ * movement (crawling, and climbing and swimming at half speed); for those,
+ * crawl and any climb or swim of exactly half the walking speed are left out.
+ *
+ * @param raw - The speeds JSON ({walk, climb, fly, hover, explicit, …}).
  * @returns The text; "—" when there are none.
  */
 export function speedText(raw: string): string {
 	const s = jsonObject(raw);
+	const explicit = s.explicit === true;
+	const walk = typeof s.walk === "number" ? s.walk : 0;
 	const parts: string[] = [];
-	if (typeof s.walk === "number" && s.walk > 0) parts.push(`${s.walk} ft`);
+	if (walk > 0) parts.push(`${walk} ft`);
 	for (const kind of ["burrow", "climb", "fly", "swim", "crawl"]) {
 		const v = s[kind];
-		if (typeof v === "number" && v > 0) parts.push(`${kind} ${v} ft${kind === "fly" && s.hover === true ? " (hover)" : ""}`);
+		if (typeof v !== "number" || v <= 0) continue;
+		if (!explicit && (kind === "crawl" || ((kind === "climb" || kind === "swim") && walk > 0 && v === Math.floor(walk / 2)))) continue;
+		parts.push(`${kind} ${v} ft${kind === "fly" && s.hover === true ? " (hover)" : ""}`);
 	}
 	return parts.length ? parts.join(", ") : "—";
 }
@@ -669,19 +689,44 @@ export interface MonsterAttack {
 }
 
 /**
- * Reads the attack roll and damage from a monster action.
+ * Reads every damage roll from an action's text: "Hit: 13 (2d6 + 6) Slashing
+ * damage plus 4 (1d8) Acid damage" gives 2d6 + 6 slashing and 1d8 acid.
+ *
+ * @param text - The action's description.
+ * @returns The rolls in order; empty when the text names none.
+ */
+export function damageFromText(text: string | null | undefined): { formula: string; type: string }[] {
+	const out: { formula: string; type: string }[] = [];
+	const re = /\((\d+d\d+(?:\s*[+\-−]\s*\d+)?)\)\s+([A-Za-z]+)\s+damage/gi;
+	for (const m of (text ?? "").matchAll(re)) out.push({ formula: m[1], type: m[2].toLowerCase() });
+	return out;
+}
+
+/**
+ * Reads the attack roll and damage from a monster action. Damage comes from
+ * the action's text when it names it (so a second damage type, such as a
+ * dragon's acid, is rolled too), else from the stored dice.
  *
  * @param action - The action row.
  * @returns The attack, or null when the action has no attack roll.
  */
-export function monsterAttack(action: Pick<ContentAction, "name" | "attackBonus" | "damageDice" | "damageType">): MonsterAttack | null {
+export function monsterAttack(action: Pick<ContentAction, "name" | "attackBonus" | "damageDice" | "damageType"> & { description?: string | null }): MonsterAttack | null {
 	if (action.attackBonus === null || action.attackBonus === undefined) return null;
-	const parsed = action.damageDice ? parseDamageFormula(action.damageDice) : null;
-	return {
-		name: action.name,
-		attackBonus: action.attackBonus,
-		damage: parsed ? { ...parsed, damageType: action.damageType ?? null } : null,
-	};
+	const fromText = damageFromText(action.description)
+		.map((d) => ({ parsed: parseDamageFormula(d.formula), type: d.type }))
+		.filter((d): d is { parsed: NonNullable<ReturnType<typeof parseDamageFormula>>; type: string } => !!d.parsed);
+	let damage: DamageSpec | null = null;
+	if (fromText.length) {
+		damage = {
+			dice: fromText.flatMap((d) => d.parsed.dice),
+			modifier: fromText.reduce((sum, d) => sum + d.parsed.modifier, 0),
+			damageType: fromText.map((d) => d.type).join(" + "),
+		};
+	} else if (action.damageDice) {
+		const parsed = parseDamageFormula(action.damageDice);
+		if (parsed) damage = { ...parsed, damageType: action.damageType ?? null };
+	}
+	return { name: action.name, attackBonus: action.attackBonus, damage };
 }
 
 /**

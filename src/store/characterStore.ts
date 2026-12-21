@@ -181,6 +181,26 @@ function resolveAllEffects(
 	return resolveMechanicalEffects(effects, level);
 }
 
+/**
+ * A character's ability scores with their features applied, the way the
+ * sheet works them out, for a character that isn't open (the Compendium's
+ * drag-limit check).
+ *
+ * @param character - The character.
+ * @param classes - Their classes.
+ * @param features - Their features.
+ * @param settings - Their settings.
+ * @returns The effective scores.
+ */
+export function effectiveScoresFor(
+	character: Character,
+	classes: CharacterClass[],
+	features: CharacterFeature[],
+	settings: CharacterSettings,
+): AbilityScores {
+	return effectiveAbilityScores(character.baseAbilityScores, resolveAllEffects(features, computeLevel(classes), settings));
+}
+
 export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	characters: [],
 	activeCharacterId: null,

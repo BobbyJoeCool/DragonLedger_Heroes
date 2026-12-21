@@ -11,11 +11,12 @@
 
 import * as charDb from "../db/characterDb";
 import { getAll, getByIds, getById } from "../db/contentDb";
-import { useCharacterStore } from "../store/characterStore";
+import { effectiveScoresFor, useCharacterStore } from "../store/characterStore";
+import { useSettingsStore } from "../store/settingsStore";
 import { addSpell, isKnownIn, SPELLCASTING_ABILITY } from "../engine/spellbook";
-import { addItem, isPack, unpackPack } from "../engine/inventory";
+import { addItem, canCarry, carriedWeight, carryingLimits, isPack, unpackPack } from "../engine/inventory";
 import { jsonList } from "../engine/compendium";
-import type { CharacterState } from "../types/character";
+import type { CharacterState, InventoryEntry } from "../types/character";
 import type { ContentClass, ContentFeature, ContentItem, ContentRace, ContentSpell } from "../types/content";
 
 /** The last addition queued for each character, by id. */
@@ -146,9 +147,54 @@ export function addSpellTo(characterId: string, characterName: string, spell: Co
 }
 
 /**
- * Adds one of an item to a character's inventory, loose. A pack is unpacked into its items.
+ * Why adding to a character's inventory would break the over-capacity rule:
+ * the new load past their drag limit, from their effective Strength and size.
  *
- * Side effects: reads contentItems for a pack; writes the character's inventory.
+ * Side effects: reads the character, their classes, features, settings and species.
+ *
+ * @param characterId - The character.
+ * @param characterName - Their name, for the message.
+ * @param before - Their state before the addition.
+ * @param inventory - Their inventory after it.
+ * @param items - Every item by id.
+ * @returns The message, or null when it's fine (or the rule is off).
+ */
+async function dragLimitBlockFor(
+	characterId: string,
+	characterName: string,
+	before: CharacterState,
+	inventory: InventoryEntry[],
+	items: Record<string, ContentItem>,
+): Promise<string | null> {
+	const settings = useSettingsStore.getState().settings;
+	if (settings && settings.overCapacityRule === false) return null;
+	const store = useCharacterStore.getState();
+	const [character, classes, features, charSettings] = await Promise.all([
+		charDb.getCharacter(characterId),
+		charDb.getCharacterClasses(characterId),
+		charDb.getCharacterFeatures(characterId),
+		charDb.getCharacterSettings(characterId),
+	]);
+	const scores =
+		store.activeCharacterId === characterId && store.effectiveScores
+			? store.effectiveScores
+			: effectiveScoresFor(character, classes, features, charSettings);
+	const race = character.raceId ? await getById<ContentRace>("contentRaces", character.raceId).catch(() => null) : null;
+	const purse = settings?.trackCoinWeight ? before.money : undefined;
+	const limits = carryingLimits(scores.STR, race?.size ?? null);
+	const now = carriedWeight(before.inventory, items, purse);
+	const adding = carriedWeight(inventory, items, purse) - now;
+	if (canCarry(now, adding, limits, true)) return null;
+	return `Too heavy: that would take ${characterName} past their ${limits.drag} lb drag limit.`;
+}
+
+/**
+ * Adds one of an item to a character's inventory, loose. A pack is unpacked
+ * into its items. With the over-capacity rule on, an addition past the drag
+ * limit is refused. Everything is read before the character's state, so the
+ * state is saved straight after it's read.
+ *
+ * Side effects: reads contentItems and the character; writes the character's inventory.
  *
  * @param characterId - The character.
  * @param characterName - Their name, for the message.
@@ -158,18 +204,27 @@ export function addSpellTo(characterId: string, characterName: string, spell: Co
  */
 export function addItemTo(characterId: string, characterName: string, item: ContentItem): Promise<string> {
 	return oneAtATime(characterId, async () => {
+		const all = await getAll<ContentItem>("contentItems");
+		const byId: Record<string, ContentItem> = {};
+		for (const i of all) byId[i.id] = i;
 		const state = await stateOf(characterId);
 		let note = "";
 		let inventory = state.inventory;
 		if (isPack(item)) {
-			const all = await getAll<ContentItem>("contentItems");
 			const r = unpackPack(inventory, item, all, null);
 			inventory = r.inventory;
 			if (r.missing.length) note = ` Not found: ${[...new Set(r.missing)].join(", ")}.`;
 		} else {
 			inventory = addItem(inventory, item.id, 1, null);
 		}
-		await saveStateOf(characterId, { ...state, inventory });
+		const heavy = await dragLimitBlockFor(characterId, characterName, state, inventory, byId);
+		if (heavy) return heavy;
+		// Save onto the latest state: the drag check above awaited reads.
+		const latest = await stateOf(characterId);
+		if (latest.inventory !== state.inventory && JSON.stringify(latest.inventory) !== JSON.stringify(state.inventory)) {
+			return `${characterName}'s inventory changed while adding ${item.name}. Try again.`;
+		}
+		await saveStateOf(characterId, { ...latest, inventory });
 		return `Added ${item.name} to ${characterName}'s inventory.${note}`;
 	});
 }

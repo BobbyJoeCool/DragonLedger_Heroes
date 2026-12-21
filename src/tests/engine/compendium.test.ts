@@ -12,6 +12,8 @@ import {
 	abilityModifier,
 	averageHp,
 	bonusesText,
+	canAddEntry,
+	damageFromText,
 	categoryInfo,
 	costText,
 	crText,
@@ -252,6 +254,14 @@ describe("monsters", () => {
 		expect(keysText(null)).toBeNull();
 	});
 
+	it("leaves out speed_all's derived speeds on older rows, and shows every speed on explicit ones", () => {
+		// Open5e speed_all for the Owlbear: half-speed swimming and crawling added to walk 40, climb 20.
+		expect(speedText('{"walk":40,"climb":20,"swim":20,"crawl":20,"fly":0,"hover":false}')).toBe("40 ft");
+		expect(speedText('{"walk":40,"climb":20,"explicit":true,"hover":false}')).toBe("40 ft, climb 20 ft");
+		expect(speedText('{"walk":30,"swim":15,"explicit":true}')).toBe("30 ft, swim 15 ft");
+		expect(speedText('{"walk":40,"climb":40,"swim":20,"crawl":20}')).toBe("40 ft, climb 40 ft");
+	});
+
 	it("reads the kind line and XP", () => {
 		expect(monsterKindLine({ size: "large", type: "monstrosity", extraData: '{"alignment":"unaligned"}' })).toBe("Large Monstrosity, Unaligned");
 		expect(monsterKindLine({ size: "tiny", type: "beast", extraData: null })).toBe("Tiny Beast");
@@ -265,8 +275,48 @@ describe("monsters", () => {
 			attackBonus: 7,
 			damage: { dice: [{ count: 2, sides: 8 }], modifier: 5, damageType: "slashing" },
 		});
+		expect(
+			monsterAttack({
+				name: "Rend",
+				attackBonus: 11,
+				damageDice: "2d6+6",
+				damageType: "slashing",
+				description: "Melee Attack Roll: +11, reach 10 ft. Hit: 13 (2d6 + 6) Slashing damage plus 4 (1d8) Acid damage.",
+			}),
+		).toEqual({
+			name: "Rend",
+			attackBonus: 11,
+			damage: { dice: [{ count: 2, sides: 6 }, { count: 1, sides: 8 }], modifier: 6, damageType: "slashing + acid" },
+		});
+		expect(monsterAttack({ name: "Bite", attackBonus: 4, damageDice: "1d6+2", damageType: "piercing", description: "Hit: the target is grappled." })?.damage).toEqual({
+			dice: [{ count: 1, sides: 6 }],
+			modifier: 2,
+			damageType: "piercing",
+		});
 		expect(monsterAttack({ name: "Net", attackBonus: 5, damageDice: null, damageType: null })).toEqual({ name: "Net", attackBonus: 5, damage: null });
 		expect(monsterAttack({ name: "Multiattack", attackBonus: null, damageDice: null, damageType: null })).toBeNull();
+	});
+});
+
+describe("damage from action text", () => {
+	it("reads each damage roll and its type, and nothing from text without one", () => {
+		expect(damageFromText("Hit: 10 (1d10 + 5) Piercing damage plus 7 (2d6) Fire damage.")).toEqual([
+			{ formula: "1d10 + 5", type: "piercing" },
+			{ formula: "2d6", type: "fire" },
+		]);
+		expect(damageFromText("Hit: 1 Bludgeoning damage.")).toEqual([]);
+		expect(damageFromText(null)).toEqual([]);
+	});
+});
+
+describe("adding entries", () => {
+	it("offers Add for spells, feats and carried items, but not mounts and vehicles or other categories", () => {
+		expect(canAddEntry({ category: "spells", group: null })).toBe(true);
+		expect(canAddEntry({ category: "feats", group: null })).toBe(true);
+		expect(canAddEntry({ category: "equipment", group: "Gear" })).toBe(true);
+		expect(canAddEntry({ category: "magicItems", group: null })).toBe(true);
+		expect(canAddEntry({ category: "equipment", group: "Mount" })).toBe(false);
+		expect(canAddEntry({ category: "monsters", group: null })).toBe(false);
 	});
 });
 

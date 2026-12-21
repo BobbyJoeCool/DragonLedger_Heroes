@@ -29,6 +29,8 @@ const mockClasses = [
 const mockItems = [
 	{ id: "longsword", sourceId: "srd2024", name: "Longsword", type: "weapon", weight: 3, cost: "15", featureIds: null, actionIds: null, damageDice: "1d8", damageType: "slashing", weaponProperties: null, weaponRange: null, baseAc: null, armorType: null, stealthDisadvantage: null, maxDexBonus: null, requiresAttunement: null, charges: null, rechargeOn: null, rarity: null, description: null, extraData: null },
 	{ id: "bag-of-holding", sourceId: "srd2024", name: "Bag of Holding", type: "wondrous-item", weight: 15, cost: "0", featureIds: null, actionIds: null, damageDice: null, damageType: null, weaponProperties: null, weaponRange: null, baseAc: null, armorType: null, stealthDisadvantage: null, maxDexBonus: null, requiresAttunement: 0, charges: null, rechargeOn: null, rarity: "uncommon", description: "A bag.", extraData: null },
+	{ id: "shield", sourceId: "srd2024", name: "Shield", type: "armor", weight: 6, cost: "10", featureIds: null, actionIds: null, damageDice: null, damageType: null, weaponProperties: null, weaponRange: null, baseAc: 2, armorType: "heavy", stealthDisadvantage: 0, maxDexBonus: null, requiresAttunement: null, charges: null, rechargeOn: null, rarity: null, description: null, extraData: null },
+	{ id: "hb-warhorse", sourceId: "homebrew-bob", name: "Warhorse", type: "mount", weight: null, cost: "400", featureIds: null, actionIds: null, damageDice: null, damageType: null, weaponProperties: null, weaponRange: null, baseAc: null, armorType: null, stealthDisadvantage: null, maxDexBonus: null, requiresAttunement: null, charges: null, rechargeOn: null, rarity: null, description: null, extraData: null },
 ];
 const mockFeats = [{ id: "alert", sourceId: "srd2024", name: "Alert", featureType: "FEAT_ORIGIN", prerequisite: null, mechanicalEffects: '["Initiative Proficiency."]', description: "Always on the lookout.", extraData: null }];
 const mockMonsters = [
@@ -118,6 +120,7 @@ jest.mock("../../db/characterDb", () => ({
 	getCharacterState: jest.fn(async () => mockEmptyState()),
 	saveCharacterState: jest.fn(async () => {}),
 	getCharacterFeatures: jest.fn(async () => []),
+	getCharacterSettings: jest.fn(async () => ({})),
 	addCharacterFeature: jest.fn(async () => "f1"),
 	addRollHistoryEntry: jest.fn(async () => "r1"),
 }));
@@ -205,7 +208,7 @@ describe("browsing on a phone", () => {
 		expect(screen.getByTestId("compendium-cat-rules").props.accessibilityLabel).toMatch(/^Rules, \d+$/);
 		expect(screen.getByTestId("compendium-cat-feats").props.accessibilityLabel).toBe("Feats, 1");
 		expect(screen.getByTestId("compendium-cat-magicItems").props.accessibilityLabel).toBe("Magic items, 1");
-		expect(screen.getByTestId("compendium-cat-equipment").props.accessibilityLabel).toBe("Equipment, 1");
+		expect(screen.getByTestId("compendium-cat-equipment").props.accessibilityLabel).toBe("Equipment, 3");
 	});
 
 	it("searches and filters a category, then opens an entry and goes back", async () => {
@@ -356,6 +359,32 @@ describe("Add to a character", () => {
 		await openEntry("conditions", "grappled");
 		expect(screen.queryByTestId("compendium-add")).toBeNull();
 	});
+
+	it("offers no Add button for mounts and vehicles", async () => {
+		await renderPage();
+		await openEntry("equipment", "hb-warhorse");
+		expect(screen.queryByTestId("compendium-add")).toBeNull();
+	});
+});
+
+describe("equipment", () => {
+	it("shows a shield as a +2 bonus, not heavy armor", async () => {
+		await renderPage();
+		await openEntry("equipment", "shield");
+		expect(screen.getByText("+2")).toBeTruthy();
+		expect(screen.getAllByText("Shield").length).toBeGreaterThan(1);
+		expect(screen.queryByText("Heavy")).toBeNull();
+	});
+
+	it("drops the filter chip when a source switch takes its group away", async () => {
+		await renderPage();
+		fireEvent.press(screen.getByTestId("compendium-cat-equipment"));
+		fireEvent.press(await screen.findByTestId("compendium-chip-mount"));
+		expect(screen.queryByTestId("compendium-row-equipment-shield")).toBeNull();
+		act(() => useSettingsStore.setState({ settings: { ...SETTINGS, contentSources: { srd: true, open5e: true, homebrew: false, legacy2014: false } } }));
+		expect(await screen.findByTestId("compendium-row-equipment-shield")).toBeTruthy();
+		expect(screen.queryByTestId("compendium-chip-mount")).toBeNull();
+	});
 });
 
 describe("classes", () => {
@@ -400,5 +429,15 @@ describe("monsters", () => {
 		fireEvent.press(screen.getByTestId("compendium-roll-attack"));
 		await waitFor(() => expect(charDb.addRollHistoryEntry).toHaveBeenCalledTimes(2));
 		expect(screen.queryByTestId("compendium-pick-character")).toBeNull();
+	});
+
+	it("says so when the roll can't be saved", async () => {
+		jest.mocked(charDb.addRollHistoryEntry).mockRejectedValueOnce(new Error("disk full"));
+		await renderPage();
+		await openEntry("monsters", "owlbear");
+		fireEvent.press(await screen.findByTestId("compendium-attack-owlbear_rend"));
+		fireEvent.press(await screen.findByTestId("compendium-pick-character-brom"));
+		fireEvent.press(await screen.findByTestId("compendium-roll-result-close"));
+		expect(await screen.findByTestId("compendium-roll-save-error")).toHaveTextContent("Couldn't save that roll to Brom's Roll history.");
 	});
 });

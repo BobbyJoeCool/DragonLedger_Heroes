@@ -39,7 +39,7 @@ import {
 	type MonsterAttack,
 	type RuleEntry,
 } from "../../engine/compendium";
-import { weaponProperties } from "../../engine/sheetStats";
+import { isShield, weaponProperties } from "../../engine/sheetStats";
 import { SPELLCASTING_ABILITY } from "../../engine/spellbook";
 import { featText } from "../../data/addToCharacter";
 import { SpellDetailBody, spellKindLine } from "../spells/spellPopups";
@@ -241,7 +241,7 @@ export function ItemBody({ item }: { item: ContentItem }) {
 	const damage = item.damageDice ? `${item.damageDice}${item.damageType ? ` ${item.damageType}` : ""}` : null;
 	let ac: string | null = null;
 	if (item.baseAc !== null && item.baseAc !== undefined) {
-		if (item.armorType === "shield") ac = `+${item.baseAc}`;
+		if (isShield(item)) ac = `+${item.baseAc}`;
 		else if (extra.addDexMod) ac = `${item.baseAc} + Dex modifier${item.maxDexBonus ? ` (max ${item.maxDexBonus})` : ""}`;
 		else ac = String(item.baseAc);
 	}
@@ -256,7 +256,7 @@ export function ItemBody({ item }: { item: ContentItem }) {
 			<StatLine label="Mastery" value={mastery} />
 			<StatLine label="Range" value={item.weaponRange ? `${item.weaponRange} ft` : null} />
 			<StatLine label="Armor class" value={ac} />
-			<StatLine label="Armor" value={item.armorType ? titleWords(item.armorType) : null} />
+			<StatLine label="Armor" value={isShield(item) ? "Shield" : item.armorType ? titleWords(item.armorType) : null} />
 			<StatLine label="Stealth" value={item.stealthDisadvantage ? "Disadvantage" : null} />
 			<StatLine label="Strength" value={typeof extra.strRequired === "number" ? `${extra.strRequired} required` : null} />
 			<StatLine label="Rarity" value={item.rarity ? titleWords(item.rarity) : null} />

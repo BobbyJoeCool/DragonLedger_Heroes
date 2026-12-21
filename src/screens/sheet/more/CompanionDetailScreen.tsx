@@ -21,11 +21,18 @@ import type { ContentMonster } from "../../../types/content";
 import type { AbilityKey } from "../../../types/mechanicalEffects";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../../../navigation/types";
+import { speedText } from "../../../engine/compendium";
 
 type Props = NativeStackScreenProps<RootStackParamList, "CompanionDetail">;
 
 const ABILITY_ORDER: AbilityKey[] = ["STR", "DEX", "CON", "INT", "WIS", "CHA"];
 
+/**
+ * Reads a monster's ability scores JSON.
+ *
+ * @param raw - The scores JSON.
+ * @returns The scores; all 10s when the JSON doesn't parse.
+ */
 function parseAbilityScores(raw: string): Record<AbilityKey, number> {
 	try {
 		return JSON.parse(raw);
@@ -34,14 +41,12 @@ function parseAbilityScores(raw: string): Record<AbilityKey, number> {
 	}
 }
 
-function parseSpeeds(raw: string): Record<string, number> {
-	try {
-		return JSON.parse(raw);
-	} catch {
-		return { walk: 30 };
-	}
-}
-
+/**
+ * Reads a JSON list of strings.
+ *
+ * @param raw - The JSON, or null.
+ * @returns The list; empty when missing or unparseable.
+ */
 function parseJsonArray(raw: string | null): string[] {
 	if (!raw) return [];
 	try {
@@ -51,11 +56,23 @@ function parseJsonArray(raw: string | null): string[] {
 	}
 }
 
+/**
+ * An ability score's modifier as signed text ("+2", "-1").
+ *
+ * @param score - The score.
+ * @returns The modifier text.
+ */
 function formatMod(score: number): string {
 	const mod = abilityModifier(score);
 	return mod >= 0 ? `+${mod}` : String(mod);
 }
 
+/**
+ * A challenge rating as text, with fractions for 1/8, 1/4 and 1/2.
+ *
+ * @param cr - The rating.
+ * @returns The text.
+ */
 function crDisplay(cr: number): string {
 	if (cr === 0.125) return "1/8";
 	if (cr === 0.25) return "1/4";
@@ -63,6 +80,14 @@ function crDisplay(cr: number): string {
 	return String(cr);
 }
 
+/**
+ * A companion's stat block and HP, from its monster entry.
+ *
+ * Side effect: reads the monster from contentMonsters.
+ *
+ * @param props - Screen props; route.params names the companion.
+ * @returns The screen.
+ */
 export function CompanionDetailScreen({ route }: Props) {
 	const t = useTheme();
 	const { companionId } = route.params;
@@ -126,7 +151,6 @@ export function CompanionDetailScreen({ route }: Props) {
 	}
 
 	const scores = parseAbilityScores(monster.abilityScores);
-	const speeds = parseSpeeds(monster.speeds);
 	const maxHp = companion.maxHpOverride ?? (parseInt(monster.hitDice, 10) || 1);
 	const saves = parseJsonArray(monster.savingThrows);
 	const skills = parseJsonArray(monster.skillProficiencies);
@@ -135,9 +159,7 @@ export function CompanionDetailScreen({ route }: Props) {
 	const vulnerabilities = parseJsonArray(monster.vulnerabilities);
 	const condImmunities = parseJsonArray(monster.conditionImmunities);
 
-	const speedLine = Object.entries(speeds)
-		.map(([k, v]) => `${k} ${v} ft.`)
-		.join(", ");
+	const speedLine = speedText(monster.speeds);
 
 	return (
 		<ScrollView

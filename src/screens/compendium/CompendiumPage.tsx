@@ -13,7 +13,7 @@
  * to their Roll history.
  */
 
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { FlatList, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, Chip, EmptyState, usePopup } from "../../components/ui";
@@ -30,7 +30,7 @@ import { useSettingsStore } from "../../store/settingsStore";
 import { useCharacterStore } from "../../store/characterStore";
 import { getByIds } from "../../db/contentDb";
 import {
-	ADDABLE_CATEGORIES,
+	canAddEntry,
 	COMPENDIUM_CATEGORIES,
 	DEFAULT_SOURCE_TOGGLES,
 	categoryInfo,
@@ -113,6 +113,7 @@ export function CompendiumPage() {
 	const [group, setGroup] = useState<string | null>(null);
 	const [selected, setSelected] = useState<CompendiumRef | null>(null);
 	const [rollFor, setRollFor] = useState<string | null>(null);
+	const [rollSaveFailed, setRollSaveFailed] = useState<string | null>(null);
 
 	const toggles = settings?.contentSources ?? DEFAULT_SOURCE_TOGGLES;
 	const bookmarks = useMemo(() => settings?.compendiumBookmarks ?? [], [settings?.compendiumBookmarks]);
@@ -121,6 +122,11 @@ export function CompendiumPage() {
 	const listEntries = view === "home" ? allEntries : data.entries[view];
 	const groups = useMemo(() => (view === "home" ? [] : groupsOf(data.entries[view])), [view, data.entries]);
 	const results = useMemo(() => searchEntries(listEntries, query, group), [listEntries, query, group]);
+
+	// A source switch can take the chosen group away; drop the filter then, so the list isn't left empty.
+	useEffect(() => {
+		if (group !== null && !groups.includes(group)) setGroup(null);
+	}, [group, groups]);
 	const selectedEntry = selected ? data.entries[selected.category].find((e) => e.id === selected.id) ?? null : null;
 	const selectedRow = selected ? data.rows[selected.category].get(selected.id) ?? null : null;
 
@@ -196,7 +202,8 @@ export function CompendiumPage() {
 	/**
 	 * Rolls a monster attack for the character chosen to roll for, asking for one first.
 	 *
-	 * Side effects: opens popups; saves the roll to that character's Roll history.
+	 * Side effects: opens popups; saves the roll to that character's Roll history,
+ * and shows a note when that fails.
 	 *
 	 * @param attack - The attack.
 	 */
@@ -208,7 +215,11 @@ export function CompendiumPage() {
 			 *
 			 * @param characterId - Whose Roll history it goes in.
 			 */
-			const roll = (characterId: string) =>
+			const roll = (characterId: string) => {
+				setRollSaveFailed(null);
+				const name = characters.find((c) => c.id === characterId)?.name ?? "the character";
+				/** Notes that the roll wasn't saved. */
+				const onSaveError = () => setRollSaveFailed(name);
 				roller.fastRoll({
 					title: `${monsterName}: ${attack.name}`,
 					kindLabel: "Attack roll",
@@ -218,6 +229,7 @@ export function CompendiumPage() {
 					rollType: "attack",
 					testID: "compendium-roll",
 					characterId,
+					onSaveError,
 					damage: attack.damage
 						? {
 								title: `${monsterName}: ${attack.name}`,
@@ -225,9 +237,11 @@ export function CompendiumPage() {
 								parts: [{ label: "Damage bonus", amount: attack.damage.modifier }],
 								testID: "compendium-roll",
 								characterId,
+								onSaveError,
 							}
 						: undefined,
 				});
+			};
 			const still = rollFor && characters.some((c) => c.id === rollFor && !c.isDraft) ? rollFor : null;
 			if (still) roll(still);
 			else
@@ -481,9 +495,14 @@ export function CompendiumPage() {
 						</Text>
 					</Touchable>
 				) : null}
+				{selectedEntry.category === "monsters" && rollSaveFailed ? (
+					<Text style={[styles.hint, styles.rollFor, { color: t.danger }]} testID="compendium-roll-save-error">
+						Couldn't save that roll to {rollSaveFailed}'s Roll history.
+					</Text>
+				) : null}
 				<View style={[styles.footer, { borderTopColor: t.border, paddingRight: 16 + (layout === "one" ? 0 : insets.right) }]}>
 					<Button label={marked ? "★ Bookmarked" : "☆ Bookmark"} variant="secondary" grow onPress={flipBookmark} testID="compendium-bookmark" />
-					{ADDABLE_CATEGORIES.has(selectedEntry.category) ? <Button label={addLabel} grow onPress={addToCharacter} testID="compendium-add" /> : null}
+					{canAddEntry(selectedEntry) ? <Button label={addLabel} grow onPress={addToCharacter} testID="compendium-add" /> : null}
 					{selectedEntry.category === "monsters" ? <Button label="Roll attack" grow onPress={rollAnyAttack} testID="compendium-roll-attack" /> : null}
 				</View>
 			</View>
