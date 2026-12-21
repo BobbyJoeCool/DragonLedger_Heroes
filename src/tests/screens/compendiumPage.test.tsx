@@ -22,7 +22,7 @@ const mockSpells = [
 	{ id: "hb-blink", sourceId: "homebrew-bob", name: "Blinkstep", level: 1, school: "conjuration", castingTime: "1 bonus action", range: "Self", duration: "Instantaneous", concentration: 0, ritual: 0, components: '{"v":true}', classes: "[]", description: "Homebrew.", extraData: null },
 ];
 const mockClasses = [
-	{ id: "srd_cleric", sourceId: "srd2024", name: "Cleric", hitDie: 8, primaryAbility: "[]", savingThrowProficiencies: '["WIS","CHA"]', casterType: "FULL", spellcastingAbility: "WIS", progression: "[]", description: null, extraData: null },
+	{ id: "srd_cleric", sourceId: "srd2024", name: "Cleric", hitDie: 8, primaryAbility: "[]", savingThrowProficiencies: '["WIS","CHA"]', casterType: "FULL", spellcastingAbility: "INT", progression: "[]", description: null, extraData: null },
 	{ id: "srd_wizard", sourceId: "srd2024", name: "Wizard", hitDie: 6, primaryAbility: "[]", savingThrowProficiencies: '["INT","WIS"]', casterType: "FULL", spellcastingAbility: "INT", progression: "[]", description: null, extraData: null },
 	{ id: "srd_fighter", sourceId: "srd2024", name: "Fighter", hitDie: 10, primaryAbility: "[]", savingThrowProficiencies: '["STR","CON"]', casterType: "NONE", spellcastingAbility: null, progression: '[{"level":1,"featureId":"second-wind"},{"level":4,"featureId":"asi"},{"level":8,"featureId":"asi"}]', description: null, extraData: null },
 ];
@@ -359,6 +359,12 @@ describe("Add to a character", () => {
 });
 
 describe("classes", () => {
+	it("shows the class's real spellcasting ability, not the import's guess", async () => {
+		await renderPage();
+		await openEntry("classes", "srd_cleric");
+		expect(screen.getByText("Full caster (WIS)")).toBeTruthy();
+	});
+
 	it("lists each feature at every level it is granted", async () => {
 		await renderPage();
 		await openEntry("classes", "srd_fighter");

@@ -40,6 +40,7 @@ import {
 	type RuleEntry,
 } from "../../engine/compendium";
 import { weaponProperties } from "../../engine/sheetStats";
+import { SPELLCASTING_ABILITY } from "../../engine/spellbook";
 import { featText } from "../../data/addToCharacter";
 import { SpellDetailBody, spellKindLine } from "../spells/spellPopups";
 import { PopupText } from "../rolls/RollViews";
@@ -297,7 +298,9 @@ function FeatBody({ feat }: { feat: ContentFeature }) {
 function ClassBody({ cls }: { cls: ContentClass }) {
 	const progression = parseProgression(cls.progression);
 	const saves = jsonList(cls.savingThrowProficiencies).map(titleWords).join(", ");
-	const caster = !cls.casterType || cls.casterType === "NONE" ? "None" : `${titleWords(cls.casterType)} caster${cls.spellcastingAbility ? ` (${cls.spellcastingAbility.toUpperCase()})` : ""}`;
+	// The stored ability is only a guess from the caster type (Open5e has none), so the 2024 table comes first, as on the spell sheet.
+	const ability = SPELLCASTING_ABILITY[cls.id.replace(/^.*?_/, "").toLowerCase()] ?? cls.spellcastingAbility?.toUpperCase() ?? null;
+	const caster = !cls.casterType || cls.casterType === "NONE" ? "None" : `${titleWords(cls.casterType)} caster${ability ? ` (${ability})` : ""}`;
 	return (
 		<View>
 			<StatLine label="Hit die" value={`d${cls.hitDie}`} />
