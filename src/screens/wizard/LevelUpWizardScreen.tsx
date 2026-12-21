@@ -33,12 +33,14 @@ import {
 } from "../../engine/builder";
 import { choiceClass, loadBuilderContent, traitsOf, type BuilderContent } from "../../data/builder";
 import { applyLevelUp } from "../../data/levelUp";
+import { levelUpHpGain } from "../../engine/levelUp";
 import { ChoiceEditor, CHOICE_TITLES, choiceOptions } from "./ChoiceEditor";
 import { choiceDone, type ChoiceValue } from "./WizardState";
 import { Hint, PickList } from "./builderUi";
 import type { RootStackProps } from "../../navigation/types";
 import type { AbilityScores, CharacterClass } from "../../types/character";
 import type { ContentClass } from "../../types/content";
+import { PopupProvider } from "../../components/ui/Popup";
 
 /** An ordinal ("1st", "2nd"). */
 const ORDINALS = ["", "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th"];
@@ -73,6 +75,22 @@ export function hitDiceText(classes: Pick<CharacterClass, "classId" | "level">[]
 }
 
 /**
+ * The screen with its own popup host. The screen is presented as a native
+ * modal on iOS, which covers the app-wide popup host, so its dialogs render
+ * here, inside it.
+ *
+ * @param props - The navigation props.
+ * @returns The screen.
+ */
+function LevelUpWizardScreenBody(props: RootStackProps<"LevelUpWizard">) {
+	return (
+		<PopupProvider>
+			<LevelUpWizardScreenBody {...props} />
+		</PopupProvider>
+	);
+}
+
+/**
  * The Level up screen.
  *
  * Side effects: loads the character and content; Roll rolls the hit die; Level up saves the level
@@ -95,13 +113,16 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 	const maxHp = useCharacterStore((s) => s.computedMaxHp);
 	const state = useCharacterStore((s) => s.activeState);
 	const settings = useCharacterStore((s) => s.activeSettings);
+	const features = useCharacterStore((s) => s.activeFeatures);
+	const hpRolls = useCharacterStore((s) => s.activeHpRolls);
 
 	const [content, setContent] = useState<BuilderContent | null>(null);
 	const [step, setStep] = useState(0);
 	const [classId, setClassId] = useState<string | null>(null);
 	const [another, setAnother] = useState(false);
 	const [hpMethod, setHpMethod] = useState<"fixed" | "roll">(settings.levelUpHp ?? "fixed");
-	const [rolled, setRolled] = useState<number | null>(null);
+	// One roll per class looked at: switching classes and back keeps it (no rerolls).
+	const [rolls, setRolls] = useState<Record<string, number>>({});
 	const [choices, setChoices] = useState<Record<string, ChoiceValue>>({});
 	const [busy, setBusy] = useState(false);
 
@@ -137,9 +158,9 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 	const newLevel = level + 1;
 	const conMod = scores ? abilityModifier(scores.CON) : 0;
 	const die = cls?.hitDie ?? 8;
+	const rolled = classId ? (rolls[classId] ?? null) : null;
 	const roll = hpMethod === "roll" ? rolled : null;
 	const dieValue = hpMethod === "fixed" ? fixedHp(die) : roll;
-	const hpGain = dieValue === null ? null : Math.max(1, dieValue + conMod);
 
 	const slots: ChoiceSlot[] = useMemo(() => (cls && content ? levelChoices(choiceClass(cls), content.features, fromLevel, toLevel) : []), [cls, content, fromLevel, toLevel]);
 	const subclassChoice = slots.find((s) => s.kind === "subclass");
@@ -163,6 +184,27 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 				.filter((s): s is NonNullable<ChoiceValue["scores"]> => !!s),
 		);
 
+	const conAfter = abilityModifier(scoresBefore(slots.length).CON);
+	const hpGain = dieValue === null ? null : levelUpHpGain(hpRolls.map((r) => r.rollValue), dieValue, conMod, conAfter);
+	const atZero = (state?.currentHp ?? 0) <= 0;
+
+	/**
+	 * Ids the lists leave out: spells this class already has, weapons already
+	 * mastered, and feats already taken (unless the feat is repeatable).
+	 */
+	const taken = useMemo(() => {
+		const out = state ? state.knownSpells.filter((k) => k.sourceClassId === cls?.id).map((k) => k.contentId) : [];
+		for (const f of features) {
+			const weapons = (f.chosenOptions as { weaponIds?: unknown }).weaponIds;
+			if (Array.isArray(weapons)) out.push(...weapons.filter((w): w is string => typeof w === "string"));
+			if (f.grantSource === "feat" && f.sourceContentId) {
+				const feat = content?.feats.find((x) => x.id === f.sourceContentId);
+				if (!feat || !/\brepeatable\b/i.test(feat.description ?? "")) out.push(f.sourceContentId);
+			}
+		}
+		return out;
+	}, [state, cls?.id, features, content]);
+
 	const multiBlock = useMemo(() => {
 		if (!content || !cls || existing || !scores) return null;
 		const involved = [...classes.map((c) => content.classes.find((x) => x.id === c.classId)).filter((c): c is ContentClass => !!c), cls];
@@ -175,12 +217,12 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 	/** Rolls the hit die once; a roll stands (no rerolls). */
 	const chooseRoll = () => {
 		setHpMethod("roll");
-		if (rolled === null) setRolled(rollDie(die));
+		if (classId && rolled === null) setRolls({ ...rolls, [classId]: rollDie(die) });
 	};
 
 	const choicesReady = slots.every((s, i) => {
-		const options = content ? choiceOptions(s, content, { casterType: cls?.casterType, classLevel: toLevel }) : [];
-		return choiceDone(s, choices[s.key], scoresBefore(i)) || (options.length === 0 && s.kind !== "asi" && s.kind !== "epicBoon");
+		const options = content ? choiceOptions(s, content, { casterType: cls?.casterType, classLevel: toLevel, taken }) : [];
+		return choiceDone(s, choices[s.key], scoresBefore(i), options.length) || (options.length === 0 && s.kind !== "asi" && s.kind !== "epicBoon");
 	});
 	const ready = stepName === "Class" ? !!cls && hpGain !== null && !multiBlock && !atMax : stepName === "Choose" ? choicesReady : true;
 
@@ -189,13 +231,13 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 		if (!cls || !content || dieValue === null || busy) return;
 		setBusy(true);
 		try {
-			const conAfter = abilityModifier(scoresBefore(slots.length).CON);
 			await applyLevelUp(
 				characterId,
 				{
 					classId: cls.id,
 					hp: { method: hpMethod === "fixed" ? "average" : "rolled", rollValue: dieValue, die },
-					conMod: conAfter,
+					conBefore: conMod,
+					conAfter,
 					choices: slots.filter((s) => choices[s.key]).map((s) => ({ slot: s, value: choices[s.key] })),
 				},
 				content,
@@ -247,7 +289,6 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 						value={another ? "__another" : classId ?? ""}
 						onChange={(v) => {
 							setChoices({});
-							setRolled(null);
 							if (v === "__another") {
 								setAnother(true);
 								setClassId(null);
@@ -265,8 +306,7 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 							max={1}
 							onChange={(ids) => {
 								setChoices({});
-								setRolled(null);
-								setClassId(ids[0] ?? null);
+									setClassId(ids[0] ?? null);
 							}}
 							testID="level-up-other"
 						/>
@@ -296,7 +336,8 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 							{hpGain !== null ? (
 								<View style={[styles.note, { borderColor: t.border, backgroundColor: t.surface }]}>
 									<Text style={[styles.noteText, { color: t.ink }]} testID="level-up-hp-preview">
-										Max HP <Text style={styles.bold}>{maxHp}</Text> → <Text style={styles.bold}>{maxHp + hpGain}</Text>. Current HP goes up by the same amount.
+										Max HP <Text style={styles.bold}>{maxHp}</Text> → <Text style={styles.bold}>{maxHp + hpGain}</Text>.{" "}
+										{atZero ? "Current HP stays at 0: leveling up isn't healing." : "Current HP goes up by the same amount."}
 									</Text>
 								</View>
 							) : null}
@@ -348,7 +389,7 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 								scores={scoresBefore(i)}
 								casterType={cls?.casterType}
 								classLevel={toLevel}
-								taken={state.knownSpells.filter((k) => k.sourceClassId === cls?.id).map((k) => k.contentId)}
+								taken={taken}
 							/>
 						</View>
 					))}

@@ -19,6 +19,7 @@ import type {
 } from "../types/character";
 import { toPurse } from "../engine/money";
 import { toCombatState } from "../engine/vitals";
+import { inTransaction } from "./transaction";
 
 // ─── Private helpers ──────────────────────────────────────────────────────────
 
@@ -168,7 +169,7 @@ export async function createCharacter(
 	const id = generateId();
 	const now = Date.now();
 
-	await db.withTransactionAsync(async () => {
+	await inTransaction(async () => {
 		await db.runAsync(
 			`INSERT INTO characters
          (id, name, raceId, subraceId, backgroundId, baseAbilityScores,
@@ -336,7 +337,7 @@ export async function saveDraftState(
  */
 export async function saveCharacterOrder(ids: string[]): Promise<void> {
 	const db = getDb();
-	await db.withTransactionAsync(async () => {
+	await inTransaction(async () => {
 		for (let i = 0; i < ids.length; i++) {
 			await db.runAsync(`UPDATE characters SET sortOrder = ? WHERE id = ?`, [i, ids[i]]);
 		}
@@ -352,7 +353,7 @@ export async function saveCharacterOrder(ids: string[]): Promise<void> {
  */
 export async function deleteCharacter(id: string): Promise<void> {
 	const db = getDb();
-	await db.withTransactionAsync(async () => {
+	await inTransaction(async () => {
 		await db.runAsync(`DELETE FROM rollHistory         WHERE characterId = ?`, [
 			id,
 		]);

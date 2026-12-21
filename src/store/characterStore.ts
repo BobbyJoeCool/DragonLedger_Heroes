@@ -27,7 +27,7 @@ import {
 	resolveMechanicalEffects,
 	type ResolvedEffects,
 } from "../engine/mechanicalEffects";
-import { effectiveAbilityScores } from "../engine/abilities";
+import { abilityModifier, effectiveAbilityScores } from "../engine/abilities";
 import { maxHp } from "../engine/hp";
 import { trackedUseEffects } from "../engine/features";
 import { normalizeVitals } from "../engine/vitals";
@@ -243,7 +243,7 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 		const level = computeLevel(classes);
 		const resolved = resolveAllEffects(features, level, settings);
 		const scores = effectiveAbilityScores(character.baseAbilityScores, resolved);
-		const hp = maxHp(hpRolls, resolved);
+		const hp = maxHp(hpRolls, abilityModifier(scores.CON), resolved);
 
 		set({
 			activeCharacterId: id,
@@ -469,11 +469,12 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 			// Tracked feature uses live in settings, so the resources follow them.
 			const { activeFeatures, characterLevel, activeCharacter, activeHpRolls } = get();
 			const resolved = resolveAllEffects(activeFeatures, characterLevel, settings);
+			const scores = activeCharacter ? effectiveAbilityScores(activeCharacter.baseAbilityScores, resolved) : get().effectiveScores;
 			set({
 				activeSettings: settings,
 				resolvedEffects: resolved,
-				effectiveScores: activeCharacter ? effectiveAbilityScores(activeCharacter.baseAbilityScores, resolved) : get().effectiveScores,
-				computedMaxHp: maxHp(activeHpRolls, resolved),
+				effectiveScores: scores,
+				computedMaxHp: maxHp(activeHpRolls, scores ? abilityModifier(scores.CON) : 0, resolved),
 			});
 		}
 		await charDb.saveCharacterSettings(id, settings);

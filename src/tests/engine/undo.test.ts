@@ -53,6 +53,17 @@ describe("undoPatch", () => {
 	});
 });
 
+describe("applyUndo after a level-up was undone", () => {
+	it("stops HP at today's maximum and keeps today's slot maximums", () => {
+		const now = { currentHp: 30, spellSlots: { "1": { current: 1, max: 4 }, "2": { current: 0, max: 2 } } } as unknown as CharacterState;
+		const patch = { currentHp: 49, spellSlots: { "1": { current: 4, max: 4 }, "2": { current: 3, max: 3 }, "3": { current: 2, max: 2 } } } as never;
+		const out = applyUndo(now, patch, 40);
+		expect(out.currentHp).toBe(40);
+		expect(out.spellSlots).toEqual({ "1": { current: 4, max: 4 }, "2": { current: 2, max: 2 } });
+		expect(applyUndo(now, { currentHp: 49 } as never).currentHp).toBe(49);
+	});
+});
+
 describe("applyUndo", () => {
 	it("puts back the patched fields and leaves later edits alone", () => {
 		const before = state({ currentHp: 20 });

@@ -1,15 +1,17 @@
 # Clean-up for builder.yaml, also run from its onFlowComplete so a failed run leaves nothing
-# behind: deletes the "Maestro Fighter" character and any "New character" draft, then puts the
-# character limit back.
+# that matters behind: deletes the "Maestro Fighter" character the flow creates (a name no
+# one else uses), then puts the character limit back. A draft left by a run that failed
+# before naming it stays: drafts don't count toward the limit, and deleting every
+# "New character" draft could delete someone's own draft on a development database.
 appId: host.exp.Exponent
 ---
 - runFlow: open-app.yaml
 - repeat:
     while:
-      visible: "(Maestro Fighter|New character) card menu"
+      visible: "Maestro Fighter card menu"
     times: 3
     commands:
-      - tapOn: "(Maestro Fighter|New character) card menu"
+      - tapOn: "Maestro Fighter card menu"
       - tapOn:
           id: "card-menu-delete"
       - tapOn:

@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS characterFeatures (
 );
 
 -- HP roll for each class level taken.
--- Max HP = SUM(rollValue + conModifierSnapshot), computed not stored.
+-- Max HP = SUM(MAX(1, rollValue + current CON modifier)), computed not stored. conModifierSnapshot is kept as a record only.
 CREATE TABLE IF NOT EXISTS characterHpRolls (
   id                  TEXT PRIMARY KEY,
   characterId         TEXT NOT NULL,

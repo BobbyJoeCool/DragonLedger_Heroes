@@ -14,7 +14,7 @@ import { Touchable } from "../../../components/gestures";
 import { rollDie } from "../../../engine/dice";
 import { abilityModifier } from "../../../engine/abilities";
 import { hpTotal, startingHp, withBonuses } from "../../../engine/builder";
-import { draftChoices, skillChoice } from "../../../data/builder";
+import { draftChoices, pickedSkills, skillChoice } from "../../../data/builder";
 import { ChoiceEditor, CHOICE_TITLES } from "../ChoiceEditor";
 import { choiceDone, finalScores, scoresWithBackground, type ChoiceValue } from "../WizardState";
 import { Hint, StepTitle, type StepProps } from "../builderUi";
@@ -60,6 +60,7 @@ export function DetailsStep({ state, update, content }: StepProps) {
 	const t = useTheme();
 	const slots = useMemo(() => draftChoices(state, content), [state, content]);
 	const skills = useMemo(() => skillChoice(state, content), [state, content]);
+	const picked = useMemo(() => pickedSkills(state, content), [state, content]);
 	const [openKey, setOpenKey] = useState<string | null>(null);
 
 	/**
@@ -76,7 +77,7 @@ export function DetailsStep({ state, update, content }: StepProps) {
 		return withBonuses(scoresWithBackground(state), ...earlier);
 	};
 
-	const firstOpen = openKey ?? (skills && state.skills.length < skills.slot.count ? "skills" : slots.find((s, i) => !choiceDone(s, state.choices[s.key], scoresBefore(i)))?.key ?? null);
+	const firstOpen = openKey ?? (skills && picked.length < skills.slot.count ? "skills" : slots.find((s, i) => !choiceDone(s, state.choices[s.key], scoresBefore(i)))?.key ?? null);
 	/**
 	 * Toggles a section.
 	 *
@@ -107,14 +108,14 @@ export function DetailsStep({ state, update, content }: StepProps) {
 			{skills ? (
 				<Section
 					title={`Class skills · choose ${skills.slot.count}`}
-					done={state.skills.length >= skills.slot.count}
+					done={picked.length >= skills.slot.count}
 					open={firstOpen === "skills"}
 					onToggle={() => toggle("skills")}
 					testID="builder-skills"
 				>
 					<ChoiceEditor
 						slot={skills.slot}
-						value={{ ids: state.skills }}
+						value={{ ids: picked }}
 						onChange={(v) => update({ skills: v.ids ?? [] })}
 						content={content}
 						scores={finalScores(state)}

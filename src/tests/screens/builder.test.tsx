@@ -62,6 +62,8 @@ const mockSave = jest.fn(async (..._args: unknown[]) => {});
 const mockCreate = jest.fn(async (_state: unknown) => "draft-1");
 let mockDraft: WizardState | null = null;
 
+jest.mock("../../purchases/purchaseManager", () => ({ getCustomerInfo: jest.fn(async () => null) }));
+
 jest.mock("../../data/builder", () => ({
 	...jest.requireActual("../../data/builder"),
 	loadBuilderContent: jest.fn(async () => mockContent),
@@ -136,8 +138,10 @@ it("walks the seven steps, saves the draft and creates the character", async () 
 
 	// Details: the Fighting Style and two class skills.
 	expect(screen.getByTestId("builder-step-details")).toBeTruthy();
-	fireEvent.press(screen.getByTestId("choice-fighter-skills-1-list-Athletics"));
+	// Soldier already grants Athletics, so it isn't offered.
+	expect(screen.queryByTestId("choice-fighter-skills-1-list-Athletics")).toBeNull();
 	fireEvent.press(screen.getByTestId("choice-fighter-skills-1-list-Insight"));
+	fireEvent.press(screen.getByTestId("choice-fighter-skills-1-list-Perception"));
 	// Finishing the skills opens the next choice still to make.
 	fireEvent.press(screen.getByTestId("choice-fighter-fightingStyle-1-list-defense"));
 	fireEvent.press(screen.getByTestId("builder-next"));
@@ -156,7 +160,7 @@ it("walks the seven steps, saves the draft and creates the character", async () 
 	});
 	await waitFor(() => expect(mockFinish).toHaveBeenCalled());
 	const finished = (mockFinish.mock.calls[0] as unknown[])[1] as WizardState;
-	expect(finished).toMatchObject({ name: "Drake", classes: [{ classId: "fighter", level: 1 }], backgroundId: "soldier", raceId: "dwarf", skills: ["Athletics", "Insight"] });
+	expect(finished).toMatchObject({ name: "Drake", classes: [{ classId: "fighter", level: 1 }], backgroundId: "soldier", raceId: "dwarf", skills: ["Insight", "Perception"] });
 	expect(navigation.replace).toHaveBeenCalledWith("CharacterSheet", { characterId: "draft-1" });
 });
 
@@ -222,4 +226,31 @@ it("says why a list is empty when the sources are switched off", async () => {
 	loadBuilderContent.mockResolvedValueOnce({ ...mockContent, classes: [] });
 	renderBuilder();
 	expect(await screen.findByText(/No classes to show\..*Settings → Content sources/)).toBeTruthy();
+});
+
+it("stays open and says so when Save draft fails", async () => {
+	mockCreate.mockRejectedValueOnce(new Error("disk full"));
+	renderBuilder();
+	await screen.findByTestId("builder-step-class");
+	fireEvent.press(screen.getByTestId("builder-class-fighter"));
+	await act(async () => {
+		fireEvent.press(screen.getByTestId("builder-save-draft"));
+	});
+	expect(await screen.findByTestId("builder-save-error")).toBeTruthy();
+	expect(navigation.goBack).not.toHaveBeenCalled();
+});
+
+it("checks the free tier's cap when a draft is finished", async () => {
+	const { useEntitlementStore } = jest.requireActual("../../store/entitlementStore") as typeof import("../../store/entitlementStore");
+	useEntitlementStore.setState({ purchaseState: { oneTime: [], subscription: null, proTrialActive: false } } as never);
+	useCharacterStore.setState({ characters: ["a", "b", "c"].map((id) => ({ id, isDraft: false })) } as never);
+	mockDraft = { ...initialWizardState(), step: 6, reached: 6, classes: [{ classId: "fighter", level: 1, subclassId: null }], name: "Drake" };
+	renderBuilder({ characterId: "draft-1" });
+	await screen.findByTestId("builder-step-review");
+	await act(async () => {
+		fireEvent.press(screen.getByTestId("builder-create"));
+	});
+	expect(await screen.findByTestId("builder-character-limit")).toBeTruthy();
+	expect(mockFinish).not.toHaveBeenCalled();
+	useCharacterStore.setState({ characters: [] } as never);
 });

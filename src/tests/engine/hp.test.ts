@@ -5,6 +5,8 @@
  */
 
 import {
+	levelHp,
+	maxHp,
 	applyDamage,
 	applyHealing,
 	applyTempHp,
@@ -15,6 +17,23 @@ import {
 	hpPercentage,
 	hpStatus,
 } from "../../engine/hp";
+
+describe("maxHp", () => {
+	const none = { flatBonuses: { maxHp: 0 } } as never;
+
+	it("adds the current Constitution modifier to every level, ignoring the snapshots", () => {
+		const rolls = [{ rollValue: 10 }, { rollValue: 6 }, { rollValue: 6 }];
+		expect(maxHp(rolls, 2, none)).toBe(28);
+		expect(maxHp(rolls, 3, none)).toBe(31);
+		expect(maxHp(rolls, 3, { flatBonuses: { maxHp: 6 } } as never)).toBe(37);
+	});
+
+	it("never gives a level less than 1 hit point", () => {
+		expect(levelHp(1, -1)).toBe(1);
+		expect(maxHp([{ rollValue: 6 }, { rollValue: 1 }], -1, none)).toBe(6);
+		expect(maxHp([], 0, none)).toBe(1);
+	});
+});
 
 describe("applyDamage", () => {
 	it("takes damage from temp HP first", () => {

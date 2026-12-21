@@ -48,15 +48,29 @@ export function undoPatch(before: CharacterState, after: CharacterState): UndoPa
 }
 
 /**
- * Puts a patch's fields back on the current state.
+ * Puts a patch's fields back on the current state. Values saved before a
+ * level-up that has since been undone can't go past today's limits: current
+ * HP stops at the maximum HP now, and spell slots keep today's maximums (slots
+ * that no longer exist aren't brought back), with the used count restored.
  *
  * @param current - The state now.
  * @param patch - The fields to restore.
+ * @param maxHp - Maximum HP now; omit to restore HP as it was.
  * @returns The state with those fields as they were.
  */
-export function applyUndo(current: CharacterState, patch: UndoPatch): CharacterState {
+export function applyUndo(current: CharacterState, patch: UndoPatch, maxHp?: number): CharacterState {
 	const { combat, ...rest } = patch;
-	return { ...current, ...rest, ...(combat ? { combat: { ...current.combat, ...combat } } : {}) };
+	const out: CharacterState = { ...current, ...rest, ...(combat ? { combat: { ...current.combat, ...combat } } : {}) };
+	if (maxHp !== undefined && out.currentHp > maxHp) out.currentHp = maxHp;
+	if (rest.spellSlots) {
+		const slots: CharacterState["spellSlots"] = {};
+		for (const [key, now] of Object.entries(current.spellSlots)) {
+			const was = rest.spellSlots[key];
+			slots[key] = was ? { ...now, current: Math.min(was.current, now.max) } : now;
+		}
+		out.spellSlots = slots;
+	}
+	return out;
 }
 
 /**

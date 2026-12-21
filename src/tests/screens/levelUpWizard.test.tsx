@@ -58,9 +58,10 @@ const PALADIN_3: CharacterClass = { id: "k1", characterId: "c1", classId: "pal",
  * Sets up the open character and renders Level up.
  *
  * @param classes - The character's classes.
+ * @param extra - Other store fields to set.
  * @returns The render result.
  */
-function renderLevelUp(classes: CharacterClass[] = [PALADIN_3]) {
+function renderLevelUp(classes: CharacterClass[] = [PALADIN_3], extra: Record<string, unknown> = {}) {
 	useCharacterStore.setState({
 		activeCharacterId: "c1",
 		activeCharacter: { id: "c1", name: "Drake" } as Character,
@@ -68,9 +69,12 @@ function renderLevelUp(classes: CharacterClass[] = [PALADIN_3]) {
 		effectiveScores: { STR: 16, DEX: 10, CON: 14, INT: 8, WIS: 12, CHA: 14 },
 		characterLevel: classes.reduce((s, c) => s + c.level, 0),
 		computedMaxHp: 28,
-		activeState: { spellSlots: {}, knownSpells: [] } as unknown as CharacterState,
+		activeState: { currentHp: 28, spellSlots: {}, knownSpells: [] } as unknown as CharacterState,
+		activeFeatures: [],
+		activeHpRolls: [],
 		activeSettings: {},
 		loadCharacter: jest.fn(async () => {}),
+		...extra,
 	});
 	return render(
 		<PopupProvider>
@@ -108,11 +112,12 @@ it("levels a class through all four steps and hands over the plan", async () => 
 		fireEvent.press(screen.getByTestId("level-up-confirm"));
 	});
 	await waitFor(() => expect(mockApply).toHaveBeenCalled());
-	const [id, plan] = mockApply.mock.calls[0] as unknown as [string, { classId: string; hp: unknown; conMod: number; choices: { slot: { kind: string }; value: unknown }[] }];
+	const [id, plan] = mockApply.mock.calls[0] as unknown as [string, { classId: string; hp: unknown; conBefore: number; conAfter: number; choices: { slot: { kind: string }; value: unknown }[] }];
 	expect(id).toBe("c1");
 	expect(plan.classId).toBe("pal");
 	expect(plan.hp).toEqual({ method: "average", rollValue: 6, die: 10 });
-	expect(plan.conMod).toBe(2);
+	expect(plan.conBefore).toBe(2);
+	expect(plan.conAfter).toBe(2);
 	expect(plan.choices).toEqual([{ slot: expect.objectContaining({ kind: "asi" }), value: { scores: { STR: 2 } } }]);
 	expect(navigation.goBack).toHaveBeenCalled();
 });
@@ -127,6 +132,36 @@ it("rolls the hit die once and keeps the roll", async () => {
 	fireEvent.press(screen.getByTestId("level-up-hp-roll"));
 	const { rollDie } = jest.requireMock("../../engine/dice") as { rollDie: jest.Mock };
 	expect(rollDie).toHaveBeenCalledTimes(1);
+});
+
+it("keeps each class's roll when switching classes and back", async () => {
+	const { rollDie } = jest.requireMock("../../engine/dice") as { rollDie: jest.Mock };
+	rollDie.mockReturnValueOnce(2).mockReturnValueOnce(5);
+	renderLevelUp([PALADIN_3, { id: "k2", characterId: "c1", classId: "rogue", subclassId: null, level: 1, order: 1 }]);
+	await screen.findByText("Paladin 3 → 4");
+	fireEvent.press(screen.getByTestId("level-up-hp-roll"));
+	expect(screen.getByText("Rolled 2")).toBeTruthy();
+	fireEvent.press(screen.getByTestId("level-up-class-rogue"));
+	fireEvent.press(screen.getByTestId("level-up-hp-roll"));
+	expect(screen.getByText("Rolled 5")).toBeTruthy();
+	fireEvent.press(screen.getByTestId("level-up-class-pal"));
+	fireEvent.press(screen.getByTestId("level-up-hp-roll"));
+	expect(screen.getByText("Rolled 2")).toBeTruthy();
+	expect(rollDie).toHaveBeenCalledTimes(2);
+});
+
+it("says current HP stays at 0 for a character at 0 HP", async () => {
+	renderLevelUp([PALADIN_3], { activeState: { currentHp: 0, spellSlots: {}, knownSpells: [] } });
+	expect(await screen.findByTestId("level-up-hp-preview")).toHaveTextContent(/Current HP stays at 0/);
+});
+
+it("leaves out a feat the character already has", async () => {
+	renderLevelUp([PALADIN_3], { activeFeatures: [{ id: "f1", grantSource: "feat", sourceContentId: "grappler", chosenOptions: {} }] });
+	await screen.findByText("Paladin 3 → 4");
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	fireEvent.press(screen.getByText("Take a feat"));
+	expect(screen.queryByTestId("choice-pal-asi-4-feats-grappler")).toBeNull();
 });
 
 it("skips the choices step at a level without any", async () => {

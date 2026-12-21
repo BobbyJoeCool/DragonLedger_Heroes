@@ -24,6 +24,11 @@ onFlowComplete:
     id: "builder-step-class"
 - tapOn:
     id: "builder-class-srd-2024_fighter"
+# On a phone the class panel is below the 12-class grid.
+- scrollUntilVisible:
+    element:
+      id: "builder-level-srd-2024_fighter-plus"
+    centerElement: true
 - tapOn:
     id: "builder-level-srd-2024_fighter-plus"
 - assertVisible:

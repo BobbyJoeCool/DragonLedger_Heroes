@@ -22,7 +22,7 @@ import { useCharacterStore } from "../../store/characterStore";
 import * as charDb from "../../db/characterDb";
 import { abilityModifier } from "../../engine/abilities";
 import { rollDie } from "../../engine/dice";
-import { adjustForDamageType, applyHpChange, effectiveMaxHp, type HpChangeMode } from "../../engine/hp";
+import { adjustForDamageType, applyHpChange, effectiveMaxHp, levelHp, type HpChangeMode } from "../../engine/hp";
 import { hitDicePools, spendHitDice, type HitDicePool } from "../../engine/sheetStats";
 import type { BonusPart } from "../../engine/rolls";
 import { exhaustionParts, type BonusPart as RollPart } from "../../engine/rolls";
@@ -674,6 +674,7 @@ function MaxHpPanel({ classes }: { classes: Record<string, ContentClass> }) {
 	const characterId = useCharacterStore((s) => s.activeCharacterId);
 	const rolls = useCharacterStore((s) => s.activeHpRolls);
 	const resolved = useCharacterStore((s) => s.resolvedEffects);
+	const scores = useCharacterStore((s) => s.effectiveScores);
 	const computed = useCharacterStore((s) => s.computedMaxHp);
 	const saveState = useCharacterStore((s) => s.saveState);
 	const [recent, setRecent] = useState<RollHistoryEntry[]>([]);
@@ -688,13 +689,13 @@ function MaxHpPanel({ classes }: { classes: Record<string, ContentClass> }) {
 	}, [characterId]);
 	if (!state) return null;
 
+	// Every level counts the current Constitution modifier (engine/hp maxHp).
+	const conMod = scores ? abilityModifier(scores.CON) : 0;
 	const parts: BonusPart[] = [...rolls]
 		.sort((a, b) => a.characterLevel - b.characterLevel)
 		.map((r) => ({
-			label: `Level ${r.characterLevel} (${classes[r.classId]?.name ?? r.classId}, ${r.method}${
-				r.conModifierSnapshot ? `, CON ${r.conModifierSnapshot > 0 ? "+" : "−"}${Math.abs(r.conModifierSnapshot)}` : ""
-			})`,
-			amount: r.rollValue + r.conModifierSnapshot,
+			label: `Level ${r.characterLevel} (${classes[r.classId]?.name ?? r.classId}, ${r.method}${conMod ? `, CON ${conMod > 0 ? "+" : "−"}${Math.abs(conMod)}` : ""})`,
+			amount: levelHp(r.rollValue, conMod),
 		}));
 	if (resolved?.flatBonuses.maxHp) parts.push({ label: "Features", amount: resolved.flatBonuses.maxHp });
 

@@ -8,7 +8,6 @@
 
 import * as charDb from "../db/characterDb";
 import { getAll, getByIds, getFeats } from "../db/contentDb";
-import { getDb } from "../db/schema";
 import { shownRows } from "./shownContent";
 import { featText } from "./addToCharacter";
 import { abilityModifier, SKILLS } from "../engine/abilities";
@@ -23,6 +22,7 @@ import {
 	equipmentOptions,
 	hpTotal,
 	levelChoices,
+	itemStackSize,
 	matchItem,
 	spellSlotsFor,
 	startingHp,
@@ -33,6 +33,7 @@ import { baseScores, finalScores, parseDraft, type ChoiceValue, type WizardState
 import type { AbilityKey, CharacterFeature, CharacterState, InventoryEntry, KnownSpellEntry, SkillEntry } from "../types/character";
 import type { AbilityScoreBonusEffect } from "../types/mechanicalEffects";
 import type { ContentBackground, ContentClass, ContentFeature, ContentItem, ContentRace, ContentSpell, ContentSubclass } from "../types/content";
+import { inTransaction } from "../db/transaction";
 
 /** Everything the builder and Level up show, read once. */
 export interface BuilderContent {
@@ -185,7 +186,46 @@ export function draftChoices(state: WizardState, content: BuilderContent): Choic
 }
 
 /**
- * The class skill picks a draft needs, as a choice slot (from the first class's core traits).
+ * The draft's picks for the choices its classes and levels still bring. A pick
+ * for a slot that's gone (the level was lowered, or the class removed) is
+ * dropped, so it can't count toward scores or hit points.
+ *
+ * @param state - The draft.
+ * @param content - The builder content.
+ * @returns The picks still in use.
+ */
+export function activeChoices(state: WizardState, content: BuilderContent): WizardState["choices"] {
+	const keys = new Set(draftChoices(state, content).map((s) => s.key));
+	return Object.fromEntries(Object.entries(state.choices).filter(([k]) => keys.has(k)));
+}
+
+/**
+ * Content ids a draft refers to (classes, subclasses, species, background,
+ * picked feats, spells and weapons), so the builder still loads them when
+ * their source has been switched off since.
+ *
+ * @param state - The draft.
+ * @returns The ids.
+ */
+export function draftContentIds(state: WizardState): string[] {
+	const out: string[] = [];
+	for (const c of state.classes) {
+		out.push(c.classId);
+		if (c.subclassId) out.push(c.subclassId);
+	}
+	if (state.raceId) out.push(state.raceId);
+	if (state.backgroundId) out.push(state.backgroundId);
+	for (const v of Object.values(state.choices)) {
+		if (v.featId) out.push(v.featId);
+		if (v.subclassId) out.push(v.subclassId);
+		out.push(...(v.ids ?? []));
+	}
+	return out;
+}
+
+/**
+ * The class skill picks a draft needs, as a choice slot (from the first class's core traits),
+ * leaving out skills the background already grants.
  *
  * @param state - The draft.
  * @param content - The builder content.
@@ -201,10 +241,27 @@ export function skillChoice(state: WizardState, content: BuilderContent): { slot
 	if (!m) return null;
 	const all = Object.values(SKILL_NAMES);
 	const list = text.split(":")[1] ?? "";
-	const options = /\bany\b/i.test(text) || !list.trim()
-		? all
-		: all.filter((name) => list.replace(/\s+/g, "").toLowerCase().includes(name.replace(/\s+/g, "").toLowerCase()));
-	return { slot: { key: `${cls.id}:skills:1`, kind: "skills", classId: cls.id, level: 1, count: parseInt(m[1], 10), featureId: null }, options };
+	// Skills the background already grants aren't offered: picking one would add nothing.
+	const background = content.backgrounds.find((b) => b.id === state.backgroundId);
+	const fromBackground = jsonList(background?.skillProficiencies).join(" ").toLowerCase();
+	const options = (
+		/\bany\b/i.test(text) || !list.trim() ? all : all.filter((name) => list.replace(/\s+/g, "").toLowerCase().includes(name.replace(/\s+/g, "").toLowerCase()))
+	).filter((name) => !fromBackground.includes(name.toLowerCase()));
+	return { slot: { key: `${cls.id}:skills:1`, kind: "skills", classId: cls.id, level: 1, count: Math.min(parseInt(m[1], 10), options.length), featureId: null }, options };
+}
+
+/**
+ * The class skills a draft has picked that still count: ones the class offers
+ * and the background doesn't already grant (a background picked later can make
+ * an earlier pick redundant).
+ *
+ * @param state - The draft.
+ * @param content - The builder content.
+ * @returns The skill names.
+ */
+export function pickedSkills(state: WizardState, content: BuilderContent): string[] {
+	const options = skillChoice(state, content)?.options ?? [];
+	return state.skills.filter((s) => options.includes(s));
 }
 
 /**
@@ -375,7 +432,10 @@ export function startingInventory(lines: { text: string | null | undefined; opti
 			if (item && isPack(item)) {
 				for (let i = 0; i < quantity; i++) inventory = unpackPack(inventory, item, items, null).inventory;
 			} else if (item) {
-				inventory = addItem(inventory, item.id, quantity, null);
+				// "20 Arrows" is one "Arrows (20)": count stacks, not pieces, unless the line named the stack itself.
+				const stack = itemStackSize(item.name);
+				const stacks = stack > 1 && itemStackSize(name) === 1 ? Math.max(1, Math.round(quantity / stack)) : quantity;
+				inventory = addItem(inventory, item.id, stacks, null);
 			} else {
 				inventory = [
 					...inventory,
@@ -458,6 +518,32 @@ export async function loadDraft(id: string): Promise<WizardState> {
 	return parseDraft(await charDb.getDraftState(id));
 }
 
+/** finishDraft found the character already created, so there's nothing to finish. */
+export class DraftAlreadyFinished extends Error {
+	/**
+	 * @param id - The character.
+	 */
+	constructor(id: string) {
+		super(`Character ${id} isn't a draft`);
+		this.name = "DraftAlreadyFinished";
+	}
+}
+
+/** finishDraft found content the draft uses missing (its source was switched off or removed). */
+export class DraftContentMissing extends Error {
+	/** The content ids that didn't load. */
+	readonly ids: string[];
+
+	/**
+	 * @param ids - The content ids that didn't load.
+	 */
+	constructor(ids: string[]) {
+		super(`Draft content missing: ${ids.join(", ")}`);
+		this.name = "DraftContentMissing";
+		this.ids = ids;
+	}
+}
+
 /**
  * Turns a finished draft into a character: classes and subclasses, hit
  * points for every level, a feature row for the background bonus and each
@@ -467,13 +553,24 @@ export async function loadDraft(id: string): Promise<WizardState> {
  * Side effects: writes the characters row, characterClasses, characterHpRolls,
  * characterFeatures and characterState, in one transaction.
  *
+ * Picks for choices the draft no longer has (a lowered level) are left out.
+ *
  * @param id - The draft character.
- * @param state - The draft.
+ * @param draft - The draft.
  * @param content - The builder content.
  * @returns Resolves when saved.
- * @throws When a write fails (nothing is saved).
+ * @throws DraftAlreadyFinished when the character isn't a draft any more (it was already created).
+ * @throws DraftContentMissing when a class, subclass, species or background it uses isn't loaded.
+ * @throws When a read or write fails (nothing is saved).
  */
-export async function finishDraft(id: string, state: WizardState, content: BuilderContent): Promise<void> {
+export async function finishDraft(id: string, draft: WizardState, content: BuilderContent): Promise<void> {
+	const existing = await charDb.getCharacter(id);
+	if (!existing.isDraft) throw new DraftAlreadyFinished(id);
+	const missing = draftContentIds({ ...draft, choices: {} }).filter(
+		(cid) => ![content.classes, content.subclasses, content.races, content.backgrounds].some((rows) => rows.some((r) => r.id === cid)),
+	);
+	if (missing.length) throw new DraftContentMissing(missing);
+	const state: WizardState = { ...draft, choices: activeChoices(draft, content) };
 	const scores = finalScores(state);
 	const conMod = abilityModifier(scores.CON);
 	const classRows = state.classes
@@ -521,7 +618,7 @@ export async function finishDraft(id: string, state: WizardState, content: Build
 		}
 		rows.push(...choiceFeatureRows(id, slot, value, content, slotCharacterLevel(state, slot)));
 	}
-	const skillEntries: SkillEntry[] = state.skills
+	const skillEntries: SkillEntry[] = pickedSkills(state, content)
 		.map((name) => Object.entries(SKILL_NAMES).find(([, n]) => n === name)?.[0])
 		.filter((key): key is string => !!key)
 		.map((key) => ({ id: key, kind: "skill", baseKey: key, name: null, ability: SKILLS[key] ?? "STR", proficiency: "full", description: null }));
@@ -549,8 +646,7 @@ export async function finishDraft(id: string, state: WizardState, content: Build
 		money: { ...EMPTY_PURSE, gp },
 		combat: EMPTY_COMBAT,
 	};
-	const existing = await charDb.getCharacter(id);
-	await getDb().withTransactionAsync(async () => {
+	await inTransaction(async () => {
 		for (const [order, { bc, cls }] of classRows.entries()) await charDb.upsertCharacterClass(id, cls.id, bc.level, order, bc.subclassId);
 		for (const h of hp) {
 			await charDb.addHpRoll({ characterId: id, classId: h.classId, characterLevel: h.characterLevel, method: h.method, rollValue: h.rollValue, conModifierSnapshot: conMod });

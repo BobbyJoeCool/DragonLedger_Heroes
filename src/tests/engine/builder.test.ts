@@ -18,6 +18,7 @@ import {
 	fixedHp,
 	hpTotal,
 	levelChoices,
+	itemStackSize,
 	matchItem,
 	maxSpellLevel,
 	meetsMulticlass,
@@ -177,6 +178,11 @@ describe("levelChoices", () => {
 		expect(levelChoices(fighter, FEATURES, 3, 4).map((s) => `${s.kind}:${s.count}`)).toEqual(["weaponMastery:1"]);
 	});
 
+	it("puts a later mastery pick under the Weapon Mastery feature gained at level 1", () => {
+		const fighter: ChoiceClass = { classId: "fig", caster: false, progression: JSON.stringify([{ level: 1, featureId: "pal_weapon-mastery" }]) };
+		expect(levelChoices(fighter, FEATURES, 3, 4)).toEqual([expect.objectContaining({ kind: "weaponMastery", level: 4, count: 1, featureId: "pal_weapon-mastery" })]);
+	});
+
 	it("survives unreadable progression", () => {
 		expect(levelChoices({ classId: "x", caster: false, progression: "not json" }, {}, 0, 3).map((s) => s.kind)).toEqual(["subclass"]);
 	});
@@ -291,6 +297,14 @@ describe("starting equipment", () => {
 		expect(matchItem("20 Arrows".replace(/^\d+ /, ""), items)?.name).toBe("Arrows");
 		expect(matchItem("Glass", items)?.name).toBe("Glass");
 		expect(matchItem("Gaming Set (same as above)", items)).toBeNull();
+	});
+
+	it("finds a stack the compendium names with its size", () => {
+		const items = [{ name: "Arrows (20)" }, { name: "Bolts (20)" }];
+		expect(matchItem("Arrows", items)?.name).toBe("Arrows (20)");
+		expect(matchItem("Sling Bullets", items)).toBeNull();
+		expect(itemStackSize("Arrows (20)")).toBe(20);
+		expect(itemStackSize("Arcane Focus (Wand)")).toBe(1);
 	});
 });
 

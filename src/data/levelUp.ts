@@ -7,14 +7,14 @@
  */
 
 import * as charDb from "../db/characterDb";
-import { getDb } from "../db/schema";
 import { oneAtATime } from "./characterQueue";
 import { useCharacterStore } from "../store/characterStore";
 import { choiceFeatureRows, type BuilderContent } from "./builder";
 import { spellSlotsFor, type ChoiceSlot } from "../engine/builder";
-import { LEVEL_UP_ROLL_TYPE, hpAfterUndo, levelUpRecordOf, undoableLevelUp, type LevelUpRecord } from "../engine/levelUp";
+import { LEVEL_UP_ROLL_TYPE, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, undoableLevelUp, type LevelUpRecord } from "../engine/levelUp";
 import type { CharacterClass, RollComponent, RollHistoryEntry } from "../types/character";
 import type { ChoiceValue } from "../screens/wizard/WizardState";
+import { inTransaction } from "../db/transaction";
 
 /** Everything Level up decided. */
 export interface LevelUpPlan {
@@ -22,8 +22,10 @@ export interface LevelUpPlan {
 	classId: string;
 	/** Hit points for the level: the fixed value or a roll (the die result, before Constitution). */
 	hp: { method: "average" | "rolled"; rollValue: number; die: number };
-	/** The Constitution modifier the level's HP uses. */
-	conMod: number;
+	/** The Constitution modifier before the level-up. */
+	conBefore: number;
+	/** The Constitution modifier after it, with the level's ASI. */
+	conAfter: number;
 	/** Each choice and what was picked. */
 	choices: { slot: ChoiceSlot; value: ChoiceValue }[];
 }
@@ -67,9 +69,10 @@ async function reload(characterId: string): Promise<void> {
 /**
  * Applies a level-up and records it in Roll history so it can be undone.
  *
- * Side effects: writes characterClasses, characterHpRolls, characterFeatures,
- * characterState and characterSettings (the HP choice), inserts a Roll history
- * entry, then reloads the open character and Home's list.
+ * Side effects: in one transaction, writes characterClasses, characterHpRolls,
+ * characterFeatures, characterState, characterSettings (the HP choice) and the
+ * Roll history entry; then reloads the open character and Home's list. A
+ * character at 0 HP gains maximum HP only.
  *
  * @param characterId - The character.
  * @param plan - What Level up decided.
@@ -79,10 +82,11 @@ async function reload(characterId: string): Promise<void> {
  */
 export async function applyLevelUp(characterId: string, plan: LevelUpPlan, content: BuilderContent): Promise<LevelUpRecord> {
 	const record = await oneAtATime(characterId, async () => {
-		const [classes, state, settings] = await Promise.all([
+		const [classes, state, settings, hpRolls] = await Promise.all([
 			charDb.getCharacterClasses(characterId),
 			charDb.getCharacterState(characterId),
 			charDb.getCharacterSettings(characterId),
+			charDb.getCharacterHpRolls(characterId),
 		]);
 		const existing = classes.find((c) => c.classId === plan.classId);
 		const fromLevel = existing?.level ?? 0;
@@ -91,7 +95,16 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 		const subclassAfter = plan.choices.find((c) => c.slot.kind === "subclass")?.value.subclassId ?? subclassBefore;
 		const characterLevel = classes.reduce((s, c) => s + c.level, 0) + 1;
 		const after = existing ? classes.map((c) => (c.classId === plan.classId ? { ...c, level: fromLevel + 1 } : c)) : [...classes, { classId: plan.classId, level: 1 }];
-		const hpGain = Math.max(1, plan.hp.rollValue + plan.conMod);
+		const hpGain = levelUpHpGain(
+			hpRolls.map((r) => r.rollValue),
+			plan.hp.rollValue,
+			plan.conBefore,
+			plan.conAfter,
+		);
+		const currentHp = hpAfterLevelUp(state.currentHp, hpGain);
+		const className = content.classes.find((c) => c.id === plan.classId)?.name ?? "class";
+		const components: RollComponent[] =
+			plan.hp.method === "rolled" ? [{ label: "Hit points", formula: `1d${plan.hp.die}`, rolls: [plan.hp.rollValue], subtotal: plan.hp.rollValue }] : [];
 		const known = [...state.knownSpells];
 		const addedSpells: LevelUpRecord["addedSpells"] = [];
 		for (const { slot, value } of plan.choices) {
@@ -105,7 +118,8 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 		}
 		const featureIds: string[] = [];
 		let hpRollId = "";
-		await getDb().withTransactionAsync(async () => {
+		let out: LevelUpRecord | null = null;
+		await inTransaction(async () => {
 			await charDb.upsertCharacterClass(characterId, plan.classId, fromLevel + 1, order, subclassAfter);
 			hpRollId = await charDb.addHpRoll({
 				characterId,
@@ -113,35 +127,36 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 				characterLevel,
 				method: plan.hp.method,
 				rollValue: plan.hp.rollValue,
-				conModifierSnapshot: plan.conMod,
+				conModifierSnapshot: plan.conAfter,
 			});
 			for (const { slot, value } of plan.choices) {
 				for (const row of choiceFeatureRows(characterId, slot, value, content, characterLevel)) featureIds.push(await charDb.addCharacterFeature(row));
 			}
 			await charDb.saveCharacterState(characterId, {
 				...state,
-				currentHp: state.currentHp + hpGain,
+				currentHp,
 				knownSpells: known,
 				spellSlots: slotsFor(after, content, state.spellSlots),
 			});
 			await charDb.saveCharacterSettings(characterId, { ...settings, levelUpHp: plan.hp.method === "rolled" ? "roll" : "fixed" });
+			out = { classId: plan.classId, fromLevel, order, subclassBefore, characterLevel, hpRollId, hpGain, currentGain: currentHp - state.currentHp, featureIds, addedSpells };
+			// The record is the only way back, so it commits with the level-up or not at all.
+			await charDb.addRollHistoryEntry({
+				characterId,
+				rollType: LEVEL_UP_ROLL_TYPE,
+				label: `Level up: ${className} ${fromLevel + 1} (level ${characterLevel})`,
+				components,
+				grandTotal: hpGain,
+				advantageState: null,
+				rawD20Rolls: null,
+				modifiers: null,
+				context: { levelUp: out },
+			});
 		});
-		const out: LevelUpRecord = { classId: plan.classId, fromLevel, order, subclassBefore, characterLevel, hpRollId, hpGain, featureIds, addedSpells };
-		const className = content.classes.find((c) => c.id === plan.classId)?.name ?? "class";
-		const components: RollComponent[] =
-			plan.hp.method === "rolled" ? [{ label: "Hit points", formula: `1d${plan.hp.die}`, rolls: [plan.hp.rollValue], subtotal: plan.hp.rollValue }] : [];
-		await charDb.addRollHistoryEntry({
-			characterId,
-			rollType: LEVEL_UP_ROLL_TYPE,
-			label: `Level up: ${className} ${fromLevel + 1} (level ${characterLevel})`,
-			components,
-			grandTotal: hpGain,
-			advantageState: null,
-			rawD20Rolls: null,
-			modifiers: null,
-			context: { levelUp: out },
-		});
-		return out;
+		// Assigned inside the transaction callback, which TypeScript can't follow.
+		const saved = out as LevelUpRecord | null;
+		if (!saved) throw new Error("Level-up wasn't recorded");
+		return saved;
 	});
 	await reload(characterId);
 	return record;
@@ -184,14 +199,14 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 		const [classes, state] = await Promise.all([charDb.getCharacterClasses(characterId), charDb.getCharacterState(characterId)]);
 		const after = record.fromLevel === 0 ? classes.filter((c) => c.classId !== record.classId) : classes.map((c) => (c.classId === record.classId ? { ...c, level: record.fromLevel } : c));
 		const removed = new Set(record.addedSpells.map((s) => `${s.sourceClassId}|${s.contentId}`));
-		await getDb().withTransactionAsync(async () => {
+		await inTransaction(async () => {
 			if (record.fromLevel === 0) await charDb.removeCharacterClass(characterId, record.classId);
 			else await charDb.upsertCharacterClass(characterId, record.classId, record.fromLevel, record.order, record.subclassBefore);
 			await charDb.deleteHpRoll(record.hpRollId);
 			for (const id of record.featureIds) await charDb.removeCharacterFeature(id);
 			await charDb.saveCharacterState(characterId, {
 				...state,
-				currentHp: hpAfterUndo(state.currentHp, record.hpGain),
+				currentHp: hpAfterUndo(state.currentHp, record.currentGain ?? record.hpGain),
 				knownSpells: state.knownSpells.filter((k) => !removed.has(`${k.sourceClassId}|${k.contentId}`)),
 				spellSlots: slotsFor(after, content, state.spellSlots),
 			});

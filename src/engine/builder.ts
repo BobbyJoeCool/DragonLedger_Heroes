@@ -279,6 +279,11 @@ export function levelChoices(cls: ChoiceClass, features: Record<string, ContentF
 	 */
 	const add = (kind: ChoiceKind, level: number, count = 1, featureId: string | null = null) =>
 		out.push({ key: `${cls.classId}:${kind}:${level}`, kind, classId: cls.classId, level, count, featureId });
+	// The class's Weapon Mastery feature, whatever level it comes at.
+	let masteryFeature: string | undefined;
+	for (let level = 1; level <= to && !masteryFeature; level++) {
+		masteryFeature = featuresAt(cls.progression, level).find((id) => /^weapon mastery$/i.test(features[id]?.name ?? ""));
+	}
 	for (let level = from + 1; level <= to; level++) {
 		const ids = featuresAt(cls.progression, level);
 		/**
@@ -296,7 +301,8 @@ export function levelChoices(cls: ChoiceClass, features: Record<string, ContentF
 		const boon = named(/^epic boon$/i);
 		if (boon) add("epicBoon", level, 1, boon);
 		const mastery = weaponMasteryCount(cls, features, level) - weaponMasteryCount(cls, features, level - 1);
-		if (mastery > 0) add("weaponMastery", level, mastery, named(/^weapon mastery$/i) ?? null);
+		// Later masteries come from the class table, not a new feature: they belong to the Weapon Mastery feature gained earlier.
+		if (mastery > 0) add("weaponMastery", level, mastery, masteryFeature ?? null);
 		const cantrips = cantripCount(cls, features, level) - cantripCount(cls, features, level - 1);
 		if (cantrips > 0) add("cantrips", level, cantrips);
 		const spells = preparedCount(cls, features, level) - preparedCount(cls, features, level - 1);
@@ -564,7 +570,7 @@ function itemKey(name: string): string {
 }
 
 /**
- * Finds the item an equipment line names ("Javelins", "Arcane Focus (Quarterstaff)").
+ * Finds the item an equipment line names ("Javelins", "Arcane Focus (Quarterstaff)", "Arrows" for "Arrows (20)").
  *
  * @param name - The name in the line.
  * @param items - The items to look in.
@@ -580,7 +586,22 @@ export function matchItem<T extends { name: string }>(name: string, items: reado
 		const hit = byKey.get(itemKey(candidate));
 		if (hit) return hit;
 	}
+	// A stack the compendium names with its size: "Arrows" finds "Arrows (20)".
+	for (const item of items) {
+		if (itemStackSize(item.name) > 1 && itemKey(item.name.replace(/\([^)]*\)/g, "").trim()) === itemKey(outer || name)) return item;
+	}
 	return null;
+}
+
+/**
+ * How many pieces one of an item is, when its name gives a stack size ("Arrows (20)" → 20).
+ *
+ * @param name - The item's name.
+ * @returns The stack size, or 1.
+ */
+export function itemStackSize(name: string): number {
+	const n = Number(name.match(/\((\d+)\)\s*$/)?.[1]);
+	return Number.isFinite(n) && n > 1 ? n : 1;
 }
 
 /**

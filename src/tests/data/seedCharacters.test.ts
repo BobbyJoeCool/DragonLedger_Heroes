@@ -79,7 +79,7 @@ describe("sampleHpRolls", () => {
 			[1, "max", 6, 1],
 			[2, "average", 4, 1],
 		]);
-		expect(maxHp(rolls as never, noBonuses)).toBe(12);
+		expect(maxHp(rolls as never, rolls[0].conModifierSnapshot, noBonuses)).toBe(12);
 	});
 
 	it("matches each sample's level and numbers multiclass levels in order", () => {
@@ -87,10 +87,10 @@ describe("sampleHpRolls", () => {
 			const total = seed.classes.reduce((sum, c) => sum + c.level, 0);
 			const rolls = sampleHpRolls(seed);
 			expect(rolls.map((r) => r.characterLevel)).toEqual(Array.from({ length: total }, (_, i) => i + 1));
-			expect(maxHp(rolls as never, noBonuses)).toBeGreaterThan(total);
+			expect(maxHp(rolls as never, rolls[0].conModifierSnapshot, noBonuses)).toBeGreaterThan(total);
 		}
 		const borin = SEEDS.find((s) => s.name === "Borin Stonehammer")!;
-		expect(maxHp(sampleHpRolls(borin) as never, noBonuses)).toBe(76);
+		expect(maxHp(sampleHpRolls(borin) as never, sampleHpRolls(borin)[0].conModifierSnapshot, noBonuses)).toBe(76);
 	});
 
 	it("rejects a class with no known hit die", () => {

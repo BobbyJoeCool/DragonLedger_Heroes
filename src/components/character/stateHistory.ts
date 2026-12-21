@@ -9,6 +9,7 @@ import * as charDb from "../../db/characterDb";
 import { normalizeVitals } from "../../engine/vitals";
 import { applyUndo, undoPatch, type UndoPatch } from "../../engine/undo";
 import type { CharacterState, RollHistoryEntry } from "../../types/character";
+import { effectiveMaxHp } from "../../engine/hp";
 
 /** The Roll history types whose entries can be undone. */
 export const UNDOABLE_ROLL_TYPES = ["hp", "healing", "rest", "deathSave", "hitDie", "concentration", "cast"] as const;
@@ -79,6 +80,7 @@ export async function undoChange(entry: RollHistoryEntry, patch: UndoPatch): Pro
 	const store = useCharacterStore.getState();
 	const state = store.activeState;
 	if (!state) return;
-	await store.saveState(applyUndo(state, patch));
+	// A level-up undone since can't come back through an older entry's HP or slots.
+	await store.saveState(applyUndo(state, patch, effectiveMaxHp(store.computedMaxHp, state.maxHpOverride)));
 	await charDb.deleteRollHistoryEntry(entry.id);
 }

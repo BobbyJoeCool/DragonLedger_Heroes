@@ -10,8 +10,19 @@ import type { BuilderContent } from "../../data/builder";
 import type { CharacterClass, CharacterState, RollHistoryEntry } from "../../types/character";
 import type { ContentClass, ContentFeature, ContentSpell } from "../../types/content";
 
+/** Whether a (mock) transaction is open, so tests can check what's written inside it. */
+let mockInTransaction = false;
 jest.mock("../../db/schema", () => ({
-	getDb: () => ({ withTransactionAsync: async (fn: () => Promise<void>) => fn() }),
+	getDb: () => ({
+		withTransactionAsync: async (fn: () => Promise<void>) => {
+			mockInTransaction = true;
+			try {
+				await fn();
+			} finally {
+				mockInTransaction = false;
+			}
+		},
+	}),
 }));
 
 jest.mock("../../store/characterStore", () => {
@@ -23,6 +34,7 @@ jest.mock("../../db/characterDb", () => ({
 	getCharacterClasses: jest.fn(),
 	getCharacterState: jest.fn(),
 	getCharacterSettings: jest.fn(async () => ({ featureOverrides: {} })),
+	getCharacterHpRolls: jest.fn(async () => []),
 	upsertCharacterClass: jest.fn(async () => "k1"),
 	removeCharacterClass: jest.fn(async () => {}),
 	addHpRoll: jest.fn(async () => "hp-7"),
@@ -66,7 +78,8 @@ describe("applyLevelUp", () => {
 			{
 				classId: "pal",
 				hp: { method: "rolled", rollValue: 7, die: 10 },
-				conMod: 2,
+				conBefore: 2,
+				conAfter: 2,
 				choices: [
 					{ slot: { key: "pal:asi:8", kind: "asi", classId: "pal", level: 7, count: 1, featureId: "pal_asi" }, value: { featId: "grappler" } },
 					{ slot: { key: "pal:spells:7", kind: "spells", classId: "pal", level: 7, count: 1, featureId: null }, value: { ids: ["bless", "cure"] } },
@@ -90,6 +103,7 @@ describe("applyLevelUp", () => {
 			characterLevel: 7,
 			hpRollId: "hp-7",
 			hpGain: 9,
+			currentGain: 9,
 			featureIds: ["feat-1"],
 			addedSpells: [{ contentId: "bless", sourceClassId: "pal" }],
 		});
@@ -105,11 +119,42 @@ describe("applyLevelUp", () => {
 	});
 
 	it("adds a new class at level 1 last, with the fixed value", async () => {
-		const record = await applyLevelUp("c1", { classId: "wiz", hp: { method: "average", rollValue: 4, die: 6 }, conMod: -3, choices: [] }, CONTENT);
+		const record = await applyLevelUp("c1", { classId: "wiz", hp: { method: "average", rollValue: 4, die: 6 }, conBefore: -3, conAfter: -3, choices: [] }, CONTENT);
 		expect(charDb.upsertCharacterClass).toHaveBeenCalledWith("c1", "wiz", 1, 1, null);
 		expect(record.hpGain).toBe(1);
 		expect(jest.mocked(charDb.addRollHistoryEntry).mock.calls[0][0].components).toEqual([]);
 		expect(charDb.saveCharacterSettings).toHaveBeenCalledWith("c1", expect.objectContaining({ levelUpHp: "fixed" }));
+	});
+});
+
+describe("applyLevelUp hit points and history", () => {
+	/** Six earlier levels: 10, then 6 a level. */
+	const sixLevels = [10, 6, 6, 6, 6, 6].map((rollValue, i) => ({ id: `h${i}`, characterId: "c1", classId: "pal", characterLevel: i + 1, method: "average", rollValue, conModifierSnapshot: 1 }));
+
+	it("adds a hit point for every earlier level when the level's ASI raises Constitution", async () => {
+		jest.mocked(charDb.getCharacterHpRolls).mockResolvedValue(sixLevels as never);
+		const record = await applyLevelUp("c1", { classId: "pal", hp: { method: "average", rollValue: 6, die: 10 }, conBefore: 1, conAfter: 2, choices: [] }, CONTENT);
+		// 6 + 2 for the new level, plus 1 for each of the 6 earlier ones.
+		expect(record.hpGain).toBe(14);
+		expect(jest.mocked(charDb.saveCharacterState).mock.calls[0][1].currentHp).toBe(54);
+	});
+
+	it("raises only maximum HP for a character at 0 HP", async () => {
+		jest.mocked(charDb.getCharacterState).mockResolvedValue({ ...STATE, currentHp: 0 });
+		const record = await applyLevelUp("c1", { classId: "pal", hp: { method: "average", rollValue: 6, die: 10 }, conBefore: 2, conAfter: 2, choices: [] }, CONTENT);
+		expect(record.hpGain).toBe(8);
+		expect(record.currentGain).toBe(0);
+		expect(jest.mocked(charDb.saveCharacterState).mock.calls[0][1].currentHp).toBe(0);
+	});
+
+	it("writes the Roll history record in the same transaction, so a failed insert saves nothing", async () => {
+		const inside: boolean[] = [];
+		jest.mocked(charDb.addRollHistoryEntry).mockImplementationOnce(async () => {
+			inside.push(mockInTransaction);
+			throw new Error("disk full");
+		});
+		await expect(applyLevelUp("c1", { classId: "pal", hp: { method: "average", rollValue: 6, die: 10 }, conBefore: 2, conAfter: 2, choices: [] }, CONTENT)).rejects.toThrow("disk full");
+		expect(inside).toEqual([true]);
 	});
 });
 

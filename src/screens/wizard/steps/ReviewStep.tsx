@@ -14,7 +14,7 @@ import { classIconKey } from "../../../components/sheet/SheetHeader";
 import { CARD_SWATCHES, DEFAULT_CARD_COLOR, normalizeHex, type CardText } from "../../../engine/home";
 import { abilityModifier } from "../../../engine/abilities";
 import { ABILITIES, SUBCLASS_LEVEL, backgroundAbilities, hpTotal, multiclassBlock, primaryAbilities, startingHp, withBonuses } from "../../../engine/builder";
-import { choiceSummary, draftChoices, skillChoice, traitsOf, type BuilderContent } from "../../../data/builder";
+import { choiceSummary, draftChoices, pickedSkills, skillChoice, traitsOf, type BuilderContent } from "../../../data/builder";
 import { backgroundFeatures, originFeat } from "./BackgroundStep";
 import { CHOICE_TITLES } from "../ChoiceEditor";
 import { abilitiesDone, choiceDone, countOf, finalScores, scoresWithBackground, type ReviewRow, type WizardState } from "../WizardState";
@@ -94,8 +94,9 @@ export function reviewRows(state: WizardState, content: BuilderContent): ReviewR
 
 	const skills = skillChoice(state, content);
 	if (skills) {
-		const left = skills.slot.count - state.skills.length;
-		rows.push({ label: "Skills", value: state.skills.join(", ") || "None yet", step: 5, missing: left > 0 ? `Choose ${countOf(left, "more", "more")}` : null });
+		const picked = pickedSkills(state, content);
+		const left = skills.slot.count - picked.length;
+		rows.push({ label: "Skills", value: picked.join(", ") || "None yet", step: 5, missing: left > 0 ? `Choose ${countOf(left, "more", "more")}` : null });
 	}
 
 	const names: Record<string, string> = {};

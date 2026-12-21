@@ -10,6 +10,7 @@
 import { getDb } from "./schema";
 import { DEFAULT_SOURCE_TOGGLES } from "../engine/compendium";
 import type { AppSettings, CompendiumCategory, CompendiumRef, ContentSourceKey, ContentSourceToggles, CritRule } from "../types/character";
+import { inTransaction } from "./transaction";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -54,7 +55,7 @@ export async function upsertMany(
 ): Promise<void> {
 	if (records.length === 0) return;
 	const db = getDb();
-	await db.withTransactionAsync(async () => {
+	await inTransaction(async () => {
 		for (const record of records) {
 			const cols = Object.keys(record);
 			const placeholders = cols.map(() => "?").join(", ");

@@ -9,7 +9,12 @@ import * as charDb from "../../db/characterDb";
 import { getAll, getByIds, getFeats } from "../../db/contentDb";
 import { useSettingsStore } from "../../store/settingsStore";
 import {
+	activeChoices,
 	choiceFeatureRows,
+	DraftAlreadyFinished,
+	draftContentIds,
+	DraftContentMissing,
+	pickedSkills,
 	createDraft,
 	draftChoices,
 	finishDraft,
@@ -39,7 +44,7 @@ jest.mock("../../db/characterDb", () => ({
 	createCharacter: jest.fn(async () => ({ id: "c1" })),
 	saveDraftState: jest.fn(async () => {}),
 	getDraftState: jest.fn(async () => null),
-	getCharacter: jest.fn(async () => ({ id: "c1", details: { faith: "Tyr" } })),
+	getCharacter: jest.fn(async () => ({ id: "c1", isDraft: true, details: { faith: "Tyr" } })),
 	upsertCharacterClass: jest.fn(async () => "k1"),
 	addHpRoll: jest.fn(async () => "h1"),
 	addCharacterFeature: jest.fn(async () => "f1"),
@@ -206,11 +211,23 @@ describe("loadBuilderContent", () => {
 });
 
 describe("choices and equipment", () => {
+	it("doesn't offer class skills the background grants, and drops earlier picks of them", () => {
+		const withSkill = { ...CONTENT, backgrounds: CONTENT.backgrounds.map((b) => (b.id === "soldier" ? { ...b, skillProficiencies: '["Athletics"]' } : b)) };
+		expect(skillChoice(fullDraft(), withSkill)?.options).not.toContain("Athletics");
+		expect(pickedSkills(fullDraft(), withSkill)).toEqual(["Insight"]);
+	});
+
 	it("lists a draft's choices without the subclass, and its class skills", () => {
 		const draft = fullDraft();
 		expect(draftChoices(draft, CONTENT).map((s) => s.key)).toEqual(["pal:weaponMastery:1", "pal:spells:1", "pal:fightingStyle:2", "pal:asi:4", "pal:spells:4"]);
 		expect(skillChoice(draft, CONTENT)).toMatchObject({ slot: { count: 2, kind: "skills" }, options: ["Athletics", "Insight", "Religion"] });
 		expect(skillChoice({ ...draft, classes: [] }, CONTENT)).toBeNull();
+	});
+
+	it("counts stacks for a line that names pieces (20 Arrows is one Arrows (20))", () => {
+		const items = [{ id: "arrows", name: "Arrows (20)", type: "gear" }] as unknown as ContentItem[];
+		const { inventory } = startingInventory([{ text: "Choose A or B: (A) Shortbow, 20 Arrows, and 5 GP; or (B) 50 GP", option: "A" }], items);
+		expect(inventory.filter((e) => e.itemContentId !== "custom").map((e) => [e.itemContentId, e.quantity])).toEqual([["arrows", 1]]);
 	});
 
 	it("unpacks starting equipment, adds unknown items as custom ones and sums the gold", () => {
@@ -299,5 +316,31 @@ describe("drafts", () => {
 	it("skips choices not made and has no bonus row without a bonus", async () => {
 		await finishDraft("c1", { ...fullDraft(), choices: {}, bonus: {} }, CONTENT);
 		expect(charDb.addCharacterFeature).not.toHaveBeenCalled();
+	});
+
+	it("won't finish a character twice", async () => {
+		jest.mocked(charDb.getCharacter).mockResolvedValueOnce({ id: "c1", isDraft: false, details: {} } as never);
+		await expect(finishDraft("c1", fullDraft(), CONTENT)).rejects.toBeInstanceOf(DraftAlreadyFinished);
+		expect(charDb.addHpRoll).not.toHaveBeenCalled();
+	});
+
+	it("won't finish a draft whose class didn't load, and names what's missing", async () => {
+		const err = await finishDraft("c1", { ...fullDraft(), classes: [{ classId: "hidden", level: 1, subclassId: null }] }, CONTENT).catch((e) => e);
+		expect(err).toBeInstanceOf(DraftContentMissing);
+		expect(err.ids).toEqual(["hidden"]);
+		expect(charDb.upsertCharacterClass).not.toHaveBeenCalled();
+	});
+
+	it("leaves out picks for levels the draft no longer reaches", async () => {
+		const lowered = { ...fullDraft(), classes: [{ classId: "pal", level: 3, subclassId: null }] };
+		expect(Object.keys(activeChoices(lowered, CONTENT))).not.toContain("pal:asi:4");
+		await finishDraft("c1", lowered, CONTENT);
+		// No +1 STR / +1 CHA from the level 4 ASI.
+		expect(jest.mocked(charDb.updateCharacterIdentity).mock.calls[0][1]).toMatchObject({ baseAbilityScores: { STR: 15, CHA: 14 } });
+		expect(jest.mocked(charDb.addCharacterFeature).mock.calls.map(([r]) => r.name)).not.toContain("Ability Score Improvement");
+	});
+
+	it("lists the content a draft uses, so it loads with its source switched off", () => {
+		expect(draftContentIds(fullDraft())).toEqual(["pal", "dwarf", "soldier", "longsword", "javelin", "bless", "defense"]);
 	});
 });

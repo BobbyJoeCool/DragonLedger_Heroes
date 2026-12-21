@@ -3,7 +3,7 @@
  * still be undone, and current HP after undoing.
  */
 
-import { LEVEL_UP_ROLL_TYPE, hpAfterUndo, levelUpRecordOf, undoableLevelUp, type LevelUpRecord } from "../../engine/levelUp";
+import { LEVEL_UP_ROLL_TYPE, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, undoableLevelUp, type LevelUpRecord } from "../../engine/levelUp";
 
 /**
  * A level-up Roll history entry.
@@ -45,6 +45,19 @@ describe("levelUpRecordOf", () => {
 		expect(levelUpRecordOf(levelUp(4))?.characterLevel).toBe(4);
 		expect(levelUpRecordOf({ rollType: LEVEL_UP_ROLL_TYPE, context: {} })).toBeNull();
 		expect(levelUpRecordOf({ rollType: "rest", context: { levelUp: {} } })).toBeNull();
+	});
+});
+
+describe("levelUpHpGain and hpAfterLevelUp", () => {
+	it("is the new level's HP, plus one per earlier level when Constitution goes up", () => {
+		expect(levelUpHpGain([10, 6], 6, 2, 2)).toBe(8);
+		expect(levelUpHpGain([10, 6], 6, 2, 3)).toBe(11);
+		expect(levelUpHpGain([], 1, -2, -2)).toBe(1);
+	});
+
+	it("leaves a character at 0 HP at 0", () => {
+		expect(hpAfterLevelUp(20, 8)).toBe(28);
+		expect(hpAfterLevelUp(0, 8)).toBe(0);
 	});
 });
 

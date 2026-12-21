@@ -238,9 +238,13 @@ export function abilitiesDone(state: WizardState, allowed: AbilityKey[]): boolea
  * @param slot - The slot.
  * @param value - What was picked, or undefined.
  * @param scoresBefore - The scores before this slot (for an ASI's cap).
+ * @param available - How many options the list offers; a list with fewer than the count is done once all are picked. Defaults to no limit.
  * @returns True when complete.
  */
-export function choiceDone(slot: ChoiceSlot, value: ChoiceValue | undefined, scoresBefore: AbilityScores): boolean {
+export function choiceDone(slot: ChoiceSlot, value: ChoiceValue | undefined, scoresBefore: AbilityScores, available = Infinity): boolean {
+	const listKind = slot.kind === "weaponMastery" || slot.kind === "cantrips" || slot.kind === "spells" || slot.kind === "skills";
+	// Nothing left to pick from (all already known, or the sources are off): nothing to do.
+	if (listKind && available <= 0) return true;
 	if (!value) return false;
 	switch (slot.kind) {
 		case "asi":
@@ -252,7 +256,7 @@ export function choiceDone(slot: ChoiceSlot, value: ChoiceValue | undefined, sco
 		case "cantrips":
 		case "spells":
 		case "skills":
-			return (value.ids?.length ?? 0) >= slot.count;
+			return (value.ids?.length ?? 0) >= Math.min(slot.count, available);
 		case "subclass":
 			return !!value.subclassId;
 	}

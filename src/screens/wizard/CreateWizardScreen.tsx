@@ -6,7 +6,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS, spacing } from "../../theme/tokens";
@@ -15,7 +15,10 @@ import { Touchable } from "../../components/gestures";
 import { PopupText } from "../../components/rolls/RollViews";
 import { useCharacterStore } from "../../store/characterStore";
 import { backgroundAbilities } from "../../engine/builder";
-import { createDraft, finishDraft, loadBuilderContent, loadDraft, saveDraft, type BuilderContent } from "../../data/builder";
+import { activeChoices, createDraft, DraftAlreadyFinished, draftContentIds, DraftContentMissing, finishDraft, loadBuilderContent, loadDraft, saveDraft, type BuilderContent } from "../../data/builder";
+import { useEntitlementStore } from "../../store/entitlementStore";
+import { useSettingsStore } from "../../store/settingsStore";
+import { canCreateCharacter } from "../../purchases/entitlements";
 import { abilitiesDone, initialWizardState, WIZARD_STEPS, type WizardState } from "./WizardState";
 import { ClassStep } from "./steps/ClassStep";
 import { BackgroundStep, backgroundFeatures } from "./steps/BackgroundStep";
@@ -25,6 +28,7 @@ import { EquipmentStep } from "./steps/EquipmentStep";
 import { DetailsStep } from "./steps/DetailsStep";
 import { ReviewStep, reviewRows } from "./steps/ReviewStep";
 import type { RootStackProps } from "../../navigation/types";
+import { PopupProvider } from "../../components/ui/Popup";
 
 /** How long after a change the draft is saved. */
 const SAVE_DELAY_MS = 400;
@@ -56,6 +60,7 @@ export function stepReady(step: number, state: WizardState, content: BuilderCont
 
 /**
  * The labeled progress bar: numbered circles joined by a line, ✓ for finished steps; reached steps can be tapped.
+ * Cells shrink to fit the screen's width, so all seven fit on a portrait phone.
  *
  * @param props.step - The step shown.
  * @param props.reached - The furthest step reached.
@@ -64,6 +69,9 @@ export function stepReady(step: number, state: WizardState, content: BuilderCont
  */
 function ProgressBar({ step, reached, onPick }: { step: number; reached: number; onPick: (step: number) => void }) {
 	const t = useTheme();
+	const { width } = useWindowDimensions();
+	// Seven cells and six short lines across the screen: narrower cells on phones, 58 at most.
+	const cell = Math.max(40, Math.min(58, Math.floor((width - spacing.md * 2 - (WIZARD_STEPS.length - 1) * 4) / WIZARD_STEPS.length)));
 	return (
 		<View style={[styles.progress, { backgroundColor: t.card, borderBottomColor: t.border }]} accessibilityRole="tablist">
 			{WIZARD_STEPS.map((name, i) => {
@@ -78,7 +86,7 @@ function ProgressBar({ step, reached, onPick }: { step: number; reached: number;
 							accessibilityRole="tab"
 							accessibilityState={{ selected: current }}
 							accessibilityLabel={`Step ${i + 1}, ${name}${done ? ", done" : ""}`}
-							style={styles.stepCell}
+							style={[styles.stepCell, { width: cell }]}
 							testID={`builder-progress-${i}`}
 						>
 							<View
@@ -89,7 +97,7 @@ function ProgressBar({ step, reached, onPick }: { step: number; reached: number;
 							>
 								<Text style={[styles.circleText, { color: done && !current ? t.surface : current ? t.accent : t.muted }]}>{done && !current ? "✓" : i + 1}</Text>
 							</View>
-							<Text style={[styles.stepName, { color: current ? t.accent : t.muted, fontFamily: current ? FONTS.bodyBold : FONTS.body }]} numberOfLines={1}>
+							<Text style={[styles.stepName, { color: current ? t.accent : t.muted, fontFamily: current ? FONTS.bodyBold : FONTS.body }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
 								{name}
 							</Text>
 						</Touchable>
@@ -97,6 +105,22 @@ function ProgressBar({ step, reached, onPick }: { step: number; reached: number;
 				);
 			})}
 		</View>
+	);
+}
+
+/**
+ * The screen with its own popup host. The screen is presented as a native
+ * modal on iOS, which covers the app-wide popup host, so its dialogs render
+ * here, inside it.
+ *
+ * @param props - The navigation props.
+ * @returns The screen.
+ */
+function CreateWizardScreenBody(props: RootStackProps<"CreateWizard">) {
+	return (
+		<PopupProvider>
+			<CreateWizardScreenBody {...props} />
+		</PopupProvider>
 	);
 }
 
@@ -123,11 +147,15 @@ export function CreateWizardScreen({ navigation, route }: RootStackProps<"Create
 	const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const latest = useRef<WizardState>(state);
 	const dirty = useRef(false);
+	// Whether the last draft save failed (it is retried with the next save).
+	const saveFailed = useRef(false);
 
 	useEffect(() => {
 		let live = true;
 		const id = route.params?.characterId;
-		Promise.all([loadBuilderContent(), id ? loadDraft(id) : Promise.resolve(initialWizardState())])
+		// The draft first: content it uses loads even when its source has been switched off since.
+		(id ? loadDraft(id) : Promise.resolve(initialWizardState()))
+			.then(async (draft) => [await loadBuilderContent(draftContentIds(draft)), draft] as const)
 			.then(([c, draft]) => {
 				if (!live) return;
 				setContent(c);
@@ -159,9 +187,12 @@ export function CreateWizardScreen({ navigation, route }: RootStackProps<"Create
 			.then(async () => {
 				if (idRef.current) await saveDraft(idRef.current, snapshot);
 				else idRef.current = await createDraft(snapshot);
-				await useCharacterStore.getState().loadCharacterList();
+				saveFailed.current = false;
+				// Home's list is a nicety: the draft is saved either way.
+				await useCharacterStore.getState().loadCharacterList().catch(() => undefined);
 			})
 			.catch(() => {
+				saveFailed.current = true;
 				dirty.current = true;
 			});
 		return saving.current;
@@ -178,6 +209,8 @@ export function CreateWizardScreen({ navigation, route }: RootStackProps<"Create
 		(patch: Partial<WizardState>) => {
 			setState((prev) => {
 				const next = { ...prev, ...patch };
+				// A lower level or a removed class drops the picks it brought.
+				if (patch.classes && content) next.choices = activeChoices(next, content);
 				latest.current = next;
 				return next;
 			});
@@ -185,7 +218,7 @@ export function CreateWizardScreen({ navigation, route }: RootStackProps<"Create
 			if (timer.current) clearTimeout(timer.current);
 			timer.current = setTimeout(() => void flush(), SAVE_DELAY_MS);
 		},
-		[flush],
+		[flush, content],
 	);
 
 	/**
@@ -198,9 +231,18 @@ export function CreateWizardScreen({ navigation, route }: RootStackProps<"Create
 	const rows = useMemo(() => (content ? reviewRows(state, content) : []), [state, content]);
 	const missing = rows.filter((r) => r.missing);
 
-	/** Saves the draft and closes the builder. */
+	/** Saves the draft and closes the builder; when the save fails, says so and stays open. */
 	const saveAndClose = async () => {
 		await flush();
+		if (saveFailed.current) {
+			popup.open({
+				title: "Couldn't save the draft",
+				testID: "builder-save-error",
+				children: <PopupText>Your picks are still here. Try again, or keep going and save later.</PopupText>,
+				actions: [{ label: "OK" }],
+			});
+			return;
+		}
 		navigation.goBack();
 	};
 
@@ -241,18 +283,41 @@ export function CreateWizardScreen({ navigation, route }: RootStackProps<"Create
 			popup.open({ title: "Name needed", testID: "builder-name-needed", children: <PopupText>Give the character a name first.</PopupText>, actions: [{ label: "OK" }] });
 			return;
 		}
+		// Drafts don't count toward the free tier's cap, so finishing one is where it's checked.
+		const others = useCharacterStore.getState().characters.filter((c) => !c.isDraft && c.id !== idRef.current);
+		const capOverride = useSettingsStore.getState().settings?.characterCapOverride ?? null;
+		if (!canCreateCharacter(useEntitlementStore.getState().purchaseState, others.length, capOverride)) {
+			popup.open({
+				title: "Character limit",
+				testID: "builder-character-limit",
+				children: <PopupText>Upgrade to Adventurer to create more than 3 characters. This one stays a draft on Home.</PopupText>,
+				actions: [{ label: "OK" }],
+			});
+			return;
+		}
 		setBusy(true);
+		let finished = false;
 		try {
 			dirty.current = true;
 			await flush();
-			if (!idRef.current) throw new Error("The draft couldn't be saved.");
+			if (!idRef.current || saveFailed.current) throw new Error("The draft couldn't be saved.");
 			await finishDraft(idRef.current, latest.current, content);
-			await useCharacterStore.getState().loadCharacterList();
-			navigation.replace("CharacterSheet", { characterId: idRef.current });
-		} catch {
-			setBusy(false);
-			popup.open({ title: "Couldn't create the character", testID: "builder-create-error", children: <PopupText>Something went wrong saving. Your picks are kept as a draft; try again.</PopupText>, actions: [{ label: "OK" }] });
+			finished = true;
+		} catch (e) {
+			if (e instanceof DraftAlreadyFinished) finished = true;
+			else {
+				setBusy(false);
+				const text =
+					e instanceof DraftContentMissing
+						? "Some of its content isn't available: its source may be switched off in Settings → Content sources. It's kept as a draft."
+						: "Something went wrong saving. Your picks are kept as a draft; try again.";
+				popup.open({ title: "Couldn't create the character", testID: "builder-create-error", children: <PopupText>{text}</PopupText>, actions: [{ label: "OK" }] });
+			}
 		}
+		if (!finished || !idRef.current) return;
+		// The character is saved; a failed list refresh mustn't offer to create it again.
+		await useCharacterStore.getState().loadCharacterList().catch(() => undefined);
+		navigation.replace("CharacterSheet", { characterId: idRef.current });
 	};
 
 	if (!content) {
@@ -324,7 +389,7 @@ const styles = StyleSheet.create({
 	topTitle: { fontSize: 20, flex: 1, textAlign: "center" },
 	progress: { flexDirection: "row", alignItems: "flex-start", paddingHorizontal: spacing.md, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
 	line: { flex: 1, height: 2, marginTop: 13, minWidth: 4 },
-	stepCell: { alignItems: "center", width: 58 },
+	stepCell: { alignItems: "center" },
 	circle: { width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center" },
 	circleText: { fontFamily: FONTS.bodyBold, fontSize: 14 },
 	stepName: { fontSize: 12, marginTop: 2 },

@@ -6,6 +6,7 @@
  */
 
 import type { RollHistoryEntry } from "../types/character";
+import { levelHp } from "./hp";
 
 /** The Roll history type of a level-up. */
 export const LEVEL_UP_ROLL_TYPE = "levelUp";
@@ -24,8 +25,10 @@ export interface LevelUpRecord {
 	characterLevel: number;
 	/** The hit point record added. */
 	hpRollId: string;
-	/** Maximum (and current) HP gained. */
+	/** Maximum HP gained (the new level, plus every earlier level when its ASI raised Constitution). */
 	hpGain: number;
+	/** Current HP gained: hpGain, or 0 when the character was at 0 HP. Missing on records from before 9.9a review; hpGain applies then. */
+	currentGain?: number;
 	/** Feature rows added (ASI, feats, Weapon Mastery). */
 	featureIds: string[];
 	/** Spells added to the spell list. */
@@ -71,10 +74,39 @@ export function undoableLevelUp<T extends Pick<RollHistoryEntry, "rollType" | "c
 }
 
 /**
+ * Maximum HP a level gains. Every level counts the current Constitution
+ * modifier (engine/hp maxHp), so when the level's ASI raises it, every
+ * earlier level gains too.
+ *
+ * @param earlierRolls - The roll (or fixed value) of every level the character has now.
+ * @param newRoll - The new level's roll or fixed value.
+ * @param conBefore - The Constitution modifier before the level-up.
+ * @param conAfter - The modifier after it (with the level's ASI).
+ * @returns Maximum HP gained, at least 1.
+ */
+export function levelUpHpGain(earlierRolls: readonly number[], newRoll: number, conBefore: number, conAfter: number): number {
+	const before = earlierRolls.reduce((s, r) => s + levelHp(r, conBefore), 0);
+	const after = earlierRolls.reduce((s, r) => s + levelHp(r, conAfter), 0) + levelHp(newRoll, conAfter);
+	return Math.max(1, after - before);
+}
+
+/**
+ * Current HP after a level-up: up by the maximum HP gained, but a character
+ * at 0 HP stays at 0 (a level-up isn't healing; they're still dying).
+ *
+ * @param current - Current HP before.
+ * @param gain - Maximum HP gained.
+ * @returns The new current HP.
+ */
+export function hpAfterLevelUp(current: number, gain: number): number {
+	return current <= 0 ? 0 : current + gain;
+}
+
+/**
  * Current HP after undoing a level-up: down by what it gained, but not below 1 (0 stays 0).
  *
  * @param current - Current HP now.
- * @param gain - HP the level-up gained.
+ * @param gain - Current HP the level-up gained (LevelUpRecord.currentGain).
  * @returns The new current HP.
  */
 export function hpAfterUndo(current: number, gain: number): number {

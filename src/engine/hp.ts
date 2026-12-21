@@ -7,21 +7,34 @@ import type { CharacterHpRoll, CharacterState } from "../types/character";
 import type { ResolvedEffects } from "./mechanicalEffects";
 
 /**
- * Maximum HP from the HP roll records: each level's roll plus its Constitution
- * snapshot, plus feature bonuses.
+ * One level's hit points: its roll (or fixed value) plus the Constitution
+ * modifier, at least 1 (2024 rules: a level never adds less than 1 HP).
+ *
+ * @param rollValue - The die result or fixed value for that level.
+ * @param conMod - The character's Constitution modifier now.
+ * @returns The level's hit points.
+ */
+export function levelHp(rollValue: number, conMod: number): number {
+	return Math.max(1, rollValue + conMod);
+}
+
+/**
+ * Maximum HP from the HP roll records: each level's roll plus the current
+ * Constitution modifier (at least 1 a level), plus feature bonuses. The
+ * modifier is the current one, not the roll's conModifierSnapshot, so raising
+ * Constitution raises every earlier level too, as the rules say.
  *
  * @param hpRolls - One record per character level.
+ * @param conMod - The character's Constitution modifier now (effective scores).
  * @param resolved - Resolved feature effects (flatBonuses.maxHp).
  * @returns Maximum HP, at least 1.
  */
 export function maxHp(
-	hpRolls: CharacterHpRoll[],
+	hpRolls: Pick<CharacterHpRoll, "rollValue">[],
+	conMod: number,
 	resolved: ResolvedEffects,
 ): number {
-	const base = hpRolls.reduce(
-		(sum, r) => sum + r.rollValue + r.conModifierSnapshot,
-		0,
-	);
+	const base = hpRolls.reduce((sum, r) => sum + levelHp(r.rollValue, conMod), 0);
 	return Math.max(1, base + resolved.flatBonuses.maxHp);
 }
 
