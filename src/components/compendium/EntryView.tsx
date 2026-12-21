@@ -309,7 +309,7 @@ function ClassBody({ cls }: { cls: ContentClass }) {
 					<PopupText>{cls.description}</PopupText>
 				</>
 			) : null}
-			<FeatureList ids={progression.map((p) => p.featureId)} levels={Object.fromEntries(progression.map((p) => [p.featureId, p.level]))} brief />
+			<FeatureList ids={progression.map((p) => p.featureId)} levels={progression.map((p) => p.level)} brief />
 		</View>
 	);
 }
@@ -377,32 +377,35 @@ function BackgroundBody({ background }: { background: ContentBackground }) {
 
 /**
  * Features read by id: a heading, then each name with its text (or, brief, "Level N · Name").
+ * A feature listed more than once (granted at several levels) shows once per listing.
  *
  * Side effect: reads contentFeatures.
  *
- * @param props.ids - Feature ids, in order.
+ * @param props.ids - Feature ids, in order (may repeat).
  * @param props.title - The heading.
- * @param props.levels - Level by feature id, for a class's list.
+ * @param props.levels - The level of each listing, matching `ids` by position (a class's list).
  * @param props.brief - Show names only, with their level.
  * @returns The list, or null when none are found.
  */
-function FeatureList({ ids, title = "Features", levels, brief }: { ids: string[]; title?: string; levels?: Record<string, number>; brief?: boolean }) {
+function FeatureList({ ids, title = "Features", levels, brief }: { ids: string[]; title?: string; levels?: number[]; brief?: boolean }) {
 	const t = useTheme();
-	const rows = useRowsByIds<ContentFeature>("contentFeatures", ids);
-	if (!rows.length) return null;
+	const rows = useRowsByIds<ContentFeature>("contentFeatures", [...new Set(ids)]);
+	const byId = new Map(rows.map((r) => [r.id, r]));
+	const listed = ids.map((id, i) => ({ feature: byId.get(id), level: levels?.[i] ?? null, key: `${id}-${i}` })).filter((x) => !!x.feature);
+	if (!listed.length) return null;
 	return (
 		<View testID="compendium-features">
 			<Heading title={title} />
-			{rows.map((f) =>
+			{listed.map(({ feature: f, level, key }) =>
 				brief ? (
-					<Text key={f.id} style={[styles.line, { color: t.ink }]}>
-						<Text style={{ color: t.muted }}>{levels?.[f.id] ? `Level ${levels[f.id]} · ` : ""}</Text>
-						{f.name}
+					<Text key={key} style={[styles.line, { color: t.ink }]} testID={`compendium-feature-${key}`}>
+						<Text style={{ color: t.muted }}>{level ? `Level ${level} · ` : ""}</Text>
+						{f!.name}
 					</Text>
 				) : (
-					<Text key={f.id} style={[styles.para, { color: t.ink }]}>
-						<Text style={styles.bold}>{f.name}. </Text>
-						{f.description ?? ""}
+					<Text key={key} style={[styles.para, { color: t.ink }]}>
+						<Text style={styles.bold}>{f!.name}. </Text>
+						{f!.description ?? ""}
 					</Text>
 				),
 			)}

@@ -24,7 +24,7 @@ const mockSpells = [
 const mockClasses = [
 	{ id: "srd_cleric", sourceId: "srd2024", name: "Cleric", hitDie: 8, primaryAbility: "[]", savingThrowProficiencies: '["WIS","CHA"]', casterType: "FULL", spellcastingAbility: "WIS", progression: "[]", description: null, extraData: null },
 	{ id: "srd_wizard", sourceId: "srd2024", name: "Wizard", hitDie: 6, primaryAbility: "[]", savingThrowProficiencies: '["INT","WIS"]', casterType: "FULL", spellcastingAbility: "INT", progression: "[]", description: null, extraData: null },
-	{ id: "srd_fighter", sourceId: "srd2024", name: "Fighter", hitDie: 10, primaryAbility: "[]", savingThrowProficiencies: '["STR","CON"]', casterType: "NONE", spellcastingAbility: null, progression: "[]", description: null, extraData: null },
+	{ id: "srd_fighter", sourceId: "srd2024", name: "Fighter", hitDie: 10, primaryAbility: "[]", savingThrowProficiencies: '["STR","CON"]', casterType: "NONE", spellcastingAbility: null, progression: '[{"level":1,"featureId":"second-wind"},{"level":4,"featureId":"asi"},{"level":8,"featureId":"asi"}]', description: null, extraData: null },
 ];
 const mockItems = [
 	{ id: "longsword", sourceId: "srd2024", name: "Longsword", type: "weapon", weight: 3, cost: "15", featureIds: null, actionIds: null, damageDice: "1d8", damageType: "slashing", weaponProperties: null, weaponRange: null, baseAc: null, armorType: null, stealthDisadvantage: null, maxDexBonus: null, requiresAttunement: null, charges: null, rechargeOn: null, rarity: null, description: null, extraData: null },
@@ -37,6 +37,10 @@ const mockMonsters = [
 const mockActions = [
 	{ id: "owlbear_multiattack", sourceId: "srd2024", name: "Multiattack", actionEconomy: "action", attackBonus: null, saveDc: null, saveAbility: null, damageDice: null, damageType: null, range: null, areaOfEffect: null, description: "The owlbear makes two Rend attacks.", extraData: null },
 	{ id: "owlbear_rend", sourceId: "srd2024", name: "Rend", actionEconomy: "action", attackBonus: 7, saveDc: null, saveAbility: null, damageDice: "2d8+5", damageType: "slashing", range: "5 ft", areaOfEffect: null, description: "Melee Attack Roll: +7, reach 5 ft.", extraData: null },
+];
+const mockFeatures = [
+	{ id: "second-wind", sourceId: "srd2024", name: "Second Wind", featureType: "CLASS", prerequisite: null, mechanicalEffects: null, description: null, extraData: null },
+	{ id: "asi", sourceId: "srd2024", name: "Ability Score Improvement", featureType: "CLASS", prerequisite: null, mechanicalEffects: null, description: null, extraData: null },
 ];
 const mockConditions = [{ id: "grappled", sourceId: "srd2024", name: "Grappled", featureIds: "[]", description: "Speed 0.", extraData: null }];
 
@@ -55,7 +59,7 @@ jest.mock("../../db/contentDb", () => ({
 	getFeats: jest.fn(async () => mockFeats),
 	getById: jest.fn(async () => null),
 	getByIds: jest.fn(async (table: string, ids: string[]) => {
-		const rows: { id: string }[] = table === "contentActions" ? mockActions : table === "contentClasses" ? mockClasses : [];
+		const rows: { id: string }[] = table === "contentActions" ? mockActions : table === "contentClasses" ? mockClasses : table === "contentFeatures" ? mockFeatures : [];
 		return rows.filter((r) => ids.includes(r.id));
 	}),
 	getContentSources: jest.fn(async () => [
@@ -351,6 +355,16 @@ describe("Add to a character", () => {
 		await renderPage();
 		await openEntry("conditions", "grappled");
 		expect(screen.queryByTestId("compendium-add")).toBeNull();
+	});
+});
+
+describe("classes", () => {
+	it("lists each feature at every level it is granted", async () => {
+		await renderPage();
+		await openEntry("classes", "srd_fighter");
+		expect(await screen.findByTestId("compendium-feature-asi-1")).toHaveTextContent("Level 4 · Ability Score Improvement");
+		expect(screen.getByTestId("compendium-feature-asi-2")).toHaveTextContent("Level 8 · Ability Score Improvement");
+		expect(screen.getByTestId("compendium-feature-second-wind-0")).toHaveTextContent("Level 1 · Second Wind");
 	});
 });
 
