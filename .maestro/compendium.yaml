@@ -1,0 +1,73 @@
+# Compendium (Phase 9.8b), phone layout: browse Spells, search, open Bless,
+# bookmark it, add it to Theron (Paladin 17), find it under Bookmarks, then
+# open the Owlbear's stat block and roll its attack for Theron.
+# Uses Theron Dawnforge so the other flows' characters (Elara) are untouched.
+appId: host.exp.Exponent
+name: Compendium
+---
+- runFlow: subflows/open-app.yaml
+
+- tapOn:
+    id: "home-tab-compendium"
+- assertVisible:
+    id: "compendium-home"
+
+# Spells: search for Bless and open it.
+- tapOn:
+    id: "compendium-cat-spells"
+- tapOn:
+    id: "compendium-search"
+- inputText: "Bless"
+- pressKey: Enter
+- tapOn:
+    id: "compendium-row-spells-srd-2024_bless"
+- assertVisible:
+    id: "compendium-entry-title"
+- assertVisible: "Bless"
+- assertVisible:
+    id: "compendium-spell-classes"
+
+# Bookmark it (a second run finds it bookmarked already, so only check the button).
+- tapOn:
+    id: "compendium-bookmark"
+- assertVisible:
+    id: "compendium-bookmark"
+
+# Add to Theron: he has one spellcasting class, so it goes straight to his Paladin spells.
+- tapOn:
+    id: "compendium-add"
+- tapOn: "Theron Dawnforge"
+- assertVisible: "(Added Bless to|Bless is already in) Theron Dawnforge's Paladin spells."
+- tapOn: "OK"
+
+# Back to the list, then to Bookmarks, where Bless shows under Recently viewed.
+- tapOn:
+    id: "compendium-back"
+- tapOn:
+    id: "compendium-back-categories"
+- assertVisible:
+    id: "compendium-recent-spells-srd-2024_bless"
+
+# Monsters: the Owlbear reads like a stat block; Roll attack asks whose history to use.
+- scrollUntilVisible:
+    element:
+      id: "compendium-cat-monsters"
+    direction: DOWN
+- tapOn:
+    id: "compendium-cat-monsters"
+- tapOn:
+    id: "compendium-search"
+- inputText: "Owlbear"
+- pressKey: Enter
+- tapOn: "Owlbear, CR 3.*"
+- assertVisible:
+    id: "compendium-monster-abilities"
+- tapOn:
+    id: "compendium-roll-attack"
+- tapOn: "Theron Dawnforge"
+- assertVisible:
+    id: "compendium-roll-result"
+- tapOn:
+    id: "compendium-roll-result-close"
+- assertVisible:
+    id: "compendium-rolls-for"

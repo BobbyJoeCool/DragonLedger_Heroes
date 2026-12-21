@@ -1,7 +1,7 @@
 import * as SQLite from "expo-sqlite";
 import { newId } from "../utils/uuid";
 import { CREATE_TABLES_SQL } from "./schemaSql";
-import { migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, migrateV10ToV11 } from "./migrations";
+import { migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, migrateV10ToV11, migrateV11ToV12 } from "./migrations";
 
 /**
  * Current schema version. v4 added appSettings.hapticsOnLongPress, v5
@@ -12,7 +12,7 @@ import { migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7To
  * pins, dates and session numbers), v11 Home and Settings (character sort
  * order, match the device, larger text, rules version, content sources).
  */
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 const DB_NAME = "heroes.db";
 
@@ -51,6 +51,7 @@ export async function initializeDatabase(): Promise<void> {
 		await migrateV8ToV9(db);
 		await migrateV9ToV10(db);
 		await migrateV10ToV11(db);
+		await migrateV11ToV12(db);
 		await db.execAsync(CREATE_TABLES_SQL);
 		await ensureAppSettings();
 	});

@@ -7,7 +7,7 @@
 import { useCharacterStore } from "../../store/characterStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { activeThemeName } from "../../theme/ThemeContext";
-import { parseContentSources } from "../../db/contentDb";
+import { parseCompendiumRefs, parseContentSources } from "../../db/contentDb";
 import { EXPORT_FORMAT, EXPORT_VERSION, buildExportFile, exportTitle, loadCharacterBundle, shareCharacters } from "../../data/characterExport";
 import type { AppSettings, Character } from "../../types/character";
 import * as charDb from "../../db/characterDb";
@@ -143,6 +143,24 @@ describe("activeThemeName", () => {
 		expect(activeThemeName("parchment", true, "dark")).toBe("grimoire");
 		expect(activeThemeName("grimoire", true, "light")).toBe("parchment");
 		expect(activeThemeName("grimoire", true, null)).toBe("parchment");
+	});
+});
+
+describe("parseCompendiumRefs", () => {
+	it("keeps references with a known category and a string id, in order", () => {
+		expect(
+			parseCompendiumRefs('[{"category":"spells","id":"bless","extra":1},{"category":"nope","id":"x"},{"category":"rules","id":3},null,{"category":"monsters","id":"owlbear"}]'),
+		).toEqual([
+			{ category: "spells", id: "bless" },
+			{ category: "monsters", id: "owlbear" },
+		]);
+	});
+
+	it("gives an empty list for missing, broken or non-list JSON", () => {
+		expect(parseCompendiumRefs(undefined)).toEqual([]);
+		expect(parseCompendiumRefs("")).toEqual([]);
+		expect(parseCompendiumRefs("{")).toEqual([]);
+		expect(parseCompendiumRefs('{"category":"spells"}')).toEqual([]);
 	});
 });
 

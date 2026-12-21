@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { FlatList, Text, Pressable, StyleSheet } from "react-native";
-import { getAll } from "../../../db/contentDb";
+import { getAllShown } from "../../../data/shownContent";
 import type { ContentClass } from "../../../types/content";
 import { useTheme } from "../../../theme/ThemeContext";
 import { typography, spacing } from "../../../theme/tokens";
@@ -12,12 +12,21 @@ interface Props {
 	update: (patch: Partial<WizardState>) => void;
 }
 
+/**
+ * The builder's Class step: a list of classes to pick from (sources switched off in Settings are left out).
+ *
+ * Side effects: reads contentClasses; picking calls `update`.
+ *
+ * @param props.state - The builder's state so far.
+ * @param props.update - Saves changes to the builder's state.
+ * @returns The step.
+ */
 export function ClassStep({ state, update }: Props) {
 	const t = useTheme();
 	const [classes, setClasses] = useState<ContentClass[]>([]);
 
 	useEffect(() => {
-		getAll<ContentClass>("contentClasses").then(setClasses);
+		getAllShown<ContentClass>("contentClasses").then(setClasses);
 	}, []);
 
 	return (

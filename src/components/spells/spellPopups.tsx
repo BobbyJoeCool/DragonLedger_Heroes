@@ -19,6 +19,7 @@ import { useCharacterStore } from "../../store/characterStore";
 import type { ContentSpell } from "../../types/content";
 import { addSpell, componentsOf, isKnownIn, levelName, onClassList, schoolName, type SpellSource } from "../../engine/spellbook";
 import { PopupText } from "../rolls/RollViews";
+import { shownRows } from "../../data/shownContent";
 import { SpellTag } from "./SpellRowView";
 import { castOptions, castSpell, type CastOption } from "../../engine/vitals";
 import { recordStateChange } from "../character/stateHistory";
@@ -277,7 +278,7 @@ export function AddSpellPanel({
 
 	const matches = useMemo(() => {
 		const q = query.trim().toLowerCase();
-		return spells
+		return shownRows(spells)
 			.filter(
 				(sp) =>
 					(!q || sp.name.toLowerCase().includes(q)) &&

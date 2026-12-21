@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { FlatList, View, Text, Pressable, StyleSheet } from "react-native";
-import { getAll, getById } from "../../../db/contentDb";
+import { getById } from "../../../db/contentDb";
+import { getAllShown } from "../../../data/shownContent";
 import type { ContentSpell, ContentClass } from "../../../types/content";
 import { useTheme } from "../../../theme/ThemeContext";
 import { typography, spacing } from "../../../theme/tokens";
@@ -14,6 +15,15 @@ interface Props {
 	update: (patch: Partial<WizardState>) => void;
 }
 
+/**
+ * The builder's Spells step: cantrips and 1st-level spells on the chosen class's list (sources switched off in Settings are left out).
+ *
+ * Side effects: reads contentClasses and contentSpells; picking calls `update`.
+ *
+ * @param props.state - The builder's state so far.
+ * @param props.update - Saves changes to the builder's state.
+ * @returns The step.
+ */
 export function SpellsStep({ state, update }: Props) {
 	const t = useTheme();
 	const [spells, setSpells] = useState<ContentSpell[]>([]);
@@ -31,7 +41,7 @@ export function SpellsStep({ state, update }: Props) {
 
 	useEffect(() => {
 		if (!isCaster || !className) return;
-		getAll<ContentSpell>("contentSpells").then((all) => {
+		getAllShown<ContentSpell>("contentSpells").then((all) => {
 			const classSpells = all.filter((s) => {
 				const spellClasses = s.classes.toLowerCase();
 				return spellClasses.includes(className!.toLowerCase()) && s.level <= 1;

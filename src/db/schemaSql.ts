@@ -215,6 +215,8 @@ CREATE TABLE IF NOT EXISTS appSettings (
   largerText                INTEGER NOT NULL DEFAULT 0,  -- v11
   rulesVersion              TEXT NOT NULL DEFAULT '2024',  -- v11: 2024|2014
   contentSources            TEXT NOT NULL DEFAULT '{}',  -- v11, JSON: {srd, open5e, homebrew, legacy2014} on/off; missing keys use defaults
+  compendiumBookmarks       TEXT NOT NULL DEFAULT '[]',  -- v12, JSON: [{category, id}], newest first
+  compendiumRecent          TEXT NOT NULL DEFAULT '[]',  -- v12, JSON: [{category, id}], newest first, at most 10
   proTrialStart             INTEGER
 );
 

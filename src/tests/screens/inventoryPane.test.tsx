@@ -567,6 +567,27 @@ describe("Add item picker", () => {
 		expect(await screen.findByTestId("add-item-message")).toHaveTextContent("Bought 1 × Potion of Healing for 50 gp.");
 	});
 
+	it("opens an item's card from its name, and adds it from there", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("inventory-add"));
+		fireEvent.changeText(await screen.findByTestId("add-item-search"), "torch");
+		fireEvent.press(await screen.findByTestId("add-item-row-torch-name"));
+		expect(await screen.findByTestId("item-card")).toBeTruthy();
+		expect(screen.getByTestId("compendium-item-body")).toBeTruthy();
+		fireEvent.press(screen.getByText("+ Add"));
+		await waitFor(() => expect(state().inventory.find((e) => e.id === "tor")!.quantity).toBe(6));
+	});
+
+	it("leaves out items from a source switched off in Settings", async () => {
+		const settings = useSettingsStore.getState().settings!;
+		useSettingsStore.setState({ settings: { ...settings, contentSources: { srd: false, open5e: false, homebrew: true, legacy2014: false } } });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("inventory-add"));
+		fireEvent.changeText(await screen.findByTestId("add-item-search"), "torch");
+		expect(await screen.findByTestId("add-item-none")).toBeTruthy();
+		useSettingsStore.setState({ settings });
+	});
+
 	it("ignores a second Add while the first is still saving", async () => {
 		await renderPane();
 		fireEvent.press(screen.getByTestId("inventory-add"));

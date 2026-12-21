@@ -1,0 +1,283 @@
+/**
+ * Unit tests for the Compendium's rules (src/engine/compendium.ts): source
+ * switches, list entries and filter chips, search, bookmarks and recently
+ * viewed, and the monster stat block's numbers.
+ */
+
+import {
+	ADDABLE_CATEGORIES,
+	COMPENDIUM_CATEGORIES,
+	DEFAULT_SOURCE_TOGGLES,
+	RECENT_LIMIT,
+	abilityModifier,
+	averageHp,
+	bonusesText,
+	categoryInfo,
+	costText,
+	crText,
+	featTypeLabel,
+	filterBySources,
+	groupsOf,
+	isBookmarked,
+	isMagicItem,
+	isSourceShown,
+	jsonList,
+	jsonObject,
+	keysText,
+	levelChip,
+	monsterAttack,
+	monsterKindLine,
+	monsterXp,
+	pushRecent,
+	resolveRefs,
+	searchEntries,
+	sensesText,
+	signedText,
+	sourceKeyOf,
+	sourceKeysWithContent,
+	sourceLabel,
+	speedText,
+	titleWords,
+	toEntries,
+	toEntry,
+	toggleBookmark,
+	weightLabel,
+	type CompendiumEntry,
+} from "../../engine/compendium";
+import { RULES_GLOSSARY } from "../../data/rulesGlossary";
+
+/**
+ * Builds a list entry.
+ *
+ * @param name - Its name.
+ * @param fields - Other fields.
+ * @returns The entry.
+ */
+function entry(name: string, fields: Partial<CompendiumEntry> = {}): CompendiumEntry {
+	return { category: "spells", id: name.toLowerCase(), sourceId: "srd2024", name, sub: "", chip: "", group: null, groupRank: 0, ...fields };
+}
+
+describe("content sources", () => {
+	it("maps source ids to their Settings switch", () => {
+		expect(sourceKeyOf("srd2024")).toBe("srd");
+		expect(sourceKeyOf("homebrew-bob")).toBe("homebrew");
+		expect(sourceKeyOf("a5e-2014")).toBe("legacy2014");
+		expect(sourceKeyOf("tob-2023")).toBe("open5e");
+		expect(sourceKeyOf(undefined)).toBe("srd");
+		expect(sourceLabel("srd2024")).toBe("SRD 5.2");
+		expect(sourceLabel("homebrew-x")).toBe("Homebrew");
+		expect(sourceLabel("tob")).toBe("Open5e");
+		expect(sourceLabel("legacy-2014")).toBe("Legacy 2014");
+	});
+
+	it("hides rows whose switch is off, and uses the defaults for missing switches", () => {
+		const rows = [{ sourceId: "srd2024" }, { sourceId: "homebrew-bob" }, { sourceId: "srd-2014" }];
+		expect(filterBySources(rows, { ...DEFAULT_SOURCE_TOGGLES, homebrew: false })).toEqual([{ sourceId: "srd2024" }]);
+		expect(filterBySources(rows, undefined)).toEqual([{ sourceId: "srd2024" }, { sourceId: "homebrew-bob" }]);
+		expect(isSourceShown("srd2024", { srd: false })).toBe(false);
+		expect(isSourceShown("srd-2014", { legacy2014: true })).toBe(true);
+	});
+
+	it("lists the switches that have content behind them", () => {
+		expect(sourceKeysWithContent(["srd2024"])).toEqual(new Set(["srd"]));
+		expect(sourceKeysWithContent([])).toEqual(new Set());
+	});
+});
+
+describe("text helpers", () => {
+	it("reads JSON lists and objects, empty on bad text", () => {
+		expect(jsonList('["a", 2, "b"]')).toEqual(["a", "b"]);
+		expect(jsonList("nope")).toEqual([]);
+		expect(jsonList(null)).toEqual([]);
+		expect(jsonObject('{"a":1}')).toEqual({ a: 1 });
+		expect(jsonObject("[1]")).toEqual({});
+		expect(jsonObject("{")).toEqual({});
+	});
+
+	it("formats keys, levels, prices and weights", () => {
+		expect(titleWords("very-rare")).toBe("Very Rare");
+		expect(titleWords(null)).toBe("");
+		expect(levelChip(0)).toBe("Cantrip");
+		expect(levelChip(1)).toBe("1st");
+		expect(levelChip(2)).toBe("2nd");
+		expect(levelChip(3)).toBe("3rd");
+		expect(levelChip(7)).toBe("7th");
+		expect(costText("1500")).toBe("1,500 gp");
+		expect(costText("0.5")).toBe("5 sp");
+		expect(costText("0.01")).toBe("1 cp");
+		expect(costText("0")).toBe("—");
+		expect(costText(null)).toBe("—");
+		expect(weightLabel(0.5)).toBe("½ lb");
+		expect(weightLabel(0.25)).toBe("¼ lb");
+		expect(weightLabel(65)).toBe("65 lb");
+		expect(weightLabel(0)).toBe("—");
+	});
+});
+
+describe("categories", () => {
+	it("lists the ten categories with Bookmarks-free keys, and knows which can be added", () => {
+		expect(COMPENDIUM_CATEGORIES.map((c) => c.key)).toEqual(["spells", "classes", "species", "backgrounds", "feats", "equipment", "magicItems", "monsters", "conditions", "rules"]);
+		expect(categoryInfo("magicItems").singular).toBe("Magic item");
+		expect([...ADDABLE_CATEGORIES].sort()).toEqual(["equipment", "feats", "magicItems", "spells"]);
+	});
+
+	it("tells magic items from mundane ones", () => {
+		expect(isMagicItem({ rarity: "rare", requiresAttunement: null, type: "weapon" })).toBe(true);
+		expect(isMagicItem({ rarity: null, requiresAttunement: 0 as never, type: "armor" })).toBe(true);
+		expect(isMagicItem({ rarity: null, requiresAttunement: null, type: "wand" })).toBe(true);
+		expect(isMagicItem({ rarity: null, requiresAttunement: null, type: "weapon" })).toBe(false);
+	});
+});
+
+describe("entries", () => {
+	it("gives spells a level chip and their school, ritual and concentration tags", () => {
+		const e = toEntry("spells", { id: "bless", sourceId: "srd2024", name: "Bless", level: 1, school: "enchantment", ritual: 0, concentration: 1 });
+		expect(e).toMatchObject({ sub: "Enchantment · conc.", chip: "1st", group: "1st", groupRank: 1 });
+		expect(toEntry("spells", { id: "a", sourceId: "s", name: "Alarm", level: 1, school: "abjuration", ritual: 1, concentration: 0 }).sub).toBe("Abjuration · ritual");
+	});
+
+	it("groups equipment, magic items, feats and monsters for the filter chips", () => {
+		const sword = toEntry("equipment", { id: "s", sourceId: "x", name: "Longsword", type: "weapon", weight: 3, cost: "15", damageDice: "1d8", baseAc: null });
+		expect(sword).toMatchObject({ sub: "Weapon · 3 lb · 15 gp", chip: "Weapon", group: "Weapon" });
+		const plate = toEntry("equipment", { id: "p", sourceId: "x", name: "Plate", type: "heavy-armor", weight: 65, cost: "1500", damageDice: null, baseAc: 18 });
+		expect(plate).toMatchObject({ sub: "Heavy Armor · 65 lb · 1,500 gp", group: "Armor" });
+		expect(toEntry("equipment", { id: "h", sourceId: "x", name: "Horse", type: "mount", weight: 0, cost: "75", damageDice: null, baseAc: null }).group).toBe("Mount");
+		expect(toEntry("equipment", { id: "t", sourceId: "x", name: "Thieves' Tools", type: "tools", weight: 1, cost: "25", damageDice: null, baseAc: null }).group).toBe("Tools");
+		const bag = toEntry("magicItems", { id: "b", sourceId: "x", name: "Bag of Holding", type: "wondrous-item", rarity: "uncommon", requiresAttunement: 0 });
+		expect(bag).toMatchObject({ sub: "Wondrous Item · uncommon", chip: "Uncommon", groupRank: 1 });
+		const ring = toEntry("magicItems", { id: "r", sourceId: "x", name: "Ring", type: "ring", rarity: "very-rare", requiresAttunement: 1 });
+		expect(ring.sub).toBe("Ring · very rare · attunement");
+		const feat = toEntry("feats", { id: "g", sourceId: "x", name: "Grappler", featureType: "FEAT", prerequisite: "Level 4+" });
+		expect(feat).toMatchObject({ sub: "General feat · Level 4+", chip: "Feat", group: "General feat" });
+		const owlbear = toEntry("monsters", { id: "o", sourceId: "x", name: "Owlbear", cr: 3, type: "monstrosity" });
+		expect(owlbear).toMatchObject({ sub: "CR 3 monstrosity", chip: "CR 3", group: "CR 2–4" });
+		expect(toEntry("monsters", { id: "r", sourceId: "x", name: "Rat", cr: 0.125, type: "beast" }).group).toBe("CR 0–1");
+		expect(toEntry("monsters", { id: "d", sourceId: "x", name: "Dragon", cr: 24, type: "dragon" }).group).toBe("CR 17+");
+	});
+
+	it("describes classes, species, backgrounds, conditions and rules", () => {
+		expect(toEntry("classes", { id: "w", sourceId: "x", name: "Wizard", hitDie: 6, casterType: "FULL" }).sub).toBe("d6 hit die · Full caster");
+		expect(toEntry("classes", { id: "f", sourceId: "x", name: "Fighter", hitDie: 10, casterType: "NONE" }).sub).toBe("d10 hit die · no spellcasting");
+		expect(toEntry("species", { id: "d", sourceId: "x", name: "Dwarf", size: "medium", speed: 30 }).sub).toBe("Medium · Speed 30 ft");
+		expect(toEntry("backgrounds", { id: "a", sourceId: "x", name: "Acolyte", skillProficiencies: '["insight", "religion"]' }).sub).toBe("Insight, Religion");
+		expect(toEntry("conditions", { id: "g", sourceId: "x", name: "Grappled" }).chip).toBe("Condition");
+		expect(toEntry("rules", RULES_GLOSSARY[0])).toMatchObject({ chip: "Rule", group: "Actions" });
+	});
+
+	it("sorts entries by name and builds the chips in order, none for a single group", () => {
+		const list = toEntries("spells", [
+			{ id: "b", sourceId: "x", name: "Bless", level: 1, school: "enchantment" },
+			{ id: "a", sourceId: "x", name: "Acid Splash", level: 0, school: "conjuration" },
+			{ id: "c", sourceId: "x", name: "Cure Wounds", level: 1, school: "abjuration" },
+		]);
+		expect(list.map((e) => e.name)).toEqual(["Acid Splash", "Bless", "Cure Wounds"]);
+		expect(groupsOf(list)).toEqual(["Cantrip", "1st"]);
+		expect(groupsOf(list.filter((e) => e.group === "1st"))).toEqual([]);
+		expect(groupsOf([entry("x")])).toEqual([]);
+		expect(featTypeLabel("FEAT_EPIC_BOON")).toBe("Epic boon");
+		expect(featTypeLabel("OTHER")).toBe("Feat");
+	});
+});
+
+describe("search", () => {
+	const list = [entry("Bless", { group: "1st" }), entry("Blink", { group: "3rd" }), entry("Noble Blade", { group: "1st" }), entry("Fire Bolt", { group: "Cantrip" })];
+
+	it("matches names anywhere, those starting with the search first, ignoring case", () => {
+		expect(searchEntries(list, "BL").map((e) => e.name)).toEqual(["Bless", "Blink", "Noble Blade"]);
+	});
+
+	it("filters by chip, and returns everything for a blank search", () => {
+		expect(searchEntries(list, "  ", "1st").map((e) => e.name)).toEqual(["Bless", "Noble Blade"]);
+		expect(searchEntries(list, "")).toHaveLength(4);
+		expect(searchEntries(list, "zzz")).toEqual([]);
+	});
+});
+
+describe("bookmarks and recently viewed", () => {
+	const bless = { category: "spells" as const, id: "bless" };
+	const owlbear = { category: "monsters" as const, id: "owlbear" };
+
+	it("adds a bookmark first and removes it when toggled again", () => {
+		const one = toggleBookmark([owlbear], bless);
+		expect(one).toEqual([bless, owlbear]);
+		expect(isBookmarked(one, bless)).toBe(true);
+		expect(toggleBookmark(one, bless)).toEqual([owlbear]);
+		expect(isBookmarked([], bless)).toBe(false);
+	});
+
+	it("moves a reopened entry to the front and keeps at most ten", () => {
+		expect(pushRecent([owlbear, bless], bless)).toEqual([bless, owlbear]);
+		const same = [bless, owlbear];
+		expect(pushRecent(same, bless)).toBe(same);
+		const many = Array.from({ length: RECENT_LIMIT }, (_, i) => ({ category: "rules" as const, id: `r${i}` }));
+		const next = pushRecent(many, bless);
+		expect(next).toHaveLength(RECENT_LIMIT);
+		expect(next[0]).toEqual(bless);
+		expect(next).not.toContainEqual({ category: "rules", id: `r${RECENT_LIMIT - 1}` });
+	});
+
+	it("looks up referenced entries, skipping hidden or deleted ones", () => {
+		const shown = { spells: [entry("Bless")] };
+		expect(resolveRefs([owlbear, bless, { category: "spells", id: "gone" }], shown).map((e) => e.name)).toEqual(["Bless"]);
+	});
+});
+
+describe("monsters", () => {
+	it("works out modifiers, average HP and CR text", () => {
+		expect(abilityModifier(20)).toBe(5);
+		expect(abilityModifier(7)).toBe(-2);
+		expect(abilityModifier(10)).toBe(0);
+		expect(signedText(5)).toBe("+5");
+		expect(signedText(-2)).toBe("−2");
+		expect(averageHp("7d10+21")).toBe(59);
+		expect(averageHp("1d4")).toBe(2);
+		expect(averageHp("1d4-5")).toBe(1);
+		expect(averageHp("lots")).toBeNull();
+		expect(crText(0.125)).toBe("1/8");
+		expect(crText(0.25)).toBe("1/4");
+		expect(crText(0.5)).toBe("1/2");
+		expect(crText(3)).toBe("3");
+	});
+
+	it("writes speeds, senses, bonuses and damage keys as text", () => {
+		expect(speedText('{"unit":"feet","walk":40,"climb":40,"fly":0,"hover":false}')).toBe("40 ft, climb 40 ft");
+		expect(speedText('{"walk":10,"fly":60,"hover":true}')).toBe("10 ft, fly 60 ft (hover)");
+		expect(speedText("{}")).toBe("—");
+		expect(sensesText('{"darkvision":60,"passivePerception":15}')).toBe("Darkvision 60 ft, Passive Perception 15");
+		expect(sensesText("{}")).toBe("Passive Perception 10");
+		expect(bonusesText('{"dexterity":5,"constitution":8}', true)).toBe("Dex +5, Con +8");
+		expect(bonusesText('{"stealth":5}')).toBe("Stealth +5");
+		expect(bonusesText(null)).toBeNull();
+		expect(keysText('["fire","cold"]')).toBe("Fire, Cold");
+		expect(keysText(null)).toBeNull();
+	});
+
+	it("reads the kind line and XP", () => {
+		expect(monsterKindLine({ size: "large", type: "monstrosity", extraData: '{"alignment":"unaligned"}' })).toBe("Large Monstrosity, Unaligned");
+		expect(monsterKindLine({ size: "tiny", type: "beast", extraData: null })).toBe("Tiny Beast");
+		expect(monsterXp({ extraData: '{"experiencePoints":700}' })).toBe(700);
+		expect(monsterXp({ extraData: null })).toBeNull();
+	});
+
+	it("reads an attack's bonus and damage, and nothing from an action with no attack roll", () => {
+		expect(monsterAttack({ name: "Rend", attackBonus: 7, damageDice: "2d8+5", damageType: "slashing" })).toEqual({
+			name: "Rend",
+			attackBonus: 7,
+			damage: { dice: [{ count: 2, sides: 8 }], modifier: 5, damageType: "slashing" },
+		});
+		expect(monsterAttack({ name: "Net", attackBonus: 5, damageDice: null, damageType: null })).toEqual({ name: "Net", attackBonus: 5, damage: null });
+		expect(monsterAttack({ name: "Multiattack", attackBonus: null, damageDice: null, damageType: null })).toBeNull();
+	});
+});
+
+describe("rules glossary", () => {
+	it("has unique ids, a topic and text for every rule, all filed under the SRD 5.2", () => {
+		expect(RULES_GLOSSARY.length).toBeGreaterThanOrEqual(30);
+		expect(new Set(RULES_GLOSSARY.map((r) => r.id)).size).toBe(RULES_GLOSSARY.length);
+		for (const r of RULES_GLOSSARY) {
+			expect(r.sourceId).toBe("srd2024");
+			expect(r.topic).toBeTruthy();
+			expect(r.text.length).toBeGreaterThan(40);
+		}
+	});
+});

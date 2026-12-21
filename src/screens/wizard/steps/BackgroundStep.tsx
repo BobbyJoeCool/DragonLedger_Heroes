@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { FlatList, Text, Pressable, StyleSheet } from "react-native";
-import { getAll } from "../../../db/contentDb";
+import { getAllShown } from "../../../data/shownContent";
 import type { ContentBackground } from "../../../types/content";
 import { useTheme } from "../../../theme/ThemeContext";
 import { typography, spacing } from "../../../theme/tokens";
@@ -12,12 +12,21 @@ interface Props {
 	update: (patch: Partial<WizardState>) => void;
 }
 
+/**
+ * The builder's Background step: a list of backgrounds to pick from (sources switched off in Settings are left out).
+ *
+ * Side effects: reads contentBackgrounds; picking calls `update`.
+ *
+ * @param props.state - The builder's state so far.
+ * @param props.update - Saves changes to the builder's state.
+ * @returns The step.
+ */
 export function BackgroundStep({ state, update }: Props) {
 	const t = useTheme();
 	const [backgrounds, setBackgrounds] = useState<ContentBackground[]>([]);
 
 	useEffect(() => {
-		getAll<ContentBackground>("contentBackgrounds").then(setBackgrounds);
+		getAllShown<ContentBackground>("contentBackgrounds").then(setBackgrounds);
 	}, []);
 
 	return (

@@ -7,8 +7,33 @@
  */
 
 import Database from "better-sqlite3";
-import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, migrateV10ToV11, EMPTY_COMBAT_JSON, overridesToEntries, type MigrationDb } from "../../db/migrations";
+import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, migrateV10ToV11, migrateV11ToV12, EMPTY_COMBAT_JSON, overridesToEntries, type MigrationDb } from "../../db/migrations";
 import { EMPTY_COMBAT } from "../../engine/vitals";
+
+describe("migrateV11ToV12", () => {
+	let db: Database.Database;
+
+	beforeEach(() => {
+		db = new Database(":memory:");
+	});
+
+	afterEach(() => db.close());
+
+	it("adds empty bookmarks and recently viewed lists to the settings row", async () => {
+		db.exec(`CREATE TABLE appSettings (id TEXT PRIMARY KEY)`);
+		db.prepare(`INSERT INTO appSettings VALUES ('s')`).run();
+		await migrateV11ToV12(adapt(db));
+		await migrateV11ToV12(adapt(db));
+		expect(db.prepare("SELECT compendiumBookmarks, compendiumRecent FROM appSettings").get()).toEqual({ compendiumBookmarks: "[]", compendiumRecent: "[]" });
+	});
+
+	it("is safe on a new database, whose CREATE TABLE already has the columns", async () => {
+		await expect(migrateV11ToV12(adapt(db))).resolves.toBeUndefined();
+		db.exec(CREATE_TABLES_SQL);
+		await migrateV11ToV12(adapt(db));
+		expect(await hasColumn(adapt(db), "appSettings", "compendiumRecent")).toBe(true);
+	});
+});
 
 describe("migrateV10ToV11", () => {
 	let db: Database.Database;

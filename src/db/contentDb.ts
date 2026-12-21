@@ -8,7 +8,8 @@
  */
 
 import { getDb } from "./schema";
-import type { AppSettings, ContentSourceKey, ContentSourceToggles, CritRule } from "../types/character";
+import { DEFAULT_SOURCE_TOGGLES } from "../engine/compendium";
+import type { AppSettings, CompendiumCategory, CompendiumRef, ContentSourceKey, ContentSourceToggles, CritRule } from "../types/character";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -200,6 +201,8 @@ export async function getAppSettings(): Promise<AppSettings> {
 		largerText: (row.largerText as number | undefined) === 1,
 		rulesVersion: row.rulesVersion === "2014" ? "2014" : "2024",
 		contentSources: parseContentSources(row.contentSources),
+		compendiumBookmarks: parseCompendiumRefs(row.compendiumBookmarks),
+		compendiumRecent: parseCompendiumRefs(row.compendiumRecent),
 		proTrialStart: (row.proTrialStart as number | null) ?? null,
 	};
 }
@@ -215,12 +218,7 @@ function parseCritRule(raw: unknown): CritRule {
 }
 
 /** Content source switches before Bob changes any: Legacy 2014 off, the rest on. */
-export const DEFAULT_CONTENT_SOURCES: ContentSourceToggles = {
-	srd: true,
-	open5e: true,
-	homebrew: true,
-	legacy2014: false,
-};
+export const DEFAULT_CONTENT_SOURCES: ContentSourceToggles = DEFAULT_SOURCE_TOGGLES;
 
 /**
  * Reads the stored content source switches; any source not stored uses its default.
@@ -242,6 +240,81 @@ export function parseContentSources(raw: unknown): ContentSourceToggles {
 		if (typeof v === "boolean") out[key] = v;
 	}
 	return out;
+}
+
+/** Every Compendium category, for checking stored references. */
+const COMPENDIUM_CATEGORY_KEYS: readonly CompendiumCategory[] = [
+	"spells",
+	"classes",
+	"species",
+	"backgrounds",
+	"feats",
+	"equipment",
+	"magicItems",
+	"monsters",
+	"conditions",
+	"rules",
+];
+
+/**
+ * Reads a stored list of Compendium references (bookmarks or recently viewed),
+ * dropping anything that isn't a known category with a string id.
+ *
+ * @param raw - The column's JSON text.
+ * @returns The references, in stored order; empty for missing or bad text.
+ */
+export function parseCompendiumRefs(raw: unknown): CompendiumRef[] {
+	let parsed: unknown = null;
+	try {
+		parsed = typeof raw === "string" && raw !== "" ? JSON.parse(raw) : null;
+	} catch {
+		return [];
+	}
+	if (!Array.isArray(parsed)) return [];
+	return parsed.filter(
+		(r): r is CompendiumRef =>
+			!!r &&
+			typeof r === "object" &&
+			COMPENDIUM_CATEGORY_KEYS.includes((r as CompendiumRef).category) &&
+			typeof (r as CompendiumRef).id === "string",
+	).map((r) => ({ category: r.category, id: r.id }));
+}
+
+/**
+ * Reads several rows of one content table by id.
+ *
+ * Side effect: reads the database.
+ *
+ * @param table - The table.
+ * @param ids - Row ids (may be empty).
+ * @returns The rows found, in the table's order; missing ids are left out.
+ */
+export async function getByIds<T>(table: ContentTableName, ids: readonly string[]): Promise<T[]> {
+	if (ids.length === 0) return [];
+	const placeholders = ids.map(() => "?").join(", ");
+	return getDb().getAllAsync<T>(`SELECT * FROM ${table} WHERE id IN (${placeholders})`, [...ids]);
+}
+
+/**
+ * Reads every feat (contentFeatures rows whose type starts with FEAT).
+ *
+ * Side effect: reads the database.
+ *
+ * @returns The feat rows.
+ */
+export async function getFeats<T>(): Promise<T[]> {
+	return getDb().getAllAsync<T>(`SELECT * FROM contentFeatures WHERE featureType LIKE 'FEAT%'`);
+}
+
+/**
+ * Reads the content sources that have been imported.
+ *
+ * Side effect: reads the database.
+ *
+ * @returns The source rows (id and name).
+ */
+export async function getContentSources(): Promise<{ id: string; name: string }[]> {
+	return getDb().getAllAsync<{ id: string; name: string }>(`SELECT id, name FROM contentSources`);
 }
 
 // ─── Custom Themes ────────────────────────────────────────────────────────
@@ -349,6 +422,14 @@ export async function updateAppSettings(
 	if (fields.contentSources !== undefined) {
 		sets.push("contentSources = ?");
 		params.push(JSON.stringify(fields.contentSources));
+	}
+	if (fields.compendiumBookmarks !== undefined) {
+		sets.push("compendiumBookmarks = ?");
+		params.push(JSON.stringify(fields.compendiumBookmarks));
+	}
+	if (fields.compendiumRecent !== undefined) {
+		sets.push("compendiumRecent = ?");
+		params.push(JSON.stringify(fields.compendiumRecent));
 	}
 	if (fields.proTrialStart !== undefined) {
 		sets.push("proTrialStart = ?");

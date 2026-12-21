@@ -463,7 +463,30 @@ export interface AppSettings {
 	rulesVersion: RulesVersion;
 	/** Which content sources pickers and the Compendium show (Settings → Content sources). */
 	contentSources: ContentSourceToggles;
+	/** Compendium entries Bob bookmarked, newest first. */
+	compendiumBookmarks: CompendiumRef[];
+	/** Compendium entries opened lately, newest first (at most 10). */
+	compendiumRecent: CompendiumRef[];
 	proTrialStart: number | null;
+}
+
+/** The Compendium's categories. */
+export type CompendiumCategory =
+	| "spells"
+	| "classes"
+	| "species"
+	| "backgrounds"
+	| "feats"
+	| "equipment"
+	| "magicItems"
+	| "monsters"
+	| "conditions"
+	| "rules";
+
+/** Points at one Compendium entry (for bookmarks and recently viewed). */
+export interface CompendiumRef {
+	category: CompendiumCategory;
+	id: string;
 }
 
 /** The rules edition the app follows. */

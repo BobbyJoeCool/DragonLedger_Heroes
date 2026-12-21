@@ -15,6 +15,8 @@ import { FONTS } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { getAll } from "../../db/contentDb";
+import { shownRows } from "../../data/shownContent";
+import { ItemBody } from "../compendium/EntryView";
 import { costToCp, priceCoins, priceText, spendCoins, type MoneySettings } from "../../engine/money";
 import { isWeapon } from "../../engine/sheetStats";
 import {
@@ -152,7 +154,7 @@ function AddItemPanel({ initialCategory, size, popup }: { initialCategory: ItemC
 	for (const i of all ?? []) byId[i.id] = i;
 	const containers = inventory.filter((e) => containerInfo(e, itemFor(e, byId)));
 	const q = query.trim().toLowerCase();
-	const matches = (all ?? []).filter((i) => inCategory(i, category) && (!q || i.name.toLowerCase().includes(q)));
+	const matches = shownRows(all ?? []).filter((i) => inCategory(i, category) && (!q || i.name.toLowerCase().includes(q)));
 	const shown = matches.slice(0, ITEM_PICKER_LIMIT);
 
 	/**
@@ -237,12 +239,18 @@ function AddItemPanel({ initialCategory, size, popup }: { initialCategory: ItemC
 			) : (
 				shown.map((item) => (
 					<View key={item.id} style={[styles.row, { borderBottomColor: t.border }]} testID={`add-item-row-${item.id}`}>
-						<View style={styles.rowText}>
+						<Touchable
+							onPress={() => openItemCard(popup, item, () => add(item))}
+							accessibilityLabel={`${item.name}, ${typeName(item.type)}`}
+							accessibilityHint="Shows the item"
+							style={styles.rowText}
+							testID={`add-item-row-${item.id}-name`}
+						>
 							<Text style={[styles.name, { color: t.ink }]}>{item.name}</Text>
 							<Text style={[styles.sub, { color: t.muted }]}>
 								{[typeName(item.type), weightText(item.weight), priceText(costToCp(item.cost))].join(" · ")}
 							</Text>
-						</View>
+						</Touchable>
 						<Chip label="+ Add" size="md" variant={saving ? "muted" : "outline"} onPress={() => add(item)} testID={`add-item-row-${item.id}-add`} />
 					</View>
 				))
@@ -262,6 +270,28 @@ function AddItemPanel({ initialCategory, size, popup }: { initialCategory: ItemC
 			</Touchable>
 		</View>
 	);
+}
+
+/**
+ * Opens an item's detail card (the Compendium's item card) with Back and + Add.
+ *
+ * Side effects: opens a popup; + Add calls `onAdd` (which saves).
+ *
+ * @param popup - The popup controller.
+ * @param item - The item.
+ * @param onAdd - Adds it with the picker's Into, Qty and Pay settings.
+ */
+export function openItemCard(popup: PopupController, item: ContentItem, onAdd: () => void): void {
+	popup.open({
+		title: item.name,
+		subtitle: typeName(item.type),
+		testID: "item-card",
+		children: <ItemBody item={item} />,
+		actions: [
+			{ label: "Back", variant: "secondary" },
+			{ label: "+ Add", onPress: onAdd },
+		],
+	});
 }
 
 /**

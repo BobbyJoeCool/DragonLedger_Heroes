@@ -8,6 +8,7 @@
  */
 
 import React from "react";
+import { useSettingsStore } from "../../store/settingsStore";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { PopupProvider } from "../../components/ui/Popup";
 import { SpellsPane } from "../../screens/sheet/SpellsPane";
@@ -342,6 +343,17 @@ describe("empty and adding", () => {
 		await renderPane();
 		expect(screen.getByTestId("spells-empty")).toBeTruthy();
 		expect(screen.getByText("No spells yet")).toBeTruthy();
+	});
+
+	it("leaves spells from a source switched off out of the picker", async () => {
+		const settings = useSettingsStore.getState().settings;
+		useSettingsStore.setState({ settings: { ...(settings ?? ({} as never)), contentSources: { srd: false, open5e: true, homebrew: true, legacy2014: false } } });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("spells-add"));
+		fireEvent.changeText(await screen.findByTestId("add-spell-search"), "hero");
+		expect(screen.queryByTestId("add-spell-row-heroism")).toBeNull();
+		expect(screen.getByTestId("add-spell-none")).toBeTruthy();
+		useSettingsStore.setState({ settings });
 	});
 
 	it("adds a spell from the picker", async () => {

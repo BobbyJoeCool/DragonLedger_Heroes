@@ -6,7 +6,7 @@
  */
 
 import React from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { PopupProvider } from "../../components/ui/Popup";
 import { SettingsPage, sectionKey } from "../../screens/settings/SettingsPage";
 import { useSettingsStore } from "../../store/settingsStore";
@@ -17,6 +17,7 @@ import * as contentDb from "../../db/contentDb";
 jest.mock("../../db/contentDb", () => ({
 	...jest.requireActual("../../db/contentDb"),
 	updateAppSettings: jest.fn(async () => {}),
+	getContentSources: jest.fn(async () => [{ id: "srd2024", name: "SRD 2024 (Open5e)" }]),
 }));
 
 const mockShare = jest.fn((_ids: string[], _title: string) => Promise.resolve());
@@ -147,14 +148,19 @@ describe("Settings page", () => {
 		expect(current().rulesVersion).toBe("2024");
 	});
 
-	it("shows the content source switches with their values, turned off until pickers use them", async () => {
+	it("lets the SRD 5.2 switch hide its content, and keeps sources with no entries switched off", async () => {
 		useSettingsStore.setState({ settings: { ...DEFAULTS, contentSources: { srd: true, open5e: false, homebrew: true, legacy2014: false } } });
 		renderPage();
-		expect(screen.getByTestId("settings-source-srd").props.accessibilityState).toMatchObject({ checked: true, disabled: true });
+		await waitFor(() => expect(screen.getByTestId("settings-source-srd").props.accessibilityState).toMatchObject({ checked: true, disabled: false }));
 		expect(screen.getByTestId("settings-source-open5e").props.accessibilityState).toMatchObject({ checked: false, disabled: true });
+		expect(screen.getByTestId("settings-source-homebrew").props.accessibilityState).toMatchObject({ checked: false, disabled: true });
+		expect(screen.getByText("Your own entries · no entries yet")).toBeTruthy();
+		expect(screen.getByTestId("settings-source-legacy2014").props.accessibilityState).toMatchObject({ disabled: true });
 		await act(async () => fireEvent.press(screen.getByTestId("settings-source-homebrew")));
 		expect(contentDb.updateAppSettings).not.toHaveBeenCalled();
-		expect(screen.getByText("Coming soon: switching a source off will hide it in pickers and the Compendium.")).toBeTruthy();
+		await act(async () => fireEvent.press(screen.getByTestId("settings-source-srd")));
+		expect(contentDb.updateAppSettings).toHaveBeenCalledWith({ contentSources: { srd: false, open5e: false, homebrew: true, legacy2014: false } });
+		expect(current().contentSources.srd).toBe(false);
 	});
 
 	it("puts a setting back and says so when the save fails", async () => {
