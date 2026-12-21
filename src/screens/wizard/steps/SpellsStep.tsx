@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { FlatList, View, Text, Pressable, StyleSheet } from "react-native";
 import { getById } from "../../../db/contentDb";
 import { getAllShown } from "../../../data/shownContent";
+import { stepEmptyText } from "./stepEmptyText";
 import type { ContentSpell, ContentClass } from "../../../types/content";
 import { useTheme } from "../../../theme/ThemeContext";
 import { typography, spacing } from "../../../theme/tokens";
@@ -27,6 +28,7 @@ interface Props {
 export function SpellsStep({ state, update }: Props) {
 	const t = useTheme();
 	const [spells, setSpells] = useState<ContentSpell[]>([]);
+	const [loaded, setLoaded] = useState(false);
 	const [className, setClassName] = useState<string | null>(null);
 	const [isCaster, setIsCaster] = useState(false);
 
@@ -47,6 +49,7 @@ export function SpellsStep({ state, update }: Props) {
 				return spellClasses.includes(className!.toLowerCase()) && s.level <= 1;
 			});
 			setSpells(classSpells);
+			setLoaded(true);
 		});
 	}, [isCaster, className]);
 
@@ -118,7 +121,7 @@ export function SpellsStep({ state, update }: Props) {
 			}}
 			ListEmptyComponent={
 				<Text style={[typography.body, styles.empty, { color: t.muted }]}>
-					Loading spells...
+					{stepEmptyText(loaded, "spells")}
 				</Text>
 			}
 		/>

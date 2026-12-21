@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { FlatList, Text, Pressable, StyleSheet } from "react-native";
 import { getAllShown } from "../../../data/shownContent";
+import { stepEmptyText } from "./stepEmptyText";
 import type { ContentRace } from "../../../types/content";
 import { useTheme } from "../../../theme/ThemeContext";
 import { typography, spacing, radii } from "../../../theme/tokens";
@@ -24,9 +25,13 @@ interface Props {
 export function RaceStep({ state, update }: Props) {
 	const t = useTheme();
 	const [races, setRaces] = useState<ContentRace[]>([]);
+	const [loaded, setLoaded] = useState(false);
 
 	useEffect(() => {
-		getAllShown<ContentRace>("contentRaces").then(setRaces);
+		getAllShown<ContentRace>("contentRaces").then((rows) => {
+			setRaces(rows);
+			setLoaded(true);
+		});
 	}, []);
 
 	return (
@@ -56,7 +61,7 @@ export function RaceStep({ state, update }: Props) {
 			}}
 			ListEmptyComponent={
 				<Text style={[typography.body, styles.empty, { color: t.muted }]}>
-					Loading races...
+					{stepEmptyText(loaded, "species")}
 				</Text>
 			}
 		/>

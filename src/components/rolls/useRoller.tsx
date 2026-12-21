@@ -125,9 +125,13 @@ export function useRoller(): Roller {
 			void recordRoll({
 				rollType: "damage",
 				label: `${req.title} damage${crit ? " (critical)" : ""}`,
-				components: [
-					{ label: req.title, formula: result.formula, rolls: result.dice.map((d) => d.value), subtotal: result.total - result.modifier },
-				],
+				// One component per damage type, so each type's total is kept (for resistances).
+				components: (result.parts ?? [result]).map((r) => ({
+					label: result.parts ? `${req.title} (${r.damageType ?? "damage"})` : req.title,
+					formula: r.formula,
+					rolls: r.dice.map((d) => d.value),
+					subtotal: result.parts ? r.total : r.total - r.modifier,
+				})),
 				grandTotal: result.total,
 				advantageState: null,
 				rawD20Rolls: null,

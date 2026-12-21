@@ -485,7 +485,8 @@ export function CompendiumPage() {
 						<Text style={[styles.backText, { color: t.accent }]}>‹ Back</Text>
 					</Touchable>
 				) : null}
-				<ScrollView style={styles.flex} contentContainerStyle={[styles.entryPad, { paddingRight: 20 + (layout === "one" ? 0 : insets.right) }]} testID="compendium-entry-scroll">
+				{/* Keyed by entry, so a new entry starts at its title with fresh detail state. */}
+				<ScrollView key={`${selectedEntry.category}-${selectedEntry.id}`} style={styles.flex} contentContainerStyle={[styles.entryPad, { paddingRight: 20 + (layout === "one" ? 0 : insets.right) }]} testID="compendium-entry-scroll">
 					<EntryView entry={selectedEntry} row={selectedRow} classNames={data.classNames} onAttack={selectedEntry.category === "monsters" ? rollAttack : undefined} />
 				</ScrollView>
 				{selectedEntry.category === "monsters" && rollName ? (

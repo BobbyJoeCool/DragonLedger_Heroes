@@ -89,3 +89,12 @@ name: Compendium
 - scrollUntilVisible:
     element:
       id: "spell-srd-2024_paladin-srd-2024_shield-of-faith"
+
+# The Owlbear's attack is in Theron's Roll history.
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-roll-history"
+- assertVisible:
+    id: "roll-history"
+- assertVisible: ".*Owlbear: .* attack roll.*"

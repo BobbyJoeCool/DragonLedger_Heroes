@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { FlatList, Text, Pressable, StyleSheet } from "react-native";
 import { getAllShown } from "../../../data/shownContent";
+import { stepEmptyText } from "./stepEmptyText";
 import type { ContentClass } from "../../../types/content";
 import { useTheme } from "../../../theme/ThemeContext";
 import { typography, spacing } from "../../../theme/tokens";
@@ -24,9 +25,13 @@ interface Props {
 export function ClassStep({ state, update }: Props) {
 	const t = useTheme();
 	const [classes, setClasses] = useState<ContentClass[]>([]);
+	const [loaded, setLoaded] = useState(false);
 
 	useEffect(() => {
-		getAllShown<ContentClass>("contentClasses").then(setClasses);
+		getAllShown<ContentClass>("contentClasses").then((rows) => {
+			setClasses(rows);
+			setLoaded(true);
+		});
 	}, []);
 
 	return (
@@ -57,7 +62,7 @@ export function ClassStep({ state, update }: Props) {
 			}}
 			ListEmptyComponent={
 				<Text style={[typography.body, styles.empty, { color: t.muted }]}>
-					Loading classes...
+					{stepEmptyText(loaded, "classes")}
 				</Text>
 			}
 		/>

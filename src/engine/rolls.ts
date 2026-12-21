@@ -222,6 +222,12 @@ export interface DamageSpec {
 	dice: DiceTerm[];
 	modifier: number;
 	damageType: string | null;
+	/**
+	 * Damage of more than one type ("2d4 + 4 slashing plus 1d6 acid"): each
+	 * part is rolled and totalled on its own. dice, modifier and damageType
+	 * then hold all the parts together.
+	 */
+	parts?: DamageSpec[];
 }
 
 /**
@@ -266,6 +272,8 @@ export function formatDice(dice: DiceTerm[]): string {
  * @returns The formula with its type.
  */
 export function formatDamage(spec: DamageSpec): string {
+	if (spec.parts && spec.parts.length > 1) return spec.parts.map(formatDamage).join(" plus ");
+	if (spec.dice.length === 0) return spec.damageType ? `${spec.modifier} ${spec.damageType}` : String(spec.modifier);
 	let text = formatDice(spec.dice);
 	if (spec.modifier > 0) text += ` + ${spec.modifier}`;
 	if (spec.modifier < 0) text += ` − ${Math.abs(spec.modifier)}`;
@@ -294,6 +302,8 @@ export interface DamageResult {
 	/** How the total was reached, e.g. "12 (max) + (7) + 4 slashing". */
 	breakdown: string;
 	damageType: string | null;
+	/** Each damage type's own result, when the spec had parts. */
+	parts?: DamageResult[];
 }
 
 /**
@@ -303,21 +313,59 @@ export interface DamageResult {
  * - maxPlusRoll: each die counts its maximum once, plus a normal roll.
  * - double: one roll of the dice, doubled, plus the modifier.
  *
+ * Flat damage (no dice) isn't changed by a critical hit. A spec with parts
+ * rolls each part on its own and keeps each one's total.
+ *
  * @param spec - The damage to roll.
  * @param crit - The crit rule, or null for normal damage.
  * @returns The result. The total is never below 0.
  */
 export function rollDamage(spec: DamageSpec, crit: CritRule | null = null): DamageResult {
+	if (spec.parts && spec.parts.length > 1) {
+		const parts = spec.parts.map((p) => rollDamage(p, crit));
+		const dice = parts.flatMap((r) => r.dice);
+		return {
+			dice,
+			diceTotal: sum(dice),
+			modifier: parts.reduce((n, r) => n + r.modifier, 0),
+			total: parts.reduce((n, r) => n + r.total, 0),
+			crit,
+			formula: parts.map((r) => r.formula).join(" plus "),
+			breakdown: parts.map((r) => `${r.total}${r.damageType ? ` ${r.damageType}` : ""}`).join(" + "),
+			damageType: spec.damageType,
+			parts,
+		};
+	}
+	if (spec.dice.length === 0) {
+		const flat = Math.max(0, spec.modifier);
+		return { dice: [], diceTotal: 0, modifier: spec.modifier, total: flat, crit, formula: formatDamage(spec), breakdown: formatDamage(spec), damageType: spec.damageType };
+	}
+	/**
+	 * Rolls every damage die once.
+	 *
+	 * @returns The dice.
+	 */
 	const rollAll = (): DamageDie[] =>
 		spec.dice.flatMap((d) =>
 			Array.from({ length: d.count }, () => ({ sides: d.sides, value: rollDie(d.sides), maxed: false })),
 		);
+	/**
+	 * Every damage die at its maximum.
+	 *
+	 * @returns The dice, marked maxed.
+	 */
 	const maxAll = (): DamageDie[] =>
 		spec.dice.flatMap((d) =>
 			Array.from({ length: d.count }, () => ({ sides: d.sides, value: d.sides, maxed: true })),
 		);
 	const type = spec.damageType ? ` ${spec.damageType}` : "";
 	const mod = spec.modifier === 0 ? "" : spec.modifier > 0 ? ` + ${spec.modifier}` : ` − ${Math.abs(spec.modifier)}`;
+	/**
+	 * The dice values as text ("3 + 5").
+	 *
+	 * @param dice - The dice.
+	 * @returns The text.
+	 */
 	const dieList = (dice: DamageDie[]) => dice.map((d) => d.value).join(" + ");
 	const doubled: DiceTerm[] = spec.dice.map((d) => ({ count: d.count * 2, sides: d.sides }));
 

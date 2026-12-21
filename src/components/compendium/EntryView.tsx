@@ -39,6 +39,7 @@ import {
 	type MonsterAttack,
 	type RuleEntry,
 } from "../../engine/compendium";
+import { formatDamage } from "../../engine/rolls";
 import { isShield, weaponProperties } from "../../engine/sheetStats";
 import { SPELLCASTING_ABILITY } from "../../engine/spellbook";
 import { featText } from "../../data/addToCharacter";
@@ -554,7 +555,7 @@ function ActionLine({ action, onAttack }: { action: ContentAction; onAttack?: (a
 		</Text>
 	);
 	if (!attack || !onAttack) return text;
-	const damage = attack.damage ? `, ${action.damageDice}${action.damageType ? ` ${action.damageType}` : ""}` : "";
+	const damage = attack.damage ? `, ${formatDamage(attack.damage)}` : "";
 	return (
 		<Touchable
 			onPress={() => onAttack(attack)}

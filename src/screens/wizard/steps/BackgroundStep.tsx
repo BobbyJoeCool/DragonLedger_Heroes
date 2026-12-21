@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { FlatList, Text, Pressable, StyleSheet } from "react-native";
 import { getAllShown } from "../../../data/shownContent";
+import { stepEmptyText } from "./stepEmptyText";
 import type { ContentBackground } from "../../../types/content";
 import { useTheme } from "../../../theme/ThemeContext";
 import { typography, spacing } from "../../../theme/tokens";
@@ -24,9 +25,13 @@ interface Props {
 export function BackgroundStep({ state, update }: Props) {
 	const t = useTheme();
 	const [backgrounds, setBackgrounds] = useState<ContentBackground[]>([]);
+	const [loaded, setLoaded] = useState(false);
 
 	useEffect(() => {
-		getAllShown<ContentBackground>("contentBackgrounds").then(setBackgrounds);
+		getAllShown<ContentBackground>("contentBackgrounds").then((rows) => {
+			setBackgrounds(rows);
+			setLoaded(true);
+		});
 	}, []);
 
 	return (
@@ -56,7 +61,7 @@ export function BackgroundStep({ state, update }: Props) {
 			}}
 			ListEmptyComponent={
 				<Text style={[typography.body, styles.empty, { color: t.muted }]}>
-					Loading backgrounds...
+					{stepEmptyText(loaded, "backgrounds")}
 				</Text>
 			}
 		/>

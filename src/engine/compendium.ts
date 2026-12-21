@@ -263,13 +263,15 @@ export function weightLabel(pounds: number | null | undefined): string {
 // ─── Entries ─────────────────────────────────────────────────────────────────
 
 /** Item types that are magic even without a rarity. */
-const MAGIC_TYPES: ReadonlySet<string> = new Set(["wondrous-item", "ring", "rod", "staff", "wand", "potion", "scroll"]);
+// Potions and scrolls aren't here: Open5e files mundane items (Antitoxin; Case, Map or Scroll) under them too.
+const MAGIC_TYPES: ReadonlySet<string> = new Set(["wondrous-item", "ring", "rod", "staff", "wand"]);
 
 /** Item types that aren't carried. */
 const MOUNT_TYPES: ReadonlySet<string> = new Set(["mount", "land-vehicle", "waterborne-vehicle"]);
 
 /**
- * Whether an item is magic: it has a rarity or an attunement value, or is a magic-only type.
+ * Whether an item is magic: it has a rarity or an attunement value (the
+ * importer sets both on magic items), or is a magic-only type.
  *
  * @param item - The item row.
  * @returns True for magic items.
@@ -689,44 +691,82 @@ export interface MonsterAttack {
 }
 
 /**
- * Reads every damage roll from an action's text: "Hit: 13 (2d6 + 6) Slashing
- * damage plus 4 (1d8) Acid damage" gives 2d6 + 6 slashing and 1d8 acid.
+ * Reads the damage a hit deals from an action's text: the first damage, and
+ * any damage joined to it with "plus" ("Hit: 13 (2d6 + 6) Slashing damage plus
+ * 4 (1d8) Acid damage" gives 2d6 + 6 slashing and 1d8 acid). Later damage that
+ * only happens sometimes (against a Bloodied target, at the start of a turn)
+ * is left out. Flat damage ("Hit: 1 Bludgeoning damage") is read too.
  *
  * @param text - The action's description.
- * @returns The rolls in order; empty when the text names none.
+ * @returns The damage parts in order; empty when the text names none.
  */
 export function damageFromText(text: string | null | undefined): { formula: string; type: string }[] {
+	const src = text ?? "";
+	const hit = src.search(/\bHit:/i);
+	const from = hit >= 0 ? src.slice(hit) : src;
+	// "13 (2d6 + 6) Slashing damage" or "1 Bludgeoning damage".
+	const one = /(?:(\d+)\s*\((\d+d\d+(?:\s*[+\-−]\s*\d+)?)\)|(\d+))\s+([A-Za-z]+)\s+damage/iy;
 	const out: { formula: string; type: string }[] = [];
-	const re = /\((\d+d\d+(?:\s*[+\-−]\s*\d+)?)\)\s+([A-Za-z]+)\s+damage/gi;
-	for (const m of (text ?? "").matchAll(re)) out.push({ formula: m[1], type: m[2].toLowerCase() });
+	const first = /(?:\d+\s*\(\d+d\d+(?:\s*[+\-−]\s*\d+)?\)|\d+)\s+[A-Za-z]+\s+damage/i.exec(from);
+	if (!first) return out;
+	let at = first.index;
+	for (;;) {
+		one.lastIndex = at;
+		const m = one.exec(from);
+		if (!m) break;
+		out.push({ formula: m[2] ?? m[3], type: m[4].toLowerCase() });
+		const next = /^,?\s+plus\s+/i.exec(from.slice(one.lastIndex));
+		if (!next) break;
+		at = one.lastIndex + next[0].length;
+	}
 	return out;
 }
 
 /**
- * Reads the attack roll and damage from a monster action. Damage comes from
- * the action's text when it names it (so a second damage type, such as a
- * dragon's acid, is rolled too), else from the stored dice.
+ * The to-hit bonus written in an action's text ("Melee Attack Roll: +11"), for
+ * actions imported without one.
+ *
+ * @param text - The action's description.
+ * @returns The bonus, or null when the text has no attack roll.
+ */
+export function attackBonusFromText(text: string | null | undefined): number | null {
+	const m = /Attack Roll:\s*([+\-−])\s*(\d+)/i.exec(text ?? "");
+	if (!m) return null;
+	const n = parseInt(m[2], 10);
+	return m[1] === "+" ? n : -n;
+}
+
+/**
+ * Reads the attack roll and damage from a monster action. The bonus comes
+ * from the stored value, else the text. Damage comes from the text when it
+ * names it, each damage type as its own part (so a dragon's acid is rolled
+ * and totalled apart from its slashing), else from the stored dice.
  *
  * @param action - The action row.
  * @returns The attack, or null when the action has no attack roll.
  */
 export function monsterAttack(action: Pick<ContentAction, "name" | "attackBonus" | "damageDice" | "damageType"> & { description?: string | null }): MonsterAttack | null {
-	if (action.attackBonus === null || action.attackBonus === undefined) return null;
-	const fromText = damageFromText(action.description)
-		.map((d) => ({ parsed: parseDamageFormula(d.formula), type: d.type }))
-		.filter((d): d is { parsed: NonNullable<ReturnType<typeof parseDamageFormula>>; type: string } => !!d.parsed);
+	const attackBonus = action.attackBonus ?? attackBonusFromText(action.description);
+	if (attackBonus === null || attackBonus === undefined) return null;
+	const parts: DamageSpec[] = [];
+	for (const d of damageFromText(action.description)) {
+		const parsed = /d/i.test(d.formula) ? parseDamageFormula(d.formula) : { dice: [], modifier: parseInt(d.formula, 10) };
+		if (parsed) parts.push({ ...parsed, damageType: d.type });
+	}
 	let damage: DamageSpec | null = null;
-	if (fromText.length) {
+	if (parts.length === 1) damage = parts[0];
+	else if (parts.length > 1) {
 		damage = {
-			dice: fromText.flatMap((d) => d.parsed.dice),
-			modifier: fromText.reduce((sum, d) => sum + d.parsed.modifier, 0),
-			damageType: fromText.map((d) => d.type).join(" + "),
+			dice: parts.flatMap((p) => p.dice),
+			modifier: parts.reduce((n, p) => n + p.modifier, 0),
+			damageType: parts.map((p) => p.damageType).join(" + "),
+			parts,
 		};
 	} else if (action.damageDice) {
 		const parsed = parseDamageFormula(action.damageDice);
 		if (parsed) damage = { ...parsed, damageType: action.damageType ?? null };
 	}
-	return { name: action.name, attackBonus: action.attackBonus, damage };
+	return { name: action.name, attackBonus, damage };
 }
 
 /**

@@ -12,6 +12,7 @@ import {
 	abilityModifier,
 	averageHp,
 	bonusesText,
+	attackBonusFromText,
 	canAddEntry,
 	damageFromText,
 	categoryInfo,
@@ -128,6 +129,10 @@ describe("categories", () => {
 		expect(isMagicItem({ rarity: null, requiresAttunement: 0 as never, type: "armor" })).toBe(true);
 		expect(isMagicItem({ rarity: null, requiresAttunement: null, type: "wand" })).toBe(true);
 		expect(isMagicItem({ rarity: null, requiresAttunement: null, type: "weapon" })).toBe(false);
+		// Open5e files Antitoxin under potions and Case, Map or Scroll under scrolls; neither is magic.
+		expect(isMagicItem({ rarity: null, requiresAttunement: null, type: "potion" })).toBe(false);
+		expect(isMagicItem({ rarity: null, requiresAttunement: null, type: "scroll" })).toBe(false);
+		expect(isMagicItem({ rarity: "common", requiresAttunement: 0 as never, type: "potion" })).toBe(true);
 	});
 });
 
@@ -286,7 +291,21 @@ describe("monsters", () => {
 		).toEqual({
 			name: "Rend",
 			attackBonus: 11,
-			damage: { dice: [{ count: 2, sides: 6 }, { count: 1, sides: 8 }], modifier: 6, damageType: "slashing + acid" },
+			damage: {
+				dice: [{ count: 2, sides: 6 }, { count: 1, sides: 8 }],
+				modifier: 6,
+				damageType: "slashing + acid",
+				parts: [
+					{ dice: [{ count: 2, sides: 6 }], modifier: 6, damageType: "slashing" },
+					{ dice: [{ count: 1, sides: 8 }], modifier: 0, damageType: "acid" },
+				],
+			},
+		});
+		// No stored bonus or dice: both come from the text, and flat damage is read.
+		expect(monsterAttack({ name: "Tentacles", attackBonus: null, damageDice: null, damageType: null, description: "Melee Attack Roll: +4, reach 5 ft. Hit: 1 Bludgeoning damage." })).toEqual({
+			name: "Tentacles",
+			attackBonus: 4,
+			damage: { dice: [], modifier: 1, damageType: "bludgeoning" },
 		});
 		expect(monsterAttack({ name: "Bite", attackBonus: 4, damageDice: "1d6+2", damageType: "piercing", description: "Hit: the target is grappled." })?.damage).toEqual({
 			dice: [{ count: 1, sides: 6 }],
@@ -304,8 +323,19 @@ describe("damage from action text", () => {
 			{ formula: "1d10 + 5", type: "piercing" },
 			{ formula: "2d6", type: "fire" },
 		]);
-		expect(damageFromText("Hit: 1 Bludgeoning damage.")).toEqual([]);
+		expect(damageFromText("Hit: 1 Bludgeoning damage.")).toEqual([{ formula: "1", type: "bludgeoning" }]);
+		// Alternate damage (against a Bloodied target) and later damage (while grappled) aren't added to the hit.
+		expect(damageFromText("Melee Attack Roll: +4, reach 5 ft. Hit: 4 (1d4 + 2) Piercing damage, or 6 (1d8 + 2) Piercing damage if the target is Bloodied.")).toEqual([
+			{ formula: "1d4 + 2", type: "piercing" },
+		]);
+		expect(damageFromText("Hit: 10 (2d6 + 3) Bludgeoning damage, and the target is Grappled. At the start of each of its turns it takes 10 (2d6 + 3) Bludgeoning damage.")).toEqual([
+			{ formula: "2d6 + 3", type: "bludgeoning" },
+		]);
+		expect(damageFromText("Strength Saving Throw: DC 13. Failure: the target is pushed.")).toEqual([]);
 		expect(damageFromText(null)).toEqual([]);
+		expect(attackBonusFromText("Ranged Attack Roll: +9, range 120 ft.")).toBe(9);
+		expect(attackBonusFromText("Melee Attack Roll: −1, reach 5 ft.")).toBe(-1);
+		expect(attackBonusFromText("Dexterity Saving Throw: DC 15.")).toBeNull();
 	});
 });
 

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { newId } from "../../../utils/uuid";
 import { FlatList, View, Text, Pressable, StyleSheet } from "react-native";
 import { getAllShown } from "../../../data/shownContent";
+import { stepEmptyText } from "./stepEmptyText";
 import type { ContentItem } from "../../../types/content";
 import { useTheme } from "../../../theme/ThemeContext";
 import { typography, spacing } from "../../../theme/tokens";
@@ -28,6 +29,7 @@ interface Props {
 export function EquipmentStep({ state, update }: Props) {
 	const t = useTheme();
 	const [items, setItems] = useState<ContentItem[]>([]);
+	const [loaded, setLoaded] = useState(false);
 
 	useEffect(() => {
 		getAllShown<ContentItem>("contentItems").then((all) => {
@@ -35,6 +37,7 @@ export function EquipmentStep({ state, update }: Props) {
 				(i) => i.type === "weapon" || i.type === "armor" || i.type === "adventuringGear",
 			);
 			setItems(starter.slice(0, 50));
+			setLoaded(true);
 		});
 	}, []);
 
@@ -88,7 +91,7 @@ export function EquipmentStep({ state, update }: Props) {
 			}}
 			ListEmptyComponent={
 				<Text style={[typography.body, styles.empty, { color: t.muted }]}>
-					Loading items...
+					{stepEmptyText(loaded, "items")}
 				</Text>
 			}
 		/>

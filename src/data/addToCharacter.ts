@@ -106,7 +106,8 @@ async function stateOf(characterId: string): Promise<CharacterState> {
 
 /**
  * Saves a character's state, through the store for the open character, and
- * refreshes Home's list (its Last updated time).
+ * refreshes Home's list (its Last updated time). A failed refresh doesn't fail
+ * the save, so a saved addition isn't reported as failed and retried.
  *
  * Side effects: writes characterState and characters.updatedAt; reloads the character list.
  *
@@ -118,7 +119,23 @@ async function saveStateOf(characterId: string, state: CharacterState): Promise<
 	const store = useCharacterStore.getState();
 	if (store.activeCharacterId === characterId) await store.saveState(state);
 	else await charDb.saveCharacterState(characterId, state);
-	await useCharacterStore.getState().loadCharacterList();
+	await refreshHome();
+}
+
+/**
+ * Reloads Home's character list, ignoring a failure: what was saved is saved,
+ * and Home reloads again the next time it's shown.
+ *
+ * Side effect: reads the character list into the store.
+ *
+ * @returns Resolves when done, whether or not the reload worked.
+ */
+async function refreshHome(): Promise<void> {
+	try {
+		await useCharacterStore.getState().loadCharacterList();
+	} catch {
+		// Not fatal.
+	}
 }
 
 /**
@@ -274,7 +291,7 @@ export function addFeatTo(characterId: string, characterName: string, feat: Cont
 		const store = useCharacterStore.getState();
 		if (store.activeCharacterId === characterId) await store.addFeature(row);
 		else await charDb.addCharacterFeature(row);
-		await useCharacterStore.getState().loadCharacterList();
+		await refreshHome();
 		return `Added ${feat.name} to ${characterName}'s feats.`;
 	});
 }

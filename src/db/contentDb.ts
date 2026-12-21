@@ -287,7 +287,8 @@ export function parseCompendiumRefs(raw: unknown): CompendiumRef[] {
  *
  * @param table - The table.
  * @param ids - Row ids (may be empty).
- * @returns The rows found, in the table's order; missing ids are left out.
+ * @returns The rows found, in the table's order; missing ids are left out. No ids gives [] without a read.
+ * @throws When the database read fails.
  */
 export async function getByIds<T>(table: ContentTableName, ids: readonly string[]): Promise<T[]> {
 	if (ids.length === 0) return [];
@@ -301,6 +302,7 @@ export async function getByIds<T>(table: ContentTableName, ids: readonly string[
  * Side effect: reads the database.
  *
  * @returns The feat rows.
+ * @throws When the database read fails.
  */
 export async function getFeats<T>(): Promise<T[]> {
 	return getDb().getAllAsync<T>(`SELECT * FROM contentFeatures WHERE featureType LIKE 'FEAT%'`);
@@ -312,6 +314,7 @@ export async function getFeats<T>(): Promise<T[]> {
  * Side effect: reads the database.
  *
  * @returns The source rows (id and name).
+ * @throws When the database read fails.
  */
 export async function getContentSources(): Promise<{ id: string; name: string }[]> {
 	return getDb().getAllAsync<{ id: string; name: string }>(`SELECT id, name FROM contentSources`);
