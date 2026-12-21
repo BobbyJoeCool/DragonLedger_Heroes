@@ -9,7 +9,8 @@ export type RootStackParamList = {
 	/** Settings on its own page (opened from the sheet's ☰ menu). */
 	Settings: undefined;
 	CharacterSheet: { characterId: string };
-	CreateWizard: undefined;
+	/** The Character Builder; `characterId` resumes a draft. */
+	CreateWizard: { characterId?: string } | undefined;
 	LevelUpWizard: { characterId: string };
 	ThemeEditor: { basedOn: string; editId?: string };
 	/** Sheet pages not yet folded into the panes; opened from the ☰ menu's More group. */

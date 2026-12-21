@@ -13,6 +13,7 @@ import { useSettingsStore } from "../../store/settingsStore";
 import { useCharacterStore } from "../../store/characterStore";
 import type { AppSettings, Character } from "../../types/character";
 import * as contentDb from "../../db/contentDb";
+import { NO_CHARACTER_LIMIT } from "../../purchases/entitlements";
 
 jest.mock("../../db/contentDb", () => ({
 	...jest.requireActual("../../db/contentDb"),
@@ -35,6 +36,7 @@ jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
 /** Settings as the app starts with them. */
 const DEFAULTS = {
 	id: "s",
+	characterCapOverride: null,
 	theme: "parchment",
 	matchDevice: false,
 	largerText: false,
@@ -116,6 +118,15 @@ describe("Settings page", () => {
 			expect(current()[key]).toBe(value);
 			expect(contentDb.updateAppSettings).toHaveBeenLastCalledWith({ [key]: value });
 		}
+	});
+
+	it("lifts the character limit in development builds and puts it back", async () => {
+		renderPage();
+		await act(async () => fireEvent.press(screen.getByTestId("settings-no-character-limit")));
+		expect(current().characterCapOverride).toBe(NO_CHARACTER_LIMIT);
+		expect(contentDb.updateAppSettings).toHaveBeenLastCalledWith({ characterCapOverride: NO_CHARACTER_LIMIT });
+		await act(async () => fireEvent.press(screen.getByTestId("settings-no-character-limit")));
+		expect(current().characterCapOverride).toBeNull();
 	});
 
 	it("chooses the theme, crit rule, skill order and coin handling", async () => {

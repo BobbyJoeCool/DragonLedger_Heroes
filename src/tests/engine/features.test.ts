@@ -4,6 +4,7 @@
 
 import {
 	buildFeatureGroups,
+	choiceNotes,
 	featureResourceKey,
 	featuresUpTo,
 	firstSentence,
@@ -189,6 +190,49 @@ describe("buildFeatureGroups", () => {
 	it("names the background alone when it has no feat", () => {
 		const { groups } = buildFeatureGroups(sources({ background: { name: "Sage", featureIds: ["scores"] } }), undefined);
 		expect(groups.find((g) => g.id === "background")!.title).toBe("Sage");
+	});
+});
+
+describe("choices made in the builder or Level up", () => {
+	/**
+	 * A saved choice row.
+	 *
+	 * @param id - Row id.
+	 * @param via - The content feature it belongs to.
+	 * @param summary - What was picked.
+	 * @param level - The level it was picked at.
+	 * @param extra - Other fields.
+	 * @returns The row.
+	 */
+	const pick = (id: string, via: string, summary: string, level: number, extra: Partial<CharacterFeature> = {}): CharacterFeature => ({
+		...custom(id, "Ability Score Improvement"),
+		grantSource: "class",
+		grantedById: via,
+		sourceContentId: via,
+		grantedAtLevel: level,
+		isAutomatic: true,
+		chosenOptions: { via, slotKey: `x:${level}`, summary },
+		...extra,
+	});
+
+	it("lists each pick under its feature, in level order", () => {
+		const notes = choiceNotes([pick("b", "asi", "Grappler", 8), pick("a", "asi", "+2 Strength", 4), pick("c", "scores", "+2 Strength, +1 Constitution", 1, { grantSource: "background" })]);
+		expect(notes.get("asi")).toEqual(["Level 4: +2 Strength", "Level 8: Grappler"]);
+		expect(notes.get("scores")).toEqual(["+2 Strength, +1 Constitution"]);
+		expect(choiceNotes([custom("x", "Forge blessing")]).size).toBe(0);
+	});
+
+	it("shows the picks on the feature's row and hides the rows that only hold them", () => {
+		const { groups } = buildFeatureGroups(sources({ saved: [pick("a", "asi", "+2 Strength", 4)] }), {});
+		const asi = groups.flatMap((g) => g.rows).find((r) => r.key === "asi")!;
+		expect(asi.summary).toBe("Chosen: Level 4: +2 Strength · Increase one score by 2.");
+		expect(asi.text).toBe("Increase one score by 2.\n\nChosen: Level 4: +2 Strength");
+		expect(groups.flatMap((g) => g.rows).some((r) => r.key === "saved:a")).toBe(false);
+	});
+
+	it("keeps the player's own wording when they edited the feature", () => {
+		const { groups } = buildFeatureGroups(sources({ saved: [pick("a", "asi", "+2 Strength", 4)] }), { asi: { text: "My words." } });
+		expect(groups.flatMap((g) => g.rows).find((r) => r.key === "asi")!.text).toBe("My words.");
 	});
 });
 

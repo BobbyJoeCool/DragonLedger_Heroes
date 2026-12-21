@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS characters (
   isDraft           INTEGER NOT NULL DEFAULT 0,
   details           TEXT NOT NULL DEFAULT '{}',  -- v10, JSON: CharacterDetails (alignment, age…, personality cards, card color, tagline)
   sortOrder         INTEGER NOT NULL DEFAULT 0,  -- v11: position on Home (My order)
+  draftState        TEXT,                        -- v13, JSON: the Character Builder's picks while isDraft = 1
   createdAt         INTEGER NOT NULL,
   updatedAt         INTEGER NOT NULL,
   FOREIGN KEY (raceId)       REFERENCES contentRaces(id),

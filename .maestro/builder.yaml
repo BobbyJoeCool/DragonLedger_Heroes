@@ -1,0 +1,149 @@
+# Character Builder (Phase 9.9a): start a level 2 Fighter, save it as a draft, resume
+# it from Home, finish every step (Soldier, Dwarf, standard array, starting equipment,
+# skills, Fighting Style, Weapon Mastery), name it and create it. The character is
+# deleted at the end. The 4 samples fill the free tier (3 characters), so the flow turns on
+# the development-only "No character limit" switch first, and its clean-up turns it off
+# again even when a step fails.
+appId: host.exp.Exponent
+name: Character Builder
+onFlowComplete:
+  - runFlow: subflows/builder-cleanup.yaml
+---
+- runFlow: subflows/open-app.yaml
+- runFlow:
+    file: subflows/character-limit.yaml
+    env:
+      NO_LIMIT: "true"
+
+# Class: Fighter at level 2, then Save draft goes back to Home.
+- tapOn:
+    id: "home-create-new"
+- tapOn:
+    id: "create-new-builder"
+- assertVisible:
+    id: "builder-step-class"
+- tapOn:
+    id: "builder-class-srd-2024_fighter"
+- tapOn:
+    id: "builder-level-srd-2024_fighter-plus"
+- assertVisible:
+    id: "builder-level-srd-2024_fighter-value"
+    text: "2"
+- tapOn:
+    id: "builder-save-draft"
+
+# The draft is a card on Home; tapping it resumes the builder.
+- assertVisible: "New character, .*draft.*"
+- tapOn: "New character, .*draft.*"
+- assertVisible:
+    id: "builder-step-class"
+- tapOn:
+    id: "builder-next"
+
+# Background and species.
+- tapOn:
+    id: "builder-background-srd-2024_soldier"
+- tapOn:
+    id: "builder-next"
+- tapOn:
+    id: "builder-species-srd-2024_dwarf"
+- tapOn:
+    id: "builder-next"
+
+# Abilities: place the standard array by tapping a value, then an ability.
+- assertVisible:
+    id: "builder-step-abilities"
+- tapOn:
+    id: "builder-value-0"
+- tapOn:
+    id: "builder-ability-STR"
+- tapOn:
+    id: "builder-value-1"
+- tapOn:
+    id: "builder-ability-CON"
+- tapOn:
+    id: "builder-value-2"
+- tapOn:
+    id: "builder-ability-DEX"
+- tapOn:
+    id: "builder-value-3"
+- tapOn:
+    id: "builder-ability-WIS"
+- tapOn:
+    id: "builder-value-4"
+- tapOn:
+    id: "builder-ability-INT"
+- tapOn:
+    id: "builder-value-5"
+- tapOn:
+    id: "builder-ability-CHA"
+- tapOn:
+    id: "builder-next"
+
+# Equipment: package A is picked for both.
+- assertVisible:
+    id: "builder-step-equipment"
+- tapOn:
+    id: "builder-next"
+
+# Details: two skills, then each choice opens in turn.
+- assertVisible:
+    id: "builder-step-details"
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-fighter-skills-1-list-History"
+    centerElement: true
+- tapOn:
+    id: "choice-srd-2024-fighter-skills-1-list-History"
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-fighter-skills-1-list-Perception"
+    centerElement: true
+- tapOn:
+    id: "choice-srd-2024-fighter-skills-1-list-Perception"
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-fighter-fightingStyle-1-list-srd-2024_defense"
+    centerElement: true
+- tapOn:
+    id: "choice-srd-2024-fighter-fightingStyle-1-list-srd-2024_defense"
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_dagger"
+    centerElement: true
+- tapOn:
+    id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_dagger"
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_handaxe"
+    centerElement: true
+- tapOn:
+    id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_handaxe"
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_longsword"
+    centerElement: true
+- tapOn:
+    id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_longsword"
+- tapOn:
+    id: "builder-next"
+
+# Review: the name is the only thing left.
+- assertVisible:
+    id: "builder-step-review"
+- tapOn:
+    id: "builder-name"
+- inputText: "Maestro Fighter"
+# Return closes the keyboard, which otherwise covers the footer.
+- pressKey: Enter
+- assertVisible:
+    id: "builder-hint"
+    text: "Ready to create"
+- tapOn:
+    id: "builder-create"
+- assertVisible: "Maestro Fighter, level 2"
+
+# The new character is on Home; onFlowComplete deletes it and puts the limit back.
+- tapOn:
+    id: "sheet-home"
+- assertVisible: "Maestro Fighter, level 2.*"

@@ -1,0 +1,608 @@
+/**
+ * Rules behind the Character Builder and Level up (docs/UI_DESIGN.md,
+ * "Builder, Level up and Import"): class details read from the class's core
+ * traits table, multiclass requirements, the choices each class level brings
+ * (subclass, Ability Score Improvement or feat, Fighting Style, Weapon
+ * Mastery, cantrips and prepared spells), ability score methods, the
+ * background's ability bonus, fixed and rolled hit points, starting equipment
+ * and spell slots. Pure functions, no side effects.
+ */
+
+import type { AbilityKey, AbilityScores, SpellSlotLevel } from "../types/character";
+import type { ContentFeature } from "../types/content";
+import { classTableValue } from "./spellbook";
+import { effectiveCasterLevel, maxSpellSlots, pactMagicSlots } from "./spells";
+
+/** The caster info effectiveCasterLevel takes. */
+type ClassCasterInfo = Parameters<typeof effectiveCasterLevel>[0][number];
+
+/** Ability keys in sheet order. */
+export const ABILITIES: AbilityKey[] = ["STR", "DEX", "CON", "INT", "WIS", "CHA"];
+
+/** Full ability names. */
+export const ABILITY_FULL: Record<AbilityKey, string> = {
+	STR: "Strength",
+	DEX: "Dexterity",
+	CON: "Constitution",
+	INT: "Intelligence",
+	WIS: "Wisdom",
+	CHA: "Charisma",
+};
+
+/** The 2024 class level every class picks its subclass at. */
+export const SUBCLASS_LEVEL = 3;
+
+/** The highest character level. */
+export const MAX_LEVEL = 20;
+
+/** Ability scores can't go above this through an Ability Score Improvement. */
+export const ASI_CAP = 20;
+
+/** The standard array. */
+export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8] as const;
+
+/** Point buy budget. */
+export const POINT_BUY_BUDGET = 27;
+
+/** Point buy cost of each score from 8 to 15. */
+export const POINT_BUY_COST: Record<number, number> = { 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9 };
+
+/** A class's primary abilities: all of them (Paladin: Strength and Charisma) or any one (Fighter: Strength or Dexterity). */
+export interface PrimaryAbilities {
+	abilities: AbilityKey[];
+	any: boolean;
+}
+
+/** 2024 primary abilities by class name (lower case), the fallback when the core traits table can't be read. */
+const CLASS_PRIMARY: Record<string, PrimaryAbilities> = {
+	barbarian: { abilities: ["STR"], any: false },
+	bard: { abilities: ["CHA"], any: false },
+	cleric: { abilities: ["WIS"], any: false },
+	druid: { abilities: ["WIS"], any: false },
+	fighter: { abilities: ["STR", "DEX"], any: true },
+	monk: { abilities: ["DEX", "WIS"], any: false },
+	paladin: { abilities: ["STR", "CHA"], any: false },
+	ranger: { abilities: ["DEX", "WIS"], any: false },
+	rogue: { abilities: ["DEX"], any: false },
+	sorcerer: { abilities: ["CHA"], any: false },
+	warlock: { abilities: ["CHA"], any: false },
+	wizard: { abilities: ["INT"], any: false },
+};
+
+/** Fixed Weapon Mastery counts for classes whose table has no Weapon Mastery column. */
+const WEAPON_MASTERY_FIXED = 2;
+
+/**
+ * Reads a class's core traits table ("|Primary Ability|Strength and Charisma|") into label → value.
+ *
+ * @param description - The core traits feature's text, or null.
+ * @returns The rows; empty when there's no table.
+ */
+export function coreTraits(description: string | null | undefined): Record<string, string> {
+	const out: Record<string, string> = {};
+	for (const line of (description ?? "").split("\n")) {
+		const cells = line.split("|").map((c) => c.trim());
+		if (cells.length < 4) continue;
+		const [, label, value] = cells;
+		if (!label || !value || /^-+$/.test(label)) continue;
+		out[label] = value;
+	}
+	return out;
+}
+
+/**
+ * Finds the ability keys named in a text ("Strength and Charisma").
+ *
+ * @param text - The text.
+ * @returns The abilities in the order named.
+ */
+export function abilitiesIn(text: string): AbilityKey[] {
+	const found: { key: AbilityKey; at: number }[] = [];
+	for (const key of ABILITIES) {
+		const at = text.toLowerCase().indexOf(ABILITY_FULL[key].toLowerCase());
+		if (at >= 0) found.push({ key, at });
+	}
+	return found.sort((a, b) => a.at - b.at).map((f) => f.key);
+}
+
+/**
+ * A class's primary abilities, from its core traits ("Strength or Dexterity"), else the 2024 defaults by name.
+ *
+ * @param className - The class name.
+ * @param traits - Its core traits rows.
+ * @returns The abilities and whether any one of them is enough.
+ */
+export function primaryAbilities(className: string, traits: Record<string, string>): PrimaryAbilities {
+	const text = traits["Primary Ability"];
+	const abilities = text ? abilitiesIn(text) : [];
+	if (abilities.length) return { abilities, any: /\bor\b/i.test(text) };
+	return CLASS_PRIMARY[className.trim().toLowerCase()] ?? { abilities: [], any: false };
+}
+
+/**
+ * Short primary ability text for a class tile ("Str & Cha", "Str or Dex").
+ *
+ * @param primary - The primary abilities.
+ * @returns The text; "" when unknown.
+ */
+export function primaryShort(primary: PrimaryAbilities): string {
+	const names = primary.abilities.map((a) => a[0] + a.slice(1).toLowerCase());
+	return names.join(primary.any ? " or " : " & ");
+}
+
+/**
+ * Whether scores meet a class's multiclass requirement: 13 or more in its primary abilities (any one for "or").
+ *
+ * @param primary - The class's primary abilities.
+ * @param scores - The character's ability scores.
+ * @returns True when met (or when the class has none listed).
+ */
+export function meetsMulticlass(primary: PrimaryAbilities, scores: AbilityScores): boolean {
+	if (!primary.abilities.length) return true;
+	const ok = primary.abilities.map((a) => scores[a] >= 13);
+	return primary.any ? ok.some(Boolean) : ok.every(Boolean);
+}
+
+/**
+ * Why a multiclass isn't allowed: 2024 rules need 13+ in the primary abilities of both the new class and every class already taken.
+ *
+ * @param classes - The classes involved (current ones and the new one), with their names and primary abilities.
+ * @param scores - The character's ability scores.
+ * @returns A sentence naming what's short, or null when allowed.
+ */
+export function multiclassBlock(classes: { name: string; primary: PrimaryAbilities }[], scores: AbilityScores): string | null {
+	const short = classes.filter((c) => !meetsMulticlass(c.primary, scores));
+	if (!short.length) return null;
+	return short
+		.map((c) => `${c.name} needs ${c.primary.abilities.map((a) => `${ABILITY_FULL[a]} 13`).join(c.primary.any ? " or " : " and ")}`)
+		.join("; ")
+		.concat(".");
+}
+
+/** The kinds of choice a class level can bring. */
+export type ChoiceKind = "subclass" | "asi" | "epicBoon" | "fightingStyle" | "weaponMastery" | "cantrips" | "spells" | "skills";
+
+/** One choice to make, for one class at one class level. */
+export interface ChoiceSlot {
+	/** Stable key: "<classId>:<kind>:<level>". */
+	key: string;
+	kind: ChoiceKind;
+	classId: string;
+	/** The class level it comes at. */
+	level: number;
+	/** How many to pick (weapons, cantrips, spells, skills); 1 otherwise. */
+	count: number;
+	/** The content feature it comes from (the ASI feature, Fighting Style, …), or null. */
+	featureId: string | null;
+}
+
+/** What `levelChoices` needs to know about a class. */
+export interface ChoiceClass {
+	classId: string;
+	/** Progression JSON ([{level, featureId}]). */
+	progression: string;
+	/** Whether the class casts spells (casterType other than NONE). */
+	caster: boolean;
+}
+
+/**
+ * The class features gained at exactly one class level.
+ *
+ * @param progression - Progression JSON.
+ * @param level - The class level.
+ * @returns The feature ids gained at that level.
+ */
+function featuresAt(progression: string, level: number): string[] {
+	try {
+		const rows = JSON.parse(progression) as { level?: unknown; featureId?: unknown }[];
+		if (!Array.isArray(rows)) return [];
+		return rows.filter((r) => r.level === level && typeof r.featureId === "string").map((r) => r.featureId as string);
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * The first class-table feature of a class whose name matches.
+ *
+ * @param classId - The class.
+ * @param features - Content features by id.
+ * @param suffix - The table feature's id after the class id ("_cantrips").
+ * @returns The feature, or undefined.
+ */
+function tableFeature(classId: string, features: Record<string, ContentFeature>, suffix: string): ContentFeature | undefined {
+	return features[`${classId}${suffix}`];
+}
+
+/**
+ * How many weapons a class masters at a class level: its Weapon Mastery column, else 2 when it has the feature.
+ *
+ * @param cls - The class.
+ * @param features - Content features by id.
+ * @param level - The class level.
+ * @returns The count; 0 when the class has no Weapon Mastery.
+ */
+export function weaponMasteryCount(cls: ChoiceClass, features: Record<string, ContentFeature>, level: number): number {
+	if (level < 1) return 0;
+	const column = classTableValue(tableFeature(cls.classId, features, "_weapon-mastery-count"), level);
+	if (column !== null) return column;
+	const has = featuresAt(cls.progression, 1).some((id) => /^weapon mastery$/i.test(features[id]?.name ?? ""));
+	return has ? WEAPON_MASTERY_FIXED : 0;
+}
+
+/**
+ * How many cantrips a class knows at a class level (its Cantrips column).
+ *
+ * @param cls - The class.
+ * @param features - Content features by id.
+ * @param level - The class level.
+ * @returns The count; 0 when the class has none.
+ */
+export function cantripCount(cls: ChoiceClass, features: Record<string, ContentFeature>, level: number): number {
+	if (level < 1) return 0;
+	return classTableValue(tableFeature(cls.classId, features, "_cantrips"), level) ?? 0;
+}
+
+/**
+ * How many spells a class prepares at a class level (its Prepared Spells column).
+ *
+ * @param cls - The class.
+ * @param features - Content features by id.
+ * @param level - The class level.
+ * @returns The count; 0 when the class has none.
+ */
+export function preparedCount(cls: ChoiceClass, features: Record<string, ContentFeature>, level: number): number {
+	if (level < 1 || !cls.caster) return 0;
+	return classTableValue(tableFeature(cls.classId, features, "_prepared-spells"), level) ?? 0;
+}
+
+/**
+ * The choices a class brings going from one class level to another: subclass
+ * at 3, each Ability Score Improvement (Epic Boon at 19), Fighting Style,
+ * new Weapon Mastery picks, new cantrips and new prepared spells.
+ *
+ * @param cls - The class.
+ * @param features - Content features by id.
+ * @param from - The class level before (0 for a new class).
+ * @param to - The class level after.
+ * @returns The choices, in level order.
+ */
+export function levelChoices(cls: ChoiceClass, features: Record<string, ContentFeature>, from: number, to: number): ChoiceSlot[] {
+	const out: ChoiceSlot[] = [];
+	/**
+	 * Adds one choice.
+	 *
+	 * @param kind - Its kind.
+	 * @param level - Its class level.
+	 * @param count - How many to pick.
+	 * @param featureId - The feature it comes from, or null.
+	 */
+	const add = (kind: ChoiceKind, level: number, count = 1, featureId: string | null = null) =>
+		out.push({ key: `${cls.classId}:${kind}:${level}`, kind, classId: cls.classId, level, count, featureId });
+	for (let level = from + 1; level <= to; level++) {
+		const ids = featuresAt(cls.progression, level);
+		/**
+		 * The feature gained at this level whose name matches.
+		 *
+		 * @param re - The name pattern.
+		 * @returns Its id, or undefined.
+		 */
+		const named = (re: RegExp) => ids.find((id) => re.test(features[id]?.name ?? ""));
+		if (level === SUBCLASS_LEVEL) add("subclass", level, 1, named(/subclass/i) ?? null);
+		const fighting = named(/^fighting style$/i);
+		if (fighting) add("fightingStyle", level, 1, fighting);
+		const asi = named(/^ability score improvement$/i);
+		if (asi) add("asi", level, 1, asi);
+		const boon = named(/^epic boon$/i);
+		if (boon) add("epicBoon", level, 1, boon);
+		const mastery = weaponMasteryCount(cls, features, level) - weaponMasteryCount(cls, features, level - 1);
+		if (mastery > 0) add("weaponMastery", level, mastery, named(/^weapon mastery$/i) ?? null);
+		const cantrips = cantripCount(cls, features, level) - cantripCount(cls, features, level - 1);
+		if (cantrips > 0) add("cantrips", level, cantrips);
+		const spells = preparedCount(cls, features, level) - preparedCount(cls, features, level - 1);
+		if (spells > 0) add("spells", level, spells);
+	}
+	return out;
+}
+
+/**
+ * The highest spell level a class can prepare at a class level (from its spell slot or pact slot columns).
+ *
+ * @param casterType - The class's caster type.
+ * @param level - The class level.
+ * @returns 0 for none, else 1–9.
+ */
+export function maxSpellLevel(casterType: string | null, level: number): number {
+	if (level < 1) return 0;
+	if (casterType === "PACT") return pactMagicSlots(level)?.level ?? 0;
+	if (casterType !== "FULL" && casterType !== "HALF" && casterType !== "THIRD") return 0;
+	const slots = maxSpellSlots(effectiveCasterLevel([{ casterType, classLevel: level } as ClassCasterInfo]));
+	return Object.keys(slots).length;
+}
+
+/** One class's level and caster type, for spell slots. */
+export interface SlotClass {
+	casterType: string | null;
+	level: number;
+}
+
+/**
+ * Spell slots for a set of classes: the shared table from the casters'
+ * combined level, plus a pact pool for Warlock levels. Slots used before
+ * stay used (current goes up only by what the maximum gained).
+ *
+ * @param classes - Each class's caster type and level.
+ * @param before - The slots now (empty for a new character).
+ * @returns The new slots.
+ */
+export function spellSlotsFor(classes: SlotClass[], before: Record<string, SpellSlotLevel>): Record<string, SpellSlotLevel> {
+	const casters = classes
+		.filter((c) => c.casterType === "FULL" || c.casterType === "HALF" || c.casterType === "THIRD")
+		.map((c) => ({ casterType: c.casterType, classLevel: c.level }) as ClassCasterInfo);
+	const fresh: Record<string, SpellSlotLevel> = maxSpellSlots(effectiveCasterLevel(casters));
+	const pactLevel = classes.filter((c) => c.casterType === "PACT").reduce((sum, c) => sum + c.level, 0);
+	const pact = pactMagicSlots(pactLevel);
+	if (pact) fresh.pact = { current: pact.count, max: pact.count };
+	const out: Record<string, SpellSlotLevel> = {};
+	for (const [key, slot] of Object.entries(fresh)) {
+		const old = before[key];
+		out[key] = old ? { max: slot.max, current: Math.max(0, Math.min(slot.max, old.current + (slot.max - old.max))) } : slot;
+	}
+	return out;
+}
+
+/**
+ * Total point buy cost of a set of scores.
+ *
+ * @param scores - The scores (8–15 each).
+ * @returns The points spent, or null when a score is outside 8–15.
+ */
+export function pointBuyCost(scores: AbilityScores): number | null {
+	let total = 0;
+	for (const a of ABILITIES) {
+		const cost = POINT_BUY_COST[scores[a]];
+		if (cost === undefined) return null;
+		total += cost;
+	}
+	return total;
+}
+
+/**
+ * Rolls one ability score: 4d6, dropping the lowest.
+ *
+ * @param die - Rolls one d6 (1–6).
+ * @returns The four dice and the total of the highest three.
+ */
+export function roll4d6(die: () => number): { dice: number[]; total: number } {
+	const dice = [die(), die(), die(), die()];
+	const kept = [...dice].sort((a, b) => b - a).slice(0, 3);
+	return { dice, total: kept.reduce((s, d) => s + d, 0) };
+}
+
+/** How a background's bonus is split: +2 and +1, or +1 to three. */
+export type BonusSplit = "twoOne" | "oneOneOne";
+
+/**
+ * The abilities a background lets the player raise, from its Ability Scores feature ("Strength, Dexterity, Constitution").
+ *
+ * @param features - The background's feature rows.
+ * @returns The abilities; empty when it lists none.
+ */
+export function backgroundAbilities(features: { name: string; description: string | null; featureType?: string }[]): AbilityKey[] {
+	const row = features.find((f) => f.featureType === "BACKGROUND_ASI" || /^ability scores?$/i.test(f.name));
+	return row ? abilitiesIn(row.description ?? "") : [];
+}
+
+/**
+ * Whether a background bonus is complete and allowed: +2/+1 to two different listed abilities, or +1 to three.
+ *
+ * @param bonus - The bonus by ability.
+ * @param split - The split chosen.
+ * @param allowed - The background's abilities (any ability when empty).
+ * @returns True when valid.
+ */
+export function bonusValid(bonus: Partial<Record<AbilityKey, number>>, split: BonusSplit, allowed: AbilityKey[]): boolean {
+	const entries = Object.entries(bonus).filter(([, v]) => (v ?? 0) > 0) as [AbilityKey, number][];
+	if (allowed.length && entries.some(([a]) => !allowed.includes(a))) return false;
+	const values = entries.map(([, v]) => v).sort((a, b) => b - a);
+	return split === "twoOne" ? values.length === 2 && values[0] === 2 && values[1] === 1 : values.length === 3 && values.every((v) => v === 1);
+}
+
+/**
+ * A default background bonus: +2 to the first listed ability and +1 to the second, or +1 to the first three.
+ *
+ * @param split - The split.
+ * @param allowed - The background's abilities.
+ * @returns The bonus; empty when the background lists too few.
+ */
+export function defaultBonus(split: BonusSplit, allowed: AbilityKey[]): Partial<Record<AbilityKey, number>> {
+	if (split === "twoOne") return allowed.length >= 2 ? { [allowed[0]]: 2, [allowed[1]]: 1 } : {};
+	return allowed.length >= 3 ? { [allowed[0]]: 1, [allowed[1]]: 1, [allowed[2]]: 1 } : {};
+}
+
+/**
+ * Adds bonuses to scores.
+ *
+ * @param scores - The scores.
+ * @param bonuses - Bonuses by ability (each list adds up).
+ * @returns The new scores.
+ */
+export function withBonuses(scores: AbilityScores, ...bonuses: Partial<Record<AbilityKey, number>>[]): AbilityScores {
+	const out = { ...scores };
+	for (const b of bonuses) for (const a of ABILITIES) out[a] += b[a] ?? 0;
+	return out;
+}
+
+/**
+ * Whether an Ability Score Improvement is complete and allowed: +2 to one or
+ * +1 to two, with no score going past 20.
+ *
+ * @param asi - The increases by ability.
+ * @param scores - The scores before it.
+ * @returns True when valid.
+ */
+export function asiValid(asi: Partial<Record<AbilityKey, number>>, scores: AbilityScores): boolean {
+	const entries = (Object.entries(asi) as [AbilityKey, number][]).filter(([, v]) => v > 0);
+	const total = entries.reduce((s, [, v]) => s + v, 0);
+	if (total !== 2 || entries.some(([, v]) => v > 2)) return false;
+	return entries.every(([a, v]) => scores[a] + v <= ASI_CAP);
+}
+
+/**
+ * The fixed hit point gain for one level: half the die plus one.
+ *
+ * @param hitDie - The die size.
+ * @returns The gain before Constitution.
+ */
+export function fixedHp(hitDie: number): number {
+	return Math.floor(hitDie / 2) + 1;
+}
+
+/** One level's hit points, for the HP rolls table. */
+export interface HpLevel {
+	classId: string;
+	characterLevel: number;
+	method: "max" | "average" | "rolled";
+	/** The die result (or fixed value) before Constitution. */
+	rollValue: number;
+}
+
+/**
+ * Hit points for every level a new character starts with: the die's maximum
+ * at level 1, then the fixed value or a roll for each later level, the first
+ * class's levels first.
+ *
+ * @param classes - Each class's id, hit die and level, first class first.
+ * @param rolls - Die results for levels after 1, in order, or null for the fixed value.
+ * @returns One entry per character level.
+ */
+export function startingHp(classes: { classId: string; hitDie: number; level: number }[], rolls: number[] | null): HpLevel[] {
+	const out: HpLevel[] = [];
+	for (const c of classes) {
+		for (let i = 0; i < c.level; i++) {
+			const characterLevel = out.length + 1;
+			if (characterLevel === 1) out.push({ classId: c.classId, characterLevel, method: "max", rollValue: c.hitDie });
+			else {
+				const roll = rolls?.[characterLevel - 2];
+				out.push(
+					roll !== undefined && roll !== null
+						? { classId: c.classId, characterLevel, method: "rolled", rollValue: Math.max(1, Math.min(c.hitDie, roll)) }
+						: { classId: c.classId, characterLevel, method: "average", rollValue: fixedHp(c.hitDie) },
+				);
+			}
+		}
+	}
+	return out;
+}
+
+/**
+ * Maximum HP from HP levels and a Constitution modifier (each level gains at least 1).
+ *
+ * @param levels - The HP levels.
+ * @param conMod - The Constitution modifier.
+ * @returns The total.
+ */
+export function hpTotal(levels: Pick<HpLevel, "rollValue">[], conMod: number): number {
+	return levels.reduce((s, l) => s + Math.max(1, l.rollValue + conMod), 0);
+}
+
+/** One starting equipment option ("A"): items with quantities, and gold. */
+export interface EquipmentOption {
+	key: string;
+	items: { quantity: number; name: string }[];
+	/** Gold pieces. */
+	gp: number;
+}
+
+/**
+ * Reads a starting equipment line ("Choose A or B: (A) Chain Mail, 6 Javelins, and 9 GP; or (B) 150 GP").
+ *
+ * @param text - The line (from the class's core traits or the background).
+ * @returns The options, in order; empty when there's no "(A)" in the text.
+ */
+export function equipmentOptions(text: string | null | undefined): EquipmentOption[] {
+	const clean = (text ?? "").replace(/[*_]/g, "");
+	const out: EquipmentOption[] = [];
+	const re = /\(([A-Z])\)\s*([\s\S]*?)(?=(?:;|,)?\s*(?:or\s+)?\([A-Z]\)|$)/g;
+	let m: RegExpExecArray | null;
+	while ((m = re.exec(clean))) {
+		const option: EquipmentOption = { key: m[1], items: [], gp: 0 };
+		const parts = m[2]
+			.replace(/[;.]\s*$/, "")
+			.split(/,\s*(?![^()]*\))/)
+			.map((p) => p.replace(/^\s*(and|or)\s+/i, "").trim())
+			.filter(Boolean);
+		for (const part of parts) {
+			const coins = part.match(/^(\d+)\s*GP$/i);
+			if (coins) {
+				option.gp += parseInt(coins[1], 10);
+				continue;
+			}
+			const counted = part.match(/^(\d+)\s+(.+)$/);
+			option.items.push(counted ? { quantity: parseInt(counted[1], 10), name: counted[2] } : { quantity: 1, name: part });
+		}
+		out.push(option);
+	}
+	return out;
+}
+
+/**
+ * A name made comparable: lower case, no punctuation, no plural "s".
+ *
+ * @param name - The name.
+ * @returns The key.
+ */
+function itemKey(name: string): string {
+	return name
+		.toLowerCase()
+		.replace(/[’']/g, "")
+		.replace(/[^a-z0-9 ]+/g, " ")
+		.split(/\s+/)
+		.filter(Boolean)
+		.map((w) => (w.length > 3 && w.endsWith("es") && /(ch|sh|x|s)es$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w))
+		.join(" ");
+}
+
+/**
+ * Finds the item an equipment line names ("Javelins", "Arcane Focus (Quarterstaff)").
+ *
+ * @param name - The name in the line.
+ * @param items - The items to look in.
+ * @returns The item, or null when none matches.
+ */
+export function matchItem<T extends { name: string }>(name: string, items: readonly T[]): T | null {
+	const byKey = new Map<string, T>();
+	for (const item of items) if (!byKey.has(itemKey(item.name))) byKey.set(itemKey(item.name), item);
+	const inner = name.match(/\(([^)]+)\)/)?.[1];
+	const outer = name.replace(/\([^)]*\)/g, "").trim();
+	for (const candidate of [name, outer, inner]) {
+		if (!candidate) continue;
+		const hit = byKey.get(itemKey(candidate));
+		if (hit) return hit;
+	}
+	return null;
+}
+
+/**
+ * The number of class skills a class picks and the skills it picks from
+ * ("Choose 2: Athletics, Insight, … or Religion"; "Choose any 3 skills").
+ *
+ * @param traits - The class's core traits rows.
+ * @param allSkills - Every skill name, for "any".
+ * @returns The count and options (skill names as written); count 0 when unreadable.
+ */
+export function classSkillChoices(traits: Record<string, string>, allSkills: readonly string[]): { count: number; options: string[] } {
+	const text = traits["Skill Proficiencies"] ?? "";
+	const m = text.match(/choose\s+(?:any\s+)?(\d+)/i);
+	if (!m) return { count: 0, options: [] };
+	const count = parseInt(m[1], 10);
+	const list = text.split(":")[1];
+	if (!list || /\bany\b/i.test(text)) return { count, options: [...allSkills] };
+	const options = list
+		.replace(/\.$/, "")
+		.split(/,\s*|\s+or\s+/)
+		.map((s) => s.replace(/^or\s+/i, "").replace(/\s+/g, " ").trim())
+		.filter(Boolean)
+		.map((s) => allSkills.find((k) => k.replace(/\s+/g, "").toLowerCase() === s.replace(/\s+/g, "").toLowerCase()) ?? s);
+	return { count, options };
+}

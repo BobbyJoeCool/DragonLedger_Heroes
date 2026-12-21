@@ -1,0 +1,204 @@
+/**
+ * Level up's writes: applying a level (class level and subclass, hit points,
+ * a feature row for each choice, new spells and slots, current HP) with a Roll
+ * history entry recording what changed, and undoing the latest level-up from
+ * that record until the next long rest. Runs in the character's queue so it
+ * doesn't race other saves.
+ */
+
+import * as charDb from "../db/characterDb";
+import { getDb } from "../db/schema";
+import { oneAtATime } from "./characterQueue";
+import { useCharacterStore } from "../store/characterStore";
+import { choiceFeatureRows, type BuilderContent } from "./builder";
+import { spellSlotsFor, type ChoiceSlot } from "../engine/builder";
+import { LEVEL_UP_ROLL_TYPE, hpAfterUndo, levelUpRecordOf, undoableLevelUp, type LevelUpRecord } from "../engine/levelUp";
+import type { CharacterClass, RollComponent, RollHistoryEntry } from "../types/character";
+import type { ChoiceValue } from "../screens/wizard/WizardState";
+
+/** Everything Level up decided. */
+export interface LevelUpPlan {
+	/** The class gaining a level. */
+	classId: string;
+	/** Hit points for the level: the fixed value or a roll (the die result, before Constitution). */
+	hp: { method: "average" | "rolled"; rollValue: number; die: number };
+	/** The Constitution modifier the level's HP uses. */
+	conMod: number;
+	/** Each choice and what was picked. */
+	choices: { slot: ChoiceSlot; value: ChoiceValue }[];
+}
+
+/** How far back undo looks for the level-up. */
+const UNDO_LOOKBACK = 1000;
+
+/**
+ * Spell slots for a set of class rows.
+ *
+ * @param classes - The character's classes.
+ * @param content - The builder content (caster types).
+ * @param before - The slots now.
+ * @returns The new slots.
+ */
+function slotsFor(classes: Pick<CharacterClass, "classId" | "level">[], content: Pick<BuilderContent, "classes">, before: Parameters<typeof spellSlotsFor>[1]) {
+	return spellSlotsFor(
+		classes.map((c) => ({ casterType: content.classes.find((x) => x.id === c.classId)?.casterType ?? null, level: c.level })),
+		before,
+	);
+}
+
+/**
+ * Reloads the open character (when it's this one) and Home's list, ignoring a failed reload.
+ *
+ * Side effects: reads the character and the list into the store.
+ *
+ * @param characterId - The character.
+ * @returns Resolves when reloaded.
+ */
+async function reload(characterId: string): Promise<void> {
+	const store = useCharacterStore.getState();
+	try {
+		if (store.activeCharacterId === characterId) await store.loadCharacter(characterId);
+		await store.loadCharacterList();
+	} catch {
+		// The save stands; the sheet reloads the next time it opens.
+	}
+}
+
+/**
+ * Applies a level-up and records it in Roll history so it can be undone.
+ *
+ * Side effects: writes characterClasses, characterHpRolls, characterFeatures,
+ * characterState and characterSettings (the HP choice), inserts a Roll history
+ * entry, then reloads the open character and Home's list.
+ *
+ * @param characterId - The character.
+ * @param plan - What Level up decided.
+ * @param content - The builder content (feats, items, classes).
+ * @returns The record of what changed.
+ * @throws When a read or write fails (nothing is saved).
+ */
+export async function applyLevelUp(characterId: string, plan: LevelUpPlan, content: BuilderContent): Promise<LevelUpRecord> {
+	const record = await oneAtATime(characterId, async () => {
+		const [classes, state, settings] = await Promise.all([
+			charDb.getCharacterClasses(characterId),
+			charDb.getCharacterState(characterId),
+			charDb.getCharacterSettings(characterId),
+		]);
+		const existing = classes.find((c) => c.classId === plan.classId);
+		const fromLevel = existing?.level ?? 0;
+		const order = existing?.order ?? classes.length;
+		const subclassBefore = existing?.subclassId ?? null;
+		const subclassAfter = plan.choices.find((c) => c.slot.kind === "subclass")?.value.subclassId ?? subclassBefore;
+		const characterLevel = classes.reduce((s, c) => s + c.level, 0) + 1;
+		const after = existing ? classes.map((c) => (c.classId === plan.classId ? { ...c, level: fromLevel + 1 } : c)) : [...classes, { classId: plan.classId, level: 1 }];
+		const hpGain = Math.max(1, plan.hp.rollValue + plan.conMod);
+		const known = [...state.knownSpells];
+		const addedSpells: LevelUpRecord["addedSpells"] = [];
+		for (const { slot, value } of plan.choices) {
+			if (slot.kind !== "cantrips" && slot.kind !== "spells") continue;
+			for (const id of value.ids ?? []) {
+				const spell = content.spells.find((s) => s.id === id);
+				if (!spell || known.some((k) => k.contentId === id && k.sourceClassId === plan.classId)) continue;
+				known.push({ contentId: id, isPrepared: true, source: "class", sourceClassId: plan.classId, usesSlot: spell.level > 0 });
+				addedSpells.push({ contentId: id, sourceClassId: plan.classId });
+			}
+		}
+		const featureIds: string[] = [];
+		let hpRollId = "";
+		await getDb().withTransactionAsync(async () => {
+			await charDb.upsertCharacterClass(characterId, plan.classId, fromLevel + 1, order, subclassAfter);
+			hpRollId = await charDb.addHpRoll({
+				characterId,
+				classId: plan.classId,
+				characterLevel,
+				method: plan.hp.method,
+				rollValue: plan.hp.rollValue,
+				conModifierSnapshot: plan.conMod,
+			});
+			for (const { slot, value } of plan.choices) {
+				for (const row of choiceFeatureRows(characterId, slot, value, content, characterLevel)) featureIds.push(await charDb.addCharacterFeature(row));
+			}
+			await charDb.saveCharacterState(characterId, {
+				...state,
+				currentHp: state.currentHp + hpGain,
+				knownSpells: known,
+				spellSlots: slotsFor(after, content, state.spellSlots),
+			});
+			await charDb.saveCharacterSettings(characterId, { ...settings, levelUpHp: plan.hp.method === "rolled" ? "roll" : "fixed" });
+		});
+		const out: LevelUpRecord = { classId: plan.classId, fromLevel, order, subclassBefore, characterLevel, hpRollId, hpGain, featureIds, addedSpells };
+		const className = content.classes.find((c) => c.id === plan.classId)?.name ?? "class";
+		const components: RollComponent[] =
+			plan.hp.method === "rolled" ? [{ label: "Hit points", formula: `1d${plan.hp.die}`, rolls: [plan.hp.rollValue], subtotal: plan.hp.rollValue }] : [];
+		await charDb.addRollHistoryEntry({
+			characterId,
+			rollType: LEVEL_UP_ROLL_TYPE,
+			label: `Level up: ${className} ${fromLevel + 1} (level ${characterLevel})`,
+			components,
+			grandTotal: hpGain,
+			advantageState: null,
+			rawD20Rolls: null,
+			modifiers: null,
+			context: { levelUp: out },
+		});
+		return out;
+	});
+	await reload(characterId);
+	return record;
+}
+
+/**
+ * The level-up that can be undone now, read from Roll history.
+ *
+ * Side effect: reads Roll history and the character's classes.
+ *
+ * @param characterId - The character.
+ * @returns The entry, or null when none can be undone.
+ * @throws When a read fails.
+ */
+export async function latestUndoableLevelUp(characterId: string): Promise<RollHistoryEntry | null> {
+	const [entries, classes] = await Promise.all([charDb.getRollHistory(characterId, UNDO_LOOKBACK), charDb.getCharacterClasses(characterId)]);
+	return undoableLevelUp(entries, classes.reduce((s, c) => s + c.level, 0));
+}
+
+/**
+ * Undoes a level-up: the class goes back a level (or is removed when it was
+ * new) with its old subclass, the hit point record, feature rows and spells it
+ * added are removed, slots are worked out again, current HP drops by what it
+ * gained, and its Roll history entry is deleted.
+ *
+ * Side effects: writes characterClasses, characterHpRolls, characterFeatures and
+ * characterState; deletes the Roll history entry; reloads the open character and Home's list.
+ *
+ * @param characterId - The character.
+ * @param entry - The level-up's Roll history entry.
+ * @param content - The builder content (caster types).
+ * @returns True when undone; false when it can no longer be undone (a long rest or another level-up came after).
+ * @throws When a read or write fails (nothing is changed).
+ */
+export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, content: Pick<BuilderContent, "classes">): Promise<boolean> {
+	const done = await oneAtATime(characterId, async () => {
+		const record = levelUpRecordOf(entry);
+		const still = await latestUndoableLevelUp(characterId);
+		if (!record || still?.id !== entry.id) return false;
+		const [classes, state] = await Promise.all([charDb.getCharacterClasses(characterId), charDb.getCharacterState(characterId)]);
+		const after = record.fromLevel === 0 ? classes.filter((c) => c.classId !== record.classId) : classes.map((c) => (c.classId === record.classId ? { ...c, level: record.fromLevel } : c));
+		const removed = new Set(record.addedSpells.map((s) => `${s.sourceClassId}|${s.contentId}`));
+		await getDb().withTransactionAsync(async () => {
+			if (record.fromLevel === 0) await charDb.removeCharacterClass(characterId, record.classId);
+			else await charDb.upsertCharacterClass(characterId, record.classId, record.fromLevel, record.order, record.subclassBefore);
+			await charDb.deleteHpRoll(record.hpRollId);
+			for (const id of record.featureIds) await charDb.removeCharacterFeature(id);
+			await charDb.saveCharacterState(characterId, {
+				...state,
+				currentHp: hpAfterUndo(state.currentHp, record.hpGain),
+				knownSpells: state.knownSpells.filter((k) => !removed.has(`${k.sourceClassId}|${k.contentId}`)),
+				spellSlots: slotsFor(after, content, state.spellSlots),
+			});
+			await charDb.deleteRollHistoryEntry(entry.id);
+		});
+		return true;
+	});
+	await reload(characterId);
+	return done;
+}

@@ -284,6 +284,47 @@ export async function updateCharacterIdentity(
 }
 
 /**
+ * Reads the Character Builder's saved picks for a draft character.
+ *
+ * Side effect: reads the database.
+ *
+ * @param id - The character.
+ * @returns The saved JSON text, or null when there is none (or no such character).
+ * @throws When the read fails.
+ */
+export async function getDraftState(id: string): Promise<string | null> {
+	const row = await getDb().getFirstAsync<{ draftState: string | null }>(`SELECT draftState FROM characters WHERE id = ?`, [id]);
+	return row?.draftState ?? null;
+}
+
+/**
+ * Saves the Character Builder's picks on a draft character, with the fields
+ * Home shows on its card (name, species, background), stamping updatedAt.
+ *
+ * Side effect: writes the characters row.
+ *
+ * @param id - The character.
+ * @param draftState - The picks as JSON text, or null to clear them.
+ * @param card - Name, species and background to show on Home meanwhile.
+ * @returns Resolves when saved.
+ * @throws When the write fails.
+ */
+export async function saveDraftState(
+	id: string,
+	draftState: string | null,
+	card: { name: string; raceId: string | null; backgroundId: string | null },
+): Promise<void> {
+	await getDb().runAsync(`UPDATE characters SET draftState = ?, name = ?, raceId = ?, backgroundId = ?, updatedAt = ? WHERE id = ?`, [
+		draftState,
+		card.name,
+		card.raceId,
+		card.backgroundId,
+		Date.now(),
+		id,
+	]);
+}
+
+/**
  * Saves Home's My order: each character's sortOrder becomes its index in the list.
  * Characters left out keep their numbers. updatedAt isn't changed (reordering
  * isn't an edit to the character).
@@ -609,6 +650,19 @@ export async function addHpRoll(
 		],
 	);
 	return id;
+}
+
+/**
+ * Deletes one hit point record (undoing a level-up).
+ *
+ * Side effect: deletes a characterHpRolls row.
+ *
+ * @param id - The row id.
+ * @returns Resolves when deleted.
+ * @throws When the delete fails.
+ */
+export async function deleteHpRoll(id: string): Promise<void> {
+	await getDb().runAsync(`DELETE FROM characterHpRolls WHERE id = ?`, [id]);
 }
 
 // ─── Companions ─────────────────────────────────────────────────────────────

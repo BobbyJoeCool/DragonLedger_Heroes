@@ -1,7 +1,7 @@
 import * as SQLite from "expo-sqlite";
 import { newId } from "../utils/uuid";
 import { CREATE_TABLES_SQL } from "./schemaSql";
-import { migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, migrateV10ToV11, migrateV11ToV12 } from "./migrations";
+import { migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, migrateV10ToV11, migrateV11ToV12, migrateV12ToV13 } from "./migrations";
 
 /**
  * Current schema version. v4 added appSettings.hapticsOnLongPress, v5
@@ -10,9 +10,11 @@ import { migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7To
  * v7 the Stats pane (skill entries, skill order, the contentSkills table),
  * v8 money, v9 combat data, v10 the Notes pane (character details, journal tags,
  * pins, dates and session numbers), v11 Home and Settings (character sort
- * order, match the device, larger text, rules version, content sources).
+ * order, match the device, larger text, rules version, content sources), v12 the
+ * Compendium's bookmarks and recently viewed, v13 the Character Builder's
+ * draft (characters.draftState).
  */
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 
 const DB_NAME = "heroes.db";
 
@@ -52,6 +54,7 @@ export async function initializeDatabase(): Promise<void> {
 		await migrateV9ToV10(db);
 		await migrateV10ToV11(db);
 		await migrateV11ToV12(db);
+		await migrateV12ToV13(db);
 		await db.execAsync(CREATE_TABLES_SQL);
 		await ensureAppSettings();
 	});

@@ -1,0 +1,20 @@
+# Clean-up for builder.yaml, also run from its onFlowComplete so a failed run leaves nothing
+# behind: deletes the "Maestro Fighter" character and any "New character" draft, then puts the
+# character limit back.
+appId: host.exp.Exponent
+---
+- runFlow: open-app.yaml
+- repeat:
+    while:
+      visible: "(Maestro Fighter|New character) card menu"
+    times: 3
+    commands:
+      - tapOn: "(Maestro Fighter|New character) card menu"
+      - tapOn:
+          id: "card-menu-delete"
+      - tapOn:
+          id: "delete-character-action-1"
+- runFlow:
+    file: character-limit.yaml
+    env:
+      NO_LIMIT: "false"

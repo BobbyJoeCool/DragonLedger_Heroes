@@ -7,8 +7,33 @@
  */
 
 import Database from "better-sqlite3";
-import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, migrateV10ToV11, migrateV11ToV12, EMPTY_COMBAT_JSON, overridesToEntries, type MigrationDb } from "../../db/migrations";
+import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, migrateV10ToV11, migrateV11ToV12, migrateV12ToV13, EMPTY_COMBAT_JSON, overridesToEntries, type MigrationDb } from "../../db/migrations";
 import { EMPTY_COMBAT } from "../../engine/vitals";
+
+describe("migrateV12ToV13", () => {
+	let db: Database.Database;
+
+	beforeEach(() => {
+		db = new Database(":memory:");
+	});
+
+	afterEach(() => db.close());
+
+	it("adds an empty draftState to existing characters, once", async () => {
+		db.exec(`CREATE TABLE characters (id TEXT PRIMARY KEY)`);
+		db.prepare(`INSERT INTO characters VALUES ('c1')`).run();
+		await migrateV12ToV13(adapt(db));
+		await migrateV12ToV13(adapt(db));
+		expect(db.prepare("SELECT draftState FROM characters").get()).toEqual({ draftState: null });
+	});
+
+	it("is safe on a new database, whose CREATE TABLE already has the column", async () => {
+		await expect(migrateV12ToV13(adapt(db))).resolves.toBeUndefined();
+		db.exec(CREATE_TABLES_SQL);
+		await migrateV12ToV13(adapt(db));
+		expect(await hasColumn(adapt(db), "characters", "draftState")).toBe(true);
+	});
+});
 
 describe("migrateV11ToV12", () => {
 	let db: Database.Database;

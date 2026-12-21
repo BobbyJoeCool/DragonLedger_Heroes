@@ -7,6 +7,8 @@
  * - Undo last HP change: puts back the fields the latest HP change, rest, potion,
  *   hit die, death save, concentration change or cast touched, and removes it from
  *   the list. Tapping again steps further back.
+ * - Undo level up: shown while the latest level-up can still be undone (no long
+ *   rest since); puts the character back to the level before.
  */
 
 import React, { useCallback, useEffect, useState } from "react";
@@ -20,6 +22,9 @@ import { describePatch, type UndoPatch } from "../../engine/undo";
 import type { RollHistoryEntry } from "../../types/character";
 import { PopupText } from "../rolls/RollViews";
 import { latestUndoable, undoChange } from "../character/stateHistory";
+import { getAll } from "../../db/contentDb";
+import { latestUndoableLevelUp, undoLevelUp } from "../../data/levelUp";
+import type { ContentClass } from "../../types/content";
 
 /** How many entries the list shows. */
 const SHOWN = 50;
@@ -61,6 +66,7 @@ const TYPE_TAGS: Record<string, string> = {
 	rest: "Rest",
 	cast: "Spell",
 	free: "Dice",
+	levelUp: "Level",
 };
 
 /**
@@ -161,6 +167,7 @@ function RollHistoryPanel({ popup, onClose }: { popup: PopupController; onClose:
 	const characterId = useCharacterStore((s) => s.activeCharacterId);
 	const [entries, setEntries] = useState<RollHistoryEntry[] | null>(null);
 	const [undoable, setUndoable] = useState<{ entry: RollHistoryEntry; patch: UndoPatch } | null>(null);
+	const [levelUp, setLevelUp] = useState<RollHistoryEntry | null>(null);
 	const [filter, setFilter] = useState<RollFilter>("all");
 
 	/**
@@ -172,9 +179,14 @@ function RollHistoryPanel({ popup, onClose }: { popup: PopupController; onClose:
 	 */
 	const reload = useCallback(async () => {
 		if (!characterId) return;
-		const [list, latest] = await Promise.all([charDb.getRollHistory(characterId, SHOWN), latestUndoable()]);
+		const [list, latest, level] = await Promise.all([
+			charDb.getRollHistory(characterId, SHOWN),
+			latestUndoable(),
+			latestUndoableLevelUp(characterId).catch(() => null),
+		]);
 		setEntries(list);
 		setUndoable(latest);
+		setLevelUp(level);
 	}, [characterId]);
 
 	useEffect(() => {
@@ -201,6 +213,49 @@ function RollHistoryPanel({ popup, onClose }: { popup: PopupController; onClose:
 					label: "Undo",
 					onPress: () => {
 						void undoChange(entry, patch).then(reload);
+					},
+				},
+			],
+		});
+	};
+
+	/**
+	 * Asks before undoing the latest level-up.
+	 *
+	 * Side effects: opens a popup; Undo puts the character back a level, deletes the entry and reloads.
+	 */
+	const offerLevelUndo = () => {
+		if (!levelUp || !characterId) return;
+		const entry = levelUp;
+		popup.open({
+			title: "Undo level up?",
+			subtitle: entry.label,
+			testID: "level-undo-confirm",
+			children: (
+				<PopupText testID="level-undo-text">
+					Takes back the level, its hit points, choices and new spells. Leveling can be undone until the next long rest.
+				</PopupText>
+			),
+			actions: [
+				{ label: "Cancel", variant: "secondary" },
+				{
+					label: "Undo",
+					onPress: () => {
+						void (async () => {
+							const classes = await getAll<ContentClass>("contentClasses");
+							const done = await undoLevelUp(characterId, entry, { classes });
+							if (!done) {
+								popup.open({
+									title: "Can't undo",
+									testID: "level-undo-failed",
+									children: <PopupText>A long rest or another level-up came after it.</PopupText>,
+									actions: [{ label: "OK" }],
+								});
+							}
+							await reload();
+						})().catch(() =>
+							popup.open({ title: "Couldn't undo", testID: "level-undo-failed", children: <PopupText>Nothing was changed. Try again.</PopupText>, actions: [{ label: "OK" }] }),
+						);
 					},
 				},
 			],
@@ -242,6 +297,7 @@ function RollHistoryPanel({ popup, onClose }: { popup: PopupController; onClose:
 					})
 				)}
 			</View>
+			{levelUp ? <Button label="Undo level up" variant="secondary" onPress={offerLevelUndo} testID="roll-undo-level" /> : null}
 			<View style={styles.buttons}>
 				<Button label="Undo last HP change" variant="secondary" grow disabled={!undoable} onPress={offerUndo} testID="roll-undo" />
 				<Button label="Close" grow onPress={onClose} testID="roll-history-done" />

@@ -1,120 +1,256 @@
-import React, { useEffect, useState } from "react";
-import { View, Text, TextInput, ScrollView, StyleSheet } from "react-native";
-import { getById } from "../../../db/contentDb";
-import type { ContentRace, ContentClass, ContentBackground } from "../../../types/content";
+/**
+ * The Character Builder's Review step (docs/UI_DESIGN.md, "Builder, Level up
+ * and Import"): a live Home card preview with card color swatches, name and
+ * tagline, and summary rows with Edit links; anything missing is flagged ⚠.
+ */
+
+import React from "react";
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useTheme } from "../../../theme/ThemeContext";
-import { typography, spacing, radii } from "../../../theme/tokens";
-import { Card } from "../../../components/shared/Card";
-import { SectionHeader } from "../../../components/shared/SectionHeader";
-import { ABILITY_KEYS } from "../../../types/character";
+import { FONTS, radii, spacing } from "../../../theme/tokens";
+import { Touchable } from "../../../components/gestures";
+import { CharacterCard } from "../../../components/home/CharacterCard";
+import { classIconKey } from "../../../components/sheet/SheetHeader";
+import { CARD_SWATCHES, DEFAULT_CARD_COLOR, normalizeHex, type CardText } from "../../../engine/home";
 import { abilityModifier } from "../../../engine/abilities";
-import type { WizardState } from "../WizardState";
+import { ABILITIES, SUBCLASS_LEVEL, backgroundAbilities, hpTotal, multiclassBlock, primaryAbilities, startingHp, withBonuses } from "../../../engine/builder";
+import { choiceSummary, draftChoices, skillChoice, traitsOf, type BuilderContent } from "../../../data/builder";
+import { backgroundFeatures, originFeat } from "./BackgroundStep";
+import { CHOICE_TITLES } from "../ChoiceEditor";
+import { abilitiesDone, choiceDone, countOf, finalScores, scoresWithBackground, type ReviewRow, type WizardState } from "../WizardState";
+import { useWide, type StepProps } from "../builderUi";
 
-interface Props {
-	state: WizardState;
-	update: (patch: Partial<WizardState>) => void;
+/**
+ * What the Home card says for a draft.
+ *
+ * @param state - The draft.
+ * @param content - The builder content.
+ * @returns The card text.
+ */
+export function draftCardText(state: WizardState, content: BuilderContent): CardText {
+	/**
+	 * A class's name.
+	 *
+	 * @param id - Class id.
+	 * @returns Its name.
+	 */
+	const name = (id: string) => content.classes.find((c) => c.id === id)?.name ?? id;
+	const first = state.classes[0];
+	const species = content.races.find((r) => r.id === state.raceId)?.name;
+	const sub = first?.subclassId ? content.subclasses.find((s) => s.id === first.subclassId)?.name : null;
+	const lines = first
+		? [`${name(first.classId)} ${first.level}`, sub ?? "No subclass yet", state.classes.length > 1 ? state.classes.slice(1).map((c) => `+ ${name(c.classId)} ${c.level}`).join(", ") : "No multiclass"]
+		: ["No class yet"];
+	return {
+		level: Math.max(1, state.classes.reduce((s, c) => s + c.level, 0)),
+		primaryClassId: first?.classId ?? null,
+		typeLine: [species, first ? name(first.classId) : null].filter(Boolean).join(" • ") || "Adventurer",
+		lines,
+		tagline: state.details.tagline?.trim() || null,
+	};
 }
 
-function formatMod(n: number): string {
-	return n >= 0 ? `+${n}` : String(n);
+/**
+ * The Review step's summary rows, with what's still missing.
+ *
+ * @param state - The draft.
+ * @param content - The builder content.
+ * @returns The rows, in step order.
+ */
+export function reviewRows(state: WizardState, content: BuilderContent): ReviewRow[] {
+	const rows: ReviewRow[] = [];
+	const classes = state.classes.map((bc) => ({ bc, cls: content.classes.find((c) => c.id === bc.classId) })).filter((x) => x.cls);
+	const scores = finalScores(state);
+	const classText = classes
+		.map(({ bc, cls }) => {
+			const sub = bc.subclassId ? content.subclasses.find((s) => s.id === bc.subclassId)?.name : null;
+			return `${cls!.name} ${bc.level}${sub ? ` · ${sub}` : ""}`;
+		})
+		.join(", ");
+	const noSub = classes.find(({ bc }) => bc.level >= SUBCLASS_LEVEL && !bc.subclassId);
+	const multi = classes.length > 1 ? multiclassBlock(classes.map(({ cls }) => ({ name: cls!.name, primary: primaryAbilities(cls!.name, traitsOf(cls!, content.features)) })), scores) : null;
+	rows.push({ label: "Class", value: classText || "None", step: 0, missing: !classes.length ? "Pick a class" : noSub ? `Pick a ${noSub.cls!.name} subclass` : multi });
+
+	const bg = content.backgrounds.find((b) => b.id === state.backgroundId);
+	const feat = bg ? originFeat(bg, content) : null;
+	rows.push({ label: "Background", value: bg ? `${bg.name}${feat ? ` · ${feat} (origin feat)` : ""}` : "None", step: 1, missing: bg ? null : "Pick a background" });
+
+	const species = content.races.find((r) => r.id === state.raceId);
+	rows.push({ label: "Species", value: species?.name ?? "None", step: 2, missing: species ? null : "Pick a species" });
+
+	const allowed = bg ? backgroundAbilities(backgroundFeatures(bg, content)) : [];
+	rows.push({
+		label: "Abilities",
+		value: ABILITIES.map((a) => `${a[0]}${a.slice(1).toLowerCase()} ${scores[a]}`).join(" · "),
+		step: 3,
+		missing: abilitiesDone(state, allowed) ? null : "Finish the scores and background bonus",
+	});
+
+	const hp = startingHp(
+		classes.map(({ bc, cls }) => ({ classId: cls!.id, hitDie: cls!.hitDie, level: bc.level })),
+		state.hpRolls,
+	);
+	if (hp.length) rows.push({ label: "Hit points", value: `${hpTotal(hp, abilityModifier(scores.CON))} (${state.hpRolls ? "rolled" : hp.length > 1 ? "fixed average" : "maximum at level 1"})`, step: 5, missing: null });
+
+	const skills = skillChoice(state, content);
+	if (skills) {
+		const left = skills.slot.count - state.skills.length;
+		rows.push({ label: "Skills", value: state.skills.join(", ") || "None yet", step: 5, missing: left > 0 ? `Choose ${countOf(left, "more", "more")}` : null });
+	}
+
+	const names: Record<string, string> = {};
+	for (const f of content.feats) names[f.id] = f.name;
+	for (const i of content.items) names[i.id] = i.name;
+	for (const s of content.spells) names[s.id] = s.name;
+	const slots = draftChoices(state, content);
+	let before = scoresWithBackground(state);
+	let spellsPicked = 0;
+	let spellsNeeded = 0;
+	for (const slot of slots) {
+		const value = state.choices[slot.key];
+		const done = choiceDone(slot, value, before);
+		if (value?.scores) before = withBonuses(before, value.scores);
+		if (slot.kind === "cantrips" || slot.kind === "spells") {
+			spellsNeeded += slot.count;
+			spellsPicked += Math.min(slot.count, value?.ids?.length ?? 0);
+			continue;
+		}
+		const cls = content.classes.find((c) => c.id === slot.classId);
+		rows.push({
+			label: `${cls?.name ?? ""} ${slot.level} · ${CHOICE_TITLES[slot.kind]}`,
+			value: value && done ? choiceSummary(value, names) : "Not chosen",
+			step: 5,
+			missing: done ? null : "Choose",
+		});
+	}
+
+	const equipment = [state.classEquipment && `Class package ${state.classEquipment}`, state.backgroundEquipment && `Background package ${state.backgroundEquipment}`].filter(Boolean).join(" · ");
+	rows.push({ label: "Equipment", value: equipment || "None", step: 4, missing: null });
+
+	if (spellsNeeded) {
+		rows.push({ label: "Spells", value: `${spellsPicked} of ${spellsNeeded} picked`, step: 5, missing: spellsPicked < spellsNeeded ? `Pick ${countOf(spellsNeeded - spellsPicked, "more", "more")}` : null });
+	}
+	return rows;
 }
 
-export function ReviewStep({ state, update }: Props) {
+/**
+ * The builder's Review step.
+ *
+ * Side effects: editing calls `update`; an Edit link calls `onEdit`.
+ *
+ * @param props - See {@link StepProps}.
+ * @param props.onEdit - Opens a step.
+ * @returns The step.
+ */
+export function ReviewStep({ state, update, content, onEdit }: StepProps & { onEdit: (step: number) => void }) {
 	const t = useTheme();
-	const [raceName, setRaceName] = useState("—");
-	const [className, setClassName] = useState("—");
-	const [bgName, setBgName] = useState("—");
+	const wide = useWide();
+	const rows = reviewRows(state, content);
+	const color = normalizeHex(state.details.cardColor ?? "") ?? DEFAULT_CARD_COLOR;
+	const text = draftCardText(state, content);
 
-	useEffect(() => {
-		if (state.raceId) getById<ContentRace>("contentRaces", state.raceId).then((r) => setRaceName(r?.name ?? "—"));
-		if (state.classId) getById<ContentClass>("contentClasses", state.classId).then((c) => setClassName(c?.name ?? "—"));
-		if (state.backgroundId) getById<ContentBackground>("contentBackgrounds", state.backgroundId).then((b) => setBgName(b?.name ?? "—"));
-	}, [state.raceId, state.classId, state.backgroundId]);
+	const card = (
+		<View style={styles.cardSide}>
+			<CharacterCard id="builder-preview" name={state.name.trim() || "New character"} text={text} classKey={classIconKey(text.primaryClassId)} color={color} marble width={wide ? 220 : 180} />
+			<Text style={[styles.label, { color: t.muted }]}>CARD COLOR</Text>
+			<View style={styles.swatches}>
+				{CARD_SWATCHES.map((s) => {
+					const hex = normalizeHex(s.hex) ?? s.hex;
+					const selected = hex === color;
+					return (
+						<Touchable
+							key={s.key}
+							onPress={() => update({ details: { ...state.details, cardColor: hex } })}
+							accessibilityRole="radio"
+							accessibilityState={{ checked: selected, selected }}
+							accessibilityLabel={s.label}
+							style={[styles.swatch, { backgroundColor: s.hex, borderColor: selected ? t.ink : t.border, borderWidth: selected ? 3 : 1 }]}
+							testID={`builder-color-${s.key}`}
+						>
+							{selected ? <Text style={styles.check}>✓</Text> : null}
+						</Touchable>
+					);
+				})}
+			</View>
+		</View>
+	);
+
+	const summary = (
+		<View style={styles.summary}>
+			<View style={styles.fields}>
+				<View style={styles.field}>
+					<Text style={[styles.label, { color: t.muted }]}>NAME</Text>
+					<TextInput
+						value={state.name}
+						onChangeText={(name) => update({ name })}
+						placeholder="Character name"
+						placeholderTextColor={t.muted}
+						style={[styles.input, { borderColor: state.name.trim() ? t.border : t.warning, color: t.ink, backgroundColor: t.surface }]}
+						accessibilityLabel="Character name"
+						testID="builder-name"
+					/>
+				</View>
+				<View style={styles.field}>
+					<Text style={[styles.label, { color: t.muted }]}>TAGLINE</Text>
+					<TextInput
+						value={state.details.tagline ?? ""}
+						onChangeText={(tagline) => update({ details: { ...state.details, tagline } })}
+						placeholder="Optional"
+						placeholderTextColor={t.muted}
+						style={[styles.input, { borderColor: t.border, color: t.ink, backgroundColor: t.surface }]}
+						accessibilityLabel="Tagline"
+						testID="builder-tagline"
+					/>
+				</View>
+			</View>
+			{rows.map((r) => (
+				<View key={r.label} style={[styles.row, { borderBottomColor: t.border }]} testID={`builder-review-${r.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}>
+					<View style={styles.grow}>
+						<Text style={[styles.rowLabel, { color: t.ink }]}>{r.label}</Text>
+						<Text style={[styles.rowValue, { color: t.muted }]}>{r.value}</Text>
+					</View>
+					{r.missing ? <Text style={[styles.missing, { color: t.danger }]}>⚠ {r.missing}</Text> : null}
+					<Touchable onPress={() => onEdit(r.step)} accessibilityLabel={`Edit ${r.label}`} hitSlop={8} testID={`builder-edit-${r.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}>
+						<Text style={[styles.edit, { color: t.accent }]}>Edit</Text>
+					</Touchable>
+				</View>
+			))}
+		</View>
+	);
 
 	return (
-		<ScrollView contentContainerStyle={styles.content}>
-			<SectionHeader title="CHARACTER NAME" />
-			<TextInput
-				style={[typography.h2, styles.nameInput, { color: t.ink, borderColor: t.border }]}
-				value={state.name}
-				onChangeText={(name) => update({ name })}
-				placeholder="Enter name..."
-				placeholderTextColor={t.muted}
-				autoFocus
-			/>
-
-			<SectionHeader title="CHOICES" />
-			<Card>
-				<Row label="Race" value={raceName} t={t} />
-				<Row label="Class" value={className} t={t} />
-				<Row label="Background" value={bgName} t={t} />
-			</Card>
-
-			<SectionHeader title="ABILITY SCORES" />
-			<Card>
-				<View style={styles.scoreRow}>
-					{ABILITY_KEYS.map((a) => {
-						const score = state.baseAbilityScores[a];
-						return (
-							<View key={a} style={styles.scoreBox}>
-								<Text style={[typography.caption, { color: t.muted }]}>{a}</Text>
-								<Text style={[typography.h3, { color: t.ink }]}>{score}</Text>
-								<Text style={[typography.bodySmall, { color: t.accent }]}>{formatMod(abilityModifier(score))}</Text>
-							</View>
-						);
-					})}
+		<ScrollView contentContainerStyle={styles.pad} testID="builder-step-review" keyboardShouldPersistTaps="handled">
+			{wide ? (
+				<View style={styles.split}>
+					{card}
+					{summary}
 				</View>
-			</Card>
-
-			{state.equipment.length > 0 && (
+			) : (
 				<>
-					<SectionHeader title="EQUIPMENT" />
-					<Card>
-						<Text style={[typography.bodySmall, { color: t.muted }]}>
-							{state.equipment.length} item{state.equipment.length !== 1 ? "s" : ""} selected
-						</Text>
-					</Card>
-				</>
-			)}
-
-			{state.knownSpells.length > 0 && (
-				<>
-					<SectionHeader title="SPELLS" />
-					<Card>
-						<Text style={[typography.bodySmall, { color: t.muted }]}>
-							{state.knownSpells.length} spell{state.knownSpells.length !== 1 ? "s" : ""} selected
-						</Text>
-					</Card>
+					{card}
+					{summary}
 				</>
 			)}
 		</ScrollView>
 	);
 }
 
-function Row({ label, value, t }: { label: string; value: string; t: ReturnType<typeof useTheme> }) {
-	return (
-		<View style={styles.row}>
-			<Text style={[typography.bodySmall, { color: t.muted }]}>{label}</Text>
-			<Text style={[typography.body, { color: t.ink }]}>{value}</Text>
-		</View>
-	);
-}
-
 const styles = StyleSheet.create({
-	content: { padding: spacing.lg },
-	nameInput: {
-		borderBottomWidth: StyleSheet.hairlineWidth,
-		paddingVertical: spacing.md,
-		marginBottom: spacing.lg,
-	},
-	row: {
-		flexDirection: "row",
-		justifyContent: "space-between",
-		paddingVertical: spacing.sm,
-	},
-	scoreRow: {
-		flexDirection: "row",
-		justifyContent: "space-between",
-	},
-	scoreBox: { alignItems: "center" },
+	pad: { padding: spacing.lg, paddingBottom: spacing.xl * 2 },
+	split: { flexDirection: "row", gap: spacing.xl, alignItems: "flex-start" },
+	cardSide: { alignItems: "center", gap: spacing.sm, marginBottom: spacing.lg },
+	swatches: { flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "center", maxWidth: 220 },
+	swatch: { width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center" },
+	check: { color: "#fff", fontFamily: FONTS.bodyBold, fontSize: 15 },
+	summary: { flex: 1, gap: 2 },
+	fields: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md, marginBottom: spacing.sm },
+	field: { flex: 1, minWidth: 180, gap: 4 },
+	label: { fontFamily: FONTS.bodySemiBold, fontSize: 13, letterSpacing: 1 },
+	input: { borderWidth: 1, borderRadius: radii.sm, paddingHorizontal: 10, paddingVertical: 8, fontFamily: FONTS.body, fontSize: 17 },
+	row: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
+	grow: { flex: 1 },
+	rowLabel: { fontFamily: FONTS.bodySemiBold, fontSize: 16 },
+	rowValue: { fontFamily: FONTS.bodyItalic, fontSize: 14 },
+	missing: { fontFamily: FONTS.bodySemiBold, fontSize: 14 },
+	edit: { fontFamily: FONTS.bodySemiBold, fontSize: 15 },
 });

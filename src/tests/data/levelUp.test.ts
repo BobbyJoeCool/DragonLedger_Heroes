@@ -1,0 +1,168 @@
+/**
+ * Tests for Level up's writes (data/levelUp): applying a level with its
+ * record in Roll history, and undoing it until the next long rest.
+ */
+
+import * as charDb from "../../db/characterDb";
+import { applyLevelUp, latestUndoableLevelUp, undoLevelUp } from "../../data/levelUp";
+import { LEVEL_UP_ROLL_TYPE, type LevelUpRecord } from "../../engine/levelUp";
+import type { BuilderContent } from "../../data/builder";
+import type { CharacterClass, CharacterState, RollHistoryEntry } from "../../types/character";
+import type { ContentClass, ContentFeature, ContentSpell } from "../../types/content";
+
+jest.mock("../../db/schema", () => ({
+	getDb: () => ({ withTransactionAsync: async (fn: () => Promise<void>) => fn() }),
+}));
+
+jest.mock("../../store/characterStore", () => {
+	const state = { activeCharacterId: "c1", loadCharacter: jest.fn(async () => {}), loadCharacterList: jest.fn(async () => {}) };
+	return { useCharacterStore: { getState: () => state } };
+});
+
+jest.mock("../../db/characterDb", () => ({
+	getCharacterClasses: jest.fn(),
+	getCharacterState: jest.fn(),
+	getCharacterSettings: jest.fn(async () => ({ featureOverrides: {} })),
+	upsertCharacterClass: jest.fn(async () => "k1"),
+	removeCharacterClass: jest.fn(async () => {}),
+	addHpRoll: jest.fn(async () => "hp-7"),
+	deleteHpRoll: jest.fn(async () => {}),
+	addCharacterFeature: jest.fn(async () => "feat-1"),
+	removeCharacterFeature: jest.fn(async () => {}),
+	saveCharacterState: jest.fn(async () => {}),
+	saveCharacterSettings: jest.fn(async () => {}),
+	addRollHistoryEntry: jest.fn(async () => "r1"),
+	getRollHistory: jest.fn(async () => []),
+	deleteRollHistoryEntry: jest.fn(async () => {}),
+}));
+
+const PALADIN = { id: "pal", name: "Paladin", hitDie: 10, casterType: "HALF" } as ContentClass;
+const WIZARD = { id: "wiz", name: "Wizard", hitDie: 6, casterType: "FULL" } as ContentClass;
+const CONTENT = {
+	classes: [PALADIN, WIZARD],
+	feats: [{ id: "grappler", name: "Grappler", featureType: "FEAT", description: "Grab.", mechanicalEffects: "[]" } as unknown as ContentFeature],
+	items: [],
+	spells: [{ id: "bless", name: "Bless", level: 1 } as ContentSpell, { id: "light", name: "Light", level: 0 } as ContentSpell],
+} as unknown as BuilderContent;
+
+const CLASSES: CharacterClass[] = [{ id: "k1", characterId: "c1", classId: "pal", subclassId: "devotion", level: 6, order: 0 }];
+
+const STATE = {
+	currentHp: 40,
+	knownSpells: [{ contentId: "cure", isPrepared: true, source: "class", sourceClassId: "pal", usesSlot: true }],
+	spellSlots: { "1": { current: 2, max: 4 }, "2": { current: 2, max: 2 } },
+} as unknown as CharacterState;
+
+beforeEach(() => {
+	jest.clearAllMocks();
+	jest.mocked(charDb.getCharacterClasses).mockResolvedValue(CLASSES);
+	jest.mocked(charDb.getCharacterState).mockResolvedValue(STATE);
+});
+
+describe("applyLevelUp", () => {
+	it("raises the class, adds HP, choices and spells, and records it", async () => {
+		const record = await applyLevelUp(
+			"c1",
+			{
+				classId: "pal",
+				hp: { method: "rolled", rollValue: 7, die: 10 },
+				conMod: 2,
+				choices: [
+					{ slot: { key: "pal:asi:8", kind: "asi", classId: "pal", level: 7, count: 1, featureId: "pal_asi" }, value: { featId: "grappler" } },
+					{ slot: { key: "pal:spells:7", kind: "spells", classId: "pal", level: 7, count: 1, featureId: null }, value: { ids: ["bless", "cure"] } },
+				],
+			},
+			CONTENT,
+		);
+		expect(charDb.upsertCharacterClass).toHaveBeenCalledWith("c1", "pal", 7, 0, "devotion");
+		expect(charDb.addHpRoll).toHaveBeenCalledWith({ characterId: "c1", classId: "pal", characterLevel: 7, method: "rolled", rollValue: 7, conModifierSnapshot: 2 });
+		expect(jest.mocked(charDb.addCharacterFeature).mock.calls[0][0]).toMatchObject({ name: "Grappler", grantedAtLevel: 7 });
+		const saved = jest.mocked(charDb.saveCharacterState).mock.calls[0][1];
+		expect(saved.currentHp).toBe(49);
+		expect(saved.knownSpells.map((k) => k.contentId)).toEqual(["cure", "bless"]);
+		expect(saved.spellSlots).toEqual({ "1": { current: 2, max: 4 }, "2": { current: 3, max: 3 } });
+		expect(charDb.saveCharacterSettings).toHaveBeenCalledWith("c1", { featureOverrides: {}, levelUpHp: "roll" });
+		expect(record).toEqual({
+			classId: "pal",
+			fromLevel: 6,
+			order: 0,
+			subclassBefore: "devotion",
+			characterLevel: 7,
+			hpRollId: "hp-7",
+			hpGain: 9,
+			featureIds: ["feat-1"],
+			addedSpells: [{ contentId: "bless", sourceClassId: "pal" }],
+		});
+		expect(charDb.addRollHistoryEntry).toHaveBeenCalledWith(
+			expect.objectContaining({
+				rollType: LEVEL_UP_ROLL_TYPE,
+				label: "Level up: Paladin 7 (level 7)",
+				grandTotal: 9,
+				components: [{ label: "Hit points", formula: "1d10", rolls: [7], subtotal: 7 }],
+				context: { levelUp: record },
+			}),
+		);
+	});
+
+	it("adds a new class at level 1 last, with the fixed value", async () => {
+		const record = await applyLevelUp("c1", { classId: "wiz", hp: { method: "average", rollValue: 4, die: 6 }, conMod: -3, choices: [] }, CONTENT);
+		expect(charDb.upsertCharacterClass).toHaveBeenCalledWith("c1", "wiz", 1, 1, null);
+		expect(record.hpGain).toBe(1);
+		expect(jest.mocked(charDb.addRollHistoryEntry).mock.calls[0][0].components).toEqual([]);
+		expect(charDb.saveCharacterSettings).toHaveBeenCalledWith("c1", expect.objectContaining({ levelUpHp: "fixed" }));
+	});
+});
+
+describe("undoLevelUp", () => {
+	const record: LevelUpRecord = {
+		classId: "pal",
+		fromLevel: 6,
+		order: 0,
+		subclassBefore: "devotion",
+		characterLevel: 7,
+		hpRollId: "hp-7",
+		hpGain: 9,
+		featureIds: ["feat-1"],
+		addedSpells: [{ contentId: "bless", sourceClassId: "pal" }],
+	};
+	const entry = { id: "r1", rollType: LEVEL_UP_ROLL_TYPE, context: { levelUp: record } } as unknown as RollHistoryEntry;
+	const leveled: CharacterClass[] = [{ ...CLASSES[0], level: 7 }];
+
+	it("puts the class, HP, features, spells and slots back and removes the entry", async () => {
+		jest.mocked(charDb.getCharacterClasses).mockResolvedValue(leveled);
+		jest.mocked(charDb.getRollHistory).mockResolvedValue([entry]);
+		jest.mocked(charDb.getCharacterState).mockResolvedValue({
+			...STATE,
+			currentHp: 45,
+			knownSpells: [...STATE.knownSpells, { contentId: "bless", isPrepared: true, source: "class", sourceClassId: "pal", usesSlot: true }],
+			spellSlots: { "1": { current: 4, max: 4 }, "2": { current: 3, max: 3 } },
+		});
+		expect(await latestUndoableLevelUp("c1")).toBe(entry);
+		expect(await undoLevelUp("c1", entry, CONTENT)).toBe(true);
+		expect(charDb.upsertCharacterClass).toHaveBeenCalledWith("c1", "pal", 6, 0, "devotion");
+		expect(charDb.deleteHpRoll).toHaveBeenCalledWith("hp-7");
+		expect(charDb.removeCharacterFeature).toHaveBeenCalledWith("feat-1");
+		const saved = jest.mocked(charDb.saveCharacterState).mock.calls[0][1];
+		expect(saved.currentHp).toBe(36);
+		expect(saved.knownSpells.map((k) => k.contentId)).toEqual(["cure"]);
+		expect(saved.spellSlots).toEqual({ "1": { current: 4, max: 4 }, "2": { current: 2, max: 2 } });
+		expect(charDb.deleteRollHistoryEntry).toHaveBeenCalledWith("r1");
+	});
+
+	it("removes a class that was new", async () => {
+		const fresh = { ...entry, context: { levelUp: { ...record, classId: "wiz", fromLevel: 0, order: 1 } } } as unknown as RollHistoryEntry;
+		jest.mocked(charDb.getCharacterClasses).mockResolvedValue([CLASSES[0], { ...CLASSES[0], id: "k2", classId: "wiz", level: 1, order: 1, subclassId: null }]);
+		jest.mocked(charDb.getRollHistory).mockResolvedValue([fresh]);
+		expect(await undoLevelUp("c1", fresh, CONTENT)).toBe(true);
+		expect(charDb.removeCharacterClass).toHaveBeenCalledWith("c1", "wiz");
+		expect(charDb.upsertCharacterClass).not.toHaveBeenCalled();
+	});
+
+	it("refuses after a long rest and changes nothing", async () => {
+		jest.mocked(charDb.getCharacterClasses).mockResolvedValue(leveled);
+		jest.mocked(charDb.getRollHistory).mockResolvedValue([{ id: "rest", rollType: "rest", context: { restType: "long" } } as unknown as RollHistoryEntry, entry]);
+		expect(await undoLevelUp("c1", entry, CONTENT)).toBe(false);
+		expect(charDb.saveCharacterState).not.toHaveBeenCalled();
+		expect(charDb.deleteRollHistoryEntry).not.toHaveBeenCalled();
+	});
+});

@@ -9,6 +9,7 @@ import { Image, Keyboard, ScrollView, StyleSheet, Text, TextInput, View, useWind
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCharacterStore } from "../../store/characterStore";
 import { useEntitlementStore } from "../../store/entitlementStore";
+import { useSettingsStore } from "../../store/settingsStore";
 import { canCreateCharacter } from "../../purchases/entitlements";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS, radii } from "../../theme/tokens";
@@ -91,6 +92,7 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 	const characters = useCharacterStore((s) => s.characters);
 	const loadList = useCharacterStore((s) => s.loadCharacterList);
 	const purchaseState = useEntitlementStore((s) => s.purchaseState);
+	const capOverride = useSettingsStore((s) => s.settings?.characterCapOverride ?? null);
 	const names = useCardNames();
 	const [tab, setTab] = useState<HomeTab>(route.params?.tab ?? "characters");
 	const [query, setQuery] = useState("");
@@ -126,7 +128,7 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 	/** Opens the builder, unless the free tier's character limit is reached. */
 	const handleBuilder = useCallback(() => {
 		const playable = characters.filter((c) => !c.isDraft);
-		if (!canCreateCharacter(purchaseState, playable.length)) {
+		if (!canCreateCharacter(purchaseState, playable.length, capOverride)) {
 			popup.open({
 				title: "Character limit",
 				children: <ErrorText message="Upgrade to Adventurer to create more than 3 characters." />,
@@ -136,7 +138,7 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 			return;
 		}
 		navigation.navigate("CreateWizard");
-	}, [characters, purchaseState, navigation, popup]);
+	}, [characters, purchaseState, capOverride, navigation, popup]);
 
 	/**
 	 * Opens a character: the sheet, or the builder for a draft.
@@ -144,7 +146,7 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 	 * @param c - The character.
 	 */
 	const handleOpen = (c: Character) => {
-		if (c.isDraft) navigation.navigate("CreateWizard");
+		if (c.isDraft) navigation.navigate("CreateWizard", { characterId: c.id });
 		else navigation.navigate("CharacterSheet", { characterId: c.id });
 	};
 

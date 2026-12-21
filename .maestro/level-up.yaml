@@ -1,0 +1,55 @@
+# Level up (Phase 9.9a): take Lyra (Rogue 5 / Warlock 3) to level 9 as a Rogue 6 from
+# the ☰ menu with fixed hit points, then undo it from Roll history so later runs still
+# find her at level 8.
+appId: host.exp.Exponent
+name: Level up
+---
+- runFlow: subflows/open-app.yaml
+
+- tapOn: "Lyra Shadowmere.*"
+- assertVisible: "Lyra Shadowmere, level 8"
+
+# Class and hit points: pick Rogue of her two classes.
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-level-up"
+- assertVisible:
+    id: "level-up"
+- assertVisible: "Level up to 9"
+- tapOn:
+    id: "level-up-class-srd-2024_rogue"
+- assertVisible: "Rogue 5 → 6"
+- tapOn:
+    id: "level-up-hp-fixed"
+- assertVisible:
+    id: "level-up-hp-preview"
+- tapOn:
+    id: "level-up-next"
+
+# What's new at Rogue 6. No choices at this level, so Next goes to the summary.
+- assertVisible: "New at level 9"
+- tapOn:
+    id: "level-up-next"
+- assertVisible:
+    id: "level-up-summary"
+- tapOn:
+    id: "level-up-confirm"
+- assertVisible: "Lyra Shadowmere, level 9"
+
+# Roll history lists the level-up and can undo it until the next long rest.
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-roll-history"
+- tapOn:
+    id: "roll-undo-level"
+- assertVisible:
+    id: "level-undo-text"
+- tapOn:
+    id: "level-undo-confirm-action-1"
+- assertNotVisible:
+    id: "roll-undo-level"
+- tapOn:
+    id: "roll-history-close"
+- assertVisible: "Lyra Shadowmere, level 8"

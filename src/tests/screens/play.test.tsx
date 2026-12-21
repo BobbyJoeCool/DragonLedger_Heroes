@@ -7,7 +7,7 @@
  */
 
 import React from "react";
-import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { PopupProvider } from "../../components/ui/Popup";
 import { Button, usePopup } from "../../components/ui";
 import { CombatBar, useCombatControls } from "../../components/play/CombatBar";
@@ -26,6 +26,11 @@ jest.mock("../../db/characterDb", () => ({
 	addRollHistoryEntry: jest.fn(async () => "roll-id"),
 	getRollHistory: jest.fn(async () => []),
 	deleteRollHistoryEntry: jest.fn(async () => {}),
+}));
+
+jest.mock("../../data/levelUp", () => ({
+	latestUndoableLevelUp: jest.fn(async () => null),
+	undoLevelUp: jest.fn(async () => true),
 }));
 
 jest.mock("../../db/contentDb", () => ({
@@ -429,6 +434,44 @@ describe("roll history", () => {
 			fireEvent.press(screen.getByTestId("open-history"));
 		});
 		expect(screen.getByText("(1d8 (4)) × 2 + 3")).toBeTruthy();
+	});
+
+	it("undoes a level-up from its own button until a long rest", async () => {
+		const levelUp = entry("r8", "levelUp", "Level up: Paladin 7 (level 7)", { grandTotal: 8, context: { levelUp: { classId: "srd-2024_paladin" } } });
+		const { latestUndoableLevelUp, undoLevelUp } = jest.requireMock("../../data/levelUp") as { latestUndoableLevelUp: jest.Mock; undoLevelUp: jest.Mock };
+		latestUndoableLevelUp.mockResolvedValue(levelUp);
+		(charDb.getRollHistory as jest.Mock).mockResolvedValue([levelUp]);
+		await renderHarness();
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("open-history"));
+		});
+		expect(screen.getByText("Level")).toBeTruthy();
+		fireEvent.press(screen.getByTestId("roll-undo-level"));
+		expect(screen.getByTestId("level-undo-text")).toHaveTextContent(/until the next long rest/);
+		latestUndoableLevelUp.mockResolvedValue(null);
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("level-undo-confirm-action-1"));
+		});
+		await waitFor(() => expect(undoLevelUp).toHaveBeenCalledWith("c1", levelUp, { classes: [] }));
+		expect(screen.queryByTestId("roll-undo-level")).toBeNull();
+	});
+
+	it("says when a level-up can no longer be undone", async () => {
+		const levelUp = entry("r9", "levelUp", "Level up: Paladin 7 (level 7)", {});
+		const { latestUndoableLevelUp, undoLevelUp } = jest.requireMock("../../data/levelUp") as { latestUndoableLevelUp: jest.Mock; undoLevelUp: jest.Mock };
+		latestUndoableLevelUp.mockResolvedValue(levelUp);
+		undoLevelUp.mockResolvedValueOnce(false);
+		(charDb.getRollHistory as jest.Mock).mockResolvedValue([levelUp]);
+		await renderHarness();
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("open-history"));
+		});
+		fireEvent.press(screen.getByTestId("roll-undo-level"));
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("level-undo-confirm-action-1"));
+		});
+		expect(await screen.findByText("A long rest or another level-up came after it.")).toBeTruthy();
+		latestUndoableLevelUp.mockResolvedValue(null);
 	});
 
 	it("has nothing to undo with only rolls", async () => {

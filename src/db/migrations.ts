@@ -241,6 +241,18 @@ export async function migrateV11ToV12(db: MigrationDb): Promise<void> {
 	await addColumnIfMissing(db, "appSettings", "compendiumRecent", "TEXT NOT NULL DEFAULT '[]'");
 }
 
+/**
+ * v12 → v13: adds characters.draftState, where the Character Builder keeps a draft's picks.
+ *
+ * Side effect: alters characters (when it exists and lacks the column).
+ *
+ * @param db - Database to migrate.
+ * @returns Resolves when done; a missing characters table is left for CREATE TABLE.
+ */
+export async function migrateV12ToV13(db: MigrationDb): Promise<void> {
+	await addColumnIfMissing(db, "characters", "draftState", "TEXT");
+}
+
 /** No concentration and a fresh turn, as stored JSON. */
 export const EMPTY_COMBAT_JSON =
 	'{"concentration":null,"round":1,"initiative":null,"actionUsed":false,"bonusUsed":false,"reactionUsed":false,"movementUsed":0}';

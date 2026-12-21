@@ -42,13 +42,29 @@ export function getEntitlements(purchases: PurchaseState): Entitlements {
 
 // ─── Convenience guards ───────────────────────────────────────────────────────
 
-/** False once the user already has 3 characters and is on the Free tier. */
+/**
+ * The character cap that the "No character limit" switch stores in
+ * appSettings.characterCapOverride. The switch is shown only in development
+ * builds, so the end-to-end flows can build a character on top of the samples.
+ */
+export const NO_CHARACTER_LIMIT = 9999;
+
+/**
+ * Whether one more character can be created: false once the user already has
+ * 3 characters and is on the Free tier, unless a cap override is set.
+ *
+ * @param purchases - What the user has bought.
+ * @param currentCount - Finished characters they have now (drafts don't count).
+ * @param capOverride - appSettings.characterCapOverride: a cap that replaces the tier's, or null for the tier's own.
+ * @returns True when there is room for another character.
+ */
 export function canCreateCharacter(
 	purchases: PurchaseState,
 	currentCount: number,
+	capOverride: number | null = null,
 ): boolean {
 	const { characterLimit } = getEntitlements(purchases);
-	return currentCount < characterLimit;
+	return currentCount < (capOverride ?? characterLimit);
 }
 
 /** True for Adventurer and above. Required to start a local WiFi session. */

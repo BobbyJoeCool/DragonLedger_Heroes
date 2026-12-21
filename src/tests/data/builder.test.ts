@@ -1,0 +1,303 @@
+/**
+ * Tests for the Character Builder's draft model (screens/wizard/WizardState)
+ * and data layer (data/builder): reading content with the source switches,
+ * scores and choices, starting inventory, the feature rows a choice saves, and
+ * turning a finished draft into a character.
+ */
+
+import * as charDb from "../../db/characterDb";
+import { getAll, getByIds, getFeats } from "../../db/contentDb";
+import { useSettingsStore } from "../../store/settingsStore";
+import {
+	choiceFeatureRows,
+	createDraft,
+	draftChoices,
+	finishDraft,
+	loadBuilderContent,
+	loadDraft,
+	masteryOf,
+	skillChoice,
+	startingInventory,
+	type BuilderContent,
+} from "../../data/builder";
+import { baseScores, choiceDone, finalScores, initialWizardState, parseDraft, scoresComplete, type WizardState } from "../../screens/wizard/WizardState";
+import type { AppSettings } from "../../types/character";
+import type { ContentBackground, ContentClass, ContentFeature, ContentItem, ContentRace, ContentSpell } from "../../types/content";
+
+jest.mock("../../db/contentDb", () => ({
+	getAll: jest.fn(async () => []),
+	getByIds: jest.fn(async () => []),
+	getFeats: jest.fn(async () => []),
+	getById: jest.fn(async () => null),
+}));
+
+jest.mock("../../db/schema", () => ({
+	getDb: () => ({ withTransactionAsync: async (fn: () => Promise<void>) => fn() }),
+}));
+
+jest.mock("../../db/characterDb", () => ({
+	createCharacter: jest.fn(async () => ({ id: "c1" })),
+	saveDraftState: jest.fn(async () => {}),
+	getDraftState: jest.fn(async () => null),
+	getCharacter: jest.fn(async () => ({ id: "c1", details: { faith: "Tyr" } })),
+	upsertCharacterClass: jest.fn(async () => "k1"),
+	addHpRoll: jest.fn(async () => "h1"),
+	addCharacterFeature: jest.fn(async () => "f1"),
+	saveCharacterState: jest.fn(async () => {}),
+	updateCharacterIdentity: jest.fn(async () => 1),
+}));
+
+/**
+ * A content feature row.
+ *
+ * @param id - Its id.
+ * @param name - Its name.
+ * @param extra - Other fields.
+ * @returns The row.
+ */
+function feature(id: string, name: string, extra: Partial<ContentFeature> = {}): ContentFeature {
+	return { id, sourceId: "srd2024", name, featureType: "CLASS", prerequisite: null, mechanicalEffects: null, description: null, extraData: null, ...extra };
+}
+
+const TRAITS = [
+	"|Primary Ability|Strength and Charisma|",
+	"|Skill Proficiencies|Choose 2: Athletics, Insight, or Religion|",
+	"|Starting Equipment|Choose A or B: (A) Longsword, 6 Javelins, Holy Symbol, and 9 GP; or (B) 150 GP|",
+].join("\n");
+
+const PALADIN: ContentClass = {
+	id: "pal",
+	sourceId: "srd2024",
+	name: "Paladin",
+	hitDie: 10,
+	primaryAbility: "[]",
+	savingThrowProficiencies: "[]",
+	casterType: "HALF",
+	spellcastingAbility: "CHA",
+	progression: JSON.stringify([
+		{ level: 1, featureId: "pal_weapon-mastery" },
+		{ level: 2, featureId: "pal_fighting-style" },
+		{ level: 4, featureId: "pal_asi" },
+	]),
+	description: null,
+	extraData: null,
+};
+
+const CONTENT: BuilderContent = {
+	classes: [PALADIN],
+	subclasses: [],
+	races: [{ id: "dwarf", sourceId: "srd2024", name: "Dwarf" } as ContentRace],
+	backgrounds: [
+		{
+			id: "soldier",
+			sourceId: "srd2024",
+			name: "Soldier",
+			skillProficiencies: "[]",
+			toolProficiencies: "[]",
+			languages: 0,
+			equipment: "Choose A or B: (A) Spear, Healer's Kit, 14 GP; or (B) 50 GP",
+			featureIds: JSON.stringify(["soldier_ability-scores"]),
+			description: null,
+			extraData: null,
+		} as ContentBackground,
+	],
+	feats: [
+		feature("defense", "Defense", { featureType: "FEAT_FIGHTING_STYLE", description: "+1 AC in armor." }),
+		feature("grappler", "Grappler", { featureType: "FEAT", description: "Grab things." }),
+	],
+	features: {
+		"pal_core-traits": feature("pal_core-traits", "Core Paladin Traits", { description: TRAITS }),
+		"pal_weapon-mastery": feature("pal_weapon-mastery", "Weapon Mastery"),
+		"pal_fighting-style": feature("pal_fighting-style", "Fighting Style"),
+		pal_asi: feature("pal_asi", "Ability Score Improvement"),
+		"pal_prepared-spells": feature("pal_prepared-spells", "Prepared Spells", {
+			extraData: JSON.stringify({ classTableData: [{ level: 1, column_value: "2" }, { level: 4, column_value: "3" }] }),
+		}),
+		"soldier_ability-scores": feature("soldier_ability-scores", "Ability Scores", { featureType: "BACKGROUND_ASI", description: "Strength, Dexterity, Constitution" }),
+	},
+	spells: [{ id: "bless", sourceId: "srd2024", name: "Bless", level: 1, classes: '["pal"]' } as ContentSpell],
+	items: [
+		{ id: "longsword", sourceId: "srd2024", name: "Longsword", type: "weapon", weaponProperties: JSON.stringify([{ property: { name: "Sap", type: "Mastery" } }]) } as ContentItem,
+		{ id: "javelin", sourceId: "srd2024", name: "Javelin", type: "weapon", weaponProperties: JSON.stringify([{ property: { name: "Slow", type: "Mastery" } }]) } as ContentItem,
+		{ id: "spear", sourceId: "srd2024", name: "Spear", type: "weapon", weaponProperties: null } as ContentItem,
+	],
+	totals: { classes: 1, races: 1, backgrounds: 1 },
+};
+
+/**
+ * A level 4 Paladin draft with everything picked.
+ *
+ * @returns The draft.
+ */
+function fullDraft(): WizardState {
+	return {
+		...initialWizardState(),
+		classes: [{ classId: "pal", level: 4, subclassId: null }],
+		backgroundId: "soldier",
+		raceId: "dwarf",
+		assigned: { STR: 0, CHA: 1, CON: 2, WIS: 3, DEX: 4, INT: 5 },
+		bonus: { STR: 2, CON: 1 },
+		classEquipment: "A",
+		backgroundEquipment: "B",
+		skills: ["Athletics", "Insight"],
+		choices: {
+			"pal:weaponMastery:1": { ids: ["longsword", "javelin"] },
+			"pal:spells:1": { ids: ["bless"] },
+			"pal:fightingStyle:2": { featId: "defense" },
+			"pal:asi:4": { scores: { STR: 1, CHA: 1 } },
+		},
+		name: "  Drake ",
+		details: { alignment: "Lawful Good", appearance: " ", tagline: "Shield first" },
+	};
+}
+
+beforeEach(() => jest.clearAllMocks());
+
+describe("WizardState", () => {
+	it("reads a saved draft, filling gaps, and survives bad text", () => {
+		expect(parseDraft('{"name":"Drake","step":3}')).toMatchObject({ name: "Drake", step: 3, classes: [], abilityMethod: "standard" });
+		expect(parseDraft("not json")).toEqual(initialWizardState());
+		expect(parseDraft(null)).toEqual(initialWizardState());
+	});
+
+	it("works out scores from the array, with the bonus and ASIs", () => {
+		const draft = fullDraft();
+		expect(baseScores(draft)).toEqual({ STR: 15, CHA: 14, CON: 13, WIS: 12, DEX: 10, INT: 8 });
+		expect(finalScores(draft)).toEqual({ STR: 18, CHA: 15, CON: 14, WIS: 12, DEX: 10, INT: 8 });
+		expect(scoresComplete(draft)).toBe(true);
+		expect(scoresComplete({ ...draft, assigned: { STR: 0, CHA: 0 } })).toBe(false);
+		expect(scoresComplete({ ...draft, abilityMethod: "pointBuy", baseAbilityScores: { STR: 15, DEX: 15, CON: 15, INT: 15, WIS: 8, CHA: 8 } })).toBe(false);
+		expect(scoresComplete({ ...draft, abilityMethod: "roll", rolled: [] })).toBe(false);
+	});
+
+	it("tells when a choice is made", () => {
+		const scores = finalScores(fullDraft());
+		const asi = { key: "a", kind: "asi" as const, classId: "pal", level: 4, count: 1, featureId: "pal_asi" };
+		expect(choiceDone(asi, { scores: { STR: 2 } }, { ...scores, STR: 18 })).toBe(true);
+		expect(choiceDone(asi, { scores: { STR: 2 } }, { ...scores, STR: 19 })).toBe(false);
+		expect(choiceDone(asi, { featId: "" }, scores)).toBe(false);
+		expect(choiceDone(asi, { featId: "grappler" }, scores)).toBe(true);
+		expect(choiceDone({ ...asi, kind: "weaponMastery", count: 2 }, { ids: ["x"] }, scores)).toBe(false);
+		expect(choiceDone({ ...asi, kind: "subclass" }, { subclassId: "devotion" }, scores)).toBe(true);
+		expect(choiceDone(asi, undefined, scores)).toBe(false);
+	});
+});
+
+describe("loadBuilderContent", () => {
+	it("keeps content from sources switched on, plus what the character has", async () => {
+		useSettingsStore.setState({ settings: { contentSources: { srd: true, open5e: true, homebrew: false, legacy2014: false } } as unknown as AppSettings });
+		jest.mocked(getAll).mockImplementation(async (table) =>
+			table === "contentClasses"
+				? [
+						{ ...PALADIN },
+						{ ...PALADIN, id: "hb-owned", sourceId: "homebrew-bob", name: "Hexblade" },
+						{ ...PALADIN, id: "hb-new", sourceId: "homebrew-bob", name: "Runecaller" },
+					]
+				: [],
+		);
+		jest.mocked(getFeats).mockResolvedValue([]);
+		jest.mocked(getByIds).mockResolvedValue([CONTENT.features["pal_core-traits"]]);
+		const content = await loadBuilderContent(["hb-owned"]);
+		expect(content.classes.map((c) => c.name)).toEqual(["Paladin", "Hexblade"]);
+		expect(content.totals.classes).toBe(3);
+		expect(content.features["pal_core-traits"]).toBeTruthy();
+		expect(jest.mocked(getByIds).mock.calls[0][1]).toEqual(expect.arrayContaining(["pal_weapon-mastery", "pal_core-traits", "pal_cantrips"]));
+	});
+});
+
+describe("choices and equipment", () => {
+	it("lists a draft's choices without the subclass, and its class skills", () => {
+		const draft = fullDraft();
+		expect(draftChoices(draft, CONTENT).map((s) => s.key)).toEqual(["pal:weaponMastery:1", "pal:spells:1", "pal:fightingStyle:2", "pal:asi:4", "pal:spells:4"]);
+		expect(skillChoice(draft, CONTENT)).toMatchObject({ slot: { count: 2, kind: "skills" }, options: ["Athletics", "Insight", "Religion"] });
+		expect(skillChoice({ ...draft, classes: [] }, CONTENT)).toBeNull();
+	});
+
+	it("unpacks starting equipment, adds unknown items as custom ones and sums the gold", () => {
+		const { inventory, gp } = startingInventory(
+			[
+				{ text: "Choose A or B: (A) Longsword, 6 Javelins, Holy Symbol, and 9 GP; or (B) 150 GP", option: "A" },
+				{ text: "Choose A or B: (A) Spear, 14 GP; or (B) 50 GP", option: "B" },
+				{ text: null, option: "A" },
+			],
+			CONTENT.items,
+		);
+		expect(gp).toBe(59);
+		expect(inventory.map((e) => [e.itemContentId, e.quantity, e.customName ?? null])).toEqual([
+			["longsword", 1, null],
+			["javelin", 6, null],
+			["custom", 1, "Holy Symbol"],
+		]);
+	});
+
+	it("saves a feat, an ASI and weapons mastered as feature rows", () => {
+		/**
+		 * A level 4 Paladin choice slot.
+		 *
+		 * @param kind - The kind of choice.
+		 * @param featureId - The feature it belongs to.
+		 * @returns The slot.
+		 */
+		const slot = (kind: "asi" | "fightingStyle" | "weaponMastery" | "spells", featureId: string | null) => ({ key: `pal:${kind}:4`, kind, classId: "pal", level: 4, count: 2, featureId });
+		const [feat] = choiceFeatureRows("c1", slot("fightingStyle", "pal_fighting-style"), { featId: "defense" }, CONTENT, 2);
+		expect(feat).toMatchObject({ grantSource: "feat", sourceContentId: "defense", grantedById: null, isAutomatic: true, chosenOptions: { via: "pal_fighting-style", summary: "Defense" } });
+		const [asi] = choiceFeatureRows("c1", slot("asi", "pal_asi"), { scores: { STR: 1, CHA: 1 } }, CONTENT, 4);
+		expect(asi.mechanicalEffectsOverride).toEqual([
+			{ type: "AbilityScoreBonus", id: "pal:asi:4:STR", ability: "STR", amount: 1 },
+			{ type: "AbilityScoreBonus", id: "pal:asi:4:CHA", ability: "CHA", amount: 1 },
+		]);
+		expect(asi).toMatchObject({ grantedById: "pal_asi", description: "+1 Strength, +1 Charisma" });
+		const [mastery] = choiceFeatureRows("c1", slot("weaponMastery", "pal_weapon-mastery"), { ids: ["longsword", "javelin"] }, CONTENT, 1);
+		expect(mastery.chosenOptions).toMatchObject({ summary: "Longsword (Sap), Javelin (Slow)", weaponIds: ["longsword", "javelin"] });
+		expect(choiceFeatureRows("c1", slot("spells", null), { ids: ["bless"] }, CONTENT, 1)).toEqual([]);
+		expect(choiceFeatureRows("c1", slot("asi", "pal_asi"), { featId: "missing" }, CONTENT, 4)).toEqual([]);
+		expect(masteryOf({ weaponProperties: "bad" })).toBeNull();
+	});
+});
+
+describe("drafts", () => {
+	it("creates a draft character and saves the picks on it", async () => {
+		const id = await createDraft({ ...initialWizardState(), raceId: "dwarf" });
+		expect(id).toBe("c1");
+		expect(charDb.createCharacter).toHaveBeenCalledWith(expect.objectContaining({ name: "New character" }));
+		expect(charDb.saveDraftState).toHaveBeenCalledWith("c1", expect.stringContaining('"raceId":"dwarf"'), { name: "New character", raceId: "dwarf", backgroundId: null });
+		jest.mocked(charDb.getDraftState).mockResolvedValueOnce('{"name":"Drake"}');
+		expect((await loadDraft("c1")).name).toBe("Drake");
+	});
+
+	it("turns a finished draft into a character", async () => {
+		await finishDraft("c1", fullDraft(), CONTENT);
+		expect(charDb.upsertCharacterClass).toHaveBeenCalledWith("c1", "pal", 4, 0, null);
+		expect(jest.mocked(charDb.addHpRoll).mock.calls.map(([r]) => [r.characterLevel, r.method, r.rollValue, r.conModifierSnapshot])).toEqual([
+			[1, "max", 10, 2],
+			[2, "average", 6, 2],
+			[3, "average", 6, 2],
+			[4, "average", 6, 2],
+		]);
+		const rows = jest.mocked(charDb.addCharacterFeature).mock.calls.map(([r]) => r.name);
+		expect(rows).toEqual(["Ability Score Increases", "Weapon Mastery", "Defense", "Ability Score Improvement"]);
+		const state = jest.mocked(charDb.saveCharacterState).mock.calls[0][1];
+		expect(state.currentHp).toBe(36);
+		expect(state.money.gp).toBe(59);
+		expect(state.knownSpells).toEqual([{ contentId: "bless", isPrepared: true, source: "class", sourceClassId: "pal", usesSlot: true }]);
+		expect(state.spellSlots).toEqual({ "1": { current: 3, max: 3 } });
+		expect(state.skillEntries.map((e) => [e.id, e.ability, e.proficiency])).toEqual([
+			["athletics", "STR", "full"],
+			["insight", "WIS", "full"],
+		]);
+		expect(charDb.updateCharacterIdentity).toHaveBeenCalledWith("c1", {
+			name: "Drake",
+			raceId: "dwarf",
+			backgroundId: "soldier",
+			baseAbilityScores: { STR: 15, CHA: 14, CON: 13, WIS: 12, DEX: 10, INT: 8 },
+			isDraft: false,
+			details: { faith: "Tyr", alignment: "Lawful Good", tagline: "Shield first" },
+		});
+		expect(charDb.saveDraftState).toHaveBeenCalledWith("c1", null, expect.objectContaining({ name: "Drake" }));
+	});
+
+	it("skips choices not made and has no bonus row without a bonus", async () => {
+		await finishDraft("c1", { ...fullDraft(), choices: {}, bonus: {} }, CONTENT);
+		expect(charDb.addCharacterFeature).not.toHaveBeenCalled();
+	});
+});
