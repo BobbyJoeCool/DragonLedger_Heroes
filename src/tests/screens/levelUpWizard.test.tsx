@@ -1,32 +1,260 @@
 /**
- * Component test for the level-up wizard's class step: a class from a content
- * source switched off in Settings isn't offered, unless the character already
- * has levels in it.
+ * Component tests for Level up: the four steps (class and hit points, what's
+ * new, choices, summary), the roll that can't be rerolled, the multiclass
+ * check, and the plan handed to applyLevelUp. Content and the write are
+ * mocked; the rules are real.
  */
 
 import React from "react";
-import { render, screen } from "@testing-library/react-native";
-import { LevelUpWizardScreen } from "../../screens/wizard/LevelUpWizardScreen";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { LevelUpWizardScreen, hitDiceText } from "../../screens/wizard/LevelUpWizardScreen";
 import { useCharacterStore } from "../../store/characterStore";
-import { useSettingsStore } from "../../store/settingsStore";
-import type { AppSettings, CharacterClass } from "../../types/character";
+import type { BuilderContent } from "../../data/builder";
+import type { Character, CharacterClass, CharacterState } from "../../types/character";
+import type { ContentClass, ContentFeature } from "../../types/content";
 
-jest.mock("../../db/contentDb", () => ({
-	getAll: jest.fn(async () => [
-		{ id: "srd_fighter", sourceId: "srd2024", name: "Fighter", hitDie: 10 },
-		{ id: "hb_owned", sourceId: "homebrew-bob", name: "Hexblade", hitDie: 8 },
-		{ id: "hb_new", sourceId: "homebrew-bob", name: "Runecaller", hitDie: 8 },
-	]),
-	getById: jest.fn(async () => null),
-}));
+/**
+ * A content feature row.
+ *
+ * @param id - Its id.
+ * @param name - Its name.
+ * @param extra - Other fields.
+ * @returns The row.
+ */
+function feature(id: string, name: string, extra: Partial<ContentFeature> = {}): ContentFeature {
+	return { id, sourceId: "srd2024", name, featureType: "CLASS", prerequisite: null, mechanicalEffects: null, description: null, extraData: null, ...extra };
+}
 
-it("hides classes from a source switched off, but keeps one the character has", async () => {
-	useSettingsStore.setState({ settings: { contentSources: { srd: true, open5e: true, homebrew: false, legacy2014: false } } as unknown as AppSettings });
-	const owned: CharacterClass = { id: "k1", characterId: "c1", classId: "hb_owned", subclassId: null, level: 3, order: 0 };
-	useCharacterStore.setState({ loadCharacter: jest.fn(async () => {}), activeClasses: [owned], characterLevel: 3, effectiveScores: null });
-	const navigation = { goBack: jest.fn(), navigate: jest.fn() } as never;
-	render(<LevelUpWizardScreen navigation={navigation} route={{ key: "l", name: "LevelUpWizard", params: { characterId: "c1" } } as never} />);
-	expect(await screen.findByText("Fighter")).toBeTruthy();
-	expect(screen.getByText("Hexblade")).toBeTruthy();
-	expect(screen.queryByText("Runecaller")).toBeNull();
+const mockContent = {
+	classes: [
+		{ id: "pal", name: "Paladin", hitDie: 10, casterType: "NONE", progression: JSON.stringify([{ level: 4, featureId: "pal_asi" }, { level: 5, featureId: "pal_extra" }]) } as ContentClass,
+		{ id: "monk", name: "Monk", hitDie: 8, casterType: "NONE", progression: "[]" } as ContentClass,
+		{ id: "rogue", name: "Rogue", hitDie: 8, casterType: "NONE", progression: "[]" } as ContentClass,
+	],
+	subclasses: [],
+	races: [],
+	backgrounds: [],
+	feats: [feature("grappler", "Grappler", { featureType: "FEAT" })],
+	features: {
+		pal_asi: feature("pal_asi", "Ability Score Improvement", { description: "Raise your scores." }),
+		pal_extra: feature("pal_extra", "Extra Attack", { description: "Attack twice." }),
+	},
+	spells: [],
+	items: [],
+	totals: { classes: 3, races: 0, backgrounds: 0 },
+} as unknown as BuilderContent;
+
+const mockApply = jest.fn(async (..._args: unknown[]) => ({}));
+const mockLoad = jest.fn(async (_owned: string[]) => mockContent);
+jest.mock("../../data/builder", () => ({ ...jest.requireActual("../../data/builder"), loadBuilderContent: (owned: string[]) => mockLoad(owned) }));
+jest.mock("../../data/levelUp", () => ({ applyLevelUp: (...args: unknown[]) => mockApply(...args) }));
+jest.mock("../../engine/dice", () => ({ ...jest.requireActual("../../engine/dice"), rollDie: jest.fn(() => 7) }));
+
+const navigation = { goBack: jest.fn(), navigate: jest.fn() };
+const PALADIN_3: CharacterClass = { id: "k1", characterId: "c1", classId: "pal", subclassId: "devotion", level: 3, order: 0 };
+
+/**
+ * Sets up the open character and renders Level up.
+ *
+ * @param classes - The character's classes.
+ * @param extra - Other store fields to set.
+ * @returns The render result.
+ */
+function renderLevelUp(classes: CharacterClass[] = [PALADIN_3], extra: Record<string, unknown> = {}) {
+	useCharacterStore.setState({
+		activeCharacterId: "c1",
+		activeCharacter: { id: "c1", name: "Drake" } as Character,
+		activeClasses: classes,
+		effectiveScores: { STR: 16, DEX: 10, CON: 14, INT: 8, WIS: 12, CHA: 14 },
+		characterLevel: classes.reduce((s, c) => s + c.level, 0),
+		computedMaxHp: 28,
+		activeState: { currentHp: 28, spellSlots: {}, knownSpells: [] } as unknown as CharacterState,
+		activeFeatures: [],
+		activeHpRolls: [],
+		activeSettings: {},
+		loadCharacter: jest.fn(async () => {}),
+		...extra,
+	});
+	// No popup host around it: the screen brings its own, since on iOS it covers the app's.
+	return render(<LevelUpWizardScreen navigation={navigation as never} route={{ key: "l", name: "LevelUpWizard", params: { characterId: "c1" } } as never} />);
+}
+
+beforeEach(() => jest.clearAllMocks());
+
+it("levels a class through all four steps and hands over the plan", async () => {
+	renderLevelUp();
+	expect(await screen.findByText("Paladin 3 → 4")).toBeTruthy();
+	expect(mockLoad).toHaveBeenCalledWith(["pal", "devotion"]);
+	expect(screen.getByTestId("level-up-title").props.children).toBe("Level up to 4");
+	expect(screen.getByText("+6 from d10, +2 Constitution = +8")).toBeTruthy();
+	expect(screen.getByTestId("level-up-hp-preview")).toHaveTextContent("Max HP 28 → 36. Current HP goes up by the same amount.");
+	fireEvent.press(screen.getByTestId("level-up-next"));
+
+	expect(screen.getByTestId("level-up-title").props.children).toBe("New at level 4");
+	expect(screen.getByText("Ability Score Improvement")).toBeTruthy();
+	fireEvent.press(screen.getByTestId("level-up-next"));
+
+	expect(screen.getByText("STEP 3 OF 4 · CHOOSE")).toBeTruthy();
+	expect(screen.getByTestId("level-up-next")).toBeDisabled();
+	fireEvent.press(screen.getByTestId("choice-pal-asi-4-STR"));
+	fireEvent.press(screen.getByTestId("choice-pal-asi-4-STR"));
+	expect(screen.getByTestId("level-up-next")).toBeEnabled();
+	fireEvent.press(screen.getByTestId("level-up-next"));
+
+	expect(screen.getByTestId("level-up-title").props.children).toBe("Drake is level 4");
+	expect(screen.getByText("3d10 → 4d10")).toBeTruthy();
+	expect(screen.getByText("+2 (unchanged)")).toBeTruthy();
+	await act(async () => {
+		fireEvent.press(screen.getByTestId("level-up-confirm"));
+	});
+	await waitFor(() => expect(mockApply).toHaveBeenCalled());
+	const [id, plan] = mockApply.mock.calls[0] as unknown as [string, { classId: string; hp: unknown; conBefore: number; conAfter: number; choices: { slot: { kind: string }; value: unknown }[] }];
+	expect(id).toBe("c1");
+	expect(plan.classId).toBe("pal");
+	expect(plan.hp).toEqual({ method: "average", rollValue: 6, die: 10 });
+	expect(plan.conBefore).toBe(2);
+	expect(plan.conAfter).toBe(2);
+	expect(plan.choices).toEqual([{ slot: expect.objectContaining({ kind: "asi" }), value: { scores: { STR: 2 } } }]);
+	expect(navigation.goBack).toHaveBeenCalled();
+});
+
+it("rolls the hit die once and keeps the roll", async () => {
+	renderLevelUp();
+	await screen.findByText("Paladin 3 → 4");
+	fireEvent.press(screen.getByTestId("level-up-hp-roll"));
+	expect(screen.getByText("Rolled 7")).toBeTruthy();
+	expect(screen.getByText("7 +2 = +9, rerolls not allowed")).toBeTruthy();
+	fireEvent.press(screen.getByTestId("level-up-hp-fixed"));
+	fireEvent.press(screen.getByTestId("level-up-hp-roll"));
+	const { rollDie } = jest.requireMock("../../engine/dice") as { rollDie: jest.Mock };
+	expect(rollDie).toHaveBeenCalledTimes(1);
+});
+
+it("keeps each class's roll when switching classes and back", async () => {
+	const { rollDie } = jest.requireMock("../../engine/dice") as { rollDie: jest.Mock };
+	rollDie.mockReturnValueOnce(2).mockReturnValueOnce(5);
+	renderLevelUp([PALADIN_3, { id: "k2", characterId: "c1", classId: "rogue", subclassId: null, level: 1, order: 1 }]);
+	await screen.findByText("Paladin 3 → 4");
+	fireEvent.press(screen.getByTestId("level-up-hp-roll"));
+	expect(screen.getByText("Rolled 2")).toBeTruthy();
+	fireEvent.press(screen.getByTestId("level-up-class-rogue"));
+	fireEvent.press(screen.getByTestId("level-up-hp-roll"));
+	expect(screen.getByText("Rolled 5")).toBeTruthy();
+	fireEvent.press(screen.getByTestId("level-up-class-pal"));
+	fireEvent.press(screen.getByTestId("level-up-hp-roll"));
+	expect(screen.getByText("Rolled 2")).toBeTruthy();
+	expect(rollDie).toHaveBeenCalledTimes(2);
+});
+
+it("says current HP stays at 0 for a character at 0 HP", async () => {
+	renderLevelUp([PALADIN_3], { activeState: { currentHp: 0, spellSlots: {}, knownSpells: [] } });
+	expect(await screen.findByTestId("level-up-hp-preview")).toHaveTextContent(/Current HP stays at 0/);
+});
+
+it("leaves out a feat the character already has", async () => {
+	renderLevelUp([PALADIN_3], { activeFeatures: [{ id: "f1", grantSource: "feat", sourceContentId: "grappler", chosenOptions: {} }] });
+	await screen.findByText("Paladin 3 → 4");
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	fireEvent.press(screen.getByText("Take a feat"));
+	expect(screen.queryByTestId("choice-pal-asi-4-feats-grappler")).toBeNull();
+});
+
+it("skips the choices step at a level without any", async () => {
+	renderLevelUp([{ ...PALADIN_3, level: 4 }]);
+	await screen.findByText("Paladin 4 → 5");
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	expect(screen.getByText("Extra Attack")).toBeTruthy();
+	expect(screen.getByText("STEP 2 OF 3 · FEATURES")).toBeTruthy();
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	expect(screen.getByTestId("level-up-summary")).toBeTruthy();
+});
+
+it("blocks a multiclass without 13 in the primary abilities", async () => {
+	renderLevelUp();
+	await screen.findByText("Paladin 3 → 4");
+	fireEvent.press(screen.getByText("Another class"));
+	fireEvent.press(screen.getByTestId("level-up-other-monk"));
+	expect(screen.getByTestId("level-up-multiclass-block")).toHaveTextContent("Can't multiclass: Monk needs Dexterity 13 and Wisdom 13.");
+	expect(screen.getByTestId("level-up-next")).toBeDisabled();
+	fireEvent.press(screen.getByTestId("level-up-other-monk"));
+	fireEvent.press(screen.getByTestId("level-up-other-rogue"));
+	expect(screen.getByTestId("level-up-multiclass-block")).toHaveTextContent(/Rogue needs Dexterity 13\./);
+});
+
+it("says so at level 20", async () => {
+	renderLevelUp([{ ...PALADIN_3, level: 20 }]);
+	expect(await screen.findByTestId("level-up-max")).toBeTruthy();
+	expect(screen.getByTestId("level-up-next")).toBeDisabled();
+});
+
+it("adds hit dice by size", () => {
+	expect(
+		hitDiceText(
+			[
+				{ classId: "pal", level: 5 },
+				{ classId: "monk", level: 2 },
+				{ classId: "rogue", level: 1 },
+			],
+			mockContent,
+		),
+	).toBe("5d10 + 3d8");
+});
+
+it("shows an error in its own popup host when saving fails, and can try again", async () => {
+	mockApply.mockRejectedValueOnce(new Error("disk full"));
+	renderLevelUp([{ ...PALADIN_3, level: 4 }]);
+	await screen.findByText("Paladin 4 → 5");
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	await act(async () => {
+		fireEvent.press(screen.getByTestId("level-up-confirm"));
+	});
+	expect(await screen.findByTestId("level-up-error")).toBeTruthy();
+	fireEvent.press(screen.getByTestId("level-up-error-action-0"));
+	await waitFor(() => expect(screen.queryByTestId("level-up-error")).toBeNull());
+	expect(screen.getByTestId("level-up-confirm")).toBeEnabled();
+	expect(navigation.goBack).not.toHaveBeenCalled();
+});
+
+it("keeps its steps when saving reloads the character at the new level", async () => {
+	// Level 4 has a choice and level 5 doesn't, so level 5's steps are one shorter.
+	mockApply.mockImplementationOnce(async () => {
+		useCharacterStore.setState({ activeClasses: [{ ...PALADIN_3, level: 4 }], characterLevel: 4, computedMaxHp: 36 });
+		return {};
+	});
+	renderLevelUp();
+	await screen.findByText("Paladin 3 → 4");
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	fireEvent.press(screen.getByTestId("choice-pal-asi-4-STR"));
+	fireEvent.press(screen.getByTestId("choice-pal-asi-4-STR"));
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	await act(async () => {
+		fireEvent.press(screen.getByTestId("level-up-confirm"));
+	});
+	expect(navigation.goBack).toHaveBeenCalled();
+	expect(screen.getByText("STEP 4 OF 4 · CONFIRM")).toBeTruthy();
+	expect(screen.getByTestId("level-up-title").props.children).toBe("Drake is level 4");
+});
+
+it("opens for a character with a feat added from the Compendium (no saved options)", async () => {
+	renderLevelUp([PALADIN_3], { activeFeatures: [{ id: "f1", grantSource: "feat", sourceContentId: "grappler", chosenOptions: null }] });
+	expect(await screen.findByText("Paladin 3 → 4")).toBeTruthy();
+});
+
+it("says a maximum set by hand doesn't change", async () => {
+	renderLevelUp([{ ...PALADIN_3, level: 4 }], { activeState: { currentHp: 25, maxHpOverride: 25, spellSlots: {}, knownSpells: [] } });
+	expect(await screen.findByTestId("level-up-hp-preview")).toHaveTextContent(/Max HP 25 → 25\. The maximum is set by hand/);
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	expect(screen.getByText("25 (set by hand)")).toBeTruthy();
+});
+
+it("offers to try again when its content can't load", async () => {
+	mockLoad.mockRejectedValueOnce(new Error("locked"));
+	renderLevelUp();
+	expect(await screen.findByTestId("level-up-load-error")).toBeTruthy();
+	fireEvent.press(screen.getByTestId("level-up-load-retry"));
+	expect(await screen.findByText("Paladin 3 → 4")).toBeTruthy();
 });

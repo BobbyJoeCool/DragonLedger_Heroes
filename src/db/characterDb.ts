@@ -19,6 +19,7 @@ import type {
 } from "../types/character";
 import { toPurse } from "../engine/money";
 import { toCombatState } from "../engine/vitals";
+import { inTransaction, queuedWriter, type Writer } from "./transaction";
 
 // ─── Private helpers ──────────────────────────────────────────────────────────
 
@@ -158,23 +159,24 @@ export async function getCharacter(id: string): Promise<Character> {
  * Side effect: inserts the characters, characterState and characterSettings rows in one transaction.
  *
  * @param input - Name, ability scores, and optional species and background.
+ * @param draftState - The Character Builder's first picks as JSON text, or null; saved with the row, so a draft is never left empty.
  * @returns The new character.
  * @throws When an insert fails (nothing is written).
  */
 export async function createCharacter(
 	input: NewCharacterInput,
+	draftState: string | null = null,
 ): Promise<Character> {
-	const db = getDb();
 	const id = generateId();
 	const now = Date.now();
 
-	await db.withTransactionAsync(async () => {
-		await db.runAsync(
+	await inTransaction(async (tx) => {
+		await tx.runAsync(
 			`INSERT INTO characters
          (id, name, raceId, subraceId, backgroundId, baseAbilityScores,
-          portraitUri, isDraft, sortOrder, createdAt, updatedAt)
+          portraitUri, isDraft, sortOrder, createdAt, updatedAt, draftState)
        VALUES (?, ?, ?, ?, ?, ?, NULL, 1,
-               (SELECT COALESCE(MAX(sortOrder) + 1, 0) FROM characters), ?, ?)`,
+               (SELECT COALESCE(MAX(sortOrder) + 1, 0) FROM characters), ?, ?, ?)`,
 			[
 				id,
 				input.name,
@@ -184,10 +186,11 @@ export async function createCharacter(
 				JSON.stringify(input.baseAbilityScores),
 				now,
 				now,
+				draftState,
 			],
 		);
 
-		await db.runAsync(
+		await tx.runAsync(
 			`INSERT INTO characterState
          (characterId, currentHp, tempHp, exhaustionLevel,
           inventory, spellSlots, knownSpells, classResources,
@@ -197,7 +200,7 @@ export async function createCharacter(
 			[id],
 		);
 
-		await db.runAsync(
+		await tx.runAsync(
 			`INSERT INTO characterSettings (characterId, preferences) VALUES (?, '{}')`,
 			[id],
 		);
@@ -215,6 +218,7 @@ export async function createCharacter(
  *
  * @param id - The character.
  * @param fields - The fields to change.
+ * @param tx - The open transaction's writer; leave out to write on its own.
  * @returns The updatedAt written (ms), or null when nothing changed (nothing is written).
  */
 export async function updateCharacterIdentity(
@@ -232,8 +236,8 @@ export async function updateCharacterIdentity(
 			| "details"
 		>
 	>,
+	tx: Writer = queuedWriter,
 ): Promise<number | null> {
-	const db = getDb();
 	const sets: string[] = [];
 	const params: (string | number | null)[] = [];
 
@@ -276,11 +280,54 @@ export async function updateCharacterIdentity(
 	params.push(updatedAt);
 	params.push(id);
 
-	await db.runAsync(
+	await tx.runAsync(
 		`UPDATE characters SET ${sets.join(", ")} WHERE id = ?`,
 		params,
 	);
 	return updatedAt;
+}
+
+/**
+ * Reads the Character Builder's saved picks for a draft character.
+ *
+ * Side effect: reads the database.
+ *
+ * @param id - The character.
+ * @returns The saved JSON text, or null when there is none (or no such character).
+ * @throws When the read fails.
+ */
+export async function getDraftState(id: string): Promise<string | null> {
+	const row = await getDb().getFirstAsync<{ draftState: string | null }>(`SELECT draftState FROM characters WHERE id = ?`, [id]);
+	return row?.draftState ?? null;
+}
+
+/**
+ * Saves the Character Builder's picks on a draft character, with the fields
+ * Home shows on its card (name, species, background), stamping updatedAt.
+ *
+ * Side effect: writes the characters row.
+ *
+ * @param id - The character.
+ * @param draftState - The picks as JSON text, or null to clear them.
+ * @param card - Name, species and background to show on Home meanwhile.
+ * @param tx - The open transaction's writer; leave out to write on its own.
+ * @returns Resolves when saved.
+ * @throws When the write fails.
+ */
+export async function saveDraftState(
+	id: string,
+	draftState: string | null,
+	card: { name: string; raceId: string | null; backgroundId: string | null },
+	tx: Writer = queuedWriter,
+): Promise<void> {
+	await tx.runAsync(`UPDATE characters SET draftState = ?, name = ?, raceId = ?, backgroundId = ?, updatedAt = ? WHERE id = ?`, [
+		draftState,
+		card.name,
+		card.raceId,
+		card.backgroundId,
+		Date.now(),
+		id,
+	]);
 }
 
 /**
@@ -294,10 +341,9 @@ export async function updateCharacterIdentity(
  * @returns Resolves when saved.
  */
 export async function saveCharacterOrder(ids: string[]): Promise<void> {
-	const db = getDb();
-	await db.withTransactionAsync(async () => {
+	await inTransaction(async (tx) => {
 		for (let i = 0; i < ids.length; i++) {
-			await db.runAsync(`UPDATE characters SET sortOrder = ? WHERE id = ?`, [i, ids[i]]);
+			await tx.runAsync(`UPDATE characters SET sortOrder = ? WHERE id = ?`, [i, ids[i]]);
 		}
 	});
 }
@@ -307,42 +353,48 @@ export async function saveCharacterOrder(ids: string[]): Promise<void> {
  *
  * Side effect: deletes rows in one transaction.
  * @param id - The character id.
+ * @param options.onlyDraft - Delete it only while it's still a draft (Discard mustn't delete a character that was just created).
  * @returns Resolves when done.
+ * @throws When a delete fails (nothing is deleted).
  */
-export async function deleteCharacter(id: string): Promise<void> {
-	const db = getDb();
-	await db.withTransactionAsync(async () => {
-		await db.runAsync(`DELETE FROM rollHistory         WHERE characterId = ?`, [
+export async function deleteCharacter(id: string, options: { onlyDraft?: boolean } = {}): Promise<void> {
+	await inTransaction(async (tx) => {
+		if (options.onlyDraft) {
+			// Read inside the transaction, so nothing queued before it can finish the draft in between.
+			const row = await getDb().getFirstAsync<{ isDraft: number }>(`SELECT isDraft FROM characters WHERE id = ?`, [id]);
+			if (row?.isDraft !== 1) return;
+		}
+		await tx.runAsync(`DELETE FROM rollHistory         WHERE characterId = ?`, [
 			id,
 		]);
-		await db.runAsync(`DELETE FROM moneyLog            WHERE characterId = ?`, [
+		await tx.runAsync(`DELETE FROM moneyLog            WHERE characterId = ?`, [
 			id,
 		]);
-		await db.runAsync(`DELETE FROM characterNotes      WHERE characterId = ?`, [
+		await tx.runAsync(`DELETE FROM characterNotes      WHERE characterId = ?`, [
 			id,
 		]);
-		await db.runAsync(`DELETE FROM characterSettings   WHERE characterId = ?`, [
+		await tx.runAsync(`DELETE FROM characterSettings   WHERE characterId = ?`, [
 			id,
 		]);
-		await db.runAsync(`DELETE FROM characterState      WHERE characterId = ?`, [
+		await tx.runAsync(`DELETE FROM characterState      WHERE characterId = ?`, [
 			id,
 		]);
-		await db.runAsync(`DELETE FROM characterTransforms WHERE characterId = ?`, [
+		await tx.runAsync(`DELETE FROM characterTransforms WHERE characterId = ?`, [
 			id,
 		]);
-		await db.runAsync(`DELETE FROM characterCompanions WHERE characterId = ?`, [
+		await tx.runAsync(`DELETE FROM characterCompanions WHERE characterId = ?`, [
 			id,
 		]);
-		await db.runAsync(`DELETE FROM characterHpRolls    WHERE characterId = ?`, [
+		await tx.runAsync(`DELETE FROM characterHpRolls    WHERE characterId = ?`, [
 			id,
 		]);
-		await db.runAsync(`DELETE FROM characterFeatures   WHERE characterId = ?`, [
+		await tx.runAsync(`DELETE FROM characterFeatures   WHERE characterId = ?`, [
 			id,
 		]);
-		await db.runAsync(`DELETE FROM characterClasses    WHERE characterId = ?`, [
+		await tx.runAsync(`DELETE FROM characterClasses    WHERE characterId = ?`, [
 			id,
 		]);
-		await db.runAsync(`DELETE FROM characters          WHERE id = ?`, [id]);
+		await tx.runAsync(`DELETE FROM characters          WHERE id = ?`, [id]);
 	});
 }
 
@@ -364,14 +416,15 @@ export async function getCharacterState(id: string): Promise<CharacterState> {
  * Side effect: writes characterState and characters.
  * @param id - The character id.
  * @param state - The state to save.
+ * @param tx - The open transaction's writer; leave out to write on its own.
  * @returns Resolves when saved.
  */
 export async function saveCharacterState(
 	id: string,
 	state: CharacterState,
+	tx: Writer = queuedWriter,
 ): Promise<void> {
-	const db = getDb();
-	await db.runAsync(
+	await tx.runAsync(
 		`UPDATE characterState SET
        currentHp             = ?,
        tempHp                = ?,
@@ -420,7 +473,7 @@ export async function saveCharacterState(
 			id,
 		],
 	);
-	await db.runAsync(`UPDATE characters SET updatedAt = ? WHERE id = ?`, [
+	await tx.runAsync(`UPDATE characters SET updatedAt = ? WHERE id = ?`, [
 		Date.now(),
 		id,
 	]);
@@ -439,12 +492,27 @@ export async function getCharacterClasses(
 	);
 }
 
+/**
+ * Sets a character's level, order and subclass in a class, adding the class when it's new.
+ *
+ * Side effect: inserts or updates a characterClasses row.
+ *
+ * @param characterId - The character.
+ * @param classId - The class.
+ * @param level - Its level.
+ * @param order - Its multiclass order (0 first).
+ * @param subclassId - Its subclass, or null.
+ * @param tx - The open transaction's writer; leave out to write on its own.
+ * @returns The row's id.
+ * @throws When the write fails.
+ */
 export async function upsertCharacterClass(
 	characterId: string,
 	classId: string,
 	level: number,
 	order: number,
 	subclassId?: string | null,
+	tx: Writer = queuedWriter,
 ): Promise<string> {
 	const db = getDb();
 	const existing = await db.getFirstAsync<{ id: string }>(
@@ -452,14 +520,14 @@ export async function upsertCharacterClass(
 		[characterId, classId],
 	);
 	if (existing) {
-		await db.runAsync(
+		await tx.runAsync(
 			`UPDATE characterClasses SET level = ?, "order" = ?, subclassId = ? WHERE id = ?`,
 			[level, order, subclassId ?? null, existing.id],
 		);
 		return existing.id;
 	}
 	const id = generateId();
-	await db.runAsync(
+	await tx.runAsync(
 		`INSERT INTO characterClasses (id, characterId, classId, subclassId, level, "order")
      VALUES (?, ?, ?, ?, ?, ?)`,
 		[id, characterId, classId, subclassId ?? null, level, order],
@@ -467,12 +535,23 @@ export async function upsertCharacterClass(
 	return id;
 }
 
+/**
+ * Removes a class from a character.
+ *
+ * Side effect: deletes a characterClasses row.
+ *
+ * @param characterId - The character.
+ * @param classId - The class.
+ * @param tx - The open transaction's writer; leave out to write on its own.
+ * @returns Resolves when deleted.
+ * @throws When the delete fails.
+ */
 export async function removeCharacterClass(
 	characterId: string,
 	classId: string,
+	tx: Writer = queuedWriter,
 ): Promise<void> {
-	const db = getDb();
-	await db.runAsync(
+	await tx.runAsync(
 		`DELETE FROM characterClasses WHERE characterId = ? AND classId = ?`,
 		[characterId, classId],
 	);
@@ -510,14 +589,15 @@ export async function getCharacterFeatures(
  * Side effect: inserts a characterFeatures row.
  *
  * @param feature - The feature, without an id.
+ * @param tx - The open transaction's writer; leave out to write on its own.
  * @returns The new row's id.
  */
 export async function addCharacterFeature(
 	feature: Omit<CharacterFeature, "id">,
+	tx: Writer = queuedWriter,
 ): Promise<string> {
-	const db = getDb();
 	const id = generateId();
-	await db.runAsync(
+	await tx.runAsync(
 		`INSERT INTO characterFeatures
        (id, characterId, grantSource, sourceContentId, grantedById,
         grantedAtLevel, isAutomatic, chosenOptions, mechanicalEffectsOverride,
@@ -549,27 +629,37 @@ export async function addCharacterFeature(
  * Side effect: deletes a characterFeatures row.
  *
  * @param id - The row id.
+ * @param tx - The open transaction's writer; leave out to write on its own.
  * @returns Resolves when deleted.
  */
-export async function removeCharacterFeature(id: string): Promise<void> {
-	const db = getDb();
-	await db.runAsync(`DELETE FROM characterFeatures WHERE id = ?`, [id]);
+export async function removeCharacterFeature(id: string, tx: Writer = queuedWriter): Promise<void> {
+	await tx.runAsync(`DELETE FROM characterFeatures WHERE id = ?`, [id]);
 }
 
+/**
+ * Deletes a character's features from one kind of source.
+ *
+ * Side effect: deletes characterFeatures rows.
+ *
+ * @param characterId - The character.
+ * @param grantSource - Where the features came from.
+ * @param sourceContentId - Only the ones from this content row; all of them when left out.
+ * @returns Resolves when deleted.
+ * @throws When the delete fails.
+ */
 export async function removeCharacterFeaturesBySource(
 	characterId: string,
 	grantSource: CharacterFeature["grantSource"],
 	sourceContentId?: string,
 ): Promise<void> {
-	const db = getDb();
 	if (sourceContentId) {
-		await db.runAsync(
+		await queuedWriter.runAsync(
 			`DELETE FROM characterFeatures
        WHERE characterId = ? AND grantSource = ? AND sourceContentId = ?`,
 			[characterId, grantSource, sourceContentId],
 		);
 	} else {
-		await db.runAsync(
+		await queuedWriter.runAsync(
 			`DELETE FROM characterFeatures
        WHERE characterId = ? AND grantSource = ?`,
 			[characterId, grantSource],
@@ -589,12 +679,22 @@ export async function getCharacterHpRolls(
 	);
 }
 
+/**
+ * Adds one level's hit point record.
+ *
+ * Side effect: inserts a characterHpRolls row.
+ *
+ * @param roll - The record, without an id.
+ * @param tx - The open transaction's writer; leave out to write on its own.
+ * @returns The new row's id.
+ * @throws When the insert fails.
+ */
 export async function addHpRoll(
 	roll: Omit<CharacterHpRoll, "id">,
+	tx: Writer = queuedWriter,
 ): Promise<string> {
-	const db = getDb();
 	const id = generateId();
-	await db.runAsync(
+	await tx.runAsync(
 		`INSERT INTO characterHpRolls
        (id, characterId, classId, characterLevel, method, rollValue, conModifierSnapshot)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -609,6 +709,20 @@ export async function addHpRoll(
 		],
 	);
 	return id;
+}
+
+/**
+ * Deletes one hit point record (undoing a level-up).
+ *
+ * Side effect: deletes a characterHpRolls row.
+ *
+ * @param id - The row id.
+ * @param tx - The open transaction's writer; leave out to write on its own.
+ * @returns Resolves when deleted.
+ * @throws When the delete fails.
+ */
+export async function deleteHpRoll(id: string, tx: Writer = queuedWriter): Promise<void> {
+	await tx.runAsync(`DELETE FROM characterHpRolls WHERE id = ?`, [id]);
 }
 
 // ─── Companions ─────────────────────────────────────────────────────────────
@@ -634,12 +748,20 @@ export async function getCharacterCompanions(
 	}));
 }
 
+/**
+ * Adds a companion to a character.
+ *
+ * Side effect: inserts a characterCompanions row.
+ *
+ * @param companion - The companion, without an id.
+ * @returns The new row's id.
+ * @throws When the insert fails.
+ */
 export async function addCompanion(
 	companion: Omit<CharacterCompanion, "id">,
 ): Promise<string> {
-	const db = getDb();
 	const id = generateId();
-	await db.runAsync(
+	await queuedWriter.runAsync(
 		`INSERT INTO characterCompanions
        (id, characterId, contentMonsterId, customName, source,
         currentHp, maxHpOverride, conditions, isActive)
@@ -659,17 +781,34 @@ export async function addCompanion(
 	return id;
 }
 
+/**
+ * Deletes a companion.
+ *
+ * Side effect: deletes a characterCompanions row.
+ *
+ * @param id - The row id.
+ * @returns Resolves when deleted.
+ * @throws When the delete fails.
+ */
 export async function removeCompanion(id: string): Promise<void> {
-	const db = getDb();
-	await db.runAsync(`DELETE FROM characterCompanions WHERE id = ?`, [id]);
+	await queuedWriter.runAsync(`DELETE FROM characterCompanions WHERE id = ?`, [id]);
 }
 
+/**
+ * Saves a companion's current HP.
+ *
+ * Side effect: updates a characterCompanions row.
+ *
+ * @param id - The row id.
+ * @param currentHp - The new current HP.
+ * @returns Resolves when saved.
+ * @throws When the write fails.
+ */
 export async function updateCompanionHp(
 	id: string,
 	currentHp: number,
 ): Promise<void> {
-	const db = getDb();
-	await db.runAsync(
+	await queuedWriter.runAsync(
 		`UPDATE characterCompanions SET currentHp = ? WHERE id = ?`,
 		[currentHp, id],
 	);
@@ -687,12 +826,20 @@ export async function getCharacterTransforms(
 	);
 }
 
+/**
+ * Adds a creature a character can transform into.
+ *
+ * Side effect: inserts a characterTransforms row.
+ *
+ * @param transform - The transform, without an id.
+ * @returns The new row's id.
+ * @throws When the insert fails.
+ */
 export async function addTransform(
 	transform: Omit<CharacterTransform, "id">,
 ): Promise<string> {
-	const db = getDb();
 	const id = generateId();
-	await db.runAsync(
+	await queuedWriter.runAsync(
 		`INSERT INTO characterTransforms (id, characterId, contentMonsterId, source)
      VALUES (?, ?, ?, ?)`,
 		[id, transform.characterId, transform.contentMonsterId, transform.source],
@@ -700,9 +847,17 @@ export async function addTransform(
 	return id;
 }
 
+/**
+ * Deletes a saved transform.
+ *
+ * Side effect: deletes a characterTransforms row.
+ *
+ * @param id - The row id.
+ * @returns Resolves when deleted.
+ * @throws When the delete fails.
+ */
 export async function removeTransform(id: string): Promise<void> {
-	const db = getDb();
-	await db.runAsync(`DELETE FROM characterTransforms WHERE id = ?`, [id]);
+	await queuedWriter.runAsync(`DELETE FROM characterTransforms WHERE id = ?`, [id]);
 }
 
 // ─── Notes ──────────────────────────────────────────────────────────────────
@@ -751,9 +906,8 @@ export async function getCharacterNotes(
 export async function upsertNote(
 	note: Omit<CharacterNote, "updatedAt">,
 ): Promise<void> {
-	const db = getDb();
 	const now = Date.now();
-	await db.runAsync(
+	await queuedWriter.runAsync(
 		`INSERT INTO characterNotes (id, characterId, title, body, sortOrder, updatedAt, tags, pinned, noteDate, sessionNumber)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET title = excluded.title, body = excluded.body, sortOrder = excluded.sortOrder,
@@ -783,8 +937,7 @@ export async function upsertNote(
  * @returns Resolves when deleted.
  */
 export async function removeNote(id: string): Promise<void> {
-	const db = getDb();
-	await db.runAsync(`DELETE FROM characterNotes WHERE id = ?`, [id]);
+	await queuedWriter.runAsync(`DELETE FROM characterNotes WHERE id = ?`, [id]);
 }
 
 // ─── Character Settings ─────────────────────────────────────────────────────
@@ -800,12 +953,23 @@ export async function getCharacterSettings(
 	return row ? (JSON.parse(row.preferences) as CharacterSettings) : {};
 }
 
+/**
+ * Saves a character's settings, replacing what was there.
+ *
+ * Side effect: writes the characterSettings row.
+ *
+ * @param characterId - The character.
+ * @param settings - The settings.
+ * @param tx - The open transaction's writer; leave out to write on its own.
+ * @returns Resolves when saved.
+ * @throws When the write fails.
+ */
 export async function saveCharacterSettings(
 	characterId: string,
 	settings: CharacterSettings,
+	tx: Writer = queuedWriter,
 ): Promise<void> {
-	const db = getDb();
-	await db.runAsync(
+	await tx.runAsync(
 		`INSERT INTO characterSettings (characterId, preferences) VALUES (?, ?)
      ON CONFLICT(characterId) DO UPDATE SET preferences = ?`,
 		[characterId, JSON.stringify(settings), JSON.stringify(settings)],
@@ -849,7 +1013,7 @@ export async function getMoneyLog(characterId: string, limit = 100): Promise<Mon
  */
 export async function addMoneyLogEntry(entry: Omit<MoneyLogEntry, "id" | "createdAt">): Promise<string> {
 	const id = generateId();
-	await getDb().runAsync(
+	await queuedWriter.runAsync(
 		`INSERT INTO moneyLog (id, characterId, createdAt, kind, coins, after, note) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		[id, entry.characterId, Date.now(), entry.kind, JSON.stringify(entry.coins), JSON.stringify(entry.after), entry.note],
 	);
@@ -863,9 +1027,10 @@ export async function getRollHistory(
 	limit = 50,
 ): Promise<RollHistoryEntry[]> {
 	const db = getDb();
+	// Entries saved in the same millisecond share a createdAt; rowid (SQLite's own row number) puts the later one first.
 	const rows = await db.getAllAsync<Record<string, unknown>>(
 		`SELECT * FROM rollHistory
-     WHERE characterId = ? ORDER BY createdAt DESC LIMIT ?`,
+     WHERE characterId = ? ORDER BY createdAt DESC, rowid DESC LIMIT ?`,
 		[characterId, limit],
 	);
 	return rows.map((r) => ({
@@ -884,12 +1049,22 @@ export async function getRollHistory(
 	}));
 }
 
+/**
+ * Adds a Roll history entry, stamped now, and drops the oldest past the limit.
+ *
+ * Side effect: inserts a rollHistory row and may delete old ones.
+ *
+ * @param entry - The entry, without its id and time.
+ * @param tx - The open transaction's writer; leave out to write on its own.
+ * @returns The new row's id.
+ * @throws When a write fails.
+ */
 export async function addRollHistoryEntry(
 	entry: Omit<RollHistoryEntry, "id" | "createdAt">,
+	tx: Writer = queuedWriter,
 ): Promise<string> {
-	const db = getDb();
 	const id = generateId();
-	await db.runAsync(
+	await tx.runAsync(
 		`INSERT INTO rollHistory
        (id, characterId, createdAt, rollType, label, components,
         grandTotal, advantageState, rawD20Rolls, modifiers, context)
@@ -908,23 +1083,49 @@ export async function addRollHistoryEntry(
 			entry.context ? JSON.stringify(entry.context) : null,
 		],
 	);
-	await pruneRollHistory(entry.characterId);
+	await pruneRollHistory(entry.characterId, undefined, tx);
 	return id;
 }
 
+/**
+ * Keeps only a character's newest Roll history entries.
+ *
+ * Side effect: deletes rollHistory rows.
+ *
+ * @param characterId - The character.
+ * @param limit - How many to keep.
+ * @param tx - The open transaction's writer; leave out to write on its own.
+ * @returns Resolves when done.
+ * @throws When the delete fails.
+ */
 async function pruneRollHistory(
 	characterId: string,
 	limit: number = 1000,
+	tx: Writer = queuedWriter,
 ): Promise<void> {
-	const db = getDb();
-	await db.runAsync(
+	await tx.runAsync(
 		`DELETE FROM rollHistory
      WHERE characterId = ? AND id NOT IN (
        SELECT id FROM rollHistory WHERE characterId = ?
-       ORDER BY createdAt DESC LIMIT ?
+       ORDER BY createdAt DESC, rowid DESC LIMIT ?
      )`,
 		[characterId, characterId, limit],
 	);
+}
+
+/**
+ * Replaces one Roll history entry's context (undoing a level-up corrects what later entries saved).
+ *
+ * Side effect: updates a rollHistory row.
+ *
+ * @param id - The row's id.
+ * @param context - The new context.
+ * @param tx - The open transaction's writer; leave out to write on its own.
+ * @returns Resolves when saved.
+ * @throws When the write fails.
+ */
+export async function updateRollHistoryContext(id: string, context: RollHistoryEntry["context"], tx: Writer = queuedWriter): Promise<void> {
+	await tx.runAsync(`UPDATE rollHistory SET context = ? WHERE id = ?`, [context ? JSON.stringify(context) : null, id]);
 }
 
 /**
@@ -933,15 +1134,24 @@ async function pruneRollHistory(
  * Side effect: deletes from rollHistory.
  *
  * @param id - The row's id.
+ * @param tx - The open transaction's writer; leave out to write on its own.
  * @returns Resolves when deleted.
  */
-export async function deleteRollHistoryEntry(id: string): Promise<void> {
-	await getDb().runAsync(`DELETE FROM rollHistory WHERE id = ?`, [id]);
+export async function deleteRollHistoryEntry(id: string, tx: Writer = queuedWriter): Promise<void> {
+	await tx.runAsync(`DELETE FROM rollHistory WHERE id = ?`, [id]);
 }
 
+/**
+ * Deletes a character's whole Roll history.
+ *
+ * Side effect: deletes rollHistory rows.
+ *
+ * @param characterId - The character.
+ * @returns Resolves when deleted.
+ * @throws When the delete fails.
+ */
 export async function clearRollHistory(characterId: string): Promise<void> {
-	const db = getDb();
-	await db.runAsync(`DELETE FROM rollHistory WHERE characterId = ?`, [
+	await queuedWriter.runAsync(`DELETE FROM rollHistory WHERE characterId = ?`, [
 		characterId,
 	]);
 }

@@ -10,6 +10,7 @@
 import { getDb } from "./schema";
 import { DEFAULT_SOURCE_TOGGLES } from "../engine/compendium";
 import type { AppSettings, CompendiumCategory, CompendiumRef, ContentSourceKey, ContentSourceToggles, CritRule } from "../types/character";
+import { inTransaction, queuedWriter } from "./transaction";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -28,13 +29,23 @@ export type ContentTableName =
 
 // ─── Source management ────────────────────────────────────────────────────────
 
+/**
+ * Adds or replaces a content source, stamped as imported now.
+ *
+ * Side effect: writes a contentSources row.
+ *
+ * @param id - The source id.
+ * @param name - Its name.
+ * @param isDeletable - 1 when the user may delete it.
+ * @returns Resolves when saved.
+ * @throws When the write fails.
+ */
 export async function upsertSource(
 	id: string,
 	name: string,
 	isDeletable: 0 | 1,
 ): Promise<void> {
-	const db = getDb();
-	await db.runAsync(
+	await queuedWriter.runAsync(
 		`INSERT OR REPLACE INTO contentSources (id, name, importedAt, isDeletable)
      VALUES (?, ?, ?, ?)`,
 		[id, name, Date.now(), isDeletable],
@@ -47,19 +58,25 @@ export async function upsertSource(
  * Bulk INSERT OR REPLACE. Wraps all rows in a single transaction.
  * Row objects must contain only string | number | null values —
  * all JSON columns must be pre-stringified by the caller.
+ *
+ * Side effect: writes content rows.
+ *
+ * @param table - The table.
+ * @param records - The rows.
+ * @returns Resolves when committed (at once with no rows).
+ * @throws When an insert fails (nothing is saved).
  */
 export async function upsertMany(
 	table: ContentTableName,
 	records: Record<string, string | number | null>[],
 ): Promise<void> {
 	if (records.length === 0) return;
-	const db = getDb();
-	await db.withTransactionAsync(async () => {
+	await inTransaction(async (tx) => {
 		for (const record of records) {
 			const cols = Object.keys(record);
 			const placeholders = cols.map(() => "?").join(", ");
 			const values = Object.values(record);
-			await db.runAsync(
+			await tx.runAsync(
 				`INSERT OR REPLACE INTO ${table} (${cols.join(", ")}) VALUES (${placeholders})`,
 				values,
 			);
@@ -129,9 +146,8 @@ export async function isMagicItemCached(sourceId: string): Promise<boolean> {
  * @returns Resolves when done.
  */
 export async function deleteFeaturesByType(sourceId: string, featureTypes: readonly string[]): Promise<void> {
-	const db = getDb();
 	const placeholders = featureTypes.map(() => "?").join(", ");
-	await db.runAsync(
+	await queuedWriter.runAsync(
 		`DELETE FROM contentFeatures WHERE sourceId = ? AND featureType IN (${placeholders})`,
 		[sourceId, ...featureTypes],
 	);
@@ -155,11 +171,21 @@ export async function isCached(
 
 // ─── Delete ───────────────────────────────────────────────────────────────────
 
+/**
+ * Deletes every row a source put in one content table.
+ *
+ * Side effect: deletes content rows.
+ *
+ * @param table - The table.
+ * @param sourceId - The source.
+ * @returns Resolves when deleted.
+ * @throws When the delete fails.
+ */
 export async function deleteBySource(
 	table: ContentTableName,
 	sourceId: string,
 ): Promise<void> {
-	await getDb().runAsync(`DELETE FROM ${table} WHERE sourceId = ?`, [sourceId]);
+	await queuedWriter.runAsync(`DELETE FROM ${table} WHERE sourceId = ?`, [sourceId]);
 }
 
 // ─── App Settings (singleton) ───────────────────────────────────────────────
@@ -336,16 +362,34 @@ export async function getCustomThemes(): Promise<CustomThemeRow[]> {
 	);
 }
 
+/**
+ * Adds or replaces a custom theme.
+ *
+ * Side effect: writes a customThemes row.
+ *
+ * @param theme - The theme.
+ * @returns Resolves when saved.
+ * @throws When the write fails.
+ */
 export async function saveCustomTheme(theme: CustomThemeRow): Promise<void> {
-	await getDb().runAsync(
+	await queuedWriter.runAsync(
 		`INSERT OR REPLACE INTO customThemes (id, name, basedOn, tokens, createdAt)
      VALUES (?, ?, ?, ?, ?)`,
 		[theme.id, theme.name, theme.basedOn, theme.tokens, theme.createdAt],
 	);
 }
 
+/**
+ * Deletes a custom theme.
+ *
+ * Side effect: deletes a customThemes row.
+ *
+ * @param id - The theme's id.
+ * @returns Resolves when deleted.
+ * @throws When the delete fails.
+ */
 export async function deleteCustomTheme(id: string): Promise<void> {
-	await getDb().runAsync(`DELETE FROM customThemes WHERE id = ?`, [id]);
+	await queuedWriter.runAsync(`DELETE FROM customThemes WHERE id = ?`, [id]);
 }
 
 // ─── App Settings (singleton) ───────────────────────────────────────────────
@@ -361,7 +405,6 @@ export async function deleteCustomTheme(id: string): Promise<void> {
 export async function updateAppSettings(
 	fields: Partial<Omit<AppSettings, "id">>,
 ): Promise<void> {
-	const db = getDb();
 	const sets: string[] = [];
 	const params: (string | number | null)[] = [];
 
@@ -440,5 +483,5 @@ export async function updateAppSettings(
 	}
 
 	if (sets.length === 0) return;
-	await db.runAsync(`UPDATE appSettings SET ${sets.join(", ")}`, params);
+	await queuedWriter.runAsync(`UPDATE appSettings SET ${sets.join(", ")}`, params);
 }

@@ -11,6 +11,7 @@ import { PopupProvider } from "../../components/ui/Popup";
 import { HomeScreen } from "../../screens/home/HomeScreen";
 import { useCharacterStore } from "../../store/characterStore";
 import { useSettingsStore } from "../../store/settingsStore";
+import { NO_CHARACTER_LIMIT } from "../../purchases/entitlements";
 import { useEntitlementStore } from "../../store/entitlementStore";
 import type { AppSettings, Character, CharacterClass } from "../../types/character";
 import * as charDb from "../../db/characterDb";
@@ -179,7 +180,7 @@ describe("Home cards", () => {
 		fireEvent.press(screen.getByLabelText(/^Drake, level 6/));
 		expect(navigate).toHaveBeenCalledWith("CharacterSheet", { characterId: "d" });
 		fireEvent.press(screen.getByLabelText(/^Unfinished, level 1, Adventurer, draft/));
-		expect(navigate).toHaveBeenCalledWith("CreateWizard");
+		expect(navigate).toHaveBeenCalledWith("CreateWizard", { characterId: "x" });
 	});
 
 	it("searches by name or class, and shows No match with a way back", async () => {
@@ -333,6 +334,15 @@ describe("bottom bar and tabs", () => {
 		fireEvent.press(screen.getByTestId("create-new-builder"));
 		expect(navigate).not.toHaveBeenCalled();
 		expect(screen.getByText("Upgrade to Adventurer to create more than 3 characters.")).toBeTruthy();
+	});
+
+	it("opens the builder past the free-tier limit when the cap override is set", async () => {
+		useEntitlementStore.setState({ purchaseState: { oneTime: [], subscription: null, proTrialActive: false } } as never);
+		await renderHome();
+		act(() => useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings!, characterCapOverride: NO_CHARACTER_LIMIT } }));
+		fireEvent.press(screen.getByTestId("home-create-new"));
+		fireEvent.press(screen.getByTestId("create-new-builder"));
+		expect(navigate).toHaveBeenCalledWith("CreateWizard");
 	});
 
 	it("switches to the Compendium and Settings tabs, hiding search", async () => {

@@ -1,0 +1,43 @@
+# Sets Settings → Backup & data → "No character limit" (development builds only) from ${NO_LIMIT}:
+# "true" lifts the free tier's 3-character cap, "false" puts it back. Then returns to the
+# Characters tab. Used by builder.yaml, which builds a character on top of the 4 samples.
+appId: host.exp.Exponent
+---
+- tapOn:
+    id: "home-tab-settings"
+- scrollUntilVisible:
+    element:
+      id: "settings-no-character-limit"
+    centerElement: true
+- runFlow:
+    when:
+      true: ${NO_LIMIT == "true"}
+    commands:
+      - runFlow:
+          when:
+            visible:
+              id: "settings-no-character-limit"
+              checked: false
+          commands:
+            - tapOn:
+                id: "settings-no-character-limit"
+      - assertVisible:
+          id: "settings-no-character-limit"
+          checked: true
+- runFlow:
+    when:
+      true: ${NO_LIMIT != "true"}
+    commands:
+      - runFlow:
+          when:
+            visible:
+              id: "settings-no-character-limit"
+              checked: true
+          commands:
+            - tapOn:
+                id: "settings-no-character-limit"
+      - assertVisible:
+          id: "settings-no-character-limit"
+          checked: false
+- tapOn:
+    id: "home-tab-characters"

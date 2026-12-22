@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS characters (
   isDraft           INTEGER NOT NULL DEFAULT 0,
   details           TEXT NOT NULL DEFAULT '{}',  -- v10, JSON: CharacterDetails (alignment, age…, personality cards, card color, tagline)
   sortOrder         INTEGER NOT NULL DEFAULT 0,  -- v11: position on Home (My order)
+  draftState        TEXT,                        -- v13, JSON: the Character Builder's picks while isDraft = 1
   createdAt         INTEGER NOT NULL,
   updatedAt         INTEGER NOT NULL,
   FOREIGN KEY (raceId)       REFERENCES contentRaces(id),
@@ -66,7 +67,7 @@ CREATE TABLE IF NOT EXISTS characterFeatures (
 );
 
 -- HP roll for each class level taken.
--- Max HP = SUM(rollValue + conModifierSnapshot), computed not stored.
+-- Max HP = SUM(MAX(1, rollValue + current CON modifier)), computed not stored. conModifierSnapshot is kept as a record only.
 CREATE TABLE IF NOT EXISTS characterHpRolls (
   id                  TEXT PRIMARY KEY,
   characterId         TEXT NOT NULL,

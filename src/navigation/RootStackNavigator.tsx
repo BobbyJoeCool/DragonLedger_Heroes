@@ -48,12 +48,12 @@ export function RootStackNavigator() {
 			<Stack.Screen
 				name="CreateWizard"
 				component={CreateWizardScreen}
-				options={{ title: "New Character", presentation: "modal" }}
+				options={{ title: "New character", headerShown: false, presentation: "fullScreenModal" }}
 			/>
 			<Stack.Screen
 				name="LevelUpWizard"
 				component={LevelUpWizardScreen}
-				options={{ title: "Level Up", presentation: "modal" }}
+				options={{ title: "Level up", headerShown: false, presentation: "transparentModal", animation: "fade" }}
 			/>
 			<Stack.Screen
 				name="ThemeEditor"

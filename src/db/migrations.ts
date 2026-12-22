@@ -241,6 +241,27 @@ export async function migrateV11ToV12(db: MigrationDb): Promise<void> {
 	await addColumnIfMissing(db, "appSettings", "compendiumRecent", "TEXT NOT NULL DEFAULT '[]'");
 }
 
+/**
+ * v12 → v13: adds characters.draftState, where the Character Builder keeps a
+ * draft's picks. The builder before v13 saved finished characters with
+ * isDraft = 1 and never cleared it, so when the column is first added, every
+ * "draft" that already has classes is marked finished: those are complete
+ * characters, and opening them as drafts would start a blank builder over them.
+ *
+ * Side effect: alters characters and updates its isDraft flags (only when the column was missing).
+ *
+ * @param db - Database to migrate.
+ * @returns Resolves when done; a missing characters table is left for CREATE TABLE.
+ */
+export async function migrateV12ToV13(db: MigrationDb): Promise<void> {
+	const tableExists = await hasColumn(db, "characters", "id");
+	if (!tableExists || (await hasColumn(db, "characters", "draftState"))) return;
+	await addColumnIfMissing(db, "characters", "draftState", "TEXT");
+	if (await hasColumn(db, "characterClasses", "characterId")) {
+		await db.execAsync(`UPDATE characters SET isDraft = 0 WHERE isDraft = 1 AND id IN (SELECT characterId FROM characterClasses)`);
+	}
+}
+
 /** No concentration and a fresh turn, as stored JSON. */
 export const EMPTY_COMBAT_JSON =
 	'{"concentration":null,"round":1,"initiative":null,"actionUsed":false,"bonusUsed":false,"reactionUsed":false,"movementUsed":0}';

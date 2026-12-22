@@ -125,7 +125,7 @@ export function totalLevel(classes: CharacterClass[]): number {
  * @returns The level, badge class, type line, text box lines and tagline. A character
  *   with no class gets "No class yet"; one with a single class gets "No multiclass".
  */
-export function cardText(character: Character, names: CardNames): CardText {
+export function cardText(character: Pick<Character, "raceId" | "subraceId" | "classes" | "details">, names: CardNames): CardText {
 	const primary = primaryClass(character.classes);
 	/**
 	 * A class's name.

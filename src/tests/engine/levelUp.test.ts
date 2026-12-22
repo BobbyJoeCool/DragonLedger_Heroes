@@ -1,0 +1,124 @@
+/**
+ * Unit tests for Level up's undo rules (engine/levelUp): which level-up can
+ * still be undone, and current HP after undoing.
+ */
+
+import { LEVEL_UP_ROLL_TYPE, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, undoableLevelUp, type LevelUpRecord, levelUpGainsSince, savedHpAfterUndo, slotsAfterUndo, clampHitDiceUsed } from "../../engine/levelUp";
+
+/**
+ * A level-up Roll history entry.
+ *
+ * @param characterLevel - The level it reached.
+ * @returns The entry.
+ */
+function levelUp(characterLevel: number) {
+	const record: LevelUpRecord = { classId: "pal", fromLevel: characterLevel - 1, order: 0, subclassBefore: null, characterLevel, hpRollId: "h", hpGain: 8, featureIds: [], addedSpells: [] };
+	return { rollType: LEVEL_UP_ROLL_TYPE, context: { levelUp: record } as unknown };
+}
+
+const LONG_REST = { rollType: "rest", context: { restType: "long" } as unknown };
+const SHORT_REST = { rollType: "rest", context: { restType: "short" } as unknown };
+const ATTACK = { rollType: "attack", context: null as unknown };
+
+describe("undoableLevelUp", () => {
+	it("finds the latest level-up past other rolls and short rests", () => {
+		const entry = levelUp(7);
+		expect(undoableLevelUp([ATTACK, SHORT_REST, entry, levelUp(6)], 7)).toBe(entry);
+	});
+
+	it("stops at a long rest", () => {
+		expect(undoableLevelUp([LONG_REST, levelUp(7)], 7)).toBeNull();
+	});
+
+	it("refuses when the character's level no longer matches", () => {
+		expect(undoableLevelUp([levelUp(7)], 6)).toBeNull();
+	});
+
+	it("keeps a level-up locked once a later one was undone", () => {
+		const entry = levelUp(6);
+		const locked = { ...entry, context: { levelUp: { ...(entry.context as { levelUp: LevelUpRecord }).levelUp, superseded: true } } as unknown };
+		expect(undoableLevelUp([locked], 6)).toBeNull();
+	});
+
+	it("returns null with no level-up", () => {
+		expect(undoableLevelUp([ATTACK], 3)).toBeNull();
+		expect(undoableLevelUp([], 3)).toBeNull();
+	});
+});
+
+describe("levelUpRecordOf", () => {
+	it("reads the record only from a level-up entry with one", () => {
+		expect(levelUpRecordOf(levelUp(4))?.characterLevel).toBe(4);
+		expect(levelUpRecordOf({ rollType: LEVEL_UP_ROLL_TYPE, context: {} })).toBeNull();
+		expect(levelUpRecordOf({ rollType: "rest", context: { levelUp: {} } })).toBeNull();
+	});
+});
+
+describe("levelUpHpGain and hpAfterLevelUp", () => {
+	it("is the new level's HP, plus one per earlier level when Constitution goes up", () => {
+		expect(levelUpHpGain([10, 6], 6, 2, 2)).toBe(8);
+		expect(levelUpHpGain([10, 6], 6, 2, 3)).toBe(11);
+		expect(levelUpHpGain([], 1, -2, -2)).toBe(1);
+	});
+
+	it("leaves a character at 0 HP at 0", () => {
+		expect(hpAfterLevelUp(20, 8)).toBe(28);
+		expect(hpAfterLevelUp(0, 8)).toBe(0);
+	});
+});
+
+describe("hpAfterUndo", () => {
+	it("takes the gain back but leaves at least 1, and keeps 0 at 0", () => {
+		expect(hpAfterUndo(60, 8, 60)).toBe(52);
+		expect(hpAfterUndo(5, 8, 60)).toBe(1);
+		expect(hpAfterUndo(0, 8, 60)).toBe(0);
+	});
+
+	it("stops at the old maximum after a level-up at 0 HP that was healed since", () => {
+		expect(hpAfterUndo(60, 0, 52)).toBe(52);
+	});
+});
+
+describe("savedHpAfterUndo", () => {
+	it("takes the gain off each saved HP without capping it", () => {
+		expect(savedHpAfterUndo([28, 13], 8)).toEqual({ saved: [20, 5], gainLeft: 8 });
+		expect(savedHpAfterUndo([20], 0)).toEqual({ saved: [20], gainLeft: 0 });
+		expect(savedHpAfterUndo([], 8)).toEqual({ saved: [], gainLeft: 8 });
+	});
+
+	it("leaves HP healed after a drop to 0 alone", () => {
+		expect(savedHpAfterUndo([18, 0, 12], 8)).toEqual({ saved: [10, 0, 12], gainLeft: 0 });
+	});
+});
+
+describe("levelUpGainsSince", () => {
+	/**
+	 * A level-up entry.
+	 *
+	 * @param id - Its id.
+	 * @param hpGain - Maximum HP it gave.
+	 * @returns The entry.
+	 */
+	const up = (id: string, hpGain: number) => ({ id, rollType: LEVEL_UP_ROLL_TYPE, context: { levelUp: { classId: "wiz", hpRollId: "h", hpGain } } }) as never;
+
+	it("lists the level-ups made after an entry, oldest first", () => {
+		const entries = [up("u2", 7), up("u1", 5), { id: "cast", rollType: "cast", context: null }, up("u0", 9)] as never;
+		expect(levelUpGainsSince(entries, "cast")).toEqual([5, 7]);
+		expect(levelUpGainsSince(entries, "gone")).toEqual([]);
+	});
+});
+
+describe("slotsAfterUndo", () => {
+	it("goes back to the old slots, keeping the ones used since used", () => {
+		const now = { "1": { current: 2, max: 4 }, "2": { current: 1, max: 2 } };
+		expect(slotsAfterUndo(now, { "1": { current: 3, max: 3 } })).toEqual({ "1": { current: 1, max: 3 } });
+		expect(slotsAfterUndo(now, {})).toEqual({});
+	});
+});
+
+describe("clampHitDiceUsed", () => {
+	it("keeps no more of a die than the classes give", () => {
+		expect(clampHitDiceUsed({ d10: 2, d6: 1 }, [{ hitDie: 10, level: 5 }])).toEqual({ d10: 2 });
+		expect(clampHitDiceUsed({ d10: 6 }, [{ hitDie: 10, level: 3 }, { hitDie: 10, level: 2 }])).toEqual({ d10: 5 });
+	});
+});

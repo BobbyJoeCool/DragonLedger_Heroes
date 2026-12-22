@@ -7,8 +7,50 @@
  */
 
 import Database from "better-sqlite3";
-import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, migrateV10ToV11, migrateV11ToV12, EMPTY_COMBAT_JSON, overridesToEntries, type MigrationDb } from "../../db/migrations";
+import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, migrateV10ToV11, migrateV11ToV12, migrateV12ToV13, EMPTY_COMBAT_JSON, overridesToEntries, type MigrationDb } from "../../db/migrations";
 import { EMPTY_COMBAT } from "../../engine/vitals";
+
+describe("migrateV12ToV13", () => {
+	let db: Database.Database;
+
+	beforeEach(() => {
+		db = new Database(":memory:");
+	});
+
+	afterEach(() => db.close());
+
+	it("marks characters the old builder left as drafts finished, keeping real drafts", async () => {
+		db.exec(`CREATE TABLE characters (id TEXT PRIMARY KEY, isDraft INTEGER NOT NULL DEFAULT 0)`);
+		db.exec(`CREATE TABLE characterClasses (id TEXT PRIMARY KEY, characterId TEXT NOT NULL)`);
+		db.prepare(`INSERT INTO characters VALUES ('done', 1), ('empty', 1), ('fine', 0)`).run();
+		db.prepare(`INSERT INTO characterClasses VALUES ('k1', 'done'), ('k2', 'fine')`).run();
+		await migrateV12ToV13(adapt(db));
+		expect(db.prepare("SELECT id, isDraft FROM characters ORDER BY id").all()).toEqual([
+			{ id: "done", isDraft: 0 },
+			{ id: "empty", isDraft: 1 },
+			{ id: "fine", isDraft: 0 },
+		]);
+		// Once the column is there it doesn't run again, so new drafts with classes later are left alone.
+		db.prepare(`UPDATE characters SET isDraft = 1 WHERE id = 'done'`).run();
+		await migrateV12ToV13(adapt(db));
+		expect(db.prepare("SELECT isDraft FROM characters WHERE id = 'done'").get()).toEqual({ isDraft: 1 });
+	});
+
+	it("adds an empty draftState to existing characters, once", async () => {
+		db.exec(`CREATE TABLE characters (id TEXT PRIMARY KEY)`);
+		db.prepare(`INSERT INTO characters VALUES ('c1')`).run();
+		await migrateV12ToV13(adapt(db));
+		await migrateV12ToV13(adapt(db));
+		expect(db.prepare("SELECT draftState FROM characters").get()).toEqual({ draftState: null });
+	});
+
+	it("is safe on a new database, whose CREATE TABLE already has the column", async () => {
+		await expect(migrateV12ToV13(adapt(db))).resolves.toBeUndefined();
+		db.exec(CREATE_TABLES_SQL);
+		await migrateV12ToV13(adapt(db));
+		expect(await hasColumn(adapt(db), "characters", "draftState")).toBe(true);
+	});
+});
 
 describe("migrateV11ToV12", () => {
 	let db: Database.Database;

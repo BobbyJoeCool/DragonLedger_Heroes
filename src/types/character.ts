@@ -405,6 +405,8 @@ export interface CharacterSettings {
 	dicePresets?: unknown[];
 	/** Notes pane changes per feature, keyed by feature key (see engine/features). */
 	featureOverrides?: Record<string, FeatureOverride>;
+	/** Level up's hit point choice last time: the fixed value or a roll. */
+	levelUpHp?: "fixed" | "roll";
 }
 
 export interface RollHistoryEntry {

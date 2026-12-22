@@ -1,0 +1,196 @@
+/**
+ * Level up's record and undo rules (docs/UI_DESIGN.md, "Builder, Level up and
+ * Import"): what a level-up changed, kept on its Roll history entry so it can
+ * be undone until the next long rest, and which entry can still be undone.
+ * Pure functions, no side effects.
+ */
+
+import type { RollHistoryEntry, SpellSlotLevel } from "../types/character";
+import { levelHp } from "./hp";
+
+/** The Roll history type of a level-up. */
+export const LEVEL_UP_ROLL_TYPE = "levelUp";
+
+/** What one level-up changed, kept on its Roll history entry (`context.levelUp`). */
+export interface LevelUpRecord {
+	/** The class leveled. */
+	classId: string;
+	/** Its level before (0 when it was a new class). */
+	fromLevel: number;
+	/** Its multiclass order. */
+	order: number;
+	/** Its subclass before. */
+	subclassBefore: string | null;
+	/** The character level reached. */
+	characterLevel: number;
+	/** The hit point record added. */
+	hpRollId: string;
+	/** Maximum HP gained (the new level, plus every earlier level when its ASI raised Constitution). */
+	hpGain: number;
+	/** Current HP gained: hpGain, or 0 when the character was at 0 HP. Missing on records from before 9.9a review; hpGain applies then. */
+	currentGain?: number;
+	/** Feature rows added (ASI, feats, Weapon Mastery). */
+	featureIds: string[];
+	/** Spells added to the spell list. */
+	addedSpells: { contentId: string; sourceClassId: string }[];
+	/** Spell slots before it. Missing on records from before they were kept; undo works the slots out from the classes then. */
+	slotsBefore?: Record<string, SpellSlotLevel>;
+	/** Set when a later level-up was undone: that later one already ended this one's undo, for good. */
+	superseded?: boolean;
+}
+
+/**
+ * Reads the level-up record from a Roll history entry.
+ *
+ * @param entry - The entry.
+ * @returns The record, or null when the entry isn't a level-up.
+ */
+export function levelUpRecordOf(entry: Pick<RollHistoryEntry, "rollType" | "context">): LevelUpRecord | null {
+	if (entry.rollType !== LEVEL_UP_ROLL_TYPE) return null;
+	const record = (entry.context as { levelUp?: LevelUpRecord } | null)?.levelUp;
+	return record && typeof record.classId === "string" && typeof record.hpRollId === "string" ? record : null;
+}
+
+/**
+ * Whether an entry is a finished long rest.
+ *
+ * @param entry - The entry.
+ * @returns True for a long rest.
+ */
+function isLongRest(entry: Pick<RollHistoryEntry, "rollType" | "context">): boolean {
+	return entry.rollType === "rest" && (entry.context as { restType?: string } | null)?.restType === "long";
+}
+
+/**
+ * The level-up that can be undone: the latest one, as long as no long rest came
+ * after it and no later level-up did either (even one since undone).
+ *
+ * @param entries - Roll history, newest first.
+ * @param characterLevel - The character's level now (a level-up whose level no longer matches can't be undone).
+ * @returns The entry, or null.
+ */
+export function undoableLevelUp<T extends Pick<RollHistoryEntry, "rollType" | "context">>(entries: readonly T[], characterLevel: number): T | null {
+	for (const entry of entries) {
+		if (isLongRest(entry)) return null;
+		const record = levelUpRecordOf(entry);
+		if (record) return record.characterLevel === characterLevel && !record.superseded ? entry : null;
+	}
+	return null;
+}
+
+/**
+ * Maximum HP a level gains. Every level counts the current Constitution
+ * modifier (engine/hp maxHp), so when the level's ASI raises it, every
+ * earlier level gains too.
+ *
+ * @param earlierRolls - The roll (or fixed value) of every level the character has now.
+ * @param newRoll - The new level's roll or fixed value.
+ * @param conBefore - The Constitution modifier before the level-up.
+ * @param conAfter - The modifier after it (with the level's ASI).
+ * @returns Maximum HP gained, at least 1.
+ */
+export function levelUpHpGain(earlierRolls: readonly number[], newRoll: number, conBefore: number, conAfter: number): number {
+	const before = earlierRolls.reduce((s, r) => s + levelHp(r, conBefore), 0);
+	const after = earlierRolls.reduce((s, r) => s + levelHp(r, conAfter), 0) + levelHp(newRoll, conAfter);
+	return Math.max(1, after - before);
+}
+
+/**
+ * Current HP after a level-up: up by the maximum HP gained, but a character
+ * at 0 HP stays at 0 (a level-up isn't healing; they're still dying).
+ *
+ * @param current - Current HP before.
+ * @param gain - Maximum HP gained.
+ * @returns The new current HP.
+ */
+export function hpAfterLevelUp(current: number, gain: number): number {
+	return current <= 0 ? 0 : current + gain;
+}
+
+/**
+ * Current HP after undoing a level-up: down by what it gained, not above the
+ * maximum without it, and not below 1 (0 stays 0).
+ *
+ * @param current - Current HP now.
+ * @param gain - Current HP the level-up gained (LevelUpRecord.currentGain).
+ * @param maxHp - Maximum HP once it's undone.
+ * @returns The new current HP.
+ */
+export function hpAfterUndo(current: number, gain: number, maxHp: number): number {
+	if (current <= 0) return 0;
+	return Math.max(1, Math.min(current - gain, maxHp));
+}
+
+/**
+ * HP saved by the changes made after a level-up, as it would be without that
+ * level-up. Once a change starts from 0 HP the level-up's HP was already used
+ * up, so later HP is all healing and stays. Nothing is capped at a maximum
+ * here: undoing the change does that, with the maximum of that moment.
+ *
+ * @param saved - HP before each later change, oldest first.
+ * @param gain - Current HP the level-up gained (LevelUpRecord.currentGain).
+ * @returns The corrected HP in the same order, and how much of the gain the character still has.
+ */
+export function savedHpAfterUndo(saved: readonly number[], gain: number): { saved: number[]; gainLeft: number } {
+	let gainLeft = gain;
+	const out = saved.map((hp) => {
+		if (hp <= 0) gainLeft = 0;
+		return hpAfterUndo(hp, gainLeft, Infinity);
+	});
+	return { saved: out, gainLeft };
+}
+
+/**
+ * Maximum HP gained by each level-up made after a Roll history entry and
+ * still in effect (undoing a level-up deletes its entry), so undoing that older
+ * entry can keep them.
+ *
+ * @param entries - Roll history, newest first.
+ * @param entryId - The older entry.
+ * @returns The gains, oldest level-up first; empty when the entry isn't in the list.
+ */
+export function levelUpGainsSince(entries: readonly Pick<RollHistoryEntry, "id" | "rollType" | "context">[], entryId: string): number[] {
+	const at = entries.findIndex((e) => e.id === entryId);
+	if (at < 0) return [];
+	return entries
+		.slice(0, at)
+		.map((e) => levelUpRecordOf(e)?.hpGain)
+		.filter((g): g is number => typeof g === "number")
+		.reverse();
+}
+
+/**
+ * Spell slots after undoing a level-up: the slots there were before it, with
+ * any slots used since still used.
+ *
+ * @param now - The slots now.
+ * @param before - The slots before the level-up.
+ * @returns The slots to save.
+ */
+export function slotsAfterUndo(now: Record<string, SpellSlotLevel>, before: Record<string, SpellSlotLevel>): Record<string, SpellSlotLevel> {
+	const out: Record<string, SpellSlotLevel> = {};
+	for (const [key, was] of Object.entries(before)) {
+		const slot = now[key] ?? was;
+		out[key] = { max: was.max, current: Math.max(0, was.max - Math.max(0, slot.max - slot.current)) };
+	}
+	return out;
+}
+
+/**
+ * Spent hit dice that still make sense for a set of classes: no more of a die
+ * than the classes give, and none of a die they don't have.
+ *
+ * @param used - Hit dice spent, keyed by die ("d10").
+ * @param dice - Each class's hit die and level.
+ * @returns The spent dice.
+ */
+export function clampHitDiceUsed(used: Record<string, number>, dice: { hitDie: number; level: number }[]): Record<string, number> {
+	const totals: Record<string, number> = {};
+	for (const d of dice) totals[`d${d.hitDie}`] = (totals[`d${d.hitDie}`] ?? 0) + d.level;
+	const out: Record<string, number> = {};
+	for (const [die, n] of Object.entries(used)) {
+		const kept = Math.min(n, totals[die] ?? 0);
+		if (kept > 0) out[die] = kept;
+	}
+	return out;
+}

@@ -218,6 +218,41 @@ function featuresUpTo(progression: string | null | undefined, level: number): st
 	}
 }
 
+/** A spell a class or subclass feature gives: always prepared, and not counted toward the prepared limit. */
+export interface GrantedSpell {
+	/** The spell's name, as the feature writes it. */
+	name: string;
+	/** The feature's name. */
+	by: string;
+	/** Whether it comes from the subclass. */
+	fromSubclass: boolean;
+}
+
+/**
+ * The spells a class and subclass grant up to a class level: named in class
+ * features, then in subclass spell tables and features.
+ *
+ * @param progression - The class's progression JSON.
+ * @param subclassProgression - The subclass's progression JSON, or null.
+ * @param level - The class level.
+ * @param features - Feature rows by id.
+ * @returns The spells, class features first (a spell can be listed twice).
+ */
+export function grantedSpells(progression: string | null | undefined, subclassProgression: string | null | undefined, level: number, features: Record<string, ContentFeature>): GrantedSpell[] {
+	const out: GrantedSpell[] = [];
+	for (const fid of featuresUpTo(progression, level)) {
+		const f = features[fid];
+		for (const name of alwaysPreparedSpells(f?.description ?? null)) out.push({ name, by: f!.name, fromSubclass: false });
+	}
+	for (const fid of featuresUpTo(subclassProgression, level)) {
+		const f = features[fid];
+		for (const name of [...subclassTableSpells(f?.description ?? null, level), ...alwaysPreparedSpells(f?.description ?? null)]) {
+			out.push({ name, by: f!.name, fromSubclass: true });
+		}
+	}
+	return out;
+}
+
 /**
  * Tells whether a spell is on a class's list.
  *
@@ -264,19 +299,9 @@ export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): Sour
 
 		// Granted spells: feature prose, then the subclass spell table.
 		const grants = new Map<string, { by: string; fromSubclass: boolean }>();
-		for (const fid of featuresUpTo(row.progression, cc.level)) {
-			const f = features[fid];
-			for (const name of alwaysPreparedSpells(f?.description ?? null)) {
-				const sp = byName.get(name.toLowerCase());
-				if (sp) grants.set(sp.id, { by: f!.name, fromSubclass: false });
-			}
-		}
-		for (const fid of featuresUpTo(sub?.progression, cc.level)) {
-			const f = features[fid];
-			for (const name of [...subclassTableSpells(f?.description ?? null, cc.level), ...alwaysPreparedSpells(f?.description ?? null)]) {
-				const sp = byName.get(name.toLowerCase());
-				if (sp) grants.set(sp.id, { by: f!.name, fromSubclass: true });
-			}
+		for (const g of grantedSpells(row.progression, sub?.progression, cc.level, features)) {
+			const sp = byName.get(g.name.toLowerCase());
+			if (sp) grants.set(sp.id, { by: g.by, fromSubclass: g.fromSubclass });
 		}
 		if (!ability && entries.length === 0 && grants.size === 0) continue;
 

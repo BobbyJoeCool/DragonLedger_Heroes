@@ -14,6 +14,7 @@ import Purchases, {
 	PurchasesError,
 } from "react-native-purchases";
 import { getDb } from "../db/schema";
+import { queuedWriter } from "../db/transaction";
 import { PurchaseState, PurchaseResult } from "../types/purchases";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -160,8 +161,7 @@ export async function restorePurchases(): Promise<PurchaseState> {
  * The trial is valid for 30 days from this timestamp.
  */
 export async function activateProTrial(): Promise<void> {
-	const db = getDb();
-	await db.runAsync(
+	await queuedWriter.runAsync(
 		`UPDATE appSettings SET proTrialStart = ?`,
 		[Date.now()],
 	);

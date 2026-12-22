@@ -17,6 +17,7 @@ import { DEFAULT_CONTENT_SOURCES } from "../../db/contentDb";
 import { exportTitle, shareCharacters } from "../../data/characterExport";
 import { useSourcesWithContent } from "../../components/compendium/useCompendium";
 import type { AppSettings, ContentSourceKey } from "../../types/character";
+import { NO_CHARACTER_LIMIT } from "../../purchases/entitlements";
 
 const APP_VERSION: string = require("../../../app.json").expo.version;
 
@@ -318,6 +319,15 @@ export function SettingsPage() {
 					<Text style={[styles.note, { color: t.muted }]} testID="settings-db-status">
 						Last backup: never · Database: local, connected
 					</Text>
+					{__DEV__ ? (
+						<SwitchRow
+							label="No character limit"
+							note="Development builds only, for testing the builder past the free tier"
+							value={settings.characterCapOverride !== null}
+							onChange={(v) => save({ characterCapOverride: v ? NO_CHARACTER_LIMIT : null })}
+							testID="settings-no-character-limit"
+						/>
+					) : null}
 				</>,
 			)}
 			{section(

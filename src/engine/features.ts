@@ -191,6 +191,26 @@ export function speciesTraitIds(featureIds: string | null, features: Record<stri
 }
 
 /**
+ * What was picked for each content feature (an Ability Score Improvement's
+ * scores, the Fighting Style feat, the weapons mastered, the background bonus),
+ * from saved rows whose chosenOptions name the feature (`via`) and a summary.
+ *
+ * @param saved - Feature rows saved on the character.
+ * @returns Content feature id → "Level 4: +2 Strength" lines, in level order.
+ */
+export function choiceNotes(saved: CharacterFeature[]): Map<string, string[]> {
+	const out = new Map<string, { level: number; text: string }[]>();
+	for (const f of saved) {
+		const options = f.chosenOptions as { via?: unknown; summary?: unknown } | null;
+		if (!options || typeof options.via !== "string" || typeof options.summary !== "string" || !options.summary) continue;
+		const list = out.get(options.via) ?? [];
+		list.push({ level: f.grantedAtLevel ?? 0, text: f.grantedAtLevel && f.grantSource !== "background" ? `Level ${f.grantedAtLevel}: ${options.summary}` : options.summary });
+		out.set(options.via, list);
+	}
+	return new Map([...out].map(([id, list]) => [id, list.sort((a, b) => a.level - b.level).map((l) => l.text)]));
+}
+
+/**
  * Builds the Features & Traits groups: a Pinned group first (when anything is
  * pinned), then one group per class (subclass merged in, newest level first),
  * the species, the background and feats (with feature rows saved on the
@@ -208,6 +228,7 @@ export function buildFeatureGroups(
 	showHidden = false,
 ): { groups: FeatureGroup[]; hiddenCount: number } {
 	const all = overrides ?? {};
+	const chosen = choiceNotes(sources.saved ?? []);
 	/**
 	 * Makes a row with its override applied.
 	 *
@@ -231,13 +252,15 @@ export function buildFeatureGroups(
 	): FeatureRow => {
 		const o = all[key] ?? {};
 		const edited = typeof o.text === "string";
-		const text = edited ? o.text! : rules ?? "";
-		const sentence = firstSentence(text);
+		const picks = chosen.get(key);
+		const pickText = picks ? `Chosen: ${picks.join("; ")}` : null;
+		const text = edited ? o.text! : [rules ?? "", pickText].filter(Boolean).join("\n\n");
+		const sentence = firstSentence(edited ? text : rules ?? "");
 		return {
 			key,
 			name,
 			text,
-			summary: [summaryPrefix, sentence].filter(Boolean).join(" · "),
+			summary: [summaryPrefix, pickText, sentence].filter(Boolean).join(" · "),
 			level,
 			badge,
 			edited,

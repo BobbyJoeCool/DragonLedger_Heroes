@@ -1,370 +1,580 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { View, Text, ScrollView, Pressable, TextInput, FlatList, StyleSheet, Alert } from "react-native";
-import { useTheme } from "../../theme/ThemeContext";
-import { typography, spacing, radii } from "../../theme/tokens";
-import { Card } from "../../components/shared/Card";
-import { SectionHeader } from "../../components/shared/SectionHeader";
-import { Badge } from "../../components/shared/Badge";
-import { useCharacterStore } from "../../store/characterStore";
-import { getAll, getById } from "../../db/contentDb";
-import { shownOrOwned } from "../../data/shownContent";
-import { rollDie } from "../../engine/dice";
-import { abilityModifier } from "../../engine/abilities";
-import { ABILITY_KEYS, type AbilityKey } from "../../types/character";
-import type { ContentClass, ContentSpell } from "../../types/content";
-import type { RootStackProps } from "../../navigation/types";
-
-const STEPS = ["Class", "HP", "Features", "ASI / Feat", "Spells", "Confirm"] as const;
-
-interface LevelUpState {
-	classId: string | null;
-	hpMethod: "roll" | "average";
-	rolledHp: number | null;
-	asiChoices: Partial<Record<AbilityKey, number>>;
-	newSpells: string[];
-	removedSpells: string[];
-}
-
 /**
- * A level-up with nothing chosen yet (average HP).
- *
- * @returns The starting state.
+ * Level up (docs/UI_DESIGN.md, "Builder, Level up and Import"), opened from
+ * the sheet's ☰ menu: a popup card over the sheet with four steps. 1 Class
+ * (this class or another, multiclass checked) and hit points (fixed or a
+ * roll); 2 what's new at that level; 3 choices, only when the level has any;
+ * 4 a before → after summary, then Level up. Undoable from Roll history until
+ * the next long rest.
  */
-function initialState(): LevelUpState {
-	return {
-		classId: null,
-		hpMethod: "average",
-		rolledHp: null,
-		asiChoices: {},
-		newSpells: [],
-		removedSpells: [],
-	};
+
+import React, { useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useTheme } from "../../theme/ThemeContext";
+import { FONTS, radii, spacing } from "../../theme/tokens";
+import { Button, RadioCard, SegmentedControl, usePopup } from "../../components/ui";
+import { Touchable } from "../../components/gestures";
+import { PopupText } from "../../components/rolls/RollViews";
+import { useCharacterStore } from "../../store/characterStore";
+import { rollDie } from "../../engine/dice";
+import { abilityModifier, proficiencyBonus } from "../../engine/abilities";
+import { featuresUpTo, firstSentence, subclassBadge } from "../../engine/features";
+import {
+	MAX_LEVEL,
+	SUBCLASS_LEVEL,
+	fixedHp,
+	levelChoices,
+	multiclassBlock,
+	preparedCount,
+	primaryAbilities,
+	spellSlotsFor,
+	withBonuses,
+	type ChoiceSlot,
+} from "../../engine/builder";
+import { choiceClass, isRepeatableFeat, loadBuilderContent, traitsOf, unavailableIds, withoutIds, type BuilderContent, type Chooser } from "../../data/builder";
+import { applyLevelUp } from "../../data/levelUp";
+import { levelUpHpGain } from "../../engine/levelUp";
+import { effectiveMaxHp } from "../../engine/hp";
+import { ChoiceEditor, CHOICE_TITLES, choiceOptions } from "./ChoiceEditor";
+import { choiceDone, type ChoiceValue } from "./WizardState";
+import { Hint, PickList } from "./builderUi";
+import type { RootStackProps } from "../../navigation/types";
+import type { AbilityScores, CharacterClass } from "../../types/character";
+import type { ContentClass } from "../../types/content";
+import { PopupProvider } from "../../components/ui/Popup";
+
+/** An ordinal ("1st", "2nd"). */
+const ORDINALS = ["", "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th"];
+
+/**
+ * A signed number ("+8", "−1").
+ *
+ * @param n - The number.
+ * @returns The text.
+ */
+function signed(n: number): string {
+	return n >= 0 ? `+${n}` : `−${-n}`;
 }
 
 /**
- * The Level up wizard: choose the class to level (an existing one, or a new
- * class from a source that's switched on), then HP and any choices, then confirm.
+ * Hit dice as text ("6d10", "5d10 + 2d8").
  *
- * Side effects: loads the character and the classes; confirming saves the class level and the HP roll.
+ * @param classes - Each class's level.
+ * @param content - Hit die sizes.
+ * @returns The text.
+ */
+export function hitDiceText(classes: Pick<CharacterClass, "classId" | "level">[], content: Pick<BuilderContent, "classes">): string {
+	const byDie = new Map<number, number>();
+	for (const c of classes) {
+		const die = content.classes.find((x) => x.id === c.classId)?.hitDie ?? 8;
+		byDie.set(die, (byDie.get(die) ?? 0) + c.level);
+	}
+	return [...byDie.entries()]
+		.sort((a, b) => b[0] - a[0])
+		.map(([die, n]) => `${n}d${die}`)
+		.join(" + ");
+}
+
+/**
+ * Level up, with its own popup host. The screen is presented as a native modal
+ * on iOS, which covers the app-wide popup host, so its dialogs render here,
+ * inside it.
+ *
+ * @param props - The navigation props.
+ * @returns The screen.
+ */
+export function LevelUpWizardScreen(props: RootStackProps<"LevelUpWizard">) {
+	return (
+		<PopupProvider>
+			<LevelUpWizardScreenBody {...props} />
+		</PopupProvider>
+	);
+}
+
+/**
+ * Level up's card and its steps.
+ *
+ * Side effects: loads the character and content; Roll rolls the hit die; Level up saves the level
+ * (class, HP, features, spells, slots) and a Roll history entry, then closes.
  *
  * @param props.navigation - Stack navigation (goes back when done).
  * @param props.route - Route params; `characterId` is the character leveling up.
  * @returns The screen.
  */
-export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"LevelUpWizard">) {
+function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpWizard">) {
 	const t = useTheme();
+	const insets = useSafeAreaInsets();
+	const { width } = useWindowDimensions();
+	const popup = usePopup();
 	const { characterId } = route.params;
-	const loadCharacter = useCharacterStore((s) => s.loadCharacter);
-	const classes = useCharacterStore((s) => s.activeClasses);
-	const scores = useCharacterStore((s) => s.effectiveScores);
-	const level = useCharacterStore((s) => s.characterLevel);
-	const upsertClass = useCharacterStore((s) => s.upsertClass);
-	const addHpRoll = useCharacterStore((s) => s.addHpRoll);
+	const current = {
+		character: useCharacterStore((s) => (s.activeCharacterId === characterId ? s.activeCharacter : null)),
+		classes: useCharacterStore((s) => s.activeClasses),
+		scores: useCharacterStore((s) => s.effectiveScores),
+		level: useCharacterStore((s) => s.characterLevel),
+		computedMax: useCharacterStore((s) => s.computedMaxHp),
+		state: useCharacterStore((s) => s.activeState),
+		settings: useCharacterStore((s) => s.activeSettings),
+		features: useCharacterStore((s) => s.activeFeatures),
+		hpRolls: useCharacterStore((s) => s.activeHpRolls),
+		proficiencies: useCharacterStore((s) => s.resolvedEffects?.proficiencies),
+	};
+	// Saving reloads the character at its new level before this screen closes. Keeping the
+	// character as it was when Level up was pressed stops the steps changing under it.
+	const [saving, setSaving] = useState<typeof current | null>(null);
+	const { character, classes, scores, level, computedMax, state, settings, features, hpRolls, proficiencies } = saving ?? current;
+	const busy = saving !== null;
+	// A maximum set by hand replaces the computed one, and a level-up doesn't change it.
+	const maxOverride = state?.maxHpOverride ?? null;
+	const maxHp = effectiveMaxHp(computedMax, maxOverride);
 
+	const [content, setContent] = useState<BuilderContent | null>(null);
+	const [loadFailed, setLoadFailed] = useState(false);
+	// Bumped by Try again to read everything once more.
+	const [attempt, setAttempt] = useState(0);
 	const [step, setStep] = useState(0);
-	const [state, setState] = useState<LevelUpState>(initialState);
-	const [contentClasses, setContentClasses] = useState<ContentClass[]>([]);
-	const [hitDie, setHitDie] = useState(8);
+	const [classId, setClassId] = useState<string | null>(null);
+	const [another, setAnother] = useState(false);
+	const [hpMethod, setHpMethod] = useState<"fixed" | "roll">(settings.levelUpHp ?? "fixed");
+	// One roll per class looked at: switching classes and back keeps it (no rerolls).
+	const [rolls, setRolls] = useState<Record<string, number>>({});
+	const [choices, setChoices] = useState<Record<string, ChoiceValue>>({});
 
 	useEffect(() => {
-		loadCharacter(characterId);
-		getAll<ContentClass>("contentClasses").then(setContentClasses);
-	}, [characterId]);
+		if (character) return;
+		let live = true;
+		useCharacterStore
+			.getState()
+			.loadCharacter(characterId)
+			.catch(() => live && setLoadFailed(true));
+		return () => {
+			live = false;
+		};
+	}, [characterId, character, attempt]);
 
 	useEffect(() => {
-		if (state.classId) {
-			getById<ContentClass>("contentClasses", state.classId).then((c) => {
-				if (c) setHitDie(c.hitDie);
-			});
-		}
-	}, [state.classId]);
+		if (!character) return;
+		const owned = [...classes.map((c) => c.classId), ...classes.map((c) => c.subclassId).filter((id): id is string => !!id)];
+		if (character.backgroundId) owned.push(character.backgroundId);
+		let live = true;
+		loadBuilderContent(owned)
+			.then((c) => live && setContent(c))
+			.catch(() => live && setLoadFailed(true));
+		return () => {
+			live = false;
+		};
+		// Content is read once per character (and again on Try again).
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [character?.id, attempt]);
 
-	const update = useCallback((patch: Partial<LevelUpState>) => {
-		setState((prev) => ({ ...prev, ...patch }));
-	}, []);
+	useEffect(() => {
+		// Start on the first class; "Another class" leaves the pick empty until one is chosen.
+		if (!classId && !another && classes.length) setClassId([...classes].sort((a, b) => a.order - b.order)[0].classId);
+	}, [classes, classId, another]);
 
+	useEffect(() => setHpMethod(settings.levelUpHp ?? "fixed"), [settings.levelUpHp]);
+
+	const cls: ContentClass | undefined = content?.classes.find((c) => c.id === classId);
+	const existing = classes.find((c) => c.classId === classId);
+	const fromLevel = existing?.level ?? 0;
+	const toLevel = fromLevel + 1;
 	const newLevel = level + 1;
 	const conMod = scores ? abilityModifier(scores.CON) : 0;
-	const averageHp = Math.floor(hitDie / 2) + 1 + conMod;
-	const asiLevel = [4, 8, 12, 16, 19].includes(newLevel);
+	const die = cls?.hitDie ?? 8;
+	const rolled = classId ? (rolls[classId] ?? null) : null;
+	const roll = hpMethod === "roll" ? rolled : null;
+	const dieValue = hpMethod === "fixed" ? fixedHp(die) : roll;
 
-	const canAdvance = useMemo(() => {
-		switch (step) {
-			case 0: return !!state.classId;
-			case 1: return state.hpMethod === "average" || state.rolledHp !== null;
-			default: return true;
+	const slots: ChoiceSlot[] = useMemo(() => (cls && content ? levelChoices(choiceClass(cls), content.features, fromLevel, toLevel) : []), [cls, content, fromLevel, toLevel]);
+	/** Who is choosing: the character with this level (and a subclass picked in this level-up) added. */
+	const chooser: Chooser = useMemo(() => {
+		const picked = slots.map((s) => choices[s.key]?.subclassId).find(Boolean) ?? null;
+		const now = [...classes].sort((a, b) => a.order - b.order).map((c) => ({ classId: c.classId, level: c.level, subclassId: c.subclassId }));
+		const after = now.some((c) => c.classId === classId)
+			? now.map((c) => (c.classId === classId ? { ...c, level: toLevel, subclassId: picked ?? c.subclassId } : c))
+			: classId
+				? [...now, { classId, level: 1, subclassId: picked }]
+				: now;
+		return { classes: after, backgroundId: character?.backgroundId ?? null, proficiencies };
+	}, [classes, classId, toLevel, slots, choices, character?.backgroundId, proficiencies]);
+	/** What each choice can't pick, by slot key. */
+	const blocked = useMemo(() => Object.fromEntries(slots.map((s) => [s.key, content ? unavailableIds(chooser, s, content) : []])), [slots, chooser, content]);
+	/** The picks that still count: choosing a subclass can make a spell picked before it redundant. */
+	const picks = useMemo(() => {
+		const out: Record<string, ChoiceValue> = {};
+		for (const s of slots) {
+			const kept = choices[s.key] && withoutIds(choices[s.key], blocked[s.key]);
+			if (kept) out[s.key] = kept;
 		}
-	}, [step, state]);
+		return out;
+	}, [slots, choices, blocked]);
+	const subclassChoice = slots.find((s) => s.kind === "subclass");
+	const subclassId = (subclassChoice && picks[subclassChoice.key]?.subclassId) || existing?.subclassId || null;
+	const steps = ["Class", "Features", ...(slots.length ? ["Choose"] : []), "Confirm"];
+	const stepName = steps[step];
+	const atMax = level >= MAX_LEVEL;
 
-	const handleRollHp = useCallback(() => {
-		const roll = rollDie(hitDie);
-		const hp = Math.max(1, roll + conMod);
-		update({ rolledHp: hp, hpMethod: "roll" });
-	}, [hitDie, conMod, update]);
+	/**
+	 * Scores before a choice: current scores plus earlier ASIs in this level-up.
+	 *
+	 * @param index - The choice's index.
+	 * @returns The scores.
+	 */
+	const scoresBefore = (index: number): AbilityScores =>
+		withBonuses(
+			scores ?? { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 },
+			...slots
+				.slice(0, index)
+				.map((s) => picks[s.key]?.scores)
+				.filter((s): s is NonNullable<ChoiceValue["scores"]> => !!s),
+		);
 
-	const handleAsiChange = useCallback(
-		(ability: AbilityKey, delta: number) => {
-			const current = state.asiChoices[ability] ?? 0;
-			const totalPoints = Object.values(state.asiChoices).reduce((s, v) => s + (v ?? 0), 0);
-			if (delta > 0 && totalPoints >= 2) return;
-			if (current + delta < 0) return;
-			update({ asiChoices: { ...state.asiChoices, [ability]: current + delta } });
-		},
-		[state.asiChoices, update],
-	);
+	const conAfter = abilityModifier(scoresBefore(slots.length).CON);
+	const hpGain = dieValue === null ? null : levelUpHpGain(hpRolls.map((r) => r.rollValue), dieValue, conMod, conAfter);
+	const maxGain = maxOverride === null ? hpGain : 0;
+	const atZero = (state?.currentHp ?? 0) <= 0;
 
-	const handleConfirm = useCallback(async () => {
-		if (!state.classId) return;
+	/**
+	 * Ids the lists leave out: spells this class already has, weapons already
+	 * mastered, and feats already taken (unless the feat is repeatable).
+	 */
+	const taken = useMemo(() => {
+		const out = state ? state.knownSpells.filter((k) => k.sourceClassId === cls?.id).map((k) => k.contentId) : [];
+		for (const f of features) {
+			const weapons = (f.chosenOptions as { weaponIds?: unknown } | null)?.weaponIds;
+			if (Array.isArray(weapons)) out.push(...weapons.filter((w): w is string => typeof w === "string"));
+			if (f.grantSource === "feat" && f.sourceContentId) {
+				const feat = content?.feats.find((x) => x.id === f.sourceContentId);
+				if (!feat || !isRepeatableFeat(feat)) out.push(f.sourceContentId);
+			}
+		}
+		return out;
+	}, [state, cls?.id, features, content]);
 
-		const existing = classes.find((c) => c.classId === state.classId);
-		const newClassLevel = (existing?.level ?? 0) + 1;
-		const order = existing?.order ?? classes.length;
-		await upsertClass(state.classId, newClassLevel, order);
+	const multiBlock = useMemo(() => {
+		if (!content || !cls || existing || !scores) return null;
+		const involved = [...classes.map((c) => content.classes.find((x) => x.id === c.classId)).filter((c): c is ContentClass => !!c), cls];
+		return multiclassBlock(
+			involved.map((c) => ({ name: c.name, primary: primaryAbilities(c.name, traitsOf(c, content.features)) })),
+			scores,
+		);
+	}, [content, cls, existing, scores, classes]);
 
-		const hpValue = state.hpMethod === "average" ? averageHp : (state.rolledHp ?? averageHp);
-		await addHpRoll({
-			characterId,
-			classId: state.classId,
-			characterLevel: newLevel,
-			method: state.hpMethod === "average" ? "average" : "rolled",
-			rollValue: hpValue,
-			conModifierSnapshot: conMod,
-		});
+	/** Rolls the hit die once; a roll stands (no rerolls). */
+	const chooseRoll = () => {
+		setHpMethod("roll");
+		if (classId && rolled === null) setRolls({ ...rolls, [classId]: rollDie(die) });
+	};
 
-		navigation.goBack();
-	}, [state, classes, upsertClass, addHpRoll, characterId, newLevel, averageHp, conMod, navigation]);
+	const choicesReady = slots.every((s, i) => {
+		const options = content ? choiceOptions(s, content, { casterType: cls?.casterType, classLevel: toLevel, taken: [...taken, ...blocked[s.key]] }) : [];
+		return choiceDone(s, picks[s.key], scoresBefore(i), options.length) || (options.length === 0 && s.kind !== "asi" && s.kind !== "epicBoon");
+	});
+	const ready = stepName === "Class" ? !!cls && hpGain !== null && !multiBlock && !atMax : stepName === "Choose" ? choicesReady : true;
+
+	/** Saves the level-up and closes. */
+	const levelUp = async () => {
+		if (!cls || !content || dieValue === null || busy) return;
+		setSaving(current);
+		try {
+			await applyLevelUp(
+				characterId,
+				{
+					classId: cls.id,
+					hp: { method: hpMethod === "fixed" ? "average" : "rolled", rollValue: dieValue, die },
+					conBefore: conMod,
+					conAfter,
+					choices: slots.filter((s) => picks[s.key]).map((s) => ({ slot: s, value: picks[s.key] })),
+				},
+				content,
+			);
+			navigation.goBack();
+		} catch {
+			setSaving(null);
+			popup.open({ title: "Couldn't level up", testID: "level-up-error", children: <PopupText>Nothing was changed. Try again.</PopupText>, actions: [{ label: "OK" }] });
+		}
+	};
+
+	/** Goes back a step, or closes on the first. */
+	const back = () => (step === 0 ? navigation.goBack() : setStep(step - 1));
+
+	const title = !cls
+		? "Level up"
+		: stepName === "Class"
+			? `Level up to ${newLevel}`
+			: stepName === "Features"
+				? `New at level ${newLevel}`
+				: stepName === "Choose"
+					? slots.length === 1
+						? CHOICE_TITLES[slots[0].kind]
+						: "Choices"
+					: `${character?.name ?? "Character"} is level ${newLevel}`;
 
 	/**
 	 * The current step's body.
 	 *
 	 * @returns The step.
 	 */
-	const renderStep = () => {
-		switch (step) {
-			case 0:
-				return (
-					<FlatList
-						data={shownOrOwned(contentClasses, classes.map((c) => c.classId))}
-						keyExtractor={(c) => c.id}
-						contentContainerStyle={styles.pad}
-						renderItem={({ item }) => {
-							const selected = state.classId === item.id;
-							const existing = classes.find((c) => c.classId === item.id);
-							return (
-								<Pressable onPress={() => update({ classId: item.id })}>
-									<Card style={[styles.card, selected && { borderColor: t.accent, borderWidth: 2 }]}>
-										<View style={styles.row}>
-											<Text style={[typography.body, { color: t.ink, fontWeight: "600", flex: 1 }]}>
-												{item.name}
-											</Text>
-											{existing && <Badge label={`Lv${existing.level}`} variant="neutral" />}
-										</View>
-									</Card>
-								</Pressable>
-							);
+	const body = () => {
+		if (loadFailed && (!content || !character)) {
+			return (
+				<View style={styles.gap} testID="level-up-load-error">
+					<Hint>Level up couldn't load. Nothing was changed.</Hint>
+					<Button
+						label="Try again"
+						onPress={() => {
+							setLoadFailed(false);
+							setAttempt((n) => n + 1);
 						}}
+						testID="level-up-load-retry"
 					/>
-				);
-
-			case 1:
-				return (
-					<ScrollView contentContainerStyle={styles.pad}>
-						<SectionHeader title="HIT POINTS" />
-						<Card>
-							<Text style={[typography.body, { color: t.ink }]}>
-								Hit Die: d{hitDie} | CON mod: {conMod >= 0 ? `+${conMod}` : conMod}
-							</Text>
-						</Card>
-						<Pressable style={[styles.optionBtn, { borderColor: state.hpMethod === "average" ? t.accent : t.border }]}
-							onPress={() => update({ hpMethod: "average", rolledHp: null })}>
-							<Text style={[typography.body, { color: t.ink }]}>
-								Take Average: {averageHp} HP
-							</Text>
-						</Pressable>
-						<Pressable style={[styles.optionBtn, { borderColor: state.hpMethod === "roll" ? t.accent : t.border }]}
-							onPress={handleRollHp}>
-							<Text style={[typography.body, { color: t.ink }]}>
-								Roll d{hitDie}{state.rolledHp !== null ? `: ${state.rolledHp} HP` : ""}
-							</Text>
-						</Pressable>
-					</ScrollView>
-				);
-
-			case 2:
-				return (
-					<ScrollView contentContainerStyle={styles.pad}>
-						<SectionHeader title="NEW FEATURES" />
-						<Text style={[typography.body, { color: t.muted }]}>
-							New class features for level {newLevel} will be automatically granted based on your class progression.
-						</Text>
-					</ScrollView>
-				);
-
-			case 3:
-				return (
-					<ScrollView contentContainerStyle={styles.pad}>
-						<SectionHeader title={asiLevel ? "ABILITY SCORE IMPROVEMENT" : "NO ASI THIS LEVEL"} />
-						{asiLevel ? (
-							<>
-								<Text style={[typography.bodySmall, { color: t.muted, marginBottom: spacing.md }]}>
-									Distribute 2 points among your ability scores.
-									Points used: {Object.values(state.asiChoices).reduce((s, v) => s + (v ?? 0), 0)}/2
-								</Text>
-								{ABILITY_KEYS.map((ability) => {
-									const base = scores?.[ability] ?? 10;
-									const added = state.asiChoices[ability] ?? 0;
-									return (
-										<Card key={ability} style={styles.card}>
-											<View style={styles.row}>
-												<Text style={[typography.body, { color: t.ink, flex: 1 }]}>
-													{ability}: {base} {added > 0 ? `(+${added} = ${base + added})` : ""}
-												</Text>
-												<Pressable style={[styles.smallBtn, { borderColor: t.border }]}
-													onPress={() => handleAsiChange(ability, -1)}>
-													<Text style={{ color: t.danger }}>-</Text>
-												</Pressable>
-												<Pressable style={[styles.smallBtn, { borderColor: t.border }]}
-													onPress={() => handleAsiChange(ability, 1)}>
-													<Text style={{ color: t.success }}>+</Text>
-												</Pressable>
-											</View>
-										</Card>
-									);
-								})}
-							</>
-						) : (
-							<Text style={[typography.body, { color: t.muted }]}>
-								No Ability Score Improvement at level {newLevel}. You can skip this step.
-							</Text>
-						)}
-					</ScrollView>
-				);
-
-			case 4:
-				return (
-					<ScrollView contentContainerStyle={styles.pad}>
-						<SectionHeader title="SPELL CHANGES" />
-						<Text style={[typography.body, { color: t.muted }]}>
-							You can swap prepared spells and learn new ones from your character sheet after leveling up.
-						</Text>
-					</ScrollView>
-				);
-
-			case 5:
-				return (
-					<ScrollView contentContainerStyle={styles.pad}>
-						<SectionHeader title="CONFIRM LEVEL UP" />
-						<Card>
-							<Text style={[typography.body, { color: t.ink, fontWeight: "600" }]}>
-								Level {level} → {newLevel}
-							</Text>
-							<Text style={[typography.bodySmall, { color: t.muted, marginTop: spacing.xs }]}>
-								HP gain: {state.hpMethod === "average" ? averageHp : (state.rolledHp ?? averageHp)}
-							</Text>
-							{asiLevel && Object.entries(state.asiChoices).filter(([, v]) => (v ?? 0) > 0).length > 0 && (
-								<Text style={[typography.bodySmall, { color: t.muted, marginTop: spacing.xs }]}>
-									ASI: {Object.entries(state.asiChoices)
-										.filter(([, v]) => (v ?? 0) > 0)
-										.map(([k, v]) => `${k} +${v}`)
-										.join(", ")}
-								</Text>
-							)}
-						</Card>
-					</ScrollView>
-				);
-
-			default:
-				return null;
+				</View>
+			);
 		}
-	};
-
-	return (
-		<View style={[styles.container, { backgroundColor: t.background }]}>
-			<View style={[styles.header, { borderBottomColor: t.border }]}>
-				<Text style={[typography.caption, { color: t.muted }]}>
-					Step {step + 1} of {STEPS.length}
-				</Text>
-				<Text style={[typography.h3, { color: t.ink }]}>{STEPS[step]}</Text>
-				<View style={styles.progress}>
-					{STEPS.map((_, i) => (
-						<View key={i} style={[styles.dot, { backgroundColor: i <= step ? t.accent : t.border }]} />
+		if (!content || !scores || !state) return <ActivityIndicator color={t.accent} />;
+		if (atMax) return <Hint testID="level-up-max">{character?.name} is already level 20.</Hint>;
+		if (stepName === "Class") {
+			const sorted = [...classes].sort((a, b) => a.order - b.order);
+			const others = content.classes.filter((c) => !classes.some((x) => x.classId === c.id));
+			return (
+				<View style={styles.gap}>
+					<SegmentedControl
+						grow
+						options={[
+							...sorted.map((c) => ({
+								value: c.classId,
+								label: `${content.classes.find((x) => x.id === c.classId)?.name ?? "Class"} ${c.level} → ${c.level + 1}`,
+							})),
+							{ value: "__another", label: "Another class" },
+						]}
+						value={another ? "__another" : classId ?? ""}
+						onChange={(v) => {
+							setChoices({});
+							if (v === "__another") {
+								setAnother(true);
+								setClassId(null);
+							} else {
+								setAnother(false);
+								setClassId(v);
+							}
+						}}
+						testID="level-up-class"
+					/>
+					{another ? (
+						<PickList
+							options={others.map((c) => ({ id: c.id, label: c.name, sub: `d${c.hitDie}` }))}
+							picked={classId ? [classId] : []}
+							max={1}
+							onChange={(ids) => {
+								setChoices({});
+									setClassId(ids[0] ?? null);
+							}}
+							testID="level-up-other"
+						/>
+					) : null}
+					{multiBlock ? (
+						<Text style={[styles.warn, { color: t.danger }]} testID="level-up-multiclass-block">
+							Can't multiclass: {multiBlock}
+						</Text>
+					) : null}
+					{cls ? (
+						<>
+							<Text style={[styles.section, { color: t.muted, fontFamily: t.fontDisplay }]}>Hit points</Text>
+							<RadioCard
+								label="Take the fixed value"
+								description={`${signed(fixedHp(die))} from d${die}, ${signed(conMod)} Constitution = ${signed(Math.max(1, fixedHp(die) + conMod))}`}
+								selected={hpMethod === "fixed"}
+								onPress={() => setHpMethod("fixed")}
+								testID="level-up-hp-fixed"
+							/>
+							<RadioCard
+								label={rolled === null ? "Roll" : `Rolled ${rolled}`}
+								description={rolled === null ? `1d${die} ${signed(conMod)}, rerolls not allowed` : `${rolled} ${signed(conMod)} = ${signed(Math.max(1, rolled + conMod))}, rerolls not allowed`}
+								selected={hpMethod === "roll"}
+								onPress={chooseRoll}
+								testID="level-up-hp-roll"
+							/>
+							{hpGain !== null ? (
+								<View style={[styles.note, { borderColor: t.border, backgroundColor: t.surface }]}>
+									<Text style={[styles.noteText, { color: t.ink }]} testID="level-up-hp-preview">
+										Max HP <Text style={styles.bold}>{maxHp}</Text> → <Text style={styles.bold}>{maxHp + (maxGain ?? 0)}</Text>.{" "}
+										{maxOverride !== null
+											? "The maximum is set by hand, so it and current HP don't change."
+											: atZero
+												? "Current HP stays at 0: leveling up isn't healing." : "Current HP goes up by the same amount."}
+									</Text>
+								</View>
+							) : null}
+						</>
+					) : null}
+				</View>
+			);
+		}
+		if (stepName === "Features") {
+			const sub = subclassId ? content.subclasses.find((s) => s.id === subclassId) : null;
+			const gained = [
+				...[...featuresUpTo(cls!.progression, toLevel)].filter(([, lv]) => lv === toLevel).map(([id]) => ({ id, badge: null as string | null })),
+				...(sub ? [...featuresUpTo(sub.progression, toLevel)].filter(([, lv]) => lv === toLevel).map(([id]) => ({ id, badge: subclassBadge(sub.name) })) : []),
+			].filter((g) => content.features[g.id]);
+			const before = state.spellSlots;
+			const afterClasses = existing ? classes.map((c) => (c.classId === cls!.id ? { ...c, level: toLevel } : c)) : [...classes, { classId: cls!.id, level: 1 }];
+			const after = spellSlotsFor(afterClasses.map((c) => ({ casterType: content.classes.find((x) => x.id === c.classId)?.casterType ?? null, level: c.level })), before);
+			const slotRows = Object.keys(after)
+				.filter((k) => (before[k]?.max ?? 0) !== after[k].max)
+				.map((k) => ({ key: k, text: `${k === "pact" ? "Pact slots" : `${ORDINALS[Number(k)]} level`}: ${before[k]?.max ?? 0} → ${after[k].max}` }));
+			const prepBefore = preparedCount(choiceClass(cls!), content.features, fromLevel);
+			const prepAfter = preparedCount(choiceClass(cls!), content.features, toLevel);
+			return (
+				<View style={styles.gap} testID="level-up-features">
+					{gained.map((g) => (
+						<FeatureRow key={g.id} level={toLevel} name={content.features[g.id].name} text={firstSentence(content.features[g.id].description, 90)} badge={g.badge} />
+					))}
+					{slotRows.length ? <FeatureRow level={toLevel} name="Spell slots" text={slotRows.map((r) => r.text).join(" · ")} badge={null} /> : null}
+					{prepAfter > prepBefore ? <FeatureRow level={toLevel} name="Prepared spells" text={`${prepBefore} → ${prepAfter}${slots.some((s) => s.kind === "spells") ? " · pick in the next step" : ""}`} badge={null} /> : null}
+					{toLevel === SUBCLASS_LEVEL && !existing?.subclassId ? <FeatureRow level={toLevel} name="Subclass" text="Pick it in the next step; its features come with it." badge={null} /> : null}
+					{!gained.length && !slotRows.length && prepAfter <= prepBefore ? <Hint>No new class features at this level.</Hint> : null}
+					<View style={[styles.note, { borderColor: t.border, backgroundColor: t.surface }]}>
+						<Text style={[styles.noteText, { color: t.ink }]}>Features land in Notes with their full text, and anything with uses gets pips in Resources.</Text>
+					</View>
+				</View>
+			);
+		}
+		if (stepName === "Choose") {
+			return (
+				<View style={styles.gap}>
+					{slots.map((s, i) => (
+						<View key={s.key} style={styles.gap}>
+							{slots.length > 1 ? <Text style={[styles.section, { color: t.muted, fontFamily: t.fontDisplay }]}>{CHOICE_TITLES[s.kind]}</Text> : null}
+							<ChoiceEditor
+								slot={s}
+								value={picks[s.key]}
+								onChange={(v) => setChoices({ ...choices, [s.key]: v })}
+								content={content}
+								scores={scoresBefore(i)}
+								casterType={cls?.casterType}
+								classLevel={toLevel}
+								taken={[...taken, ...blocked[s.key]]}
+							/>
+						</View>
 					))}
 				</View>
+			);
+		}
+		const afterClasses = existing ? classes.map((c) => (c.classId === cls!.id ? { ...c, level: toLevel } : c)) : [...classes, { classId: cls!.id, level: 1, order: classes.length } as CharacterClass];
+		const slotsAfter = spellSlotsFor(afterClasses.map((c) => ({ casterType: content.classes.find((x) => x.id === c.classId)?.casterType ?? null, level: c.level })), state.spellSlots);
+		const slotChanges = Object.keys(slotsAfter).filter((k) => (state.spellSlots[k]?.max ?? 0) !== slotsAfter[k].max);
+		const prepBefore = preparedCount(choiceClass(cls!), content.features, fromLevel);
+		const prepAfter = preparedCount(choiceClass(cls!), content.features, toLevel);
+		const pbBefore = proficiencyBonus(level);
+		const pbAfter = proficiencyBonus(newLevel);
+		const rows: [string, string][] = [
+			["Level", `${level} → ${newLevel}`],
+			["Max HP", maxOverride === null ? `${maxHp} → ${maxHp + (maxGain ?? 0)}` : `${maxHp} (set by hand)`],
+			["Hit dice", `${hitDiceText(classes, content)} → ${hitDiceText(afterClasses, content)}`],
+			...slotChanges.map((k): [string, string] => [k === "pact" ? "Pact slots" : `${ORDINALS[Number(k)]}-level slots`, `${state.spellSlots[k]?.max ?? 0} → ${slotsAfter[k].max}`]),
+			...(prepAfter > prepBefore ? [["Prepared spells", `${prepBefore} → ${prepAfter}`] as [string, string]] : []),
+			["Proficiency bonus", pbAfter === pbBefore ? `${signed(pbAfter)} (unchanged)` : `${signed(pbBefore)} → ${signed(pbAfter)}`],
+		];
+		return (
+			<View style={[styles.summary, { borderColor: t.border, backgroundColor: t.surface }]} testID="level-up-summary">
+				{rows.map(([label, value], i) => (
+					<View key={label} style={[styles.summaryRow, i > 0 && { borderTopColor: t.border, borderTopWidth: StyleSheet.hairlineWidth }]}>
+						<Text style={[styles.summaryLabel, { color: t.ink }]}>{label}</Text>
+						<Text style={[styles.summaryValue, { color: t.ink }]}>{value}</Text>
+					</View>
+				))}
 			</View>
+		);
+	};
 
-			<View style={styles.body}>{renderStep()}</View>
-
-			<View style={[styles.footer, { borderTopColor: t.border }]}>
-				<Pressable style={[styles.footerBtn, { borderColor: t.border, borderWidth: 1 }]}
-					onPress={() => (step > 0 ? setStep(step - 1) : navigation.goBack())}>
-					<Text style={[typography.body, { color: t.muted }]}>
-						{step === 0 ? "Cancel" : "Back"}
-					</Text>
-				</Pressable>
-				{step < STEPS.length - 1 ? (
-					<Pressable
-						style={[styles.footerBtn, { backgroundColor: canAdvance ? t.accent : t.border }]}
-						onPress={() => setStep(step + 1)}
-						disabled={!canAdvance}
-					>
-						<Text style={[typography.body, { color: canAdvance ? t.surface : t.muted, fontWeight: "600" }]}>
-							Next
+	const last = step === steps.length - 1;
+	return (
+		<View style={[styles.backdrop, { paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + spacing.lg }]} testID="level-up">
+			<View style={[styles.card, { backgroundColor: t.background, borderColor: t.accent, width: Math.min(560, width - spacing.lg * 2) }]}>
+				<View style={[styles.header, { backgroundColor: t.accent }]}>
+					<View style={styles.grow}>
+						<Text style={[styles.title, { color: t.surface, fontFamily: t.fontDisplay }]} accessibilityRole="header" testID="level-up-title">
+							{title}
 						</Text>
-					</Pressable>
-				) : (
-					<Pressable
-						style={[styles.footerBtn, { backgroundColor: t.success }]}
-						onPress={handleConfirm}
-					>
-						<Text style={[typography.body, { color: "#fff", fontWeight: "600" }]}>
-							Level Up!
+						<Text style={[styles.subtitle, { color: t.surface }]}>
+							STEP {Math.min(step + 1, steps.length)} OF {steps.length} · {stepName.toUpperCase()}
 						</Text>
-					</Pressable>
-				)}
+					</View>
+					<Touchable onPress={() => navigation.goBack()} accessibilityLabel="Close" style={[styles.close, { borderColor: t.surface }]} testID="level-up-close">
+						<Text style={[styles.closeText, { color: t.surface }]}>✕</Text>
+					</Touchable>
+				</View>
+				<ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+					{body()}
+				</ScrollView>
+				<View style={styles.footer}>
+					<Button label={step === 0 ? "Cancel" : "Back"} variant="secondary" grow onPress={back} testID="level-up-back" />
+					{last ? (
+						<Button label="Level up" grow disabled={!ready || busy || !cls} onPress={() => void levelUp()} testID="level-up-confirm" />
+					) : (
+						<Button label="Next" grow disabled={!ready} onPress={() => setStep(step + 1)} testID="level-up-next" />
+					)}
+				</View>
 			</View>
 		</View>
 	);
 }
 
+/**
+ * One "What's new" row: a level tag, a name with a line under it, and a subclass badge.
+ *
+ * @param props.level - The class level.
+ * @param props.name - The feature's name.
+ * @param props.text - Its line.
+ * @param props.badge - "Oath" and the like, or null.
+ * @returns The row.
+ */
+function FeatureRow({ level, name, text, badge }: { level: number; name: string; text: string; badge: string | null }) {
+	const t = useTheme();
+	return (
+		<View style={[styles.featureRow, { borderBottomColor: t.border }]}>
+			<View style={[styles.levelTag, { borderColor: t.accent }]}>
+				<Text style={[styles.levelText, { color: t.accent }]}>L{level}</Text>
+			</View>
+			<View style={styles.grow}>
+				<Text style={[styles.featureName, { color: t.ink }]}>{name}</Text>
+				{text ? <Text style={[styles.featureText, { color: t.muted }]}>{text}</Text> : null}
+			</View>
+			{badge ? (
+				<View style={[styles.badge, { backgroundColor: t.ink }]}>
+					<Text style={[styles.badgeText, { color: t.surface }]}>{badge}</Text>
+				</View>
+			) : null}
+		</View>
+	);
+}
+
 const styles = StyleSheet.create({
-	container: { flex: 1 },
-	header: {
-		paddingHorizontal: spacing.lg,
-		paddingTop: spacing.lg,
-		paddingBottom: spacing.md,
-		borderBottomWidth: StyleSheet.hairlineWidth,
-		alignItems: "center",
-	},
-	progress: { flexDirection: "row", gap: 6, marginTop: spacing.sm },
-	dot: { width: 8, height: 8, borderRadius: 4 },
-	body: { flex: 1 },
-	footer: {
-		flexDirection: "row",
-		gap: spacing.sm,
-		padding: spacing.lg,
-		borderTopWidth: StyleSheet.hairlineWidth,
-	},
-	footerBtn: {
-		flex: 1,
-		alignItems: "center",
-		paddingVertical: spacing.md,
-		borderRadius: radii.md,
-	},
-	pad: { padding: spacing.lg },
-	card: { marginBottom: spacing.sm },
-	row: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-	optionBtn: {
-		padding: spacing.lg,
-		borderRadius: radii.md,
-		borderWidth: 1,
-		marginBottom: spacing.sm,
-	},
-	smallBtn: {
-		width: 32,
-		height: 32,
-		alignItems: "center",
-		justifyContent: "center",
-		borderRadius: radii.sm,
-		borderWidth: 1,
-	},
+	backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center" },
+	card: { maxHeight: "100%", borderWidth: 2, borderRadius: radii.md, overflow: "hidden" },
+	header: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
+	grow: { flex: 1 },
+	title: { fontSize: 26 },
+	subtitle: { fontFamily: FONTS.bodySemiBold, fontSize: 14, letterSpacing: 1.5 },
+	close: { width: 44, height: 44, borderRadius: 22, borderWidth: 2, alignItems: "center", justifyContent: "center" },
+	closeText: { fontSize: 20 },
+	body: { padding: spacing.lg, gap: spacing.sm },
+	gap: { gap: spacing.sm },
+	section: { fontSize: 17, marginTop: spacing.sm },
+	warn: { fontFamily: FONTS.bodySemiBold, fontSize: 15 },
+	note: { borderWidth: 1, borderRadius: radii.sm, padding: spacing.md },
+	noteText: { fontFamily: FONTS.body, fontSize: 16 },
+	bold: { fontFamily: FONTS.bodyBold },
+	footer: { flexDirection: "row", gap: spacing.md, paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
+	summary: { borderWidth: 1, borderRadius: radii.sm },
+	summaryRow: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: spacing.md, paddingVertical: 10, gap: spacing.md },
+	summaryLabel: { fontFamily: FONTS.body, fontSize: 17 },
+	summaryValue: { fontFamily: FONTS.bodySemiBold, fontSize: 17, flexShrink: 1, textAlign: "right" },
+	featureRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
+	levelTag: { borderWidth: 1.5, borderRadius: radii.full, paddingHorizontal: 8, paddingVertical: 2 },
+	levelText: { fontFamily: FONTS.bodySemiBold, fontSize: 14 },
+	featureName: { fontFamily: FONTS.bodySemiBold, fontSize: 18 },
+	featureText: { fontFamily: FONTS.bodyItalic, fontSize: 14 },
+	badge: { borderRadius: radii.sm, paddingHorizontal: 8, paddingVertical: 3 },
+	badgeText: { fontFamily: FONTS.bodySemiBold, fontSize: 13 },
 });
