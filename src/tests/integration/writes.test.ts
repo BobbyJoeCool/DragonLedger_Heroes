@@ -183,7 +183,31 @@ it("orders changes saved in the same millisecond by when they were saved", async
 	expect(await savedHp(id)).toEqual([15, 20]);
 });
 
+it("trims the older of two entries from the same millisecond when history is full", async () => {
+	const id = await fighter();
+	const now = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
+	try {
+		// The two oldest share a time, and 999 newer ones leave room for only one of them.
+		await changeHp(id, 15);
+		await changeHp(id, 14);
+		now.mockReturnValue(2_000_000);
+		for (let i = 0; i < 999; i++) await changeHp(id, i % 2 ? 13 : 12);
+	} finally {
+		now.mockRestore();
+	}
+	const kept = await charDb.getRollHistory(id, 2000);
+	expect(kept).toHaveLength(1000);
+	expect(kept[kept.length - 1].label).toBe("HP 14");
+});
+
 it("gives a character the equipment and gold of a background picked late", async () => {
+	/**
+	 * A background's starting equipment line, as the SRD writes it.
+	 *
+	 * @param item - The item in package A.
+	 * @param gp - The gold in package A.
+	 * @returns The line, with 50 GP as package B.
+	 */
 	const equipment = (item: string, gp: number) => `*Choose A or B:* (A) ${item}, ${gp} GP; or (B) 50 GP`;
 	const content = {
 		...CONTENT,

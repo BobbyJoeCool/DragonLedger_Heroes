@@ -285,8 +285,8 @@ onFlowComplete:
     id: "sheet-menu-button"
 - tapOn:
     id: "menu-roll-history"
-- assertVisible:
-    id: "roll-list"
+# The Monk's entry shows once the history has loaded; the Undo button loads with it.
+- assertVisible: "Level up: Monk 2.*"
 - assertNotVisible:
     id: "roll-undo-level"
 - tapOn:
