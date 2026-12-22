@@ -15,7 +15,7 @@ import { Touchable } from "../../components/gestures";
 import { PopupText } from "../../components/rolls/RollViews";
 import { useCharacterStore } from "../../store/characterStore";
 import { backgroundAbilities } from "../../engine/builder";
-import { activeChoices, createDraft, DraftAlreadyFinished, draftContentIds, DraftContentMissing, finishDraft, loadBuilderContent, loadDraft, saveDraft, type BuilderContent } from "../../data/builder";
+import { activeChoices, createDraft, DraftAlreadyFinished, draftContentIds, DraftContentMissing, DraftIncomplete, finishDraft, loadBuilderContent, loadDraft, saveDraft, type BuilderContent } from "../../data/builder";
 import { useEntitlementStore } from "../../store/entitlementStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { canCreateCharacter } from "../../purchases/entitlements";
@@ -109,14 +109,14 @@ function ProgressBar({ step, reached, onPick }: { step: number; reached: number;
 }
 
 /**
- * The screen with its own popup host. The screen is presented as a native
- * modal on iOS, which covers the app-wide popup host, so its dialogs render
- * here, inside it.
+ * The Character Builder, with its own popup host. The screen is presented as a
+ * native modal on iOS, which covers the app-wide popup host, so its dialogs
+ * render here, inside it.
  *
  * @param props - The navigation props.
  * @returns The screen.
  */
-function CreateWizardScreenBody(props: RootStackProps<"CreateWizard">) {
+export function CreateWizardScreen(props: RootStackProps<"CreateWizard">) {
 	return (
 		<PopupProvider>
 			<CreateWizardScreenBody {...props} />
@@ -125,7 +125,7 @@ function CreateWizardScreenBody(props: RootStackProps<"CreateWizard">) {
 }
 
 /**
- * The Character Builder screen.
+ * The Character Builder's steps, progress bar and footer.
  *
  * Side effects: reads content and any draft; each change saves the draft (creating the draft
  * character the first time); Create character writes the character and opens its sheet;
@@ -135,13 +135,19 @@ function CreateWizardScreenBody(props: RootStackProps<"CreateWizard">) {
  * @param props.route - Route params; `characterId` resumes a draft.
  * @returns The screen.
  */
-export function CreateWizardScreen({ navigation, route }: RootStackProps<"CreateWizard">) {
+function CreateWizardScreenBody({ navigation, route }: RootStackProps<"CreateWizard">) {
 	const t = useTheme();
 	const insets = useSafeAreaInsets();
 	const popup = usePopup();
 	const [content, setContent] = useState<BuilderContent | null>(null);
 	const [state, setState] = useState<WizardState>(initialWizardState);
+	const [loadFailed, setLoadFailed] = useState(false);
+	// Bumped by Try again to read the content once more.
+	const [attempt, setAttempt] = useState(0);
 	const [busy, setBusy] = useState(false);
+	// The same as `busy`, for callbacks that must see it at once: while the character is
+	// being created, nothing may change, save or discard the draft.
+	const creating = useRef(false);
 	const idRef = useRef<string | null>(route.params?.characterId ?? null);
 	const saving = useRef<Promise<void>>(Promise.resolve());
 	const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -153,6 +159,7 @@ export function CreateWizardScreen({ navigation, route }: RootStackProps<"Create
 	useEffect(() => {
 		let live = true;
 		const id = route.params?.characterId;
+		setLoadFailed(false);
 		// The draft first: content it uses loads even when its source has been switched off since.
 		(id ? loadDraft(id) : Promise.resolve(initialWizardState()))
 			.then(async (draft) => [await loadBuilderContent(draftContentIds(draft)), draft] as const)
@@ -163,12 +170,13 @@ export function CreateWizardScreen({ navigation, route }: RootStackProps<"Create
 				latest.current = draft;
 			})
 			.catch(() => {
-				if (live) setContent({ classes: [], subclasses: [], races: [], backgrounds: [], feats: [], features: {}, spells: [], items: [], totals: { classes: 0, races: 0, backgrounds: 0 } });
+				// Not an empty builder: changing anything there would save over the draft that didn't load.
+				if (live) setLoadFailed(true);
 			});
 		return () => {
 			live = false;
 		};
-	}, [route.params?.characterId]);
+	}, [route.params?.characterId, attempt]);
 
 	/**
 	 * Saves the latest draft now (after any save in progress), creating the draft character the first time.
@@ -207,10 +215,12 @@ export function CreateWizardScreen({ navigation, route }: RootStackProps<"Create
 	 */
 	const update = useCallback(
 		(patch: Partial<WizardState>) => {
+			if (creating.current) return;
 			setState((prev) => {
 				const next = { ...prev, ...patch };
-				// A lower level or a removed class drops the picks it brought.
-				if (patch.classes && content) next.choices = activeChoices(next, content);
+				// A lower level or a removed class drops the picks it brought, and a new class,
+				// subclass or background can rule out a weapon, spell or feat picked before.
+				if ((patch.classes || patch.backgroundId) && content) next.choices = activeChoices(next, content);
 				latest.current = next;
 				return next;
 			});
@@ -233,6 +243,7 @@ export function CreateWizardScreen({ navigation, route }: RootStackProps<"Create
 
 	/** Saves the draft and closes the builder; when the save fails, says so and stays open. */
 	const saveAndClose = async () => {
+		if (creating.current) return;
 		await flush();
 		if (saveFailed.current) {
 			popup.open({
@@ -248,6 +259,7 @@ export function CreateWizardScreen({ navigation, route }: RootStackProps<"Create
 
 	/** Closes the builder, asking whether to keep a draft that has picks. */
 	const cancel = () => {
+		if (creating.current) return;
 		if (!idRef.current && !dirty.current) {
 			navigation.goBack();
 			return;
@@ -266,7 +278,7 @@ export function CreateWizardScreen({ navigation, route }: RootStackProps<"Create
 							if (timer.current) clearTimeout(timer.current);
 							dirty.current = false;
 							await saving.current;
-							if (idRef.current) await useCharacterStore.getState().deleteCharacter(idRef.current).catch(() => undefined);
+							if (idRef.current) await useCharacterStore.getState().deleteCharacter(idRef.current, { onlyDraft: true }).catch(() => undefined);
 							navigation.goBack();
 						})();
 					},
@@ -278,7 +290,7 @@ export function CreateWizardScreen({ navigation, route }: RootStackProps<"Create
 
 	/** Writes the character and opens its sheet. */
 	const create = async () => {
-		if (!content || busy) return;
+		if (!content || creating.current) return;
 		if (!state.name.trim()) {
 			popup.open({ title: "Name needed", testID: "builder-name-needed", children: <PopupText>Give the character a name first.</PopupText>, actions: [{ label: "OK" }] });
 			return;
@@ -295,6 +307,7 @@ export function CreateWizardScreen({ navigation, route }: RootStackProps<"Create
 			});
 			return;
 		}
+		creating.current = true;
 		setBusy(true);
 		let finished = false;
 		try {
@@ -306,11 +319,14 @@ export function CreateWizardScreen({ navigation, route }: RootStackProps<"Create
 		} catch (e) {
 			if (e instanceof DraftAlreadyFinished) finished = true;
 			else {
+				creating.current = false;
 				setBusy(false);
 				const text =
-					e instanceof DraftContentMissing
-						? "Some of its content isn't available: its source may be switched off in Settings → Content sources. It's kept as a draft."
-						: "Something went wrong saving. Your picks are kept as a draft; try again.";
+					e instanceof DraftIncomplete
+						? `The ${WIZARD_STEPS[e.step]} step isn't finished. Go back to it, then create the character.`
+						: e instanceof DraftContentMissing
+							? "Some of its content isn't available: its source may be switched off in Settings → Content sources. It's kept as a draft."
+							: "Something went wrong saving. Your picks are kept as a draft; try again.";
 				popup.open({ title: "Couldn't create the character", testID: "builder-create-error", children: <PopupText>{text}</PopupText>, actions: [{ label: "OK" }] });
 			}
 		}
@@ -320,6 +336,15 @@ export function CreateWizardScreen({ navigation, route }: RootStackProps<"Create
 		navigation.replace("CharacterSheet", { characterId: idRef.current });
 	};
 
+	if (!content && loadFailed) {
+		return (
+			<View style={[styles.screen, styles.center, styles.failed, { backgroundColor: t.background }]} testID="builder-load-error">
+				<Text style={[styles.failedText, { color: t.ink }]}>The builder couldn't load. Any draft is still saved.</Text>
+				<Button label="Try again" onPress={() => setAttempt((n) => n + 1)} testID="builder-load-retry" />
+				<Button label="Close" variant="secondary" onPress={() => navigation.goBack()} testID="builder-load-close" />
+			</View>
+		);
+	}
 	if (!content) {
 		return (
 			<View style={[styles.screen, styles.center, { backgroundColor: t.background }]} testID="builder-loading">
@@ -352,19 +377,21 @@ export function CreateWizardScreen({ navigation, route }: RootStackProps<"Create
 	return (
 		<View style={[styles.screen, { backgroundColor: t.background }]} testID="builder">
 			<View style={[styles.topBar, { backgroundColor: t.chrome, paddingTop: insets.top + 6, paddingLeft: insets.left + 12, paddingRight: insets.right + 12 }]}>
-				<Touchable onPress={cancel} accessibilityLabel="Cancel" hitSlop={8} testID="builder-cancel-button">
+				<Touchable onPress={cancel} disabled={busy} accessibilityLabel="Cancel" hitSlop={8} testID="builder-cancel-button">
 					<Text style={[styles.topText, { color: t.chromeInk }]}>✕ Cancel</Text>
 				</Touchable>
 				<Text style={[styles.topTitle, { color: t.chromeInk, fontFamily: t.fontDisplay }]} accessibilityRole="header">
 					New character
 				</Text>
-				<Button label="Save draft" size="sm" variant="secondary" onPress={() => void saveAndClose()} testID="builder-save-draft" />
+				<Button label="Save draft" size="sm" variant="secondary" disabled={busy} onPress={() => void saveAndClose()} testID="builder-save-draft" />
 			</View>
 			<ProgressBar step={step} reached={state.reached} onPick={go} />
-			<View style={styles.body}>{body}</View>
+			<View style={styles.body} pointerEvents={busy ? "none" : "auto"}>
+				{body}
+			</View>
 			<View style={[styles.footer, { borderTopColor: t.border, backgroundColor: t.card, paddingBottom: insets.bottom + 10 }]}>
 				<View style={styles.footerSide}>
-					{step > 0 ? <Button label={`← ${WIZARD_STEPS[step - 1]}`} variant="secondary" size="sm" onPress={() => go(step - 1)} testID="builder-back" /> : null}
+					{step > 0 ? <Button label={`← ${WIZARD_STEPS[step - 1]}`} variant="secondary" size="sm" disabled={busy} onPress={() => go(step - 1)} testID="builder-back" /> : null}
 				</View>
 				<Text style={[styles.hint, { color: t.muted }]} numberOfLines={2} testID="builder-hint">
 					{hint}
@@ -384,6 +411,8 @@ export function CreateWizardScreen({ navigation, route }: RootStackProps<"Create
 const styles = StyleSheet.create({
 	screen: { flex: 1 },
 	center: { alignItems: "center", justifyContent: "center" },
+	failed: { padding: spacing.xl, gap: spacing.md },
+	failedText: { fontFamily: FONTS.body, fontSize: 17, textAlign: "center" },
 	topBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 8, gap: spacing.md },
 	topText: { fontFamily: FONTS.bodySemiBold, fontSize: 16 },
 	topTitle: { fontSize: 20, flex: 1, textAlign: "center" },

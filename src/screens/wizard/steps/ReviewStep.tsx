@@ -11,7 +11,7 @@ import { FONTS, radii, spacing } from "../../../theme/tokens";
 import { Touchable } from "../../../components/gestures";
 import { CharacterCard } from "../../../components/home/CharacterCard";
 import { classIconKey } from "../../../components/sheet/SheetHeader";
-import { CARD_SWATCHES, DEFAULT_CARD_COLOR, normalizeHex, type CardText } from "../../../engine/home";
+import { CARD_SWATCHES, DEFAULT_CARD_COLOR, cardText, normalizeHex, type CardText } from "../../../engine/home";
 import { abilityModifier } from "../../../engine/abilities";
 import { ABILITIES, SUBCLASS_LEVEL, backgroundAbilities, hpTotal, multiclassBlock, primaryAbilities, startingHp, withBonuses } from "../../../engine/builder";
 import { choiceSummary, draftChoices, pickedSkills, skillChoice, traitsOf, type BuilderContent } from "../../../data/builder";
@@ -21,7 +21,8 @@ import { abilitiesDone, choiceDone, countOf, finalScores, scoresWithBackground, 
 import { useWide, type StepProps } from "../builderUi";
 
 /**
- * What the Home card says for a draft.
+ * What the Home card will say for a draft, by Home's own rules (the badge is
+ * the highest-level class, not always the first).
  *
  * @param state - The draft.
  * @param content - The builder content.
@@ -29,25 +30,21 @@ import { useWide, type StepProps } from "../builderUi";
  */
 export function draftCardText(state: WizardState, content: BuilderContent): CardText {
 	/**
-	 * A class's name.
+	 * Names by id.
 	 *
-	 * @param id - Class id.
-	 * @returns Its name.
+	 * @param rows - Content rows.
+	 * @returns The names.
 	 */
-	const name = (id: string) => content.classes.find((c) => c.id === id)?.name ?? id;
-	const first = state.classes[0];
-	const species = content.races.find((r) => r.id === state.raceId)?.name;
-	const sub = first?.subclassId ? content.subclasses.find((s) => s.id === first.subclassId)?.name : null;
-	const lines = first
-		? [`${name(first.classId)} ${first.level}`, sub ?? "No subclass yet", state.classes.length > 1 ? state.classes.slice(1).map((c) => `+ ${name(c.classId)} ${c.level}`).join(", ") : "No multiclass"]
-		: ["No class yet"];
-	return {
-		level: Math.max(1, state.classes.reduce((s, c) => s + c.level, 0)),
-		primaryClassId: first?.classId ?? null,
-		typeLine: [species, first ? name(first.classId) : null].filter(Boolean).join(" • ") || "Adventurer",
-		lines,
-		tagline: state.details.tagline?.trim() || null,
-	};
+	const names = (rows: { id: string; name: string }[]) => Object.fromEntries(rows.map((row) => [row.id, row.name]));
+	return cardText(
+		{
+			raceId: state.raceId,
+			subraceId: null,
+			classes: state.classes.map((c, order) => ({ ...c, id: c.classId, characterId: "", order })),
+			details: { tagline: state.details.tagline },
+		},
+		{ classes: names(content.classes), subclasses: names(content.subclasses), races: names(content.races) },
+	);
 }
 
 /**

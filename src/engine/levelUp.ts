@@ -103,13 +103,34 @@ export function hpAfterLevelUp(current: number, gain: number): number {
 }
 
 /**
- * Current HP after undoing a level-up: down by what it gained, but not below 1 (0 stays 0).
+ * Current HP after undoing a level-up: down by what it gained, not above the
+ * maximum without it, and not below 1 (0 stays 0).
  *
  * @param current - Current HP now.
  * @param gain - Current HP the level-up gained (LevelUpRecord.currentGain).
+ * @param maxHp - Maximum HP once it's undone.
  * @returns The new current HP.
  */
-export function hpAfterUndo(current: number, gain: number): number {
+export function hpAfterUndo(current: number, gain: number, maxHp: number): number {
 	if (current <= 0) return 0;
-	return Math.max(1, current - gain);
+	return Math.max(1, Math.min(current - gain, maxHp));
+}
+
+/**
+ * Maximum HP gained by each level-up made after a Roll history entry and
+ * still in effect (undoing a level-up deletes its entry), so undoing that older
+ * entry can keep them.
+ *
+ * @param entries - Roll history, newest first.
+ * @param entryId - The older entry.
+ * @returns The gains, oldest level-up first; empty when the entry isn't in the list.
+ */
+export function levelUpGainsSince(entries: readonly Pick<RollHistoryEntry, "id" | "rollType" | "context">[], entryId: string): number[] {
+	const at = entries.findIndex((e) => e.id === entryId);
+	if (at < 0) return [];
+	return entries
+		.slice(0, at)
+		.map((e) => levelUpRecordOf(e)?.hpGain)
+		.filter((g): g is number => typeof g === "number")
+		.reverse();
 }

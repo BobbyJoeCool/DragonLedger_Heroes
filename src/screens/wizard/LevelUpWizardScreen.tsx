@@ -31,9 +31,10 @@ import {
 	withBonuses,
 	type ChoiceSlot,
 } from "../../engine/builder";
-import { choiceClass, loadBuilderContent, traitsOf, type BuilderContent } from "../../data/builder";
+import { choiceClass, isRepeatableFeat, loadBuilderContent, traitsOf, unavailableIds, withoutIds, type BuilderContent, type Chooser } from "../../data/builder";
 import { applyLevelUp } from "../../data/levelUp";
 import { levelUpHpGain } from "../../engine/levelUp";
+import { effectiveMaxHp } from "../../engine/hp";
 import { ChoiceEditor, CHOICE_TITLES, choiceOptions } from "./ChoiceEditor";
 import { choiceDone, type ChoiceValue } from "./WizardState";
 import { Hint, PickList } from "./builderUi";
@@ -75,14 +76,14 @@ export function hitDiceText(classes: Pick<CharacterClass, "classId" | "level">[]
 }
 
 /**
- * The screen with its own popup host. The screen is presented as a native
- * modal on iOS, which covers the app-wide popup host, so its dialogs render
- * here, inside it.
+ * Level up, with its own popup host. The screen is presented as a native modal
+ * on iOS, which covers the app-wide popup host, so its dialogs render here,
+ * inside it.
  *
  * @param props - The navigation props.
  * @returns The screen.
  */
-function LevelUpWizardScreenBody(props: RootStackProps<"LevelUpWizard">) {
+export function LevelUpWizardScreen(props: RootStackProps<"LevelUpWizard">) {
 	return (
 		<PopupProvider>
 			<LevelUpWizardScreenBody {...props} />
@@ -91,7 +92,7 @@ function LevelUpWizardScreenBody(props: RootStackProps<"LevelUpWizard">) {
 }
 
 /**
- * The Level up screen.
+ * Level up's card and its steps.
  *
  * Side effects: loads the character and content; Roll rolls the hit die; Level up saves the level
  * (class, HP, features, spells, slots) and a Roll history entry, then closes.
@@ -100,23 +101,37 @@ function LevelUpWizardScreenBody(props: RootStackProps<"LevelUpWizard">) {
  * @param props.route - Route params; `characterId` is the character leveling up.
  * @returns The screen.
  */
-export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"LevelUpWizard">) {
+function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpWizard">) {
 	const t = useTheme();
 	const insets = useSafeAreaInsets();
 	const { width } = useWindowDimensions();
 	const popup = usePopup();
 	const { characterId } = route.params;
-	const character = useCharacterStore((s) => (s.activeCharacterId === characterId ? s.activeCharacter : null));
-	const classes = useCharacterStore((s) => s.activeClasses);
-	const scores = useCharacterStore((s) => s.effectiveScores);
-	const level = useCharacterStore((s) => s.characterLevel);
-	const maxHp = useCharacterStore((s) => s.computedMaxHp);
-	const state = useCharacterStore((s) => s.activeState);
-	const settings = useCharacterStore((s) => s.activeSettings);
-	const features = useCharacterStore((s) => s.activeFeatures);
-	const hpRolls = useCharacterStore((s) => s.activeHpRolls);
+	const current = {
+		character: useCharacterStore((s) => (s.activeCharacterId === characterId ? s.activeCharacter : null)),
+		classes: useCharacterStore((s) => s.activeClasses),
+		scores: useCharacterStore((s) => s.effectiveScores),
+		level: useCharacterStore((s) => s.characterLevel),
+		computedMax: useCharacterStore((s) => s.computedMaxHp),
+		state: useCharacterStore((s) => s.activeState),
+		settings: useCharacterStore((s) => s.activeSettings),
+		features: useCharacterStore((s) => s.activeFeatures),
+		hpRolls: useCharacterStore((s) => s.activeHpRolls),
+		proficiencies: useCharacterStore((s) => s.resolvedEffects?.proficiencies),
+	};
+	// Saving reloads the character at its new level before this screen closes. Keeping the
+	// character as it was when Level up was pressed stops the steps changing under it.
+	const [saving, setSaving] = useState<typeof current | null>(null);
+	const { character, classes, scores, level, computedMax, state, settings, features, hpRolls, proficiencies } = saving ?? current;
+	const busy = saving !== null;
+	// A maximum set by hand replaces the computed one, and a level-up doesn't change it.
+	const maxOverride = state?.maxHpOverride ?? null;
+	const maxHp = effectiveMaxHp(computedMax, maxOverride);
 
 	const [content, setContent] = useState<BuilderContent | null>(null);
+	const [loadFailed, setLoadFailed] = useState(false);
+	// Bumped by Try again to read everything once more.
+	const [attempt, setAttempt] = useState(0);
 	const [step, setStep] = useState(0);
 	const [classId, setClassId] = useState<string | null>(null);
 	const [another, setAnother] = useState(false);
@@ -124,25 +139,33 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 	// One roll per class looked at: switching classes and back keeps it (no rerolls).
 	const [rolls, setRolls] = useState<Record<string, number>>({});
 	const [choices, setChoices] = useState<Record<string, ChoiceValue>>({});
-	const [busy, setBusy] = useState(false);
 
 	useEffect(() => {
-		if (!character) void useCharacterStore.getState().loadCharacter(characterId);
-	}, [characterId, character]);
+		if (character) return;
+		let live = true;
+		useCharacterStore
+			.getState()
+			.loadCharacter(characterId)
+			.catch(() => live && setLoadFailed(true));
+		return () => {
+			live = false;
+		};
+	}, [characterId, character, attempt]);
 
 	useEffect(() => {
 		if (!character) return;
 		const owned = [...classes.map((c) => c.classId), ...classes.map((c) => c.subclassId).filter((id): id is string => !!id)];
+		if (character.backgroundId) owned.push(character.backgroundId);
 		let live = true;
 		loadBuilderContent(owned)
 			.then((c) => live && setContent(c))
-			.catch(() => live && setContent(null));
+			.catch(() => live && setLoadFailed(true));
 		return () => {
 			live = false;
 		};
-		// Content is read once per character.
+		// Content is read once per character (and again on Try again).
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [character?.id]);
+	}, [character?.id, attempt]);
 
 	useEffect(() => {
 		// Start on the first class; "Another class" leaves the pick empty until one is chosen.
@@ -163,8 +186,30 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 	const dieValue = hpMethod === "fixed" ? fixedHp(die) : roll;
 
 	const slots: ChoiceSlot[] = useMemo(() => (cls && content ? levelChoices(choiceClass(cls), content.features, fromLevel, toLevel) : []), [cls, content, fromLevel, toLevel]);
+	/** Who is choosing: the character with this level (and a subclass picked in this level-up) added. */
+	const chooser: Chooser = useMemo(() => {
+		const picked = slots.map((s) => choices[s.key]?.subclassId).find(Boolean) ?? null;
+		const now = [...classes].sort((a, b) => a.order - b.order).map((c) => ({ classId: c.classId, level: c.level, subclassId: c.subclassId }));
+		const after = now.some((c) => c.classId === classId)
+			? now.map((c) => (c.classId === classId ? { ...c, level: toLevel, subclassId: picked ?? c.subclassId } : c))
+			: classId
+				? [...now, { classId, level: 1, subclassId: picked }]
+				: now;
+		return { classes: after, backgroundId: character?.backgroundId ?? null, proficiencies };
+	}, [classes, classId, toLevel, slots, choices, character?.backgroundId, proficiencies]);
+	/** What each choice can't pick, by slot key. */
+	const blocked = useMemo(() => Object.fromEntries(slots.map((s) => [s.key, content ? unavailableIds(chooser, s, content) : []])), [slots, chooser, content]);
+	/** The picks that still count: choosing a subclass can make a spell picked before it redundant. */
+	const picks = useMemo(() => {
+		const out: Record<string, ChoiceValue> = {};
+		for (const s of slots) {
+			const kept = choices[s.key] && withoutIds(choices[s.key], blocked[s.key]);
+			if (kept) out[s.key] = kept;
+		}
+		return out;
+	}, [slots, choices, blocked]);
 	const subclassChoice = slots.find((s) => s.kind === "subclass");
-	const subclassId = (subclassChoice && choices[subclassChoice.key]?.subclassId) || existing?.subclassId || null;
+	const subclassId = (subclassChoice && picks[subclassChoice.key]?.subclassId) || existing?.subclassId || null;
 	const steps = ["Class", "Features", ...(slots.length ? ["Choose"] : []), "Confirm"];
 	const stepName = steps[step];
 	const atMax = level >= MAX_LEVEL;
@@ -180,12 +225,13 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 			scores ?? { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 },
 			...slots
 				.slice(0, index)
-				.map((s) => choices[s.key]?.scores)
+				.map((s) => picks[s.key]?.scores)
 				.filter((s): s is NonNullable<ChoiceValue["scores"]> => !!s),
 		);
 
 	const conAfter = abilityModifier(scoresBefore(slots.length).CON);
 	const hpGain = dieValue === null ? null : levelUpHpGain(hpRolls.map((r) => r.rollValue), dieValue, conMod, conAfter);
+	const maxGain = maxOverride === null ? hpGain : 0;
 	const atZero = (state?.currentHp ?? 0) <= 0;
 
 	/**
@@ -195,11 +241,11 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 	const taken = useMemo(() => {
 		const out = state ? state.knownSpells.filter((k) => k.sourceClassId === cls?.id).map((k) => k.contentId) : [];
 		for (const f of features) {
-			const weapons = (f.chosenOptions as { weaponIds?: unknown }).weaponIds;
+			const weapons = (f.chosenOptions as { weaponIds?: unknown } | null)?.weaponIds;
 			if (Array.isArray(weapons)) out.push(...weapons.filter((w): w is string => typeof w === "string"));
 			if (f.grantSource === "feat" && f.sourceContentId) {
 				const feat = content?.feats.find((x) => x.id === f.sourceContentId);
-				if (!feat || !/\brepeatable\b/i.test(feat.description ?? "")) out.push(f.sourceContentId);
+				if (!feat || !isRepeatableFeat(feat)) out.push(f.sourceContentId);
 			}
 		}
 		return out;
@@ -221,15 +267,15 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 	};
 
 	const choicesReady = slots.every((s, i) => {
-		const options = content ? choiceOptions(s, content, { casterType: cls?.casterType, classLevel: toLevel, taken }) : [];
-		return choiceDone(s, choices[s.key], scoresBefore(i), options.length) || (options.length === 0 && s.kind !== "asi" && s.kind !== "epicBoon");
+		const options = content ? choiceOptions(s, content, { casterType: cls?.casterType, classLevel: toLevel, taken: [...taken, ...blocked[s.key]] }) : [];
+		return choiceDone(s, picks[s.key], scoresBefore(i), options.length) || (options.length === 0 && s.kind !== "asi" && s.kind !== "epicBoon");
 	});
 	const ready = stepName === "Class" ? !!cls && hpGain !== null && !multiBlock && !atMax : stepName === "Choose" ? choicesReady : true;
 
 	/** Saves the level-up and closes. */
 	const levelUp = async () => {
 		if (!cls || !content || dieValue === null || busy) return;
-		setBusy(true);
+		setSaving(current);
 		try {
 			await applyLevelUp(
 				characterId,
@@ -238,13 +284,13 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 					hp: { method: hpMethod === "fixed" ? "average" : "rolled", rollValue: dieValue, die },
 					conBefore: conMod,
 					conAfter,
-					choices: slots.filter((s) => choices[s.key]).map((s) => ({ slot: s, value: choices[s.key] })),
+					choices: slots.filter((s) => picks[s.key]).map((s) => ({ slot: s, value: picks[s.key] })),
 				},
 				content,
 			);
 			navigation.goBack();
 		} catch {
-			setBusy(false);
+			setSaving(null);
 			popup.open({ title: "Couldn't level up", testID: "level-up-error", children: <PopupText>Nothing was changed. Try again.</PopupText>, actions: [{ label: "OK" }] });
 		}
 	};
@@ -270,6 +316,21 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 	 * @returns The step.
 	 */
 	const body = () => {
+		if (loadFailed && (!content || !character)) {
+			return (
+				<View style={styles.gap} testID="level-up-load-error">
+					<Hint>Level up couldn't load. Nothing was changed.</Hint>
+					<Button
+						label="Try again"
+						onPress={() => {
+							setLoadFailed(false);
+							setAttempt((n) => n + 1);
+						}}
+						testID="level-up-load-retry"
+					/>
+				</View>
+			);
+		}
 		if (!content || !scores || !state) return <ActivityIndicator color={t.accent} />;
 		if (atMax) return <Hint testID="level-up-max">{character?.name} is already level 20.</Hint>;
 		if (stepName === "Class") {
@@ -336,8 +397,11 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 							{hpGain !== null ? (
 								<View style={[styles.note, { borderColor: t.border, backgroundColor: t.surface }]}>
 									<Text style={[styles.noteText, { color: t.ink }]} testID="level-up-hp-preview">
-										Max HP <Text style={styles.bold}>{maxHp}</Text> → <Text style={styles.bold}>{maxHp + hpGain}</Text>.{" "}
-										{atZero ? "Current HP stays at 0: leveling up isn't healing." : "Current HP goes up by the same amount."}
+										Max HP <Text style={styles.bold}>{maxHp}</Text> → <Text style={styles.bold}>{maxHp + (maxGain ?? 0)}</Text>.{" "}
+										{maxOverride !== null
+											? "The maximum is set by hand, so it and current HP don't change."
+											: atZero
+												? "Current HP stays at 0: leveling up isn't healing." : "Current HP goes up by the same amount."}
 									</Text>
 								</View>
 							) : null}
@@ -383,13 +447,13 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 							{slots.length > 1 ? <Text style={[styles.section, { color: t.muted, fontFamily: t.fontDisplay }]}>{CHOICE_TITLES[s.kind]}</Text> : null}
 							<ChoiceEditor
 								slot={s}
-								value={choices[s.key]}
+								value={picks[s.key]}
 								onChange={(v) => setChoices({ ...choices, [s.key]: v })}
 								content={content}
 								scores={scoresBefore(i)}
 								casterType={cls?.casterType}
 								classLevel={toLevel}
-								taken={taken}
+								taken={[...taken, ...blocked[s.key]]}
 							/>
 						</View>
 					))}
@@ -405,7 +469,7 @@ export function LevelUpWizardScreen({ navigation, route }: RootStackProps<"Level
 		const pbAfter = proficiencyBonus(newLevel);
 		const rows: [string, string][] = [
 			["Level", `${level} → ${newLevel}`],
-			["Max HP", `${maxHp} → ${maxHp + (hpGain ?? 0)}`],
+			["Max HP", maxOverride === null ? `${maxHp} → ${maxHp + (maxGain ?? 0)}` : `${maxHp} (set by hand)`],
 			["Hit dice", `${hitDiceText(classes, content)} → ${hitDiceText(afterClasses, content)}`],
 			...slotChanges.map((k): [string, string] => [k === "pact" ? "Pact slots" : `${ORDINALS[Number(k)]}-level slots`, `${state.spellSlots[k]?.max ?? 0} → ${slotsAfter[k].max}`]),
 			...(prepAfter > prepBefore ? [["Prepared spells", `${prepBefore} → ${prepAfter}`] as [string, string]] : []),

@@ -13,8 +13,8 @@ import { Button, Chip, SegmentedControl } from "../../../components/ui";
 import { Touchable } from "../../../components/gestures";
 import { rollDie } from "../../../engine/dice";
 import { abilityModifier } from "../../../engine/abilities";
-import { hpTotal, startingHp, withBonuses } from "../../../engine/builder";
-import { draftChoices, pickedSkills, skillChoice } from "../../../data/builder";
+import { hpRollKey, hpTotal, startingHp, withBonuses } from "../../../engine/builder";
+import { draftChoices, pickedElsewhere, pickedSkills, skillChoice, unavailableIds } from "../../../data/builder";
 import { ChoiceEditor, CHOICE_TITLES } from "../ChoiceEditor";
 import { choiceDone, finalScores, scoresWithBackground, type ChoiceValue } from "../WizardState";
 import { Hint, StepTitle, type StepProps } from "../builderUi";
@@ -99,7 +99,10 @@ export function DetailsStep({ state, update, content }: StepProps) {
 	 */
 	const dieFor = (classId: string) => hpClasses.find((c) => c.classId === classId)?.hitDie ?? 8;
 	/** Rolls each level's hit die after level 1. */
-	const rollHp = () => update({ hpRolls: levels.slice(1).map((l) => rollDie(dieFor(l.classId))) });
+	const rollHp = () => update({ hpRolls: Object.fromEntries(levels.slice(1).map((l) => [hpRollKey(l.classId, l.classLevel), rollDie(dieFor(l.classId))])) });
+	const rolledLevels = levels.filter((l) => l.method === "rolled");
+	// Levels added after rolling have no roll yet.
+	const unrolled = levels.length - 1 - rolledLevels.length;
 
 	return (
 		<ScrollView contentContainerStyle={styles.pad} testID="builder-step-details" keyboardShouldPersistTaps="handled">
@@ -127,9 +130,7 @@ export function DetailsStep({ state, update, content }: StepProps) {
 			{slots.map((slot, i) => {
 				const cls = content.classes.find((c) => c.id === slot.classId);
 				const value = state.choices[slot.key];
-				const taken = slots
-					.filter((s) => s.key !== slot.key && s.classId === slot.classId)
-					.flatMap((s) => [...(state.choices[s.key]?.ids ?? []), ...(state.choices[s.key]?.featId ? [state.choices[s.key]!.featId!] : [])]);
+				const taken = [...unavailableIds(state, slot, content), ...pickedElsewhere(state, slot, content)];
 				const before = scoresBefore(i);
 				return (
 					<Section
@@ -168,7 +169,9 @@ export function DetailsStep({ state, update, content }: StepProps) {
 					/>
 					<Hint testID="builder-hp-text">
 						Level 1 takes the die's maximum.{" "}
-						{state.hpRolls ? `Rolled: ${state.hpRolls.join(", ")}.` : "Later levels take half the die plus 1."} Each level adds Constitution ({conMod >= 0 ? `+${conMod}` : conMod}).
+						{state.hpRolls
+							? `Rolled: ${rolledLevels.map((l) => l.rollValue).join(", ") || "none"}.${unrolled > 0 ? " Levels added since take the fixed value until you roll again." : ""}`
+							: "Later levels take half the die plus 1."} Each level adds Constitution ({conMod >= 0 ? `+${conMod}` : conMod}).
 					</Hint>
 					{state.hpRolls ? <Button label="Roll again" variant="secondary" size="sm" onPress={rollHp} testID="builder-hp-reroll" /> : null}
 				</Section>

@@ -207,7 +207,7 @@ export const MULTICLASS_MARTIAL = new Set(["barbarian", "fighter", "paladin", "r
 export function isWeaponProficient(
 	item: ContentItem,
 	classes: { name: string; order: number }[],
-	resolved: ResolvedEffects,
+	resolved: Pick<ResolvedEffects, "proficiencies">,
 ): boolean {
 	const simple = isSimpleWeapon(item);
 	const { properties } = weaponProperties(item);

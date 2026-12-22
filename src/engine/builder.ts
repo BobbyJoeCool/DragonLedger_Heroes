@@ -467,33 +467,50 @@ export function fixedHp(hitDie: number): number {
 /** One level's hit points, for the HP rolls table. */
 export interface HpLevel {
 	classId: string;
+	/** The level in that class (1 and up). */
+	classLevel: number;
 	characterLevel: number;
 	method: "max" | "average" | "rolled";
 	/** The die result (or fixed value) before Constitution. */
 	rollValue: number;
 }
 
+/** Rolled hit dice by class level ({@link hpRollKey}), so a roll stays with the class whose die it came from. */
+export type HpRolls = Record<string, number>;
+
+/**
+ * The key a class level's hit die roll is kept under.
+ *
+ * @param classId - The class.
+ * @param classLevel - The level in that class.
+ * @returns "<classId>:<classLevel>".
+ */
+export function hpRollKey(classId: string, classLevel: number): string {
+	return `${classId}:${classLevel}`;
+}
+
 /**
  * Hit points for every level a new character starts with: the die's maximum
  * at level 1, then the fixed value or a roll for each later level, the first
- * class's levels first.
+ * class's levels first. A level with no roll of its own takes the fixed value.
  *
  * @param classes - Each class's id, hit die and level, first class first.
- * @param rolls - Die results for levels after 1, in order, or null for the fixed value.
+ * @param rolls - Die results by class level, or null for the fixed value.
  * @returns One entry per character level.
  */
-export function startingHp(classes: { classId: string; hitDie: number; level: number }[], rolls: number[] | null): HpLevel[] {
+export function startingHp(classes: { classId: string; hitDie: number; level: number }[], rolls: HpRolls | null): HpLevel[] {
 	const out: HpLevel[] = [];
 	for (const c of classes) {
 		for (let i = 0; i < c.level; i++) {
 			const characterLevel = out.length + 1;
-			if (characterLevel === 1) out.push({ classId: c.classId, characterLevel, method: "max", rollValue: c.hitDie });
+			const classLevel = i + 1;
+			if (characterLevel === 1) out.push({ classId: c.classId, classLevel, characterLevel, method: "max", rollValue: c.hitDie });
 			else {
-				const roll = rolls?.[characterLevel - 2];
+				const roll = rolls?.[hpRollKey(c.classId, classLevel)];
 				out.push(
 					roll !== undefined && roll !== null
-						? { classId: c.classId, characterLevel, method: "rolled", rollValue: Math.max(1, Math.min(c.hitDie, roll)) }
-						: { classId: c.classId, characterLevel, method: "average", rollValue: fixedHp(c.hitDie) },
+						? { classId: c.classId, classLevel, characterLevel, method: "rolled", rollValue: Math.max(1, Math.min(c.hitDie, roll)) }
+						: { classId: c.classId, classLevel, characterLevel, method: "average", rollValue: fixedHp(c.hitDie) },
 				);
 			}
 		}
@@ -527,7 +544,9 @@ export interface EquipmentOption {
  * @returns The options, in order; empty when there's no "(A)" in the text.
  */
 export function equipmentOptions(text: string | null | undefined): EquipmentOption[] {
-	const clean = (text ?? "").replace(/[*_]/g, "");
+	// Open5e's SRD text has a stray space after "Ar" in some words ("Leather Ar mor", "20 Ar rows",
+	// "Ar cane Focus"). "Ar" is never a word of its own, so joining it to what follows is safe.
+	const clean = (text ?? "").replace(/[*_]/g, "").replace(/\bAr (?=[a-z])/g, "Ar");
 	const out: EquipmentOption[] = [];
 	const re = /\(([A-Z])\)\s*([\s\S]*?)(?=(?:;|,)?\s*(?:or\s+)?\([A-Z]\)|$)/g;
 	let m: RegExpExecArray | null;

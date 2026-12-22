@@ -7,7 +7,6 @@
 
 import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { PopupProvider } from "../../components/ui/Popup";
 import { LevelUpWizardScreen, hitDiceText } from "../../screens/wizard/LevelUpWizardScreen";
 import { useCharacterStore } from "../../store/characterStore";
 import type { BuilderContent } from "../../data/builder";
@@ -76,11 +75,8 @@ function renderLevelUp(classes: CharacterClass[] = [PALADIN_3], extra: Record<st
 		loadCharacter: jest.fn(async () => {}),
 		...extra,
 	});
-	return render(
-		<PopupProvider>
-			<LevelUpWizardScreen navigation={navigation as never} route={{ key: "l", name: "LevelUpWizard", params: { characterId: "c1" } } as never} />
-		</PopupProvider>,
-	);
+	// No popup host around it: the screen brings its own, since on iOS it covers the app's.
+	return render(<LevelUpWizardScreen navigation={navigation as never} route={{ key: "l", name: "LevelUpWizard", params: { characterId: "c1" } } as never} />);
 }
 
 beforeEach(() => jest.clearAllMocks());
@@ -203,4 +199,62 @@ it("adds hit dice by size", () => {
 			mockContent,
 		),
 	).toBe("5d10 + 3d8");
+});
+
+it("shows an error in its own popup host when saving fails, and can try again", async () => {
+	mockApply.mockRejectedValueOnce(new Error("disk full"));
+	renderLevelUp([{ ...PALADIN_3, level: 4 }]);
+	await screen.findByText("Paladin 4 → 5");
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	await act(async () => {
+		fireEvent.press(screen.getByTestId("level-up-confirm"));
+	});
+	expect(await screen.findByTestId("level-up-error")).toBeTruthy();
+	fireEvent.press(screen.getByTestId("level-up-error-action-0"));
+	await waitFor(() => expect(screen.queryByTestId("level-up-error")).toBeNull());
+	expect(screen.getByTestId("level-up-confirm")).toBeEnabled();
+	expect(navigation.goBack).not.toHaveBeenCalled();
+});
+
+it("keeps its steps when saving reloads the character at the new level", async () => {
+	// Level 4 has a choice and level 5 doesn't, so level 5's steps are one shorter.
+	mockApply.mockImplementationOnce(async () => {
+		useCharacterStore.setState({ activeClasses: [{ ...PALADIN_3, level: 4 }], characterLevel: 4, computedMaxHp: 36 });
+		return {};
+	});
+	renderLevelUp();
+	await screen.findByText("Paladin 3 → 4");
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	fireEvent.press(screen.getByTestId("choice-pal-asi-4-STR"));
+	fireEvent.press(screen.getByTestId("choice-pal-asi-4-STR"));
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	await act(async () => {
+		fireEvent.press(screen.getByTestId("level-up-confirm"));
+	});
+	expect(navigation.goBack).toHaveBeenCalled();
+	expect(screen.getByText("STEP 4 OF 4 · CONFIRM")).toBeTruthy();
+	expect(screen.getByTestId("level-up-title").props.children).toBe("Drake is level 4");
+});
+
+it("opens for a character with a feat added from the Compendium (no saved options)", async () => {
+	renderLevelUp([PALADIN_3], { activeFeatures: [{ id: "f1", grantSource: "feat", sourceContentId: "grappler", chosenOptions: null }] });
+	expect(await screen.findByText("Paladin 3 → 4")).toBeTruthy();
+});
+
+it("says a maximum set by hand doesn't change", async () => {
+	renderLevelUp([{ ...PALADIN_3, level: 4 }], { activeState: { currentHp: 25, maxHpOverride: 25, spellSlots: {}, knownSpells: [] } });
+	expect(await screen.findByTestId("level-up-hp-preview")).toHaveTextContent(/Max HP 25 → 25\. The maximum is set by hand/);
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	expect(screen.getByText("25 (set by hand)")).toBeTruthy();
+});
+
+it("offers to try again when its content can't load", async () => {
+	mockLoad.mockRejectedValueOnce(new Error("locked"));
+	renderLevelUp();
+	expect(await screen.findByTestId("level-up-load-error")).toBeTruthy();
+	fireEvent.press(screen.getByTestId("level-up-load-retry"));
+	expect(await screen.findByText("Paladin 3 → 4")).toBeTruthy();
 });

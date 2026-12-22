@@ -8,10 +8,10 @@
 
 import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { PopupProvider } from "../../components/ui/Popup";
 import { DragProvider } from "../../components/gestures/DragProvider";
 import { CreateWizardScreen } from "../../screens/wizard/CreateWizardScreen";
 import { stepReady } from "../../screens/wizard/CreateWizardScreen";
+import { draftCardText } from "../../screens/wizard/steps/ReviewStep";
 import { useCharacterStore } from "../../store/characterStore";
 import { initialWizardState, type WizardState } from "../../screens/wizard/WizardState";
 import type { BuilderContent } from "../../data/builder";
@@ -81,18 +81,17 @@ jest.mock("../../db/characterDb", () => ({
 const navigation = { goBack: jest.fn(), replace: jest.fn(), navigate: jest.fn() };
 
 /**
- * Renders the builder.
+ * Renders the builder without a popup host around it: the screen brings its
+ * own, since on iOS it covers the app's (every dialog test here relies on it).
  *
  * @param params - Route params.
  * @returns The render result.
  */
 function renderBuilder(params?: { characterId?: string }) {
 	return render(
-		<PopupProvider>
-			<DragProvider>
-				<CreateWizardScreen navigation={navigation as never} route={{ key: "b", name: "CreateWizard", params } as never} />
-			</DragProvider>
-		</PopupProvider>,
+		<DragProvider>
+			<CreateWizardScreen navigation={navigation as never} route={{ key: "b", name: "CreateWizard", params } as never} />
+		</DragProvider>,
 	);
 }
 
@@ -188,7 +187,7 @@ it("asks whether to keep a draft on Cancel, and Discard deletes it", async () =>
 	await act(async () => {
 		fireEvent.press(screen.getByTestId("builder-cancel-action-0"));
 	});
-	await waitFor(() => expect(useCharacterStore.getState().deleteCharacter).toHaveBeenCalledWith("draft-1"));
+	await waitFor(() => expect(useCharacterStore.getState().deleteCharacter).toHaveBeenCalledWith("draft-1", { onlyDraft: true }));
 	expect(navigation.goBack).toHaveBeenCalled();
 });
 
@@ -253,4 +252,75 @@ it("checks the free tier's cap when a draft is finished", async () => {
 	expect(await screen.findByTestId("builder-character-limit")).toBeTruthy();
 	expect(mockFinish).not.toHaveBeenCalled();
 	useCharacterStore.setState({ characters: [] } as never);
+});
+
+/** A draft ready to create, resumed on Review. */
+const READY: WizardState = {
+	...initialWizardState(),
+	step: 6,
+	reached: 6,
+	classes: [{ classId: "fighter", level: 1, subclassId: null }],
+	backgroundId: "soldier",
+	raceId: "dwarf",
+	name: "Drake",
+};
+
+it("locks the draft while the character is being created", async () => {
+	let finish: () => void = () => undefined;
+	mockFinish.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+	useCharacterStore.setState({ deleteCharacter: jest.fn(async () => {}) });
+	mockDraft = READY;
+	renderBuilder({ characterId: "draft-1" });
+	await screen.findByTestId("builder-step-review");
+	await act(async () => {
+		fireEvent.press(screen.getByTestId("builder-create"));
+	});
+	expect(mockFinish).toHaveBeenCalledTimes(1);
+	fireEvent.press(screen.getByTestId("builder-cancel-button"));
+	expect(screen.queryByTestId("builder-cancel")).toBeNull();
+	expect(screen.getByTestId("builder-save-draft")).toBeDisabled();
+	fireEvent.changeText(screen.getByTestId("builder-name"), "Someone else");
+	expect(screen.getByTestId("builder-name").props.value).toBe("Drake");
+	await act(async () => finish());
+	expect(navigation.replace).toHaveBeenCalledWith("CharacterSheet", { characterId: "draft-1" });
+	expect(useCharacterStore.getState().deleteCharacter).not.toHaveBeenCalled();
+});
+
+it("says which step isn't finished and lets the draft be edited again", async () => {
+	const { DraftIncomplete } = jest.requireActual("../../data/builder") as typeof import("../../data/builder");
+	mockFinish.mockRejectedValueOnce(new DraftIncomplete(3));
+	mockDraft = READY;
+	renderBuilder({ characterId: "draft-1" });
+	await screen.findByTestId("builder-step-review");
+	await act(async () => {
+		fireEvent.press(screen.getByTestId("builder-create"));
+	});
+	expect(await screen.findByText(/The Abilities step isn't finished/)).toBeTruthy();
+	fireEvent.press(screen.getByTestId("builder-create-error-action-0"));
+	fireEvent.press(screen.getByTestId("builder-progress-3"));
+	expect(screen.getByTestId("builder-step-abilities")).toBeTruthy();
+});
+
+it("offers to try again when the builder can't load, without touching the draft", async () => {
+	const { loadBuilderContent } = jest.requireMock("../../data/builder") as { loadBuilderContent: jest.Mock };
+	loadBuilderContent.mockRejectedValueOnce(new Error("locked"));
+	mockDraft = READY;
+	renderBuilder({ characterId: "draft-1" });
+	expect(await screen.findByTestId("builder-load-error")).toBeTruthy();
+	fireEvent.press(screen.getByTestId("builder-load-retry"));
+	expect(await screen.findByTestId("builder-step-review")).toBeTruthy();
+	expect(mockSave).not.toHaveBeenCalled();
+});
+
+it("previews the card Home will show: the highest-level class, the first on a tie", () => {
+	const content = { ...mockContent, classes: [...mockContent.classes, { ...mockContent.classes[0], id: "wizard", name: "Wizard" }] };
+	const draft = {
+		...READY,
+		classes: [
+			{ classId: "fighter", level: 1, subclassId: null },
+			{ classId: "wizard", level: 3, subclassId: null },
+		],
+	};
+	expect(draftCardText(draft, content)).toMatchObject({ level: 4, primaryClassId: "wizard", typeLine: "Dwarf • Wizard", lines: ["Wizard 3", "No subclass yet", "+ Fighter 1"] });
+	expect(draftCardText({ ...draft, classes: draft.classes.map((c) => ({ ...c, level: 2 })) }, content).primaryClassId).toBe("fighter");
 });

@@ -54,7 +54,11 @@ interface CharacterStore {
 	loadCharacter: (id: string) => Promise<void>;
 	clearActiveCharacter: () => void;
 	createCharacter: (input: NewCharacterInput) => Promise<Character>;
-	deleteCharacter: (id: string) => Promise<void>;
+	/**
+	 * Deletes a character and reloads Home's list. With `onlyDraft`, one that's no longer a draft is left alone.
+	 * Side effect: deletes its rows.
+	 */
+	deleteCharacter: (id: string, options?: { onlyDraft?: boolean }) => Promise<void>;
 	/**
 	 * Changes a listed character's name or details from Home (any character,
 	 * not only the open one). The list and, when it is open, the active
@@ -202,6 +206,28 @@ export function effectiveScoresFor(
 	return effectiveAbilityScores(character.baseAbilityScores, resolveAllEffects(features, computeLevel(classes), settings));
 }
 
+/**
+ * A character's maximum HP from their rows (HP rolls, Constitution and
+ * features), before any maximum set by hand.
+ *
+ * @param character - The character.
+ * @param classes - Their classes.
+ * @param features - Their features.
+ * @param hpRolls - Their HP rolls.
+ * @param settings - Their settings.
+ * @returns The maximum.
+ */
+export function computedMaxHpFor(
+	character: Pick<Character, "baseAbilityScores">,
+	classes: CharacterClass[],
+	features: CharacterFeature[],
+	hpRolls: CharacterHpRoll[],
+	settings: CharacterSettings,
+): number {
+	const resolved = resolveAllEffects(features, computeLevel(classes), settings);
+	return maxHp(hpRolls, abilityModifier(effectiveAbilityScores(character.baseAbilityScores, resolved).CON), resolved);
+}
+
 export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	characters: [],
 	activeCharacterId: null,
@@ -288,8 +314,8 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 		return character;
 	},
 
-	deleteCharacter: async (id) => {
-		await charDb.deleteCharacter(id);
+	deleteCharacter: async (id, options) => {
+		await charDb.deleteCharacter(id, options);
 		if (get().activeCharacterId === id) get().clearActiveCharacter();
 		await get().loadCharacterList();
 	},

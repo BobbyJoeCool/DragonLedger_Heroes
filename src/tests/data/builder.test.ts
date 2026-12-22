@@ -17,7 +17,11 @@ import {
 	pickedSkills,
 	createDraft,
 	draftChoices,
+	DraftIncomplete,
 	finishDraft,
+	isRepeatableFeat,
+	pickedElsewhere,
+	unavailableIds,
 	loadBuilderContent,
 	loadDraft,
 	masteryOf,
@@ -63,6 +67,9 @@ jest.mock("../../db/characterDb", () => ({
 function feature(id: string, name: string, extra: Partial<ContentFeature> = {}): ContentFeature {
 	return { id, sourceId: "srd2024", name, featureType: "CLASS", prerequisite: null, mechanicalEffects: null, description: null, extraData: null, ...extra };
 }
+
+/** The transaction's writer: every write must be handed it, or it would wait behind its own transaction. */
+const TX = expect.objectContaining({ runAsync: expect.any(Function) });
 
 const TRAITS = [
 	"|Primary Ability|Strength and Charisma|",
@@ -163,6 +170,9 @@ describe("WizardState", () => {
 		expect(parseDraft('{"name":"Drake","step":3}')).toMatchObject({ name: "Drake", step: 3, classes: [], abilityMethod: "standard" });
 		expect(parseDraft("not json")).toEqual(initialWizardState());
 		expect(parseDraft(null)).toEqual(initialWizardState());
+		// Rolls saved as a plain list (one per character level from 2) move to their class levels.
+		const old = JSON.stringify({ classes: [{ classId: "pal", level: 2 }, { classId: "wiz", level: 1 }], hpRolls: [7, 4] });
+		expect(parseDraft(old).hpRolls).toEqual({ "pal:2": 7, "wiz:1": 4 });
 	});
 
 	it("works out scores from the array, with the bonus and ASIs", () => {
@@ -272,19 +282,113 @@ describe("choices and equipment", () => {
 	});
 });
 
+describe("what a choice can't pick", () => {
+	/**
+	 * A choice slot.
+	 *
+	 * @param kind - The kind of choice.
+	 * @param classId - The class.
+	 * @param featureId - The feature it belongs to.
+	 * @returns The slot.
+	 */
+	const slot = (kind: "weaponMastery" | "spells" | "asi", classId: string, featureId: string | null = null) => ({ key: `${classId}:${kind}:1`, kind, classId, level: 1, count: 1, featureId });
+	/**
+	 * A weapon with a mastery property.
+	 *
+	 * @param id - Its id (and name).
+	 * @param isSimple - Simple or martial.
+	 * @param props - Its other properties.
+	 * @returns The item.
+	 */
+	const weapon = (id: string, isSimple: boolean, ...props: string[]) =>
+		({ id, name: id, type: "weapon", extraData: JSON.stringify({ isSimple }), weaponProperties: JSON.stringify([{ property: { name: "Vex", type: "Mastery" } }, ...props.map((name) => ({ property: { name, type: null } }))]) }) as unknown as ContentItem;
+	const content: BuilderContent = {
+		...CONTENT,
+		classes: [
+			PALADIN,
+			{ ...PALADIN, id: "rogue", name: "Rogue", progression: "[]" },
+			{ ...PALADIN, id: "barb", name: "Barbarian", progression: "[]" },
+			{ ...PALADIN, id: "steedy", name: "Paladin", progression: JSON.stringify([{ level: 5, featureId: "steed" }]) },
+		],
+		feats: [
+			feature("savage", "Savage Attacker", { featureType: "FEAT_ORIGIN" }),
+			feature("skilled", "Skilled", { featureType: "FEAT_ORIGIN", mechanicalEffects: '["You can take this feat more than once."]' as never }),
+		],
+		features: {
+			...CONTENT.features,
+			"soldier_feat": feature("soldier_feat", "Feat", { description: "Savage Attacker" }),
+			mastery: feature("mastery", "Weapon Mastery", { description: "two kinds of Simple or Martial Melee weapons of your choice" }),
+			steed: feature("steed", "Faithful Steed", { description: "You always have the *Find Steed* spell prepared." }),
+		},
+		backgrounds: CONTENT.backgrounds.map((b) => ({ ...b, featureIds: JSON.stringify(["soldier_ability-scores", "soldier_feat"]) })),
+		spells: [{ id: "steed-spell", name: "Find Steed", level: 2, classes: '["steedy"]' } as ContentSpell, { id: "aid", name: "Aid", level: 2, classes: '["steedy"]' } as ContentSpell],
+		items: [weapon("Greatsword", false, "Heavy"), weapon("Rapier", false, "Finesse"), weapon("Dagger", true, "Finesse"), weapon("Longbow", false, "Ammunition"), weapon("Dart", true, "Thrown")],
+	};
+
+	it("leaves out weapons the character isn't proficient with", () => {
+		const rogue = { classes: [{ classId: "rogue", level: 1, subclassId: null }], backgroundId: null };
+		expect(unavailableIds(rogue, slot("weaponMastery", "rogue"), content)).toEqual(["Greatsword", "Longbow"]);
+		// Training from a feature counts.
+		expect(unavailableIds({ ...rogue, proficiencies: [{ category: "weapon", key: "martial" }] as never }, slot("weaponMastery", "rogue"), content)).toEqual([]);
+	});
+
+	it("leaves out Ranged weapons when the feature says Melee", () => {
+		const barb = { classes: [{ classId: "barb", level: 1, subclassId: null }], backgroundId: null };
+		expect(unavailableIds(barb, slot("weaponMastery", "barb", "mastery"), content)).toEqual(["Longbow", "Dart"]);
+	});
+
+	it("leaves out spells the class already grants, from the level it grants them", () => {
+		/**
+		 * The character at a class level.
+		 *
+		 * @param level - The level.
+		 * @returns Who is choosing.
+		 */
+		const at = (level: number) => ({ classes: [{ classId: "steedy", level, subclassId: null }], backgroundId: null });
+		expect(unavailableIds(at(5), slot("spells", "steedy"), content)).toEqual(["steed-spell"]);
+		expect(unavailableIds(at(4), slot("spells", "steedy"), content)).toEqual([]);
+	});
+
+	it("leaves out a feat the background grants, unless it can be repeated", () => {
+		const soldier = { classes: [{ classId: "pal", level: 4, subclassId: null }], backgroundId: "soldier" };
+		expect(unavailableIds(soldier, slot("asi", "pal"), content)).toEqual(["savage"]);
+		expect(isRepeatableFeat(content.feats[1])).toBe(true);
+		expect(isRepeatableFeat(content.feats[0])).toBe(false);
+	});
+
+	it("leaves out a one-time feat another class's choice took", () => {
+		const two = { ...PALADIN, id: "pal2" };
+		const both = { ...content, classes: [PALADIN, two] };
+		const draft = { ...fullDraft(), classes: ["pal", "pal2"].map((classId) => ({ classId, level: 4, subclassId: null })) };
+		const asi = draftChoices(draft, both).find((s) => s.key === "pal2:asi:4")!;
+		expect(pickedElsewhere({ ...draft, choices: { "pal:asi:4": { featId: "savage" } } }, asi, both)).toEqual(["savage"]);
+		expect(pickedElsewhere({ ...draft, choices: { "pal:asi:4": { featId: "skilled" } } }, asi, both)).toEqual([]);
+	});
+
+	it("drops earlier picks a new class or background rules out", () => {
+		const draft = { ...fullDraft(), choices: { "pal:asi:4": { featId: "savage" }, "pal:weaponMastery:1": { ids: ["Greatsword", "Dagger"] } } };
+		expect(Object.keys(activeChoices(draft, content))).toEqual(["pal:weaponMastery:1"]);
+		expect(Object.keys(activeChoices({ ...draft, backgroundId: null }, content))).toEqual(["pal:weaponMastery:1", "pal:asi:4"]);
+		// The same slots on a class with Rogue training: no Greatsword.
+		const rogueOnly = { ...content, classes: [{ ...PALADIN, name: "Rogue" }] };
+		expect(activeChoices({ ...draft, backgroundId: null }, rogueOnly)["pal:weaponMastery:1"]).toEqual({ ids: ["Dagger"] });
+	});
+});
+
 describe("drafts", () => {
 	it("creates a draft character and saves the picks on it", async () => {
 		const id = await createDraft({ ...initialWizardState(), raceId: "dwarf" });
 		expect(id).toBe("c1");
-		expect(charDb.createCharacter).toHaveBeenCalledWith(expect.objectContaining({ name: "New character" }));
-		expect(charDb.saveDraftState).toHaveBeenCalledWith("c1", expect.stringContaining('"raceId":"dwarf"'), { name: "New character", raceId: "dwarf", backgroundId: null });
+		// The picks go in with the new row, so a failed save can't leave an empty draft behind.
+		expect(charDb.createCharacter).toHaveBeenCalledWith(expect.objectContaining({ name: "New character", raceId: "dwarf" }), expect.stringContaining('"raceId":"dwarf"'));
+		expect(charDb.saveDraftState).not.toHaveBeenCalled();
 		jest.mocked(charDb.getDraftState).mockResolvedValueOnce('{"name":"Drake"}');
 		expect((await loadDraft("c1")).name).toBe("Drake");
 	});
 
 	it("turns a finished draft into a character", async () => {
 		await finishDraft("c1", fullDraft(), CONTENT);
-		expect(charDb.upsertCharacterClass).toHaveBeenCalledWith("c1", "pal", 4, 0, null);
+		expect(charDb.upsertCharacterClass).toHaveBeenCalledWith("c1", "pal", 4, 0, null, TX);
 		expect(jest.mocked(charDb.addHpRoll).mock.calls.map(([r]) => [r.characterLevel, r.method, r.rollValue, r.conModifierSnapshot])).toEqual([
 			[1, "max", 10, 2],
 			[2, "average", 6, 2],
@@ -309,13 +413,34 @@ describe("drafts", () => {
 			baseAbilityScores: { STR: 15, CHA: 14, CON: 13, WIS: 12, DEX: 10, INT: 8 },
 			isDraft: false,
 			details: { faith: "Tyr", alignment: "Lawful Good", tagline: "Shield first" },
-		});
-		expect(charDb.saveDraftState).toHaveBeenCalledWith("c1", null, expect.objectContaining({ name: "Drake" }));
+		}, TX);
+		expect(charDb.saveDraftState).toHaveBeenCalledWith("c1", null, expect.objectContaining({ name: "Drake" }), TX);
 	});
 
-	it("skips choices not made and has no bonus row without a bonus", async () => {
-		await finishDraft("c1", { ...fullDraft(), choices: {}, bonus: {} }, CONTENT);
-		expect(charDb.addCharacterFeature).not.toHaveBeenCalled();
+	it("leaves choices not made for later", async () => {
+		await finishDraft("c1", { ...fullDraft(), choices: { "pal:asi:4": { scores: {} } } }, CONTENT);
+		expect(jest.mocked(charDb.addCharacterFeature).mock.calls.map(([r]) => r.name)).toEqual(["Ability Score Increases"]);
+	});
+
+	it("won't create a character with a required step unfinished or an invalid score increase", async () => {
+		const drafts: [Partial<WizardState>, number][] = [
+			[{ classes: [] }, 0],
+			[{ backgroundId: null }, 1],
+			[{ raceId: null }, 2],
+			// Back to the standard array with nothing placed.
+			[{ assigned: {} }, 3],
+			[{ bonus: {} }, 3],
+			// Only one of an ASI's two points placed.
+			[{ choices: { "pal:asi:4": { scores: { STR: 1 } } } }, 5],
+			// Fine when picked, but a later score edit takes it past 20.
+			[{ abilityMethod: "manual", baseAbilityScores: { STR: 18, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 }, choices: { "pal:asi:4": { scores: { STR: 2 } } } }, 5],
+		];
+		for (const [patch, step] of drafts) {
+			const err = await finishDraft("c1", { ...fullDraft(), ...patch }, CONTENT).catch((e) => e);
+			expect(err).toBeInstanceOf(DraftIncomplete);
+			expect(err.step).toBe(step);
+		}
+		expect(charDb.upsertCharacterClass).not.toHaveBeenCalled();
 	});
 
 	it("won't finish a character twice", async () => {

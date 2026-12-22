@@ -3,7 +3,7 @@
  * still be undone, and current HP after undoing.
  */
 
-import { LEVEL_UP_ROLL_TYPE, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, undoableLevelUp, type LevelUpRecord } from "../../engine/levelUp";
+import { LEVEL_UP_ROLL_TYPE, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, undoableLevelUp, type LevelUpRecord, levelUpGainsSince } from "../../engine/levelUp";
 
 /**
  * A level-up Roll history entry.
@@ -63,8 +63,29 @@ describe("levelUpHpGain and hpAfterLevelUp", () => {
 
 describe("hpAfterUndo", () => {
 	it("takes the gain back but leaves at least 1, and keeps 0 at 0", () => {
-		expect(hpAfterUndo(60, 8)).toBe(52);
-		expect(hpAfterUndo(5, 8)).toBe(1);
-		expect(hpAfterUndo(0, 8)).toBe(0);
+		expect(hpAfterUndo(60, 8, 60)).toBe(52);
+		expect(hpAfterUndo(5, 8, 60)).toBe(1);
+		expect(hpAfterUndo(0, 8, 60)).toBe(0);
+	});
+
+	it("stops at the old maximum after a level-up at 0 HP that was healed since", () => {
+		expect(hpAfterUndo(60, 0, 52)).toBe(52);
+	});
+});
+
+describe("levelUpGainsSince", () => {
+	/**
+	 * A level-up entry.
+	 *
+	 * @param id - Its id.
+	 * @param hpGain - Maximum HP it gave.
+	 * @returns The entry.
+	 */
+	const up = (id: string, hpGain: number) => ({ id, rollType: LEVEL_UP_ROLL_TYPE, context: { levelUp: { classId: "wiz", hpRollId: "h", hpGain } } }) as never;
+
+	it("lists the level-ups made after an entry, oldest first", () => {
+		const entries = [up("u2", 7), up("u1", 5), { id: "cast", rollType: "cast", context: null }, up("u0", 9)] as never;
+		expect(levelUpGainsSince(entries, "cast")).toEqual([5, 7]);
+		expect(levelUpGainsSince(entries, "gone")).toEqual([]);
 	});
 });

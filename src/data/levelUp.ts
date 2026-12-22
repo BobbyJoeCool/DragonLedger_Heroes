@@ -8,10 +8,11 @@
 
 import * as charDb from "../db/characterDb";
 import { oneAtATime } from "./characterQueue";
-import { useCharacterStore } from "../store/characterStore";
+import { computedMaxHpFor, useCharacterStore } from "../store/characterStore";
 import { choiceFeatureRows, type BuilderContent } from "./builder";
 import { spellSlotsFor, type ChoiceSlot } from "../engine/builder";
 import { LEVEL_UP_ROLL_TYPE, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, undoableLevelUp, type LevelUpRecord } from "../engine/levelUp";
+import { effectiveMaxHp } from "../engine/hp";
 import type { CharacterClass, RollComponent, RollHistoryEntry } from "../types/character";
 import type { ChoiceValue } from "../screens/wizard/WizardState";
 import { inTransaction } from "../db/transaction";
@@ -72,7 +73,8 @@ async function reload(characterId: string): Promise<void> {
  * Side effects: in one transaction, writes characterClasses, characterHpRolls,
  * characterFeatures, characterState, characterSettings (the HP choice) and the
  * Roll history entry; then reloads the open character and Home's list. A
- * character at 0 HP gains maximum HP only.
+ * character at 0 HP gains maximum HP only, and one whose maximum is set by
+ * hand keeps their current HP (that maximum doesn't change).
  *
  * @param characterId - The character.
  * @param plan - What Level up decided.
@@ -101,7 +103,7 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 			plan.conBefore,
 			plan.conAfter,
 		);
-		const currentHp = hpAfterLevelUp(state.currentHp, hpGain);
+		const currentHp = (state.maxHpOverride ?? null) === null ? hpAfterLevelUp(state.currentHp, hpGain) : state.currentHp;
 		const className = content.classes.find((c) => c.id === plan.classId)?.name ?? "class";
 		const components: RollComponent[] =
 			plan.hp.method === "rolled" ? [{ label: "Hit points", formula: `1d${plan.hp.die}`, rolls: [plan.hp.rollValue], subtotal: plan.hp.rollValue }] : [];
@@ -119,8 +121,8 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 		const featureIds: string[] = [];
 		let hpRollId = "";
 		let out: LevelUpRecord | null = null;
-		await inTransaction(async () => {
-			await charDb.upsertCharacterClass(characterId, plan.classId, fromLevel + 1, order, subclassAfter);
+		await inTransaction(async (tx) => {
+			await charDb.upsertCharacterClass(characterId, plan.classId, fromLevel + 1, order, subclassAfter, tx);
 			hpRollId = await charDb.addHpRoll({
 				characterId,
 				classId: plan.classId,
@@ -128,17 +130,17 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 				method: plan.hp.method,
 				rollValue: plan.hp.rollValue,
 				conModifierSnapshot: plan.conAfter,
-			});
+			}, tx);
 			for (const { slot, value } of plan.choices) {
-				for (const row of choiceFeatureRows(characterId, slot, value, content, characterLevel)) featureIds.push(await charDb.addCharacterFeature(row));
+				for (const row of choiceFeatureRows(characterId, slot, value, content, characterLevel)) featureIds.push(await charDb.addCharacterFeature(row, tx));
 			}
 			await charDb.saveCharacterState(characterId, {
 				...state,
 				currentHp,
 				knownSpells: known,
 				spellSlots: slotsFor(after, content, state.spellSlots),
-			});
-			await charDb.saveCharacterSettings(characterId, { ...settings, levelUpHp: plan.hp.method === "rolled" ? "roll" : "fixed" });
+			}, tx);
+			await charDb.saveCharacterSettings(characterId, { ...settings, levelUpHp: plan.hp.method === "rolled" ? "roll" : "fixed" }, tx);
 			out = { classId: plan.classId, fromLevel, order, subclassBefore, characterLevel, hpRollId, hpGain, currentGain: currentHp - state.currentHp, featureIds, addedSpells };
 			// The record is the only way back, so it commits with the level-up or not at all.
 			await charDb.addRollHistoryEntry({
@@ -151,7 +153,7 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 				rawD20Rolls: null,
 				modifiers: null,
 				context: { levelUp: out },
-			});
+			}, tx);
 		});
 		// Assigned inside the transaction callback, which TypeScript can't follow.
 		const saved = out as LevelUpRecord | null;
@@ -180,7 +182,7 @@ export async function latestUndoableLevelUp(characterId: string): Promise<RollHi
  * Undoes a level-up: the class goes back a level (or is removed when it was
  * new) with its old subclass, the hit point record, feature rows and spells it
  * added are removed, slots are worked out again, current HP drops by what it
- * gained, and its Roll history entry is deleted.
+ * gained (and to the old maximum at most), and its Roll history entry is deleted.
  *
  * Side effects: writes characterClasses, characterHpRolls, characterFeatures and
  * characterState; deletes the Roll history entry; reloads the open character and Home's list.
@@ -196,21 +198,39 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 		const record = levelUpRecordOf(entry);
 		const still = await latestUndoableLevelUp(characterId);
 		if (!record || still?.id !== entry.id) return false;
-		const [classes, state] = await Promise.all([charDb.getCharacterClasses(characterId), charDb.getCharacterState(characterId)]);
+		const [classes, state, character, features, hpRolls, settings] = await Promise.all([
+			charDb.getCharacterClasses(characterId),
+			charDb.getCharacterState(characterId),
+			charDb.getCharacter(characterId),
+			charDb.getCharacterFeatures(characterId),
+			charDb.getCharacterHpRolls(characterId),
+			charDb.getCharacterSettings(characterId),
+		]);
 		const after = record.fromLevel === 0 ? classes.filter((c) => c.classId !== record.classId) : classes.map((c) => (c.classId === record.classId ? { ...c, level: record.fromLevel } : c));
 		const removed = new Set(record.addedSpells.map((s) => `${s.sourceClassId}|${s.contentId}`));
-		await inTransaction(async () => {
-			if (record.fromLevel === 0) await charDb.removeCharacterClass(characterId, record.classId);
-			else await charDb.upsertCharacterClass(characterId, record.classId, record.fromLevel, record.order, record.subclassBefore);
-			await charDb.deleteHpRoll(record.hpRollId);
-			for (const id of record.featureIds) await charDb.removeCharacterFeature(id);
+		// HP healed since can be above the maximum the character goes back to.
+		const maxAfter = effectiveMaxHp(
+			computedMaxHpFor(
+				character,
+				after,
+				features.filter((f) => !record.featureIds.includes(f.id)),
+				hpRolls.filter((h) => h.id !== record.hpRollId),
+				settings,
+			),
+			state.maxHpOverride,
+		);
+		await inTransaction(async (tx) => {
+			if (record.fromLevel === 0) await charDb.removeCharacterClass(characterId, record.classId, tx);
+			else await charDb.upsertCharacterClass(characterId, record.classId, record.fromLevel, record.order, record.subclassBefore, tx);
+			await charDb.deleteHpRoll(record.hpRollId, tx);
+			for (const id of record.featureIds) await charDb.removeCharacterFeature(id, tx);
 			await charDb.saveCharacterState(characterId, {
 				...state,
-				currentHp: hpAfterUndo(state.currentHp, record.currentGain ?? record.hpGain),
+				currentHp: hpAfterUndo(state.currentHp, record.currentGain ?? record.hpGain, maxAfter),
 				knownSpells: state.knownSpells.filter((k) => !removed.has(`${k.sourceClassId}|${k.contentId}`)),
 				spellSlots: slotsFor(after, content, state.spellSlots),
-			});
-			await charDb.deleteRollHistoryEntry(entry.id);
+			}, tx);
+			await charDb.deleteRollHistoryEntry(entry.id, tx);
 		});
 		return true;
 	});

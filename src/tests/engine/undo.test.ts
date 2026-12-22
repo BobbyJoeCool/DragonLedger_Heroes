@@ -64,6 +64,29 @@ describe("applyUndo after a level-up was undone", () => {
 	});
 });
 
+describe("applyUndo past a level-up still in effect", () => {
+	it("gives back the slot used and keeps the slots the level added", () => {
+		// Cast at Wizard 2 (3 slots, 1 used), then level 3 (4 slots, 1 used).
+		const now = state({ spellSlots: { "1": { current: 3, max: 4 }, "2": { current: 2, max: 2 } } });
+		const out = applyUndo(now, { spellSlots: { "1": { current: 3, max: 3 } } });
+		expect(out.spellSlots).toEqual({ "1": { current: 4, max: 4 }, "2": { current: 2, max: 2 } });
+	});
+
+	it("keeps the HP later level-ups gave, except on a character who was at 0", () => {
+		expect(applyUndo(state({ currentHp: 18 }), { currentHp: 20 }, 40, [8, 6]).currentHp).toBe(34);
+		expect(applyUndo(state({ currentHp: 5 }), { currentHp: 0 }, 40, [8]).currentHp).toBe(0);
+		expect(applyUndo(state({ currentHp: 18 }), { tempHp: 5 }, 40, [8]).currentHp).toBe(18);
+	});
+
+	it("puts free casts back without losing spells learned since", () => {
+		const misty = { contentId: "misty", isPrepared: true, source: "racial" as const, usesSlot: false };
+		const learned = { contentId: "web", isPrepared: true, source: "class" as const, sourceClassId: "wiz", usesSlot: true };
+		const now = state({ knownSpells: [{ ...misty, freeCasts: { used: 1, max: 1 } }, learned] });
+		const out = applyUndo(now, { knownSpells: [{ ...misty, freeCasts: { used: 0, max: 1 } }] });
+		expect(out.knownSpells).toEqual([{ ...misty, freeCasts: { used: 0, max: 1 } }, learned]);
+	});
+});
+
 describe("applyUndo", () => {
 	it("puts back the patched fields and leaves later edits alone", () => {
 		const before = state({ currentHp: 20 });

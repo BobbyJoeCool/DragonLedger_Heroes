@@ -10,6 +10,7 @@ import { normalizeVitals } from "../../engine/vitals";
 import { applyUndo, undoPatch, type UndoPatch } from "../../engine/undo";
 import type { CharacterState, RollHistoryEntry } from "../../types/character";
 import { effectiveMaxHp } from "../../engine/hp";
+import { levelUpGainsSince } from "../../engine/levelUp";
 
 /** The Roll history types whose entries can be undone. */
 export const UNDOABLE_ROLL_TYPES = ["hp", "healing", "rest", "deathSave", "hitDie", "concentration", "cast"] as const;
@@ -68,19 +69,24 @@ export async function latestUndoable(): Promise<{ entry: RollHistoryEntry; patch
 
 /**
  * Undoes one logged change: puts its fields back and removes its entry, so the next
- * Undo steps back to the change before.
+ * Undo steps back to the change before. Level-ups made since the change stay in effect.
  *
- * Side effects: saves the character's state and deletes a Roll history row.
+ * Side effects: reads Roll history, saves the character's state and deletes a Roll history row.
  *
  * @param entry - The entry to undo.
  * @param patch - Its undo patch.
  * @returns Resolves when saved.
+ * @throws When a read or write fails.
  */
 export async function undoChange(entry: RollHistoryEntry, patch: UndoPatch): Promise<void> {
+	// History is read before the state, so the state is saved straight after it's read.
+	const id = useCharacterStore.getState().activeCharacterId;
+	const gains = id && patch.currentHp !== undefined ? levelUpGainsSince(await charDb.getRollHistory(id, UNDO_LOOKBACK), entry.id) : [];
 	const store = useCharacterStore.getState();
 	const state = store.activeState;
-	if (!state) return;
-	// A level-up undone since can't come back through an older entry's HP or slots.
-	await store.saveState(applyUndo(state, patch, effectiveMaxHp(store.computedMaxHp, state.maxHpOverride)));
+	if (!state || store.activeCharacterId !== id) return;
+	// Level-ups don't raise a maximum set by hand, so they gave no HP to keep.
+	const kept = state.maxHpOverride === null ? gains : [];
+	await store.saveState(applyUndo(state, patch, effectiveMaxHp(store.computedMaxHp, state.maxHpOverride), kept));
 	await charDb.deleteRollHistoryEntry(entry.id);
 }

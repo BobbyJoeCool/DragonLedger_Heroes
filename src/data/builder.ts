@@ -10,6 +10,8 @@ import * as charDb from "../db/characterDb";
 import { getAll, getByIds, getFeats } from "../db/contentDb";
 import { shownRows } from "./shownContent";
 import { featText } from "./addToCharacter";
+import { grantedSpells } from "../engine/spellbook";
+import { isWeaponProficient, weaponProperties } from "../engine/sheetStats";
 import { abilityModifier, SKILLS } from "../engine/abilities";
 import { addItem, isPack, unpackPack } from "../engine/inventory";
 import { EMPTY_PURSE } from "../engine/money";
@@ -18,6 +20,7 @@ import { jsonList } from "../engine/compendium";
 import { SKILL_NAMES } from "../engine/skills";
 import {
 	ABILITY_FULL,
+	backgroundAbilities,
 	coreTraits,
 	equipmentOptions,
 	hpTotal,
@@ -26,11 +29,13 @@ import {
 	matchItem,
 	spellSlotsFor,
 	startingHp,
+	withBonuses,
 	type ChoiceClass,
 	type ChoiceSlot,
 } from "../engine/builder";
-import { baseScores, finalScores, parseDraft, type ChoiceValue, type WizardState } from "../screens/wizard/WizardState";
+import { abilitiesDone, baseScores, choiceDone, finalScores, parseDraft, scoresWithBackground, type ChoiceValue, type WizardState } from "../screens/wizard/WizardState";
 import type { AbilityKey, CharacterFeature, CharacterState, InventoryEntry, KnownSpellEntry, SkillEntry } from "../types/character";
+import type { ResolvedEffects } from "../engine/mechanicalEffects";
 import type { AbilityScoreBonusEffect } from "../types/mechanicalEffects";
 import type { ContentBackground, ContentClass, ContentFeature, ContentItem, ContentRace, ContentSpell, ContentSubclass } from "../types/content";
 import { inTransaction } from "../db/transaction";
@@ -185,18 +190,177 @@ export function draftChoices(state: WizardState, content: BuilderContent): Choic
 	return out;
 }
 
+/** Who is making a choice: what decides which weapons, spells and feats they can pick. */
+export interface Chooser {
+	/** Their classes with the levels they'll have once the choice is made, first class first. */
+	classes: { classId: string; level: number; subclassId: string | null }[];
+	backgroundId: string | null;
+	/** Proficiencies from features (weapon training), when they have any. */
+	proficiencies?: ResolvedEffects["proficiencies"];
+}
+
+/**
+ * Whether a feat can be taken more than once. The SRD says so in one of its
+ * benefits ("You can take this feat more than once"); other sources write "Repeatable".
+ *
+ * @param feat - The feat row.
+ * @returns True when it can.
+ */
+export function isRepeatableFeat(feat: Pick<ContentFeature, "description"> & { mechanicalEffects: unknown }): boolean {
+	return /\brepeatable\b|\bmore than once\b/i.test(featText(feat) ?? "");
+}
+
+/**
+ * The feats a background grants. SRD backgrounds have a "Feat" feature whose
+ * text is the feat's name ("Savage Attacker").
+ *
+ * @param backgroundId - The background, or null.
+ * @param content - The builder content.
+ * @returns The feats' ids.
+ */
+export function backgroundFeatIds(backgroundId: string | null, content: BuilderContent): string[] {
+	const background = content.backgrounds.find((b) => b.id === backgroundId);
+	const names = new Set(
+		jsonList(background?.featureIds)
+			.map((id) => content.features[id])
+			.flatMap((f) => (f ? [f.name, f.description ?? ""] : []))
+			.map((n) => n.trim().toLowerCase()),
+	);
+	return content.feats.filter((f) => names.has(f.name.trim().toLowerCase())).map((f) => f.id);
+}
+
+/**
+ * Whether a weapon is a Ranged weapon: it uses ammunition, or it's a dart
+ * (the one Ranged weapon that doesn't; the content has no melee or ranged field).
+ *
+ * @param item - The weapon.
+ * @returns True for Ranged weapons.
+ */
+function isRangedWeapon(item: ContentItem): boolean {
+	return weaponProperties(item).properties.some((p) => p.startsWith("Ammunition")) || /^dart\b/i.test(item.name);
+}
+
+/**
+ * Ids a choice can't pick whatever else is picked: weapons the character isn't
+ * proficient with (and Ranged ones when the feature says Melee, as the
+ * Barbarian's does), spells their class or subclass already gives them, and
+ * feats their background already gives them.
+ *
+ * @param who - Who is choosing.
+ * @param slot - The choice.
+ * @param content - The builder content.
+ * @returns The ids to leave out.
+ */
+export function unavailableIds(who: Chooser, slot: ChoiceSlot, content: BuilderContent): string[] {
+	switch (slot.kind) {
+		case "weaponMastery": {
+			const training = who.classes.map((c, order) => ({ name: content.classes.find((x) => x.id === c.classId)?.name ?? "", order }));
+			const meleeOnly = /\bMelee weapons\b/i.test((slot.featureId && content.features[slot.featureId]?.description) || "");
+			return content.items
+				.filter((i) => i.type === "weapon" && (!isWeaponProficient(i, training, { proficiencies: who.proficiencies ?? [] }) || (meleeOnly && isRangedWeapon(i))))
+				.map((i) => i.id);
+		}
+		case "cantrips":
+		case "spells": {
+			const own = who.classes.find((c) => c.classId === slot.classId);
+			const cls = content.classes.find((c) => c.id === slot.classId);
+			const sub = content.subclasses.find((s) => s.id === own?.subclassId);
+			const names = new Set(grantedSpells(cls?.progression, sub?.progression, own?.level ?? 0, content.features).map((g) => g.name.toLowerCase()));
+			return content.spells.filter((s) => names.has(s.name.toLowerCase())).map((s) => s.id);
+		}
+		case "asi":
+		case "epicBoon":
+		case "fightingStyle": {
+			const granted = new Set(backgroundFeatIds(who.backgroundId, content));
+			return content.feats.filter((f) => granted.has(f.id) && !isRepeatableFeat(f)).map((f) => f.id);
+		}
+		default:
+			return [];
+	}
+}
+
+/**
+ * One choice's pick without what can't be picked any more.
+ *
+ * @param value - The pick.
+ * @param blocked - Ids it can't have ({@link unavailableIds}).
+ * @returns The pick, or null when nothing of it is left.
+ */
+export function withoutIds(value: ChoiceValue, blocked: readonly string[]): ChoiceValue | null {
+	if (value.featId && blocked.includes(value.featId)) return null;
+	if (!value.ids?.some((id) => blocked.includes(id))) return value;
+	const ids = value.ids.filter((id) => !blocked.includes(id));
+	return ids.length ? { ...value, ids } : null;
+}
+
+/**
+ * Ids a draft's other choices already use: the same class's cantrips and
+ * spells, any class's mastered weapons, and any feat that can't be repeated.
+ *
+ * @param state - The draft.
+ * @param slot - The choice being made.
+ * @param content - The builder content.
+ * @returns The ids to leave out.
+ */
+export function pickedElsewhere(state: WizardState, slot: ChoiceSlot, content: BuilderContent): string[] {
+	const out: string[] = [];
+	for (const other of draftChoices(state, content)) {
+		const value = state.choices[other.key];
+		if (other.key === slot.key || !value) continue;
+		if (other.classId === slot.classId || other.kind === "weaponMastery") out.push(...(value.ids ?? []));
+		const feat = value.featId ? content.feats.find((f) => f.id === value.featId) : undefined;
+		if (feat && !isRepeatableFeat(feat)) out.push(feat.id);
+	}
+	return out;
+}
+
 /**
  * The draft's picks for the choices its classes and levels still bring. A pick
  * for a slot that's gone (the level was lowered, or the class removed) is
- * dropped, so it can't count toward scores or hit points.
+ * dropped, so it can't count toward scores or hit points; so is a weapon,
+ * spell or feat a later class, subclass or background pick rules out.
  *
  * @param state - The draft.
  * @param content - The builder content.
  * @returns The picks still in use.
  */
 export function activeChoices(state: WizardState, content: BuilderContent): WizardState["choices"] {
-	const keys = new Set(draftChoices(state, content).map((s) => s.key));
-	return Object.fromEntries(Object.entries(state.choices).filter(([k]) => keys.has(k)));
+	const out: WizardState["choices"] = {};
+	for (const slot of draftChoices(state, content)) {
+		const value = state.choices[slot.key];
+		const kept = value && withoutIds(value, unavailableIds(state, slot, content));
+		if (kept) out[slot.key] = kept;
+	}
+	return out;
+}
+
+/**
+ * The first builder step whose picks don't make a playable character: a
+ * missing class, background or species, unfinished scores or background bonus,
+ * or an Ability Score Improvement that's part placed or goes past 20. Choices
+ * not made at all are fine; they can wait.
+ *
+ * @param state - The draft (with only its active choices).
+ * @param content - The builder content.
+ * @returns The step's index in WIZARD_STEPS, or null when it can be created.
+ */
+export function draftProblemStep(state: WizardState, content: BuilderContent): number | null {
+	if (!state.classes.length) return 0;
+	if (!state.backgroundId) return 1;
+	if (!state.raceId) return 2;
+	const background = content.backgrounds.find((b) => b.id === state.backgroundId);
+	const features = jsonList(background?.featureIds)
+		.map((id) => content.features[id])
+		.filter((f): f is ContentFeature => !!f);
+	if (!abilitiesDone(state, backgroundAbilities(features))) return 3;
+	let scores = scoresWithBackground(state);
+	for (const slot of draftChoices(state, content)) {
+		const value = state.choices[slot.key];
+		if (!value?.scores || !Object.values(value.scores).some((v) => (v ?? 0) > 0)) continue;
+		if (!choiceDone(slot, value, scores)) return 5;
+		scores = withBonuses(scores, value.scores);
+	}
+	return null;
 }
 
 /**
@@ -350,7 +514,8 @@ export function choiceFeatureRows(
 			},
 		];
 	}
-	if (value.scores && (slot.kind === "asi" || slot.kind === "epicBoon")) {
+	// Scores with no points placed is a choice left for later, not a row.
+	if (value.scores && Object.values(value.scores).some((v) => (v ?? 0) > 0) && (slot.kind === "asi" || slot.kind === "epicBoon")) {
 		const summary = choiceSummary(value, names);
 		const options: ChoiceOptions = { via: slot.featureId, slotKey: slot.key, summary };
 		return [
@@ -469,15 +634,17 @@ export function classEquipmentText(cls: ContentClass | undefined, features: Reco
 /**
  * Creates the draft character the builder saves into.
  *
- * Side effect: inserts the character (isDraft = 1) and its state and settings rows.
+ * Side effect: inserts the character (isDraft = 1) with its picks, and its state and settings rows, in one transaction.
  *
  * @param state - The draft so far.
  * @returns The new character's id.
  * @throws When an insert fails.
  */
 export async function createDraft(state: WizardState): Promise<string> {
-	const character = await charDb.createCharacter({ name: draftName(state), baseAbilityScores: baseScores(state) });
-	await saveDraft(character.id, state);
+	const character = await charDb.createCharacter(
+		{ name: draftName(state), raceId: state.raceId ?? undefined, backgroundId: state.backgroundId ?? undefined, baseAbilityScores: baseScores(state) },
+		JSON.stringify(state),
+	);
 	return character.id;
 }
 
@@ -529,6 +696,21 @@ export class DraftAlreadyFinished extends Error {
 	}
 }
 
+/** finishDraft found a step whose picks don't make a playable character. */
+export class DraftIncomplete extends Error {
+	/** The step to go back to (its index in WIZARD_STEPS). */
+	readonly step: number;
+
+	/**
+	 * @param step - The step's index.
+	 */
+	constructor(step: number) {
+		super(`Draft step ${step} isn't finished`);
+		this.name = "DraftIncomplete";
+		this.step = step;
+	}
+}
+
 /** finishDraft found content the draft uses missing (its source was switched off or removed). */
 export class DraftContentMissing extends Error {
 	/** The content ids that didn't load. */
@@ -560,6 +742,7 @@ export class DraftContentMissing extends Error {
  * @param content - The builder content.
  * @returns Resolves when saved.
  * @throws DraftAlreadyFinished when the character isn't a draft any more (it was already created).
+ * @throws DraftIncomplete when a required step isn't finished or an Ability Score Improvement isn't valid.
  * @throws DraftContentMissing when a class, subclass, species or background it uses isn't loaded.
  * @throws When a read or write fails (nothing is saved).
  */
@@ -571,6 +754,8 @@ export async function finishDraft(id: string, draft: WizardState, content: Build
 	);
 	if (missing.length) throw new DraftContentMissing(missing);
 	const state: WizardState = { ...draft, choices: activeChoices(draft, content) };
+	const problem = draftProblemStep(state, content);
+	if (problem !== null) throw new DraftIncomplete(problem);
 	const scores = finalScores(state);
 	const conMod = abilityModifier(scores.CON);
 	const classRows = state.classes
@@ -646,13 +831,13 @@ export async function finishDraft(id: string, draft: WizardState, content: Build
 		money: { ...EMPTY_PURSE, gp },
 		combat: EMPTY_COMBAT,
 	};
-	await inTransaction(async () => {
-		for (const [order, { bc, cls }] of classRows.entries()) await charDb.upsertCharacterClass(id, cls.id, bc.level, order, bc.subclassId);
+	await inTransaction(async (tx) => {
+		for (const [order, { bc, cls }] of classRows.entries()) await charDb.upsertCharacterClass(id, cls.id, bc.level, order, bc.subclassId, tx);
 		for (const h of hp) {
-			await charDb.addHpRoll({ characterId: id, classId: h.classId, characterLevel: h.characterLevel, method: h.method, rollValue: h.rollValue, conModifierSnapshot: conMod });
+			await charDb.addHpRoll({ characterId: id, classId: h.classId, characterLevel: h.characterLevel, method: h.method, rollValue: h.rollValue, conModifierSnapshot: conMod }, tx);
 		}
-		for (const row of rows) await charDb.addCharacterFeature(row);
-		await charDb.saveCharacterState(id, charState);
+		for (const row of rows) await charDb.addCharacterFeature(row, tx);
+		await charDb.saveCharacterState(id, charState, tx);
 		await charDb.updateCharacterIdentity(id, {
 			name: state.name.trim(),
 			raceId: state.raceId,
@@ -660,8 +845,8 @@ export async function finishDraft(id: string, draft: WizardState, content: Build
 			baseAbilityScores: baseScores(state),
 			isDraft: false,
 			details: { ...existing.details, ...cleanDetails(state.details) },
-		});
-		await charDb.saveDraftState(id, null, { name: state.name.trim(), raceId: state.raceId, backgroundId: state.backgroundId });
+		}, tx);
+		await charDb.saveDraftState(id, null, { name: state.name.trim(), raceId: state.raceId, backgroundId: state.backgroundId }, tx);
 	});
 }
 

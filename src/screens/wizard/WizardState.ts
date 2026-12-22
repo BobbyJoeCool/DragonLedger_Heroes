@@ -16,6 +16,8 @@ import {
 	withBonuses,
 	type BonusSplit,
 	type ChoiceSlot,
+	type HpRolls,
+	hpRollKey,
 } from "../../engine/builder";
 
 /** The builder's steps, in order (2024 order: class, then background, then species). */
@@ -83,8 +85,8 @@ export interface WizardState {
 	choices: Record<string, ChoiceValue>;
 	/** Class skill names picked. */
 	skills: string[];
-	/** Die results for levels after 1 (rolled hit points), or null for the fixed value. */
-	hpRolls: number[] | null;
+	/** Rolled hit dice by class level, or null for the fixed value. */
+	hpRolls: HpRolls | null;
 	name: string;
 	/** Alignment, appearance, tagline and card color. */
 	details: Pick<CharacterDetails, "alignment" | "appearance" | "tagline" | "cardColor">;
@@ -128,6 +130,27 @@ export function initialWizardState(): WizardState {
 }
 
 /**
+ * A saved draft's hit die rolls. Drafts saved before rolls were kept by class
+ * level hold a plain list, one per character level from 2, which is read
+ * against the draft's classes.
+ *
+ * @param parsed - The parsed draft.
+ * @returns The rolls by class level, or null for the fixed value.
+ */
+function readHpRolls(parsed: Partial<WizardState>): HpRolls | null {
+	const saved: unknown = parsed.hpRolls;
+	if (!saved || typeof saved !== "object") return null;
+	if (!Array.isArray(saved)) return saved as HpRolls;
+	const out: HpRolls = {};
+	const keys = (parsed.classes ?? []).flatMap((c) => Array.from({ length: c.level }, (_, i) => hpRollKey(c.classId, i + 1)));
+	saved.forEach((roll: unknown, i) => {
+		// The list starts at character level 2: level 1 takes the die's maximum.
+		if (typeof roll === "number" && keys[i + 1]) out[keys[i + 1]] = roll;
+	});
+	return out;
+}
+
+/**
  * Reads a saved draft, filling anything missing from an empty one.
  *
  * @param raw - The saved JSON text, or null.
@@ -139,7 +162,7 @@ export function parseDraft(raw: string | null | undefined): WizardState {
 	try {
 		const parsed = JSON.parse(raw) as Partial<WizardState> | null;
 		if (!parsed || typeof parsed !== "object") return empty;
-		return { ...empty, ...parsed, version: 1, details: { ...(parsed.details ?? {}) } };
+		return { ...empty, ...parsed, version: 1, hpRolls: readHpRolls(parsed), details: { ...(parsed.details ?? {}) } };
 	} catch {
 		return empty;
 	}

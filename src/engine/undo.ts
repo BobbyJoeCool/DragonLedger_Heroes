@@ -7,7 +7,8 @@
  * Pure functions.
  */
 
-import type { CharacterState, CombatState } from "../types/character";
+import type { CharacterState, CombatState, KnownSpellEntry } from "../types/character";
+import { hpAfterLevelUp } from "./levelUp";
 
 /** The fields a change touched, as they were before it. */
 export type UndoPatch = Partial<Omit<CharacterState, "combat">> & { combat?: Partial<CombatState> };
@@ -48,25 +49,44 @@ export function undoPatch(before: CharacterState, after: CharacterState): UndoPa
 }
 
 /**
- * Puts a patch's fields back on the current state. Values saved before a
- * level-up that has since been undone can't go past today's limits: current
- * HP stops at the maximum HP now, and spell slots keep today's maximums (slots
- * that no longer exist aren't brought back), with the used count restored.
+ * Puts free casts back on today's spell list. They're the only part of the
+ * list an undoable change touches, so spells learned or lost since stay as they are.
+ *
+ * @param now - The spells now.
+ * @param was - The spells before the change.
+ * @returns Today's spells with their free casts as they were.
+ */
+function restoreFreeCasts(now: KnownSpellEntry[], was: KnownSpellEntry[]): KnownSpellEntry[] {
+	return now.map((k) => {
+		const old = was.find((o) => o.contentId === k.contentId && o.source === k.source && (o.sourceClassId ?? null) === (k.sourceClassId ?? null));
+		return old?.freeCasts ? { ...k, freeCasts: old.freeCasts } : k;
+	});
+}
+
+/**
+ * Puts a patch's fields back on the current state, allowing for level-ups made
+ * or undone since the change. HP saved before a level-up that's still in effect
+ * gains what it gave, and never goes past today's maximum. Spell slots keep
+ * today's maximums with the number used restored, so slots a level-up added
+ * stay (and slots that no longer exist aren't brought back).
  *
  * @param current - The state now.
  * @param patch - The fields to restore.
  * @param maxHp - Maximum HP now; omit to restore HP as it was.
+ * @param levelUpGains - Maximum HP each level-up since the change gave, oldest first (engine/levelUp levelUpGainsSince).
  * @returns The state with those fields as they were.
  */
-export function applyUndo(current: CharacterState, patch: UndoPatch, maxHp?: number): CharacterState {
+export function applyUndo(current: CharacterState, patch: UndoPatch, maxHp?: number, levelUpGains: readonly number[] = []): CharacterState {
 	const { combat, ...rest } = patch;
 	const out: CharacterState = { ...current, ...rest, ...(combat ? { combat: { ...current.combat, ...combat } } : {}) };
+	if (rest.currentHp !== undefined) out.currentHp = levelUpGains.reduce(hpAfterLevelUp, rest.currentHp);
 	if (maxHp !== undefined && out.currentHp > maxHp) out.currentHp = maxHp;
+	if (rest.knownSpells) out.knownSpells = restoreFreeCasts(current.knownSpells, rest.knownSpells);
 	if (rest.spellSlots) {
 		const slots: CharacterState["spellSlots"] = {};
 		for (const [key, now] of Object.entries(current.spellSlots)) {
 			const was = rest.spellSlots[key];
-			slots[key] = was ? { ...now, current: Math.min(was.current, now.max) } : now;
+			slots[key] = was ? { ...now, current: Math.max(0, Math.min(now.max, now.max - (was.max - was.current))) } : now;
 		}
 		out.spellSlots = slots;
 	}

@@ -241,12 +241,20 @@ describe("hit points", () => {
 				{ classId: "pal", hitDie: 10, level: 2 },
 				{ classId: "wiz", hitDie: 6, level: 1 },
 			],
-			[9, 12],
+			{ "pal:2": 9, "wiz:1": 12 },
 		);
 		expect(rolled.map((l) => [l.classId, l.method, l.rollValue])).toEqual([
 			["pal", "max", 10],
 			["pal", "rolled", 9],
 			["wiz", "rolled", 6],
+		]);
+	});
+
+	it("keeps a roll with its class: another class's level takes the fixed value", () => {
+		const levels = startingHp([{ classId: "wiz", hitDie: 6, level: 2 }], { "fig:2": 10 });
+		expect(levels.map((l) => [l.method, l.rollValue])).toEqual([
+			["max", 6],
+			["average", 4],
 		]);
 	});
 
@@ -297,6 +305,15 @@ describe("starting equipment", () => {
 		expect(matchItem("20 Arrows".replace(/^\d+ /, ""), items)?.name).toBe("Arrows");
 		expect(matchItem("Glass", items)?.name).toBe("Glass");
 		expect(matchItem("Gaming Set (same as above)", items)).toBeNull();
+	});
+
+	it("joins the words the SRD text splits after \"Ar\"", () => {
+		const druid = equipmentOptions("Choose A or B: (A) Leather Ar mor, Shield, Druidic Focus (Quarterstaff), and 9 GP; or (B) 50 GP");
+		const ranger = equipmentOptions("Choose A or B: (A) Longbow, 20 Ar rows, Quiver, and 7 GP; or (B) 150 GP");
+		const warlock = equipmentOptions("Choose A or B: (A) Sickle, Ar cane Focus (orb), and 15 GP; or (B) 100 GP");
+		expect(druid[0].items[0]).toEqual({ quantity: 1, name: "Leather Armor" });
+		expect(ranger[0].items[1]).toEqual({ quantity: 20, name: "Arrows" });
+		expect(warlock[0].items[1].name).toBe("Arcane Focus (orb)");
 	});
 
 	it("finds a stack the compendium names with its size", () => {
