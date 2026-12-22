@@ -15,7 +15,7 @@ import { Touchable } from "../../components/gestures";
 import { PopupText } from "../../components/rolls/RollViews";
 import { useCharacterStore } from "../../store/characterStore";
 import { backgroundAbilities } from "../../engine/builder";
-import { activeChoices, createDraft, DraftAlreadyFinished, draftContentIds, DraftContentMissing, DraftIncomplete, finishDraft, loadBuilderContent, loadDraft, saveDraft, type BuilderContent } from "../../data/builder";
+import { activeChoices, createDraft, defaultPackages, DraftAlreadyFinished, draftContentIds, DraftContentMissing, DraftIncomplete, finishDraft, loadBuilderContent, loadDraft, saveDraft, type BuilderContent } from "../../data/builder";
 import { useEntitlementStore } from "../../store/entitlementStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { canCreateCharacter } from "../../purchases/entitlements";
@@ -155,6 +155,8 @@ function CreateWizardScreenBody({ navigation, route }: RootStackProps<"CreateWiz
 	const dirty = useRef(false);
 	// Whether the last draft save failed (it is retried with the next save).
 	const saveFailed = useRef(false);
+	// Whether a draft save is being written now.
+	const writing = useRef(false);
 
 	useEffect(() => {
 		let live = true;
@@ -191,6 +193,7 @@ function CreateWizardScreenBody({ navigation, route }: RootStackProps<"CreateWiz
 		if (!dirty.current) return saving.current;
 		dirty.current = false;
 		const snapshot = latest.current;
+		writing.current = true;
 		saving.current = saving.current
 			.then(async () => {
 				if (idRef.current) await saveDraft(idRef.current, snapshot);
@@ -202,6 +205,9 @@ function CreateWizardScreenBody({ navigation, route }: RootStackProps<"CreateWiz
 			.catch(() => {
 				saveFailed.current = true;
 				dirty.current = true;
+			})
+			.finally(() => {
+				writing.current = false;
 			});
 		return saving.current;
 	}, []);
@@ -220,7 +226,11 @@ function CreateWizardScreenBody({ navigation, route }: RootStackProps<"CreateWiz
 				const next = { ...prev, ...patch };
 				// A lower level or a removed class drops the picks it brought, and a new class,
 				// subclass or background can rule out a weapon, spell or feat picked before.
-				if ((patch.classes || patch.backgroundId) && content) next.choices = activeChoices(next, content);
+				// The new class or background brings its own starting equipment (package A until picked).
+				if ((patch.classes || patch.backgroundId) && content) {
+					next.choices = activeChoices(next, content);
+					Object.assign(next, defaultPackages(next, content));
+				}
 				latest.current = next;
 				return next;
 			});
@@ -260,7 +270,8 @@ function CreateWizardScreenBody({ navigation, route }: RootStackProps<"CreateWiz
 	/** Closes the builder, asking whether to keep a draft that has picks. */
 	const cancel = () => {
 		if (creating.current) return;
-		if (!idRef.current && !dirty.current) {
+		// A first save still being written is about to be a draft, so it asks too.
+		if (!idRef.current && !dirty.current && !writing.current) {
 			navigation.goBack();
 			return;
 		}

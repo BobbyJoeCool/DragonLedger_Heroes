@@ -1113,6 +1113,21 @@ async function pruneRollHistory(
 }
 
 /**
+ * Replaces one Roll history entry's context (undoing a level-up corrects what later entries saved).
+ *
+ * Side effect: updates a rollHistory row.
+ *
+ * @param id - The row's id.
+ * @param context - The new context.
+ * @param tx - The open transaction's writer; leave out to write on its own.
+ * @returns Resolves when saved.
+ * @throws When the write fails.
+ */
+export async function updateRollHistoryContext(id: string, context: RollHistoryEntry["context"], tx: Writer = queuedWriter): Promise<void> {
+	await tx.runAsync(`UPDATE rollHistory SET context = ? WHERE id = ?`, [context ? JSON.stringify(context) : null, id]);
+}
+
+/**
  * Deletes one Roll history row (an undone change).
  *
  * Side effect: deletes from rollHistory.

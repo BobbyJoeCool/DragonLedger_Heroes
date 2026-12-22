@@ -450,13 +450,14 @@ These are the decisions still open or made as best guesses; each needs a yes or 
 - [ ] Proficiency bonus for Drake: +4 (Fight Club data) or +3 (level 6 rules)? Changing it lowers proficient skills, saves and attacks by 1.
 - [x] Builder step order: Class → Background → Species (2024 order). The earlier worksheet decision was Race first. **Decided (Phase 9.9): Class first, the 2024 order.**
 - [x] Builder can start above level 1 (to enter an existing character by hand). **Decided (Phase 9.9): yes, levels 1–20; the Details step asks for every choice up to the starting level.**
+- [x] Creating a multiclass character without 13 in the primary abilities. **Decided (Phase 9.9): Review warns, Create still works. Level up blocks it.**
 - [ ] Combat is a bar over the panes turned on from ☰, not its own tab.
 - [x] Fast rolls apply automatic advantage/disadvantage from conditions (setting, on by default). **Decided (Phase 9.5): yes, from the character's own 2024 conditions (Blinded, Frightened, Incapacitated, Invisible, Poisoned, Prone, Restrained); Exhaustion is a −2 per level penalty, not disadvantage. Features don't grant it yet.**
 - [ ] Settings has a 2024 / 2014 rules switch, 2024 default.
 - [ ] “Match the device” theme switching exists, off by default.
 - [ ] Over-capacity rule treats an overloaded pack as dragging (the 2024 rules only cap Speed while dragging, lifting or pushing).
 - [ ] Use platinum on / Use electrum off by default.
-- [x] Undo for HP, rests and level-ups lives in Roll history. **Decided (Phase 9.9): yes; a level-up's entry stores what it changed and Undo reverses it, until the next long rest or a later level-up.**
+- [x] Undo for HP, rests and level-ups lives in Roll history. **Decided (Phase 9.9): yes; a level-up's entry stores what it changed and Undo reverses it, until the next long rest or a later level-up (undoing that later one doesn't reopen it).**
 - [ ] Known filter = spells learned or added; for prepared casters All is the full class list.
 
 ## Implementation notes

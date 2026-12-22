@@ -47,6 +47,7 @@ jest.mock("../../db/characterDb", () => ({
 	saveCharacterSettings: jest.fn(async () => {}),
 	addRollHistoryEntry: jest.fn(async () => "r1"),
 	getRollHistory: jest.fn(async () => []),
+	updateRollHistoryContext: jest.fn(async () => {}),
 	deleteRollHistoryEntry: jest.fn(async () => {}),
 }));
 
@@ -111,6 +112,7 @@ describe("applyLevelUp", () => {
 			currentGain: 9,
 			featureIds: ["feat-1"],
 			addedSpells: [{ contentId: "bless", sourceClassId: "pal" }],
+			slotsBefore: STATE.spellSlots,
 		});
 		expect(charDb.addRollHistoryEntry).toHaveBeenCalledWith(
 			expect.objectContaining({

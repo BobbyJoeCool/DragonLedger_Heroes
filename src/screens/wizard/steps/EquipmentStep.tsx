@@ -10,7 +10,7 @@ import { useTheme } from "../../../theme/ThemeContext";
 import { FONTS, spacing } from "../../../theme/tokens";
 import { RadioCard } from "../../../components/ui";
 import { equipmentOptions, matchItem, type EquipmentOption } from "../../../engine/builder";
-import { classEquipmentText } from "../../../data/builder";
+import { classEquipmentText, defaultPackages } from "../../../data/builder";
 import { Hint, StepTitle, useWide, type StepProps } from "../builderUi";
 import type { ContentItem } from "../../../types/content";
 
@@ -91,10 +91,8 @@ export function EquipmentStep({ state, update, content }: StepProps) {
 	const classText = classEquipmentText(cls, content.features);
 
 	useEffect(() => {
-		const patch: Partial<typeof state> = {};
-		if (!state.classEquipment && equipmentOptions(classText).length) patch.classEquipment = "A";
-		if (!state.backgroundEquipment && equipmentOptions(background?.equipment).length) patch.backgroundEquipment = "A";
-		if (Object.keys(patch).length) update(patch);
+		const packages = defaultPackages(state, content);
+		if (packages.classEquipment !== state.classEquipment || packages.backgroundEquipment !== state.backgroundEquipment) update(packages);
 		// Only when the step opens or the class or background changes.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [classText, background?.equipment]);

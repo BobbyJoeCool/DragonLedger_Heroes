@@ -144,6 +144,35 @@ onFlowComplete:
 - assertVisible:
     id: "builder-hint"
     text: "Ready to create"
+
+# With the character limit back on, the finished draft can't be created, and stays a draft on Home.
+- tapOn:
+    id: "builder-save-draft"
+- runFlow:
+    file: subflows/character-limit.yaml
+    env:
+      NO_LIMIT: "false"
+- tapOn: "Maestro Fighter, .*draft.*"
+- assertVisible:
+    id: "builder-step-review"
+- tapOn:
+    id: "builder-create"
+- assertVisible:
+    id: "builder-character-limit"
+- tapOn:
+    id: "builder-character-limit-action-0"
+- tapOn:
+    id: "builder-save-draft"
+- assertVisible: "Maestro Fighter, .*draft.*"
+
+# Without the limit, the same draft is created.
+- runFlow:
+    file: subflows/character-limit.yaml
+    env:
+      NO_LIMIT: "true"
+- tapOn: "Maestro Fighter, .*draft.*"
+- assertVisible:
+    id: "builder-step-review"
 - tapOn:
     id: "builder-create"
 - assertVisible: "Maestro Fighter, level 2"

@@ -324,3 +324,35 @@ it("previews the card Home will show: the highest-level class, the first on a ti
 	expect(draftCardText(draft, content)).toMatchObject({ level: 4, primaryClassId: "wizard", typeLine: "Dwarf • Wizard", lines: ["Wizard 3", "No subclass yet", "+ Fighter 1"] });
 	expect(draftCardText({ ...draft, classes: draft.classes.map((c) => ({ ...c, level: 2 })) }, content).primaryClassId).toBe("fighter");
 });
+
+it("asks about the draft on Cancel while its first save is still being written", async () => {
+	let created: (id: string) => void = () => undefined;
+	mockCreate.mockImplementationOnce(() => new Promise<string>((resolve) => (created = resolve)));
+	useCharacterStore.setState({ deleteCharacter: jest.fn(async () => {}) });
+	renderBuilder();
+	await screen.findByTestId("builder-step-class");
+	fireEvent.press(screen.getByTestId("builder-class-fighter"));
+	await act(async () => {
+		jest.advanceTimersByTime(500);
+	});
+	fireEvent.press(screen.getByTestId("builder-cancel-button"));
+	expect(await screen.findByTestId("builder-cancel")).toBeTruthy();
+	await act(async () => {
+		fireEvent.press(screen.getByTestId("builder-cancel-action-0"));
+		created("draft-9");
+	});
+	await waitFor(() => expect(useCharacterStore.getState().deleteCharacter).toHaveBeenCalledWith("draft-9", { onlyDraft: true }));
+});
+
+it("gives a background picked later its equipment without going back through Equipment", async () => {
+	const { loadBuilderContent } = jest.requireMock("../../data/builder") as { loadBuilderContent: jest.Mock };
+	const sage = { ...mockContent.backgrounds[0], id: "sage", name: "Sage", equipment: "Choose A or B: (A) Quarterstaff, 8 GP; or (B) 50 GP" };
+	loadBuilderContent.mockResolvedValueOnce({ ...mockContent, backgrounds: [...mockContent.backgrounds, sage] });
+	mockDraft = { ...READY, assigned: { STR: 0, DEX: 1, CON: 2, INT: 3, WIS: 4, CHA: 5 } };
+	renderBuilder({ characterId: "draft-1" });
+	await screen.findByTestId("builder-step-review");
+	fireEvent.press(screen.getByTestId("builder-progress-1"));
+	fireEvent.press(screen.getByTestId("builder-background-sage"));
+	fireEvent.press(screen.getByTestId("builder-progress-6"));
+	expect(screen.getByText("Background package A")).toBeTruthy();
+});

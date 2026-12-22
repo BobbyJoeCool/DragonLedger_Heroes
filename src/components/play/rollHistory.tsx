@@ -233,7 +233,7 @@ function RollHistoryPanel({ popup, onClose }: { popup: PopupController; onClose:
 			testID: "level-undo-confirm",
 			children: (
 				<PopupText testID="level-undo-text">
-					Takes back the level, its hit points, choices and new spells. Leveling can be undone until the next long rest.
+					Takes back the level, its hit points, choices and new spells. Leveling can be undone until the next long rest or level-up.
 				</PopupText>
 			),
 			actions: [

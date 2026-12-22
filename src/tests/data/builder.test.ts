@@ -16,6 +16,7 @@ import {
 	DraftContentMissing,
 	pickedSkills,
 	createDraft,
+	defaultPackages,
 	draftChoices,
 	DraftIncomplete,
 	finishDraft,
@@ -441,6 +442,18 @@ describe("drafts", () => {
 			expect(err.step).toBe(step);
 		}
 		expect(charDb.upsertCharacterClass).not.toHaveBeenCalled();
+	});
+
+	it("creates a multiclass without its 13s (Review only warns)", async () => {
+		const wizard: ContentClass = { ...PALADIN, id: "wiz", name: "Wizard", progression: "[]" };
+		const draft = { ...fullDraft(), classes: [...fullDraft().classes, { classId: "wiz", level: 1, subclassId: null }] };
+		await finishDraft("c1", draft, { ...CONTENT, classes: [PALADIN, wizard] });
+		expect(charDb.upsertCharacterClass).toHaveBeenCalledWith("c1", "wiz", 1, 1, null, TX);
+	});
+
+	it("picks package A where nothing is picked, and keeps a pick", () => {
+		expect(defaultPackages({ ...fullDraft(), classEquipment: null }, CONTENT)).toEqual({ classEquipment: "A", backgroundEquipment: "B" });
+		expect(defaultPackages(initialWizardState(), CONTENT)).toEqual({ classEquipment: null, backgroundEquipment: null });
 	});
 
 	it("won't finish a character twice", async () => {

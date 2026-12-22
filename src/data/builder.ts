@@ -338,7 +338,8 @@ export function activeChoices(state: WizardState, content: BuilderContent): Wiza
  * The first builder step whose picks don't make a playable character: a
  * missing class, background or species, unfinished scores or background bonus,
  * or an Ability Score Improvement that's part placed or goes past 20. Choices
- * not made at all are fine; they can wait.
+ * not made at all are fine; they can wait. So is a multiclass without its 13s,
+ * which Review only warns about.
  *
  * @param state - The draft (with only its active choices).
  * @param content - The builder content.
@@ -632,6 +633,23 @@ export function classEquipmentText(cls: ContentClass | undefined, features: Reco
 }
 
 /**
+ * Picks package A for a class or background with starting equipment and no
+ * package picked yet, so changing either never leaves its equipment and gold out.
+ *
+ * @param state - The draft.
+ * @param content - The builder content.
+ * @returns The packages picked.
+ */
+export function defaultPackages(state: WizardState, content: BuilderContent): Pick<WizardState, "classEquipment" | "backgroundEquipment"> {
+	const cls = content.classes.find((c) => c.id === state.classes[0]?.classId);
+	const background = content.backgrounds.find((b) => b.id === state.backgroundId);
+	return {
+		classEquipment: state.classEquipment ?? (equipmentOptions(classEquipmentText(cls, content.features)).length ? "A" : null),
+		backgroundEquipment: state.backgroundEquipment ?? (equipmentOptions(background?.equipment).length ? "A" : null),
+	};
+}
+
+/**
  * Creates the draft character the builder saves into.
  *
  * Side effect: inserts the character (isDraft = 1) with its picks, and its state and settings rows, in one transaction.
@@ -754,6 +772,7 @@ export async function finishDraft(id: string, draft: WizardState, content: Build
 	);
 	if (missing.length) throw new DraftContentMissing(missing);
 	const state: WizardState = { ...draft, choices: activeChoices(draft, content) };
+	// A multiclass short of its 13s is allowed: Review warns about it and the player decides.
 	const problem = draftProblemStep(state, content);
 	if (problem !== null) throw new DraftIncomplete(problem);
 	const scores = finalScores(state);

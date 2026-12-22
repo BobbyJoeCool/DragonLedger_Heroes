@@ -5,7 +5,7 @@
  * Pure functions, no side effects.
  */
 
-import type { RollHistoryEntry } from "../types/character";
+import type { RollHistoryEntry, SpellSlotLevel } from "../types/character";
 import { levelHp } from "./hp";
 
 /** The Roll history type of a level-up. */
@@ -33,6 +33,10 @@ export interface LevelUpRecord {
 	featureIds: string[];
 	/** Spells added to the spell list. */
 	addedSpells: { contentId: string; sourceClassId: string }[];
+	/** Spell slots before it. Missing on records from before they were kept; undo works the slots out from the classes then. */
+	slotsBefore?: Record<string, SpellSlotLevel>;
+	/** Set when a later level-up was undone: that later one already ended this one's undo, for good. */
+	superseded?: boolean;
 }
 
 /**
@@ -58,7 +62,8 @@ function isLongRest(entry: Pick<RollHistoryEntry, "rollType" | "context">): bool
 }
 
 /**
- * The level-up that can be undone: the latest one, as long as no long rest came after it.
+ * The level-up that can be undone: the latest one, as long as no long rest came
+ * after it and no later level-up did either (even one since undone).
  *
  * @param entries - Roll history, newest first.
  * @param characterLevel - The character's level now (a level-up whose level no longer matches can't be undone).
@@ -68,7 +73,7 @@ export function undoableLevelUp<T extends Pick<RollHistoryEntry, "rollType" | "c
 	for (const entry of entries) {
 		if (isLongRest(entry)) return null;
 		const record = levelUpRecordOf(entry);
-		if (record) return record.characterLevel === characterLevel ? entry : null;
+		if (record) return record.characterLevel === characterLevel && !record.superseded ? entry : null;
 	}
 	return null;
 }
@@ -133,4 +138,40 @@ export function levelUpGainsSince(entries: readonly Pick<RollHistoryEntry, "id" 
 		.map((e) => levelUpRecordOf(e)?.hpGain)
 		.filter((g): g is number => typeof g === "number")
 		.reverse();
+}
+
+/**
+ * Spell slots after undoing a level-up: the slots there were before it, with
+ * any slots used since still used.
+ *
+ * @param now - The slots now.
+ * @param before - The slots before the level-up.
+ * @returns The slots to save.
+ */
+export function slotsAfterUndo(now: Record<string, SpellSlotLevel>, before: Record<string, SpellSlotLevel>): Record<string, SpellSlotLevel> {
+	const out: Record<string, SpellSlotLevel> = {};
+	for (const [key, was] of Object.entries(before)) {
+		const slot = now[key] ?? was;
+		out[key] = { max: was.max, current: Math.max(0, was.max - Math.max(0, slot.max - slot.current)) };
+	}
+	return out;
+}
+
+/**
+ * Spent hit dice that still make sense for a set of classes: no more of a die
+ * than the classes give, and none of a die they don't have.
+ *
+ * @param used - Hit dice spent, keyed by die ("d10").
+ * @param dice - Each class's hit die and level.
+ * @returns The spent dice.
+ */
+export function clampHitDiceUsed(used: Record<string, number>, dice: { hitDie: number; level: number }[]): Record<string, number> {
+	const totals: Record<string, number> = {};
+	for (const d of dice) totals[`d${d.hitDie}`] = (totals[`d${d.hitDie}`] ?? 0) + d.level;
+	const out: Record<string, number> = {};
+	for (const [die, n] of Object.entries(used)) {
+		const kept = Math.min(n, totals[die] ?? 0);
+		if (kept > 0) out[die] = kept;
+	}
+	return out;
 }
