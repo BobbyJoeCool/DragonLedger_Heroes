@@ -3,7 +3,7 @@
  * still be undone, and current HP after undoing.
  */
 
-import { LEVEL_UP_ROLL_TYPE, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, undoableLevelUp, type LevelUpRecord, levelUpGainsSince, slotsAfterUndo, clampHitDiceUsed } from "../../engine/levelUp";
+import { LEVEL_UP_ROLL_TYPE, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, undoableLevelUp, type LevelUpRecord, levelUpGainsSince, savedHpAfterUndo, slotsAfterUndo, clampHitDiceUsed } from "../../engine/levelUp";
 
 /**
  * A level-up Roll history entry.
@@ -76,6 +76,18 @@ describe("hpAfterUndo", () => {
 
 	it("stops at the old maximum after a level-up at 0 HP that was healed since", () => {
 		expect(hpAfterUndo(60, 0, 52)).toBe(52);
+	});
+});
+
+describe("savedHpAfterUndo", () => {
+	it("takes the gain off each saved HP without capping it", () => {
+		expect(savedHpAfterUndo([28, 13], 8)).toEqual({ saved: [20, 5], gainLeft: 8 });
+		expect(savedHpAfterUndo([20], 0)).toEqual({ saved: [20], gainLeft: 0 });
+		expect(savedHpAfterUndo([], 8)).toEqual({ saved: [], gainLeft: 8 });
+	});
+
+	it("leaves HP healed after a drop to 0 alone", () => {
+		expect(savedHpAfterUndo([18, 0, 12], 8)).toEqual({ saved: [10, 0, 12], gainLeft: 0 });
 	});
 });
 

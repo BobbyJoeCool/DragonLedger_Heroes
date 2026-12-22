@@ -355,4 +355,28 @@ it("gives a background picked later its equipment without going back through Equ
 	fireEvent.press(screen.getByTestId("builder-background-sage"));
 	fireEvent.press(screen.getByTestId("builder-progress-6"));
 	expect(screen.getByText("Background package A")).toBeTruthy();
+	await act(async () => {
+		fireEvent.press(screen.getByTestId("builder-create"));
+	});
+	expect(mockFinish.mock.calls[0][1]).toMatchObject({ backgroundId: "sage", backgroundEquipment: "A" });
+});
+
+it("warns on Review about a multiclass without its 13s, and still creates it", async () => {
+	const { loadBuilderContent } = jest.requireMock("../../data/builder") as { loadBuilderContent: jest.Mock };
+	const wizard = { ...mockContent.classes[0], id: "wizard", name: "Wizard", hitDie: 6, progression: "[]" };
+	loadBuilderContent.mockResolvedValueOnce({ ...mockContent, classes: [...mockContent.classes, wizard] });
+	mockDraft = {
+		...READY,
+		classes: [...READY.classes, { classId: "wizard", level: 1, subclassId: null }],
+		assigned: { STR: 0, DEX: 1, CON: 2, INT: 3, WIS: 4, CHA: 5 },
+	};
+	renderBuilder({ characterId: "draft-1" });
+	await screen.findByTestId("builder-step-review");
+	expect(screen.getByText("⚠ Wizard needs Intelligence 13.")).toBeTruthy();
+	expect(screen.getByTestId("builder-create")).toBeEnabled();
+	await act(async () => {
+		fireEvent.press(screen.getByTestId("builder-create"));
+	});
+	expect(mockFinish).toHaveBeenCalledTimes(1);
+	expect(navigation.replace).toHaveBeenCalledWith("CharacterSheet", { characterId: "draft-1" });
 });

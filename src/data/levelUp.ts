@@ -11,7 +11,7 @@ import { oneAtATime } from "./characterQueue";
 import { computedMaxHpFor, useCharacterStore } from "../store/characterStore";
 import { choiceFeatureRows, type BuilderContent } from "./builder";
 import { spellSlotsFor, type ChoiceSlot } from "../engine/builder";
-import { LEVEL_UP_ROLL_TYPE, clampHitDiceUsed, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, slotsAfterUndo, undoableLevelUp, type LevelUpRecord } from "../engine/levelUp";
+import { LEVEL_UP_ROLL_TYPE, clampHitDiceUsed, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, savedHpAfterUndo, slotsAfterUndo, undoableLevelUp, type LevelUpRecord } from "../engine/levelUp";
 import { effectiveMaxHp } from "../engine/hp";
 import type { UndoPatch } from "../engine/undo";
 import type { CharacterClass, RollComponent, RollHistoryEntry } from "../types/character";
@@ -238,15 +238,22 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 			dice.every((d): d is { hitDie: number; level: number } => typeof d.hitDie === "number") ? clampHitDiceUsed(used, dice) : used;
 		const at = history.findIndex((e) => e.id === entry.id);
 		// Entries are newest first: those before it came later, those after it are older.
-		const later = history.slice(0, at).flatMap((e) => {
+		const changes = history.slice(0, at).flatMap((e) => {
 			const patch = (e.context as { undoPatch?: UndoPatch } | null)?.undoPatch;
-			if (!patch || (patch.currentHp === undefined && !patch.hitDiceUsed)) return [];
+			return patch && (patch.currentHp !== undefined || patch.hitDiceUsed) ? [{ entry: e, patch }] : [];
+		});
+		// Oldest first, because a drop to 0 HP uses the gain up for everything after it.
+		const hpChanges = changes.filter((c) => c.patch.currentHp !== undefined).reverse();
+		const { saved, gainLeft } = savedHpAfterUndo(hpChanges.map((c) => c.patch.currentHp ?? 0), currentGain);
+		const savedHp = new Map(hpChanges.map((c, i) => [c.entry.id, saved[i]]));
+		const later = changes.map(({ entry: e, patch }) => {
+			const currentHp = savedHp.get(e.id);
 			const undoPatch: UndoPatch = {
 				...patch,
-				...(patch.currentHp !== undefined ? { currentHp: hpAfterUndo(patch.currentHp, currentGain, maxAfter) } : {}),
+				...(currentHp !== undefined ? { currentHp } : {}),
 				...(patch.hitDiceUsed ? { hitDiceUsed: keepDice(patch.hitDiceUsed) } : {}),
 			};
-			return [{ id: e.id, context: { ...(e.context as object), undoPatch } }];
+			return { id: e.id, context: { ...(e.context as object), undoPatch } };
 		});
 		const older = history.slice(at + 1).find((e) => levelUpRecordOf(e));
 		await inTransaction(async (tx) => {
@@ -256,7 +263,7 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 			for (const id of record.featureIds) await charDb.removeCharacterFeature(id, tx);
 			await charDb.saveCharacterState(characterId, {
 				...state,
-				currentHp: hpAfterUndo(state.currentHp, currentGain, maxAfter),
+				currentHp: hpAfterUndo(state.currentHp, gainLeft, maxAfter),
 				knownSpells: state.knownSpells.filter((k) => !removed.has(`${k.sourceClassId}|${k.contentId}`)),
 				spellSlots: record.slotsBefore ? slotsAfterUndo(state.spellSlots, record.slotsBefore) : slotsFor(after, content, state.spellSlots),
 				hitDiceUsed: keepDice(state.hitDiceUsed ?? {}),

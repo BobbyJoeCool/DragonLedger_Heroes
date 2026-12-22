@@ -1,7 +1,9 @@
 # Character Builder (Phase 9.9a): start a level 2 Fighter, save it as a draft, resume
 # it from Home, finish every step (Soldier, Dwarf, standard array, starting equipment,
-# skills, Fighting Style, Weapon Mastery), name it and create it. The character is
-# deleted at the end. The 4 samples fill the free tier (3 characters), so the flow turns on
+# skills, Fighting Style, Weapon Mastery) and name it. From Review, change the background
+# to Criminal and add a level of Monk without its 13s, then create it and check its gold
+# and equipment. Level it up twice: undoing the second level-up doesn't offer the first.
+# The character is deleted at the end. The 4 samples fill the free tier (3 characters), so the flow turns on
 # the development-only "No character limit" switch first, and its clean-up turns it off
 # again even when a step fails.
 appId: host.exp.Exponent
@@ -145,6 +147,41 @@ onFlowComplete:
     id: "builder-hint"
     text: "Ready to create"
 
+# A background changed from Review brings its own equipment, without reopening Equipment.
+- scrollUntilVisible:
+    element:
+      id: "builder-edit-background"
+    centerElement: true
+- tapOn:
+    id: "builder-edit-background"
+- tapOn:
+    id: "builder-background-srd-2024_criminal"
+- tapOn:
+    id: "builder-progress-6"
+- assertVisible:
+    id: "builder-hint"
+    text: "Ready to create"
+
+# A Monk needs Dexterity and Wisdom 13, and this character has Wisdom 12: Review warns.
+- tapOn:
+    id: "builder-progress-0"
+- scrollUntilVisible:
+    element:
+      id: "builder-add-class-button"
+    centerElement: true
+- tapOn:
+    id: "builder-add-class-button"
+- scrollUntilVisible:
+    element:
+      id: "builder-add-class-srd-2024_monk"
+- tapOn:
+    id: "builder-add-class-srd-2024_monk"
+- tapOn:
+    id: "builder-progress-6"
+- scrollUntilVisible:
+    element: ".*Monk needs Dexterity 13 and Wisdom 13.*"
+    centerElement: true
+
 # With the character limit back on, the finished draft can't be created, and stays a draft on Home.
 - tapOn:
     id: "builder-save-draft"
@@ -175,9 +212,87 @@ onFlowComplete:
     id: "builder-step-review"
 - tapOn:
     id: "builder-create"
-- assertVisible: "Maestro Fighter, level 2"
+- assertVisible: "Maestro Fighter, level 3"
+
+# 4 gp from the Fighter's package and 16 from the Criminal's (Soldier's has 14).
+- tapOn:
+    id: "sheet-tab-inventory"
+- assertVisible:
+    id: "money-count-gp"
+    text: "20"
+- scrollUntilVisible:
+    element: "Thieves' Tools.*"
+
+# Level up twice: Monk 2 has no choices, then Fighter 3 picks its subclass.
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-level-up"
+- tapOn:
+    id: "level-up-class-srd-2024_monk"
+- assertVisible: "Monk 1 → 2"
+- tapOn:
+    id: "level-up-hp-fixed"
+- tapOn:
+    id: "level-up-next"
+- assertVisible: "New at level 4"
+- tapOn:
+    id: "level-up-next"
+- assertVisible:
+    id: "level-up-summary"
+- tapOn:
+    id: "level-up-confirm"
+- assertVisible: "Maestro Fighter, level 4"
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-level-up"
+- tapOn:
+    id: "level-up-class-srd-2024_fighter"
+- assertVisible: "Fighter 2 → 3"
+- tapOn:
+    id: "level-up-hp-fixed"
+- tapOn:
+    id: "level-up-next"
+- assertVisible: "New at level 5"
+- tapOn:
+    id: "level-up-next"
+- tapOn:
+    id: "choice-srd-2024-fighter-subclass-3-list-srd-2024_champion"
+- tapOn:
+    id: "level-up-next"
+- assertVisible:
+    id: "level-up-summary"
+- tapOn:
+    id: "level-up-confirm"
+- assertVisible: "Maestro Fighter, level 5"
+
+# Undoing the second level-up doesn't bring back Undo for the first, now or after reopening.
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-roll-history"
+- tapOn:
+    id: "roll-undo-level"
+- tapOn:
+    id: "level-undo-confirm-action-1"
+- assertNotVisible:
+    id: "roll-undo-level"
+- tapOn:
+    id: "roll-history-close"
+- assertVisible: "Maestro Fighter, level 4"
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-roll-history"
+- assertVisible:
+    id: "roll-list"
+- assertNotVisible:
+    id: "roll-undo-level"
+- tapOn:
+    id: "roll-history-close"
 
 # The new character is on Home; onFlowComplete deletes it and puts the limit back.
 - tapOn:
     id: "sheet-home"
-- assertVisible: "Maestro Fighter, level 2.*"
+- assertVisible: "Maestro Fighter, level 4.*"

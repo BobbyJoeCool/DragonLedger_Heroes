@@ -10,7 +10,7 @@ import Database from "better-sqlite3";
 import * as charDb from "../../db/characterDb";
 import { CREATE_TABLES_SQL } from "../../db/schemaSql";
 import { inTransaction } from "../../db/transaction";
-import { createDraft, finishDraft, loadDraft, saveDraft, type BuilderContent } from "../../data/builder";
+import { createDraft, defaultPackages, finishDraft, loadDraft, saveDraft, type BuilderContent } from "../../data/builder";
 import { applyLevelUp, latestUndoableLevelUp, undoLevelUp } from "../../data/levelUp";
 import { applyUndo, undoPatch, type UndoPatch } from "../../engine/undo";
 import { initialWizardState, type WizardState } from "../../screens/wizard/WizardState";
@@ -63,13 +63,6 @@ const DRAFT: WizardState = {
 	name: "Drake",
 };
 
-/**
- * Waits long enough that the next Roll history entry gets a later time (they're sorted by the millisecond).
- *
- * @returns Resolves after a few milliseconds.
- */
-const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 3));
-
 beforeEach(() => {
 	mockDb = new Database(":memory:");
 	// Content rows live in the CONTENT object here, so references to them aren't checked.
@@ -115,21 +108,97 @@ const LEVEL = { hp: { method: "average" as const, rollValue: 6, die: 10 }, conBe
 /** The content with a Wizard. */
 const WITH_WIZARD = { ...CONTENT, classes: [FIGHTER, { ...FIGHTER, id: "wiz", name: "Wizard", hitDie: 6, casterType: "FULL" } as ContentClass] };
 
+/**
+ * Changes current HP and logs it with its undo patch, as the HP buttons do.
+ *
+ * @param id - The character.
+ * @param currentHp - The new HP.
+ * @returns Resolves when saved.
+ */
+async function changeHp(id: string, currentHp: number): Promise<void> {
+	const before = await charDb.getCharacterState(id);
+	const after = { ...before, currentHp };
+	await charDb.addRollHistoryEntry({ characterId: id, rollType: "hp", label: `HP ${currentHp}`, components: [], grandTotal: null, advantageState: null, rawD20Rolls: null, modifiers: null, context: { undoPatch: undoPatch(before, after) } });
+	await charDb.saveCharacterState(id, after);
+}
+
+/**
+ * The HP each logged change would put back.
+ *
+ * @param id - The character.
+ * @returns The HP, newest change first.
+ */
+async function savedHp(id: string): Promise<(number | undefined)[]> {
+	return (await charDb.getRollHistory(id)).map((e) => (e.context as { undoPatch: UndoPatch }).undoPatch.currentHp);
+}
+
 it("undoes a level-up, then damage taken after it, back to the HP from before both", async () => {
 	const id = await fighter();
 	await charDb.saveCharacterState(id, { ...(await charDb.getCharacterState(id)), currentHp: 10 });
 	await applyLevelUp(id, { ...LEVEL, classId: "fig" }, CONTENT);
-	const leveled = await charDb.getCharacterState(id);
-	const hurt = { ...leveled, currentHp: leveled.currentHp - 5 };
-	await tick();
-	await charDb.addRollHistoryEntry({ characterId: id, rollType: "hp", label: "5 damage", components: [], grandTotal: 5, advantageState: null, rawD20Rolls: null, modifiers: null, context: { undoPatch: undoPatch(leveled, hurt) } });
-	await charDb.saveCharacterState(id, hurt);
+	await changeHp(id, 13);
 
 	await undoLevelUp(id, (await latestUndoableLevelUp(id))!, CONTENT);
 	const state = await charDb.getCharacterState(id);
 	expect(state.currentHp).toBe(5);
 	const [damage] = await charDb.getRollHistory(id);
 	expect(applyUndo(state, (damage.context as { undoPatch: UndoPatch }).undoPatch, 20).currentHp).toBe(10);
+});
+
+it("keeps HP saved under a maximum set by hand, even when that maximum was lowered since", async () => {
+	const id = await fighter();
+	await charDb.saveCharacterState(id, { ...(await charDb.getCharacterState(id)), currentHp: 20, maxHpOverride: 20 });
+	await applyLevelUp(id, { ...LEVEL, classId: "fig" }, CONTENT);
+	await changeHp(id, 5);
+	await charDb.saveCharacterState(id, { ...(await charDb.getCharacterState(id)), maxHpOverride: 10 });
+	await undoLevelUp(id, (await latestUndoableLevelUp(id))!, CONTENT);
+	expect(await savedHp(id)).toEqual([20]);
+	expect((await charDb.getCharacterState(id)).currentHp).toBe(5);
+});
+
+it("keeps HP healed after dropping to 0 when the level-up is undone", async () => {
+	const id = await fighter();
+	await applyLevelUp(id, { ...LEVEL, classId: "fig" }, CONTENT);
+	await changeHp(id, 0);
+	await changeHp(id, 12);
+	await changeHp(id, 9);
+	await undoLevelUp(id, (await latestUndoableLevelUp(id))!, CONTENT);
+	expect(await savedHp(id)).toEqual([12, 0, 20]);
+	expect((await charDb.getCharacterState(id)).currentHp).toBe(9);
+});
+
+it("orders changes saved in the same millisecond by when they were saved", async () => {
+	const id = await fighter();
+	const now = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
+	try {
+		await changeHp(id, 15);
+		await applyLevelUp(id, { ...LEVEL, classId: "fig" }, CONTENT);
+		await changeHp(id, 13);
+		expect((await charDb.getRollHistory(id)).map((e) => e.rollType)).toEqual(["hp", "levelUp", "hp"]);
+		await undoLevelUp(id, (await latestUndoableLevelUp(id))!, CONTENT);
+	} finally {
+		now.mockRestore();
+	}
+	// The older damage was saved before the level-up, so its 20 HP stays.
+	expect(await savedHp(id)).toEqual([15, 20]);
+});
+
+it("gives a character the equipment and gold of a background picked late", async () => {
+	const equipment = (item: string, gp: number) => `*Choose A or B:* (A) ${item}, ${gp} GP; or (B) 50 GP`;
+	const content = {
+		...CONTENT,
+		backgrounds: [
+			{ ...CONTENT.backgrounds[0], equipment: equipment("Spear", 14) },
+			{ ...CONTENT.backgrounds[0], id: "criminal", name: "Criminal", equipment: equipment("Crowbar", 16) },
+		],
+	};
+	const picked = { ...DRAFT, ...defaultPackages(DRAFT, content) };
+	const changed = { ...picked, backgroundId: "criminal", backgroundEquipment: null };
+	const id = await createDraft(picked);
+	await finishDraft(id, { ...changed, ...defaultPackages(changed, content) }, content);
+	const state = await charDb.getCharacterState(id);
+	expect(state.money.gp).toBe(16);
+	expect(state.inventory.map((i) => i.customName)).toEqual(["Crowbar"]);
 });
 
 it("undoing a new class takes its slots and spent hit dice with it", async () => {
@@ -145,13 +214,11 @@ it("undoing a new class takes its slots and spent hit dice with it", async () =>
 it("doesn't let the level-up before an undone one be undone", async () => {
 	const id = await fighter();
 	await applyLevelUp(id, { ...LEVEL, classId: "fig" }, CONTENT);
-	await tick();
 	await applyLevelUp(id, { ...LEVEL, classId: "fig" }, CONTENT);
 	expect(await undoLevelUp(id, (await latestUndoableLevelUp(id))!, CONTENT)).toBe(true);
 	expect((await charDb.getCharacterClasses(id))[0].level).toBe(3);
 	expect(await latestUndoableLevelUp(id)).toBeNull();
 	// A new level-up can be undone as usual.
-	await tick();
 	await applyLevelUp(id, { ...LEVEL, classId: "fig" }, CONTENT);
 	expect(await latestUndoableLevelUp(id)).not.toBeNull();
 });

@@ -1027,9 +1027,10 @@ export async function getRollHistory(
 	limit = 50,
 ): Promise<RollHistoryEntry[]> {
 	const db = getDb();
+	// Entries saved in the same millisecond share a createdAt; rowid (SQLite's own row number) puts the later one first.
 	const rows = await db.getAllAsync<Record<string, unknown>>(
 		`SELECT * FROM rollHistory
-     WHERE characterId = ? ORDER BY createdAt DESC LIMIT ?`,
+     WHERE characterId = ? ORDER BY createdAt DESC, rowid DESC LIMIT ?`,
 		[characterId, limit],
 	);
 	return rows.map((r) => ({
@@ -1106,7 +1107,7 @@ async function pruneRollHistory(
 		`DELETE FROM rollHistory
      WHERE characterId = ? AND id NOT IN (
        SELECT id FROM rollHistory WHERE characterId = ?
-       ORDER BY createdAt DESC LIMIT ?
+       ORDER BY createdAt DESC, rowid DESC LIMIT ?
      )`,
 		[characterId, characterId, limit],
 	);
