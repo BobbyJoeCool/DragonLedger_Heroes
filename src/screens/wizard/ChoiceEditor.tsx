@@ -11,6 +11,7 @@ import { useTheme } from "../../theme/ThemeContext";
 import { FONTS, radii, spacing } from "../../theme/tokens";
 import { SegmentedControl } from "../../components/ui";
 import { Touchable } from "../../components/gestures";
+import { isMagicItem } from "../../engine/compendium";
 import { onClassList } from "../../engine/spellbook";
 import { firstSentence } from "../../engine/features";
 import { ABILITIES, ABILITY_FULL, ASI_CAP, maxSpellLevel, type ChoiceSlot } from "../../engine/builder";
@@ -56,10 +57,10 @@ export function choiceOptions(
 		case "epicBoon":
 			return feats(content, ["FEAT_EPIC_BOON", "FEAT", "FEAT_ORIGIN"], taken);
 		case "weaponMastery":
-			// Mastery is about kinds of weapon, so magic ones (they have a rarity) are left out: "Longsword", not
+			// Mastery is about kinds of weapon, so magic ones are left out: "Longsword", not
 			// "Longsword (+1)". One already picked in an older draft stays listed, so it can still be unpicked.
 			return content.items
-				.filter((i) => i.type === "weapon" && masteryOf(i) && (!i.rarity || picked.has(i.id)) && !taken.has(i.id))
+				.filter((i) => i.type === "weapon" && masteryOf(i) && (!isMagicItem(i) || picked.has(i.id)) && !taken.has(i.id))
 				.sort((a, b) => a.name.localeCompare(b.name))
 				.map((i) => ({ id: i.id, label: i.name, sub: masteryOf(i) ?? undefined }));
 		case "cantrips":

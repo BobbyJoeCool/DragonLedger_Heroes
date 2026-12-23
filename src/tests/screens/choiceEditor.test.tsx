@@ -28,6 +28,8 @@ const CONTENT = {
 		weapon("longsword-1", "Longsword (+1)", "uncommon"),
 		weapon("longsword", "Longsword"),
 		weapon("giant-slayer", "Giant Slayer (Longsword)", "rare"),
+		// Magic, but served without a rarity: only its attunement value says so.
+		{ ...weapon("flame-tongue", "Flame Tongue"), requiresAttunement: true },
 		{ ...weapon("net", "Net"), weaponProperties: "[]" },
 	],
 } as unknown as BuilderContent;
