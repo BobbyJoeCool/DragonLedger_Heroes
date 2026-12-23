@@ -51,20 +51,19 @@ export async function loadCatalog(): Promise<Catalog> {
 }
 
 /**
- * Whether the content some kinds need is all on this device. A first launch
- * downloads it type by type, creatures and magic items last, and until then a
- * valid id looks like one that doesn't exist.
+ * The kinds of content that aren't all on this device yet. A first launch
+ * downloads them type by type, creatures and magic items last, and until then
+ * a valid id looks like one that doesn't exist.
  *
- * Side effect: may read the item table.
+ * Side effect: reads the item table.
  *
- * @param kinds - The kinds something wasn't found in.
  * @param catalog - What's on this device.
- * @returns True when anything still missing really isn't in the compendium.
+ * @returns The kinds still downloading; empty once everything is here.
  * @throws When the read fails.
  */
-export async function contentReady(kinds: readonly RefKind[], catalog: Catalog): Promise<boolean> {
-	if (kinds.some((k) => !catalog[k].length)) return false;
-	return !kinds.includes("item") || isMagicItemCached(SRD_SOURCE_ID);
+export async function pendingKinds(catalog: Catalog): Promise<RefKind[]> {
+	const magicItems = await isMagicItemCached(SRD_SOURCE_ID);
+	return (Object.keys(catalog) as RefKind[]).filter((k) => !catalog[k].length || (k === "item" && !magicItems));
 }
 
 /**

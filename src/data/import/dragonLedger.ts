@@ -285,16 +285,28 @@ function readState(v: unknown): CharacterState {
 	};
 }
 
-/** What each effect type's fields must be for the engine to read it; optional fields end in "?". */
-const EFFECT_FIELDS: Record<MechanicalEffect["type"], Record<string, "string" | "number" | "strings">> = {
-	AbilityScoreBonus: { ability: "string", amount: "number", "choiceCount?": "number" },
-	ProficiencyGrant: { category: "string", options: "strings", "count?": "number", "proficiencyLevel?": "string" },
-	SpeedModifier: { mode: "string", amount: "number", operation: "string", "condition?": "string" },
-	FlatBonus: { target: "string", amount: "number", "skillKey?": "string" },
-	DamageResistance: { damageTypes: "strings", level: "string" },
-	AC: { mode: "string", "formula?": "string", "amount?": "number" },
-	SenseGrant: { sense: "string", range: "number", operation: "string" },
-	ResourceGrant: { resourceKey: "string", displayName: "string", maxFormula: "string", resetOn: "string" },
+/** What a field must be: a type, or one of a list of words. */
+type FieldRule = "string" | "number" | "boolean" | "strings" | readonly string[];
+
+/**
+ * What each effect type's fields must be for the engine to read it; optional
+ * fields end in "?". The word lists repeat the ones in types/mechanicalEffects.ts,
+ * which don't exist at run time.
+ */
+const EFFECT_FIELDS: Record<MechanicalEffect["type"], Record<string, FieldRule>> = {
+	AbilityScoreBonus: { ability: [...ABILITY_KEYS, "CHOICE"], amount: "number", "choiceCount?": "number" },
+	ProficiencyGrant: { category: ["skill", "tool", "weapon", "armor", "savingThrow", "language"], options: "strings", "count?": "number", "proficiencyLevel?": ["half", "full", "expertise"] },
+	SpeedModifier: { mode: ["walk", "fly", "swim", "climb", "burrow"], amount: "number", operation: ["set", "add"], "condition?": "string" },
+	FlatBonus: {
+		target: ["maxHp", "initiative", "savingThrowAll", "skillCheck", "attackRoll", "damageRoll", "carryCapacity", "attunementSlots"],
+		amount: "number",
+		"perLevel?": "boolean",
+		"skillKey?": "string",
+	},
+	DamageResistance: { damageTypes: "strings", level: ["resistance", "immunity", "vulnerability"] },
+	AC: { mode: ["formula", "bonus"], "formula?": "string", "amount?": "number", "requiresUnarmored?": "boolean" },
+	SenseGrant: { sense: ["darkvision", "blindsight", "tremorsense", "truesight"], range: "number", operation: ["set", "add", "max"] },
+	ResourceGrant: { resourceKey: "string", displayName: "string", maxFormula: "string", resetOn: ["shortRest", "longRest", "dawn", "never"] },
 	Custom: { description: "string" },
 };
 
@@ -307,21 +319,24 @@ const EFFECT_FIELDS: Record<MechanicalEffect["type"], Record<string, "string" | 
 function effects(v: unknown): MechanicalEffect[] | null {
 	if (!Array.isArray(v)) return null;
 	/**
-	 * Whether a field has the type the engine expects.
+	 * Whether a field is what the engine expects.
 	 *
 	 * @param value - The field.
-	 * @param type - The type.
+	 * @param rule - What it must be.
 	 * @returns True when it does.
 	 */
-	const is = (value: unknown, type: "string" | "number" | "strings") =>
-		type === "strings" ? Array.isArray(value) && value.every((x) => typeof x === "string") : type === "number" ? Number.isFinite(value) : typeof value === "string";
+	const is = (value: unknown, rule: FieldRule) => {
+		if (typeof rule !== "string") return typeof value === "string" && rule.includes(value);
+		if (rule === "strings") return Array.isArray(value) && value.every((x) => typeof x === "string");
+		return rule === "number" ? Number.isFinite(value) : typeof value === rule;
+	};
 	return objects(v).filter((e) => {
 		const fields = Object.hasOwn(EFFECT_FIELDS, String(e.type)) ? EFFECT_FIELDS[e.type as MechanicalEffect["type"]] : null;
 		if (!fields || typeof e.id !== "string") return false;
 		if (e.scaling !== undefined && !(Array.isArray(e.scaling) && e.scaling.every((x) => isObject(x) && is(x.level, "number") && is(x.max, "number")))) return false;
-		return Object.entries(fields).every(([key, type]) => {
+		return Object.entries(fields).every(([key, rule]) => {
 			const value = e[key.replace("?", "")];
-			return (key.endsWith("?") && value === undefined) || is(value, type);
+			return (key.endsWith("?") && value === undefined) || is(value, rule);
 		});
 	}) as unknown as MechanicalEffect[];
 }

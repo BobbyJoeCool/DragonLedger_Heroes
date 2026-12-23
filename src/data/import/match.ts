@@ -12,7 +12,7 @@ import type { Catalog, CatalogEntry, RefKind } from "./types";
 
 /** One id that isn't in the compendium. */
 export interface Unmatched {
-	/** `${kind}:${id}`, the key of its answer in {@link Fixes}. */
+	/** The key of its answer in {@link Fixes}, from {@link refKey}. */
 	key: string;
 	kind: RefKind;
 	/** The id in the file. */
@@ -33,6 +33,20 @@ const CUSTOM_ITEM = "custom";
 
 /** How alike two names must be (0 to 1) before one is suggested for the other. */
 const SUGGEST_AT = 0.5;
+
+/**
+ * The key an id's answer is kept under. A subclass's includes its class: two
+ * characters can have the same subclass id in different classes, and an answer
+ * for one mustn't change the other.
+ *
+ * @param kind - The id's kind.
+ * @param id - The id in the file.
+ * @param classId - Subclasses only: the class id (as in the file) it was taken in.
+ * @returns The key.
+ */
+function refKey(kind: RefKind, id: string, classId?: string): string {
+	return kind === "subclass" ? `${kind}:${id}@${classId}` : `${kind}:${id}`;
+}
 
 /**
  * Every content id a character points to.
@@ -70,7 +84,7 @@ export function findUnmatched(bundles: CharacterBundle[], catalog: Catalog, fixe
 	const known = Object.fromEntries(Object.entries(catalog).map(([kind, rows]) => [kind, new Map(rows.map((r) => [r.id, r]))])) as Record<RefKind, Map<string, CatalogEntry>>;
 	const out = new Map<string, Unmatched>();
 	for (const { kind, id, name, classId, tool } of bundles.flatMap(references)) {
-		const key = `${kind}:${id}`;
+		const key = refKey(kind, id, classId);
 		const entry = known[kind].get(id);
 		const fits = kind !== "subclass" || entry?.classId === (fixes[`class:${classId}`] ?? classId);
 		if (entry && fits) continue;
@@ -173,7 +187,7 @@ export function suggestFixes(bundles: CharacterBundle[], catalog: Catalog, given
 export function changeFix(bundles: CharacterBundle[], catalog: Catalog, fixes: Fixes, item: Unmatched, id: string | null): Fixes {
 	const next = { ...fixes, [item.key]: id };
 	if (item.kind !== "class") return next;
-	for (const c of bundles.flatMap((b) => b.character.classes)) if (c.classId === item.id && c.subclassId) delete next[`subclass:${c.subclassId}`];
+	for (const c of bundles.flatMap((b) => b.character.classes)) if (c.classId === item.id && c.subclassId) delete next[refKey("subclass", c.subclassId, c.classId)];
 	return suggestFixes(bundles, catalog, next);
 }
 
@@ -243,11 +257,12 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 	 *
 	 * @param kind - Its kind.
 	 * @param id - The id, or null.
+	 * @param inClass - Subclasses only: the class id in the file.
 	 * @returns The answer when it has one (null for no match), otherwise the id itself.
 	 */
-	const fix = (kind: RefKind, id: string | null): string | null => {
+	const fix = (kind: RefKind, id: string | null, inClass?: string): string | null => {
 		if (id === null) return null;
-		const answer = fixes[`${kind}:${id}`];
+		const answer = fixes[refKey(kind, id, inClass)];
 		return answer === undefined ? id : answer;
 	};
 	const { character, state } = bundle;
@@ -323,7 +338,7 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 	const heldId = held ? fix("spell", held.spellId) : null;
 	const classes = character.classes.map((c) => {
 		const classId = classIds.get(c.classId)!;
-		const subclassId = fix("subclass", c.subclassId);
+		const subclassId = fix("subclass", c.subclassId, c.classId);
 		// A class matched to another one can't keep the old class's subclass.
 		return { ...c, classId, subclassId: subclassId && subclassClass.get(subclassId) === classId ? subclassId : null };
 	});

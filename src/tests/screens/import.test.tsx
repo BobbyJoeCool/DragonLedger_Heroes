@@ -7,17 +7,17 @@ import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { ImportScreen } from "../../screens/import/ImportScreen";
 import { useCharacterStore } from "../../store/characterStore";
-import { ImportError, type Catalog } from "../../data/import/types";
+import { ImportError, type Catalog, type RefKind } from "../../data/import/types";
 import type { CharacterBundle } from "../../data/characterExport";
 import type { Character } from "../../types/character";
 import { CATALOG, bundle, fileText, state } from "../helpers/importFixtures";
 
 let mockCatalog: Catalog;
-let mockReady = true;
+let mockPending: RefKind[] = [];
 const mockSave = jest.fn(async (list: { bundle: CharacterBundle }[]) => list.map((_, i) => `new-${i}`));
 jest.mock("../../data/import/save", () => ({
 	loadCatalog: jest.fn(async () => mockCatalog),
-	contentReady: jest.fn(async () => mockReady),
+	pendingKinds: jest.fn(async () => mockPending),
 	saveImports: (list: { bundle: CharacterBundle }[]) => mockSave(list),
 }));
 
@@ -116,7 +116,7 @@ function existing(n: number): void {
 beforeEach(() => {
 	jest.clearAllMocks();
 	mockCatalog = CATALOG;
-	mockReady = true;
+	mockPending = [];
 	leaveListeners.clear();
 	existing(0);
 });
@@ -213,8 +213,8 @@ it("shows the picker's own error, and nothing when it's cancelled", async () => 
 });
 
 it("asks to wait while the rules content is still downloading", async () => {
-	mockReady = false;
-	await pick(fileText(bundle()));
+	mockPending = ["item"];
+	await pick(fileText(WITH_ITEMS));
 	expect(screen.getByTestId("import-error").props.children).toContain("still downloading");
 });
 
@@ -279,6 +279,24 @@ it("warns when two classes are matched to the same one, instead of crashing", as
 it("names the characters in a backup that can't be imported", async () => {
 	await pick(fileText(bundle(), bundle({}, { name: "Vigo", classes: [] })));
 	expect(screen.getByTestId("import-unusable-0")).toHaveTextContent("Left out: Vigo has no class in this file, so it can't be imported.");
+	await tap("import-confirm");
+	expect(screen.getByText("Drake is ready")).toBeTruthy();
+});
+
+it("lets the others be imported while one character's content is still downloading", async () => {
+	mockPending = ["item"];
+	await pick(fileText(bundle({ state: WITH_ITEMS.state }, { name: "Vigo" }), bundle()));
+	expect(screen.getByTestId("import-waiting")).toHaveTextContent(/still downloading for Vigo\./);
+	expect(screen.getByTestId("import-next").props.accessibilityState).toMatchObject({ disabled: true });
+	await tap("import-character-0");
+	expect(screen.queryByTestId("import-waiting")).toBeNull();
+	await tap("import-confirm");
+	expect(mockSave.mock.calls[0][0].map((x) => x.bundle.character.name)).toEqual(["Drake"]);
+});
+
+it("imports a character that has everything while other content is still downloading", async () => {
+	mockPending = ["item", "creature"];
+	await pick(fileText(bundle()));
 	await tap("import-confirm");
 	expect(screen.getByText("Drake is ready")).toBeTruthy();
 });

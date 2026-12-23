@@ -421,7 +421,7 @@ All three are step-by-step flows with Back / Next and a draft saved automaticall
 **Import** (Create New → Import character)
 
 1. Source: Dragon Ledger JSON, Fight Club 5e, Character Craft, with one line of “where to find the export” help; Choose file. Apps without a converter yet show as coming soon.
-2. What was read: name, species, class, and a ✓ / ⚠ checklist (abilities, skills, spells, items, features). A file with several characters lists them all, ticked; untick the ones to leave out.
+2. What was read: name, species, class, and a ✓ / ⚠ checklist (abilities, skills, spells, items, features). A file with several characters lists them all, ticked; untick the ones to leave out. A character that needs rules content still downloading has to be unticked, or the file opened again later.
 3. Fix what didn’t match: a best-guess match for each item to confirm, or keep as custom; offer to update 2014 options to 2024. A class must be matched. Species, background and subclass can be left blank; a spell, condition or creature without a match is left out. Skipped when everything matched.
 4. Done: card preview, Back to Home / Open sheet. The original file is kept in the database so the import can be redone: card ⋮ menu → Import again, which adds a new character.
 

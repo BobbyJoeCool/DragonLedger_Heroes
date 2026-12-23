@@ -147,3 +147,21 @@ it("drops effects and choices the engine can't read, and keeps the good ones", (
 	expect(read.features[0].chosenOptions).not.toHaveProperty("customSource");
 	expect(read.features[0].mechanicalEffectsOverride).toHaveLength(2);
 });
+
+it("drops effects whose words the engine doesn't know, such as an object's built-in names", () => {
+	const speed = { type: "SpeedModifier", id: "s", mode: "fly", amount: 30, operation: "set" };
+	const sense = { type: "SenseGrant", id: "d", sense: "darkvision", range: 60, operation: "max" };
+	const read = readChanged((r) => {
+		r.features = [{ name: "Wings", mechanicalEffectsOverride: [{ ...speed, mode: "constructor" }, speed, { ...sense, sense: "toString" }, sense, { ...sense, operation: "double" }] }];
+	});
+	expect(read.features[0].mechanicalEffectsOverride).toEqual([speed, sense]);
+});
+
+it("counts a coin that isn't a number as none, without stopping the backup", () => {
+	const file = JSON.parse(fileText(bundle(), bundle({}, { name: "Vigo" })));
+	// Number() throws on this one: neither of its conversions can be called.
+	file.characters[0].state.money = { gp: { valueOf: 1, toString: 1 }, sp: 4 };
+	const read = readDragonLedger(JSON.stringify(file));
+	expect(read.problems).toEqual([]);
+	expect(read.characters.map((c) => c.bundle.state.money)).toMatchObject([{ gp: 0, sp: 4 }, { gp: 0 }]);
+});

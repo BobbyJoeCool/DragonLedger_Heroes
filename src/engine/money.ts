@@ -47,7 +47,8 @@ export function toPurse(raw: unknown): Purse {
 	const src = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
 	const out = { ...EMPTY_PURSE };
 	for (const c of COINS) {
-		const n = Number(src[c]);
+		// Number() throws on some objects, and a purse from an edited file can hold anything.
+		const n = typeof src[c] === "number" || typeof src[c] === "string" ? Number(src[c]) : 0;
 		out[c] = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 	}
 	return out;

@@ -10,7 +10,7 @@ import { CREATE_TABLES_SQL } from "../../db/schemaSql";
 import { buildExportFile, loadCharacterBundle } from "../../data/characterExport";
 import { readDragonLedger } from "../../data/import/dragonLedger";
 import { findUnmatched } from "../../data/import/match";
-import { contentReady, loadCatalog, saveImports } from "../../data/import/save";
+import { loadCatalog, pendingKinds, saveImports } from "../../data/import/save";
 import { OLD, bundle, fileText, state } from "../helpers/importFixtures";
 
 let mockDb: Database.Database;
@@ -175,14 +175,13 @@ it("keeps when a journal note was last changed", async () => {
 	expect((await loadCharacterBundle(id)).notes[0].updatedAt).toBe(5);
 });
 
-it("knows when what a file needs is still downloading", async () => {
-	const catalog = await loadCatalog();
-	expect(await contentReady([], catalog)).toBe(true);
-	expect(await contentReady(["creature"], catalog)).toBe(true);
-	expect(await contentReady(["creature"], { ...catalog, creature: [] })).toBe(false);
+it("knows which kinds of content are still downloading", async () => {
+	// The test database has no spells or conditions.
+	const catalog = { ...(await loadCatalog()), spell: [{ id: "s", name: "S" }], condition: [{ id: "c", name: "C" }] };
 	// Mundane items are saved before the magic ones.
-	expect(await contentReady(["item"], catalog)).toBe(false);
+	expect(await pendingKinds(catalog)).toEqual(["item"]);
 	mockDb.pragma("foreign_keys = OFF");
 	insertContent("contentItems", "srd_bag", "Bag of Holding", { sourceId: "srd2024", type: "wondrous-item", requiresAttunement: "0" });
-	expect(await contentReady(["item"], catalog)).toBe(true);
+	expect(await pendingKinds(catalog)).toEqual([]);
+	expect(await pendingKinds({ ...catalog, creature: [] })).toEqual(["creature"]);
 });

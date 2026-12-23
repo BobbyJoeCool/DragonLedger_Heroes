@@ -120,9 +120,9 @@ it("asks about a known subclass when its class is matched to another one, and ag
 	const b = bundle({}, { classes: [cls("x_knight", "srd_evoker")] });
 	const [klass] = findUnmatched([b], CATALOG);
 	const asPaladin = changeFix([b], CATALOG, suggestFixes([b], CATALOG), klass, "srd_paladin");
-	expect(findUnmatched([b], CATALOG, asPaladin).map((u) => [u.key, u.name])).toEqual([["class:x_knight", "Knight"], ["subclass:srd_evoker", "Evoker"]]);
-	expect(asPaladin["subclass:srd_evoker"]).toBeNull();
-	const picked = { ...asPaladin, "subclass:srd_evoker": "srd_devotion" };
+	expect(findUnmatched([b], CATALOG, asPaladin).map((u) => [u.key, u.name])).toEqual([["class:x_knight", "Knight"], ["subclass:srd_evoker@x_knight", "Evoker"]]);
+	expect(asPaladin["subclass:srd_evoker@x_knight"]).toBeNull();
+	const picked = { ...asPaladin, "subclass:srd_evoker@x_knight": "srd_devotion" };
 	expect(applyFixes(b, picked, CATALOG).character.classes[0]).toMatchObject({ classId: "srd_paladin", subclassId: "srd_devotion" });
 	const asWizard = changeFix([b], CATALOG, picked, klass, "srd_wizard");
 	expect(findUnmatched([b], CATALOG, asWizard).map((u) => u.key)).toEqual(["class:x_knight"]);
@@ -178,4 +178,18 @@ it("renames concentration and pins with the spell they're matched to", () => {
 	const out = applyFixes(b, { "spell:x_hex": "srd_bless" }, CATALOG).state;
 	expect(out.combat.concentration).toEqual({ spellId: "srd_bless", name: "Bless" });
 	expect(out.quickAccessPins[0]).toMatchObject({ referenceId: "srd_bless", label: "Bless" });
+});
+
+it("keeps a subclass answer to the class it was given for", () => {
+	// Same subclass id: it fits the Wizard, but not the Knight, who becomes a Paladin.
+	const knight = bundle({}, { classes: [cls("x_knight", "srd_evoker")] });
+	const wizard = bundle({}, { classes: [cls("srd_wizard", "srd_evoker")] });
+	const both = [knight, wizard];
+	const [klass] = findUnmatched(both, CATALOG);
+	const fixes = { ...changeFix(both, CATALOG, suggestFixes(both, CATALOG), klass, "srd_paladin"), "subclass:srd_evoker@x_knight": "srd_devotion" };
+	expect(findUnmatched(both, CATALOG, fixes).map((u) => u.key)).toEqual(["class:x_knight", "subclass:srd_evoker@x_knight"]);
+	expect(both.map((b) => applyFixes(b, fixes, CATALOG).character.classes[0])).toMatchObject([
+		{ classId: "srd_paladin", subclassId: "srd_devotion" },
+		{ classId: "srd_wizard", subclassId: "srd_evoker" },
+	]);
 });
