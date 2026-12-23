@@ -39,8 +39,8 @@ jobs:
     name: E2E (Maestro, iOS simulator)
     needs: test
     runs-on: macos-26
-    # Room for the warm-up and one retry of the flows that failed at startup.
-    timeout-minutes: 60
+    # Room for two warm-up attempts, every flow (about 45 minutes) and one retry of the flows that failed at startup.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 

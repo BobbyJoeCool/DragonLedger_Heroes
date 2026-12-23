@@ -1,6 +1,7 @@
 # Content sources (Phase 9.8b): switching the SRD 5.2 off in Settings hides
 # its entries everywhere (the Compendium says every source is off, and the
 # spell picker has nothing to add), then switching it back on restores them.
+# Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
 # If a step fails, onFlowComplete still switches the SRD back on, so the flows after this one keep their content.
 appId: host.exp.Exponent
 name: Compendium sources
@@ -16,6 +17,7 @@ onFlowComplete:
     element:
       id: "settings-source-srd"
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: "settings-source-srd"
 - assertVisible:
@@ -40,6 +42,7 @@ onFlowComplete:
     direction: UP
     visibilityPercentage: 100
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: "spells-add"
 - tapOn:
