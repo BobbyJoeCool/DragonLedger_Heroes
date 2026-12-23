@@ -17,9 +17,15 @@ name: Home
 - pressKey: Enter
 - assertVisible: "Borin Stonehammer.*"
 
-# Create New shows the builder and the import apps.
+# Create New shows the builder and the import apps. Tapped near its right end, because the database
+# dot beside it once covered that part (#49) and would have swallowed the tap.
+- assertVisible:
+    id: "home-db-pill"
+# Kept with the run's results, to see what Home looks like on a phone.
+- takeScreenshot: home-phone
 - tapOn:
     id: "home-create-new"
+    point: "95%,50%"
 - assertVisible:
     id: "create-new-builder"
 - assertVisible: "Import character, coming soon"
