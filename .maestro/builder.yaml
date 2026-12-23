@@ -41,8 +41,13 @@ onFlowComplete:
 - tapOn:
     id: "builder-save-draft"
 
-# The draft is a card on Home; tapping it resumes the builder.
+# The draft is a card on Home; tapping it resumes the builder. It comes after the 4 samples, behind
+# the bottom bar on a phone, where Maestro calls it visible but taps the wrong thing: center it first.
 - assertVisible: "New character, .*draft.*"
+- scrollUntilVisible:
+    element: "New character, .*draft.*"
+    centerElement: true
+    timeout: 60000
 - tapOn: "New character, .*draft.*"
 - assertVisible:
     id: "builder-step-class"
@@ -201,6 +206,10 @@ onFlowComplete:
     file: subflows/character-limit.yaml
     env:
       NO_LIMIT: "false"
+- scrollUntilVisible:
+    element: "Maestro Fighter, .*draft.*"
+    centerElement: true
+    timeout: 60000
 - tapOn: "Maestro Fighter, .*draft.*"
 - assertVisible:
     id: "builder-step-review"
@@ -219,6 +228,10 @@ onFlowComplete:
     file: subflows/character-limit.yaml
     env:
       NO_LIMIT: "true"
+- scrollUntilVisible:
+    element: "Maestro Fighter, .*draft.*"
+    centerElement: true
+    timeout: 60000
 - tapOn: "Maestro Fighter, .*draft.*"
 - assertVisible:
     id: "builder-step-review"
