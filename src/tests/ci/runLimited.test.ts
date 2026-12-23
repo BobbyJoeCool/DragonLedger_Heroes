@@ -7,8 +7,8 @@
  * which can't run shell scripts directly; CI runs them on Linux.
  */
 
-import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -74,6 +74,24 @@ test("run-e2e.sh retries a hung warm-up once, closing the driver's app each time
 		]);
 		expect(stdout).toContain("Warm-up failed");
 		expect(status).toBe(0);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}, 30000);
+
+test("run-e2e.sh stops when it's interrupted during the warm-up", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "run-e2e-"));
+	try {
+		writeFileSync(join(dir, "maestro"), '#!/usr/bin/env bash\necho "maestro $2" >> calls\nsleep 60\n');
+		writeFileSync(join(dir, "xcrun"), '#!/usr/bin/env bash\necho "xcrun $*" >> calls\n');
+		for (const name of ["maestro", "xcrun"]) chmodSync(join(dir, name), 0o755);
+		// A process group of its own, so the signal reaches the scripts as Ctrl-C would, but not Jest.
+		const run = spawn(join(SCRIPTS, "run-e2e.sh"), { cwd: dir, detached: true, stdio: "ignore", env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, WARM_UP_LIMIT: "20" } });
+		const ended = new Promise<number | null>((resolve) => run.on("exit", resolve));
+		for (let i = 0; i < 50 && !existsSync(join(dir, "calls")); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+		process.kill(-run.pid!, "SIGINT");
+		expect(await ended).toBe(143);
+		expect(readFileSync(join(dir, "calls"), "utf8")).toBe("maestro .maestro/subflows/warm-up.yaml\n");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

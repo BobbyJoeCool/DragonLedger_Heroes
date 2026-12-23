@@ -6,7 +6,8 @@
 # Usage: run-limited.sh <seconds> <command> [arguments...]
 # Side effects: whatever the command does; ends its whole process group.
 # Exit status: the command's own, 124 when it was stopped (as GNU timeout
-# does), or 2 when the arguments are wrong (nothing is run).
+# does), 2 when the arguments are wrong (nothing is run),
+# or 143 when this script was interrupted.
 set -uo pipefail
 
 # Checked before anything starts: a limit Bash can't read would leave the command running unwatched.
