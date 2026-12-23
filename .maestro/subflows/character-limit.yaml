@@ -1,6 +1,7 @@
 # Sets Settings → Backup & data → "No character limit" (development builds only) from ${NO_LIMIT}:
 # "true" lifts the free tier's 3-character cap, "false" puts it back. Then returns to the
 # Characters tab. Used by builder.yaml, which builds a character on top of the 4 samples.
+# Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
 appId: host.exp.Exponent
 ---
 - tapOn:
@@ -9,6 +10,7 @@ appId: host.exp.Exponent
     element:
       id: "settings-no-character-limit"
     centerElement: true
+    timeout: 60000
 - runFlow:
     when:
       true: ${NO_LIMIT == "true"}

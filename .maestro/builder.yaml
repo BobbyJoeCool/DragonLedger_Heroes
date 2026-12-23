@@ -6,6 +6,7 @@
 # The character is deleted at the end. The 4 samples fill the free tier (3 characters), so the flow turns on
 # the development-only "No character limit" switch first, and its clean-up turns it off
 # again even when a step fails.
+# Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
 appId: host.exp.Exponent
 name: Character Builder
 onFlowComplete:
@@ -31,6 +32,7 @@ onFlowComplete:
     element:
       id: "builder-level-srd-2024_fighter-plus"
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: "builder-level-srd-2024_fighter-plus"
 - assertVisible:
@@ -100,36 +102,42 @@ onFlowComplete:
     element:
       id: "choice-srd-2024-fighter-skills-1-list-History"
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: "choice-srd-2024-fighter-skills-1-list-History"
 - scrollUntilVisible:
     element:
       id: "choice-srd-2024-fighter-skills-1-list-Perception"
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: "choice-srd-2024-fighter-skills-1-list-Perception"
 - scrollUntilVisible:
     element:
       id: "choice-srd-2024-fighter-fightingStyle-1-list-srd-2024_defense"
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: "choice-srd-2024-fighter-fightingStyle-1-list-srd-2024_defense"
 - scrollUntilVisible:
     element:
       id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_dagger"
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_dagger"
 - scrollUntilVisible:
     element:
       id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_handaxe"
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_handaxe"
 - scrollUntilVisible:
     element:
       id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_longsword"
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_longsword"
 - tapOn:
@@ -152,6 +160,7 @@ onFlowComplete:
     element:
       id: "builder-edit-background"
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: "builder-edit-background"
 - tapOn:
@@ -169,11 +178,13 @@ onFlowComplete:
     element:
       id: "builder-add-class-button"
     centerElement: true
+    timeout: 60000
 - tapOn:
     id: "builder-add-class-button"
 - scrollUntilVisible:
     element:
       id: "builder-add-class-srd-2024_monk"
+    timeout: 60000
 - tapOn:
     id: "builder-add-class-srd-2024_monk"
 - tapOn:
@@ -181,6 +192,7 @@ onFlowComplete:
 - scrollUntilVisible:
     element: ".*Monk needs Dexterity 13 and Wisdom 13.*"
     centerElement: true
+    timeout: 60000
 
 # With the character limit back on, the finished draft can't be created, and stays a draft on Home.
 - tapOn:
@@ -222,6 +234,7 @@ onFlowComplete:
     text: "20"
 - scrollUntilVisible:
     element: "Thieves' Tools.*"
+    timeout: 60000
 
 # Level up twice: Monk 2 has no choices, then Fighter 3 picks its subclass.
 - tapOn:
