@@ -23,10 +23,17 @@ TESTS_DIR="$HOME/.maestro/tests"
 # The tests set a shorter one.
 WARM_UP_LIMIT=${WARM_UP_LIMIT:-840}
 
-# Opens the app once and waits for the content import, within the limit.
-# Exit status: 0 when it passed.
+# The app Maestro's driver runs as inside the simulator (UI_TEST_RUNNER_APP_BUNDLE_ID in its source).
+DRIVER_APP=dev.mobile.maestro-driver-iosUITests.xctrunner
+
+# Opens the app once and waits for the content import, within the limit. When that fails, closes
+# the driver's app: stopping Maestro can leave it stuck in the simulator, where the next start
+# would run into it. Closing fails when it isn't running, which is fine.
+# Exit status: 0 when the warm-up passed, otherwise 1.
 warm_up() {
-  "$(dirname "$0")/run-limited.sh" "$WARM_UP_LIMIT" maestro test .maestro/subflows/warm-up.yaml
+  "$(dirname "$0")/run-limited.sh" "$WARM_UP_LIMIT" maestro test .maestro/subflows/warm-up.yaml && return 0
+  "$(dirname "$0")/run-limited.sh" 30 xcrun simctl terminate booted "$DRIVER_APP" || true
+  return 1
 }
 
 echo "::group::Warm-up"

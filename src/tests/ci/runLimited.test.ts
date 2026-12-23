@@ -51,19 +51,27 @@ test("runs nothing when the limit isn't a number of seconds or there's no comman
 	}
 });
 
-test("run-e2e.sh retries a hung warm-up once, then still runs the flows", () => {
+test("run-e2e.sh retries a hung warm-up once, closing the driver's app each time, then still runs the flows", () => {
 	const dir = mkdtempSync(join(tmpdir(), "run-e2e-"));
 	try {
-		// Stands in for Maestro: writes down how it was called, and hangs on the warm-up.
-		writeFileSync(join(dir, "maestro"), `#!/usr/bin/env bash\necho "$2" >> "${dir}/calls"\ncase "$2" in *warm-up.yaml) sleep 60 ;; esac\n`);
-		chmodSync(join(dir, "maestro"), 0o755);
+		// Stand-ins for Maestro and Xcode: both write down how they were called. Maestro hangs on the
+		// warm-up, and closing the driver's app fails, as it does when that isn't running.
+		writeFileSync(join(dir, "maestro"), '#!/usr/bin/env bash\necho "maestro $2" >> calls\ncase "$2" in *warm-up.yaml) sleep 60 ;; esac\n');
+		writeFileSync(join(dir, "xcrun"), '#!/usr/bin/env bash\necho "xcrun $*" >> calls\nexit 1\n');
+		for (const name of ["maestro", "xcrun"]) chmodSync(join(dir, name), 0o755);
 		const { status, stdout } = spawnSync(join(SCRIPTS, "run-e2e.sh"), {
 			cwd: dir,
 			encoding: "utf8",
 			env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, WARM_UP_LIMIT: "1" },
 			timeout: 25000,
 		});
-		expect(readFileSync(join(dir, "calls"), "utf8").trim().split("\n")).toEqual([".maestro/subflows/warm-up.yaml", ".maestro/subflows/warm-up.yaml", ".maestro"]);
+		expect(readFileSync(join(dir, "calls"), "utf8").trim().split("\n")).toEqual([
+			"maestro .maestro/subflows/warm-up.yaml",
+			"xcrun simctl terminate booted dev.mobile.maestro-driver-iosUITests.xctrunner",
+			"maestro .maestro/subflows/warm-up.yaml",
+			"xcrun simctl terminate booted dev.mobile.maestro-driver-iosUITests.xctrunner",
+			"maestro .maestro",
+		]);
 		expect(stdout).toContain("Warm-up failed");
 		expect(status).toBe(0);
 	} finally {
