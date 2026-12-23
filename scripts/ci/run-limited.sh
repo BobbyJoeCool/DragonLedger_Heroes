@@ -5,8 +5,15 @@
 #
 # Usage: run-limited.sh <seconds> <command> [arguments...]
 # Side effects: whatever the command does; ends its whole process group.
-# Exit status: the command's own, or 124 when it was stopped (as GNU timeout does).
+# Exit status: the command's own, 124 when it was stopped (as GNU timeout
+# does), or 2 when the arguments are wrong (nothing is run).
 set -uo pipefail
+
+# Checked before anything starts: a limit Bash can't read would leave the command running unwatched.
+if [ "$#" -lt 2 ] || ! [[ $1 =~ ^[1-9][0-9]*$ ]]; then
+  echo "Usage: run-limited.sh <whole seconds> <command> [arguments...]" >&2
+  exit 2
+fi
 
 LIMIT=$1
 shift

@@ -16,53 +16,40 @@ const SCRIPTS = join(__dirname, "../../../scripts/ci");
 const test = process.platform === "win32" ? it.skip : it;
 
 /**
- * Runs a shell command through run-limited.sh.
+ * Runs run-limited.sh. This only returns once everything holding the output
+ * open has ended, so a child process left running shows up as a time-out error.
  *
- * @param seconds - The limit.
- * @param command - The command, for `bash -c`.
- * @returns Its exit status and output.
+ * @param args - Its arguments.
+ * @returns Its exit status and output, and an error when something was left running.
  */
-function runLimited(seconds: number, command: string) {
-	const { status, stdout, stderr } = spawnSync(join(SCRIPTS, "run-limited.sh"), [String(seconds), "bash", "-c", command], { encoding: "utf8", timeout: 15000 });
-	return { status, stdout, stderr };
-}
-
-/**
- * Waits up to 5 seconds for a process to stop. A killed process can stay
- * listed as a zombie (state Z) until the system clears it away; it no longer
- * runs, so it counts as stopped.
- *
- * @param pid - Its id.
- * @returns True once it has stopped, false when it's still running after the wait.
- */
-async function stops(pid: number): Promise<boolean> {
-	for (let i = 0; i < 50; i++) {
-		const state = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim();
-		if (state === "" || state.startsWith("Z")) return true;
-		await new Promise((resolve) => setTimeout(resolve, 100));
-	}
-	return false;
+function runLimited(...args: string[]) {
+	const { status, stdout, stderr, error } = spawnSync(join(SCRIPTS, "run-limited.sh"), args, { encoding: "utf8", timeout: 10000 });
+	return { status, stdout, stderr, error };
 }
 
 test("passes on the output and exit status of a command that finishes in time", () => {
-	expect(runLimited(10, "echo done")).toEqual({ status: 0, stdout: "done\n", stderr: "" });
-	expect(runLimited(10, "exit 3").status).toBe(3);
+	expect(runLimited("10", "echo", "done")).toEqual({ status: 0, stdout: "done\n", stderr: "", error: undefined });
+	expect(runLimited("10", "bash", "-c", "exit 3").status).toBe(3);
 });
 
-test("stops a command that hangs, and what it started, even when they ignore a polite request", async () => {
-	const { status, stdout, stderr } = runLimited(1, "trap '' TERM; sleep 60 & echo $!; wait; sleep 60");
+test("stops a command that hangs, and what it started, even when they ignore a polite request", () => {
+	const { status, stderr, error } = runLimited("1", "bash", "-c", "trap '' TERM; sleep 60 & wait; sleep 60");
+	expect(error).toBeUndefined();
 	expect(status).toBe(124);
 	expect(stderr).toContain("Stopped after 1 seconds");
-	expect(Number(stdout)).toBeGreaterThan(0);
-	expect(await stops(Number(stdout))).toBe(true);
 }, 20000);
 
-test("stops what a crashed command left running, and keeps its exit status", async () => {
-	const { status, stdout } = runLimited(10, "sleep 60 > /dev/null 2>&1 & echo $!; exit 7");
+test("stops what a crashed command left running, and keeps its exit status", () => {
+	const { status, error } = runLimited("10", "bash", "-c", "sleep 60 & exit 7");
+	expect(error).toBeUndefined();
 	expect(status).toBe(7);
-	expect(Number(stdout)).toBeGreaterThan(0);
-	expect(await stops(Number(stdout))).toBe(true);
 }, 20000);
+
+test("runs nothing when the limit isn't a number of seconds or there's no command", () => {
+	for (const args of [["14m", "echo", "ran"], ["typo", "echo", "ran"], ["0", "echo", "ran"], ["", "echo", "ran"], ["30"], []]) {
+		expect(runLimited(...args)).toMatchObject({ status: 2, stdout: "", stderr: expect.stringContaining("Usage:") });
+	}
+});
 
 test("run-e2e.sh retries a hung warm-up once, then still runs the flows", () => {
 	const dir = mkdtempSync(join(tmpdir(), "run-e2e-"));
