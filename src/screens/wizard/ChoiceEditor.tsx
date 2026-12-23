@@ -36,15 +36,16 @@ export const CHOICE_TITLES: Record<ChoiceSlot["kind"], string> = {
  *
  * @param slot - The choice.
  * @param content - The builder content.
- * @param extra - The class's caster type, the class level for spell levels, skill names, and ids taken by other choices.
+ * @param extra - The class's caster type, the class level for spell levels, skill names, ids taken by other choices, and ids this choice already picked.
  * @returns The options.
  */
 export function choiceOptions(
 	slot: ChoiceSlot,
 	content: BuilderContent,
-	extra: { casterType?: string | null; classLevel?: number; skills?: string[]; taken?: string[] },
+	extra: { casterType?: string | null; classLevel?: number; skills?: string[]; taken?: string[]; picked?: string[] },
 ): PickOption[] {
 	const taken = new Set(extra.taken ?? []);
+	const picked = new Set(extra.picked ?? []);
 	switch (slot.kind) {
 		case "subclass":
 			return content.subclasses.filter((s) => s.classId === slot.classId).map((s) => ({ id: s.id, label: s.name, sub: firstSentence(s.description, 90) }));
@@ -55,8 +56,10 @@ export function choiceOptions(
 		case "epicBoon":
 			return feats(content, ["FEAT_EPIC_BOON", "FEAT", "FEAT_ORIGIN"], taken);
 		case "weaponMastery":
+			// Mastery is about kinds of weapon, so magic ones (they have a rarity) are left out: "Longsword", not
+			// "Longsword (+1)". One already picked in an older draft stays listed, so it can still be unpicked.
 			return content.items
-				.filter((i) => i.type === "weapon" && masteryOf(i) && !taken.has(i.id))
+				.filter((i) => i.type === "weapon" && masteryOf(i) && (!i.rarity || picked.has(i.id)) && !taken.has(i.id))
 				.sort((a, b) => a.name.localeCompare(b.name))
 				.map((i) => ({ id: i.id, label: i.name, sub: masteryOf(i) ?? undefined }));
 		case "cantrips":
@@ -124,7 +127,7 @@ export function ChoiceEditor({
 }) {
 	const t = useTheme();
 	const testID = `choice-${slot.key.replace(/[^a-zA-Z0-9-]+/g, "-")}`;
-	const options = choiceOptions(slot, content, { casterType, classLevel, skills, taken });
+	const options = choiceOptions(slot, content, { casterType, classLevel, skills, taken, picked: value?.ids });
 
 	if (slot.kind === "asi" || slot.kind === "epicBoon") {
 		const mode = value?.featId !== undefined ? "feat" : "scores";
