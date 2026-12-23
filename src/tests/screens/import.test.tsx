@@ -1,0 +1,222 @@
+/**
+ * Component tests for Import (Phase 9.9b): the four steps with a real file
+ * text, and each way it can stop. The file picker and the database are mocked.
+ */
+
+import React from "react";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { ImportScreen } from "../../screens/import/ImportScreen";
+import { useCharacterStore } from "../../store/characterStore";
+import { ImportError, type Catalog } from "../../data/import/types";
+import type { CharacterBundle } from "../../data/characterExport";
+import type { Character } from "../../types/character";
+import { CATALOG, bundle, fileText, state } from "../helpers/importFixtures";
+
+let mockCatalog: Catalog;
+const mockSave = jest.fn(async (list: { bundle: CharacterBundle }[]) => list.map((_, i) => `new-${i}`));
+jest.mock("../../data/import/save", () => ({
+	loadCatalog: jest.fn(async () => mockCatalog),
+	saveImports: (list: { bundle: CharacterBundle }[]) => mockSave(list),
+}));
+
+const mockPick = jest.fn();
+jest.mock("../../data/import/file", () => ({ pickFile: () => mockPick() }));
+
+const mockKept = jest.fn();
+jest.mock("../../db/characterDb", () => ({
+	getAllCharacters: jest.fn(async () => []),
+	getCharacterImport: (id: string) => mockKept(id),
+}));
+
+jest.mock("../../db/contentDb", () => ({
+	...jest.requireActual("../../db/contentDb"),
+	getAll: jest.fn(async (table: string) => (table === "contentClasses" ? [{ id: "srd_paladin", name: "Paladin" }] : table === "contentRaces" ? [{ id: "srd_dwarf", name: "Dwarf" }] : [])),
+}));
+jest.mock("../../purchases/purchaseManager", () => ({ getCustomerInfo: jest.fn(async () => null) }));
+
+const navigation = { goBack: jest.fn(), replace: jest.fn(), popTo: jest.fn() };
+
+/**
+ * Renders Import.
+ *
+ * @param redoCharacterId - Set to open "Import again" for a character.
+ * @returns Resolves when its first reads settle.
+ */
+async function renderImport(redoCharacterId?: string): Promise<void> {
+	render(<ImportScreen navigation={navigation as never} route={{ key: "i", name: "Import", params: redoCharacterId ? { redoCharacterId } : undefined } as never} />);
+	await act(async () => {});
+}
+
+/**
+ * Taps something and waits for what it starts.
+ *
+ * @param testID - Its test id.
+ * @returns Resolves when settled.
+ */
+async function tap(testID: string): Promise<void> {
+	await act(async () => {
+		fireEvent.press(screen.getByTestId(testID));
+	});
+}
+
+/**
+ * Renders Import and picks a file.
+ *
+ * @param text - The file's text.
+ * @returns Resolves when it was read.
+ */
+async function pick(text: string): Promise<void> {
+	mockPick.mockResolvedValue({ name: "Drake.json", text });
+	await renderImport();
+	await tap("import-choose");
+}
+
+/** A character with a pack under another name and a coin nothing matches. */
+const WITH_ITEMS = bundle({
+	state: state({
+		inventory: [
+			{ id: "i1", itemContentId: "x_explorers-pack", quantity: 1, equipped: false, attuned: false },
+			{ id: "i2", itemContentId: "x_lucky-coin", quantity: 1, equipped: false, attuned: false },
+		],
+	}),
+});
+
+/**
+ * Sets how many finished characters Home already has.
+ *
+ * @param n - The number.
+ */
+function existing(n: number): void {
+	useCharacterStore.setState({ characters: Array.from({ length: n }, (_, i) => ({ id: `e${i}`, isDraft: false }) as Character) });
+}
+
+beforeEach(() => {
+	jest.clearAllMocks();
+	mockCatalog = CATALOG;
+	existing(0);
+});
+
+it("imports a file that matches completely without a fix step, then opens the sheet", async () => {
+	await pick(fileText(bundle()));
+	expect(screen.getByTestId("import-title").props.children).toBe("Drake.json");
+	expect(screen.getByLabelText("Drake, Dwarf • Paladin, level 1")).toBeTruthy();
+	expect(screen.queryByTestId("import-check-unmatched")).toBeNull();
+	await tap("import-confirm");
+	expect(mockSave).toHaveBeenCalledTimes(1);
+	expect(mockSave.mock.calls[0][0][0]).toMatchObject({ bundle: { character: { name: "Drake" } }, origin: { source: "dragonLedger", fileName: "Drake.json" } });
+	expect(screen.getByText("Drake is ready")).toBeTruthy();
+	await tap("import-open");
+	expect(navigation.replace).toHaveBeenCalledWith("CharacterSheet", { characterId: "new-0" });
+});
+
+it("suggests matches, lets one be changed, and keeps the rest as custom items", async () => {
+	await pick(fileText(WITH_ITEMS));
+	expect(screen.getByLabelText("Items: 0 / 2")).toBeTruthy();
+	expect(screen.getByLabelText("2 things not matched: fix next")).toBeTruthy();
+	await tap("import-next");
+	expect(screen.getByLabelText("Explorers Pack: Explorer’s Pack. Change match")).toBeTruthy();
+	expect(screen.getByLabelText("Lucky Coin: Keep as custom item. Change match")).toBeTruthy();
+	await tap("import-fix-item:x_explorers-pack");
+	fireEvent.changeText(screen.getByTestId("import-match-search"), "rop");
+	expect(screen.queryByTestId("import-match-srd_explorers-pack")).toBeNull();
+	await tap("import-match-srd_rope");
+	expect(screen.getByLabelText("Explorers Pack: Rope. Change match")).toBeTruthy();
+	await tap("import-confirm");
+	expect(mockSave.mock.calls[0][0][0].bundle.state.inventory).toMatchObject([{ itemContentId: "srd_rope" }, { itemContentId: "custom", customName: "Lucky Coin" }]);
+});
+
+it("won't import until an unknown class is matched", async () => {
+	await pick(fileText(bundle({ hpRolls: [] }, { classes: [{ id: "c", characterId: "", classId: "x_zzz", subclassId: null, level: 1, order: 0 }] })));
+	await tap("import-next");
+	expect(screen.getByTestId("import-problem").props.children).toBe("Pick a class to use for Zzz.");
+	expect(screen.getByTestId("import-confirm").props.accessibilityState).toMatchObject({ disabled: true });
+	await tap("import-fix-class:x_zzz");
+	expect(screen.queryByTestId("import-match-none")).toBeNull();
+	await tap("import-match-srd_wizard");
+	expect(screen.queryByTestId("import-problem")).toBeNull();
+	await tap("import-confirm");
+	expect(mockSave.mock.calls[0][0][0].bundle.character.classes[0].classId).toBe("srd_wizard");
+});
+
+it("imports only the characters ticked in a file with several", async () => {
+	await pick(fileText(bundle(), bundle({}, { name: "Vigo" })));
+	await tap("import-character-0");
+	expect(screen.getByTestId("import-character-0").props.accessibilityState).toMatchObject({ checked: false });
+	await tap("import-confirm");
+	expect(mockSave.mock.calls[0][0].map((x) => x.bundle.character.name)).toEqual(["Vigo"]);
+});
+
+it("shows several imported characters with only Back to Home", async () => {
+	await pick(fileText(bundle(), bundle({}, { name: "Vigo" })));
+	await tap("import-confirm");
+	expect(screen.getByText("2 characters are ready")).toBeTruthy();
+	expect(screen.queryByTestId("import-open")).toBeNull();
+	await tap("import-home");
+	expect(navigation.popTo).toHaveBeenCalledWith("CharacterList");
+});
+
+it("stops at the free tier's 3 characters, counting how many are ticked", async () => {
+	existing(2);
+	await pick(fileText(bundle(), bundle({}, { name: "Vigo" })));
+	expect(screen.getByTestId("import-limit")).toBeTruthy();
+	expect(screen.getByTestId("import-confirm").props.accessibilityState).toMatchObject({ disabled: true });
+	await tap("import-character-1");
+	expect(screen.queryByTestId("import-limit")).toBeNull();
+	expect(screen.getByTestId("import-confirm").props.accessibilityState).not.toMatchObject({ disabled: true });
+	await tap("import-character-0");
+	expect(screen.getByTestId("import-confirm").props.accessibilityState).toMatchObject({ disabled: true });
+});
+
+it("explains a file it can't use and stays on step 1", async () => {
+	await pick("<pc></pc>");
+	expect(screen.getByTestId("import-error").props.children).toContain("isn't Dragon Ledger JSON");
+	expect(screen.getByTestId("import-step-source")).toBeTruthy();
+});
+
+it("shows the picker's own error, and nothing when it's cancelled", async () => {
+	mockPick.mockRejectedValueOnce(new ImportError("This file is too large to be a character export."));
+	await renderImport();
+	await tap("import-choose");
+	expect(screen.getByTestId("import-error").props.children).toContain("too large");
+	mockPick.mockResolvedValueOnce(null);
+	await tap("import-choose");
+	expect(screen.queryByTestId("import-error")).toBeNull();
+	expect(screen.getByTestId("import-step-source")).toBeTruthy();
+});
+
+it("asks to wait while the rules content is still downloading", async () => {
+	mockCatalog = { ...CATALOG, item: [] };
+	await pick(fileText(bundle()));
+	expect(screen.getByTestId("import-error").props.children).toContain("still downloading");
+});
+
+it("reports a failed save and can try again", async () => {
+	mockSave.mockRejectedValueOnce(new Error("disk full"));
+	await pick(fileText(bundle()));
+	await tap("import-confirm");
+	expect(screen.getByTestId("import-error").props.children).toContain("Nothing was added");
+	await tap("import-confirm");
+	expect(screen.getByText("Drake is ready")).toBeTruthy();
+});
+
+it("starts Import again at step 2 with the kept file, and Cancel closes it", async () => {
+	mockKept.mockResolvedValue({ source: "dragonLedger", fileName: "Old Drake.json", original: fileText(bundle()) });
+	await renderImport("d");
+	expect(mockKept).toHaveBeenCalledWith("d");
+	expect(screen.getByText("Old Drake.json")).toBeTruthy();
+	expect(screen.getByTestId("import-step-check")).toBeTruthy();
+	await tap("import-back");
+	expect(navigation.goBack).toHaveBeenCalled();
+});
+
+it("says so when the kept file is gone", async () => {
+	mockKept.mockResolvedValue(null);
+	await renderImport("d");
+	expect(screen.getByTestId("import-error").props.children).toContain("isn't here any more");
+});
+
+it("offers the other apps as coming soon", async () => {
+	await renderImport();
+	expect(screen.getByLabelText("Fight Club 5e, coming soon").props.accessibilityState).toMatchObject({ disabled: true });
+	expect(screen.getByLabelText("Character Craft, coming soon")).toBeTruthy();
+});

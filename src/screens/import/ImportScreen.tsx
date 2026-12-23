@@ -1,0 +1,496 @@
+/**
+ * Import (docs/UI_DESIGN.md, "Builder, Level up and Import"): a popup card
+ * over Home with four steps. 1 pick the app the file comes from and the file;
+ * 2 what was read; 3 match what this device doesn't have (skipped when
+ * everything matched); 4 done. Opened from Create New, Settings, and "Import
+ * again" in an imported character's card menu, which starts at step 2.
+ */
+
+import React, { useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useTheme } from "../../theme/ThemeContext";
+import { FONTS, radii, spacing } from "../../theme/tokens";
+import { Button, usePopup } from "../../components/ui";
+import { PopupProvider } from "../../components/ui/Popup";
+import { Touchable } from "../../components/gestures";
+import { CharacterCard } from "../../components/home/CharacterCard";
+import { ClassBadge } from "../../components/home/cardArt";
+import { useCardNames } from "../../components/home/useCardNames";
+import { classIconKey } from "../../components/sheet/SheetHeader";
+import { cardColorOf, cardMarbleOf, cardText } from "../../engine/home";
+import { canCreateCharacter } from "../../purchases/entitlements";
+import { useCharacterStore } from "../../store/characterStore";
+import { useEntitlementStore } from "../../store/entitlementStore";
+import { useSettingsStore } from "../../store/settingsStore";
+import { getCharacterImport } from "../../db/characterDb";
+import { readDragonLedger } from "../../data/import/dragonLedger";
+import { pickFile } from "../../data/import/file";
+import { applyFixes, candidates, checkRows, findUnmatched, fixProblem, suggestFixes, type Fixes, type Unmatched } from "../../data/import/match";
+import { SAMPLE_FILE_NAME, sampleFileText } from "../../data/import/sampleFile";
+import { loadCatalog, saveImports } from "../../data/import/save";
+import { ImportError, type Catalog, type ImportSource, type ImportedCharacter, type RefKind } from "../../data/import/types";
+import type { RootStackProps } from "../../navigation/types";
+import { openMatchPicker } from "./MatchPicker";
+
+/** The apps a file can come from. A source without a reader is coming soon. */
+const SOURCES: { key: ImportSource; label: string; help: string; read?: (text: string) => ImportedCharacter[] }[] = [
+	{
+		key: "dragonLedger",
+		label: "Dragon Ledger JSON",
+		help: "On Home, open the character's ⋮ menu → Export as JSON (or Settings → Export all characters), save the file, then pick it here.",
+		read: readDragonLedger,
+	},
+	{ key: "fightClub", label: "Fight Club 5e", help: "" },
+	{ key: "characterCraft", label: "Character Craft", help: "" },
+];
+
+/** What going without a match is called; null when a match is required. */
+const NO_MATCH: Record<RefKind, string | null> = {
+	class: null,
+	subclass: "Leave blank",
+	species: "Leave blank",
+	background: "Leave blank",
+	spell: "Leave out",
+	item: "Keep as custom item",
+	condition: "Leave out",
+	creature: "Leave out",
+};
+
+/** What each kind of content is called on its row. */
+const KIND_LABELS: Record<RefKind, string> = {
+	class: "Class",
+	subclass: "Subclass",
+	species: "Species",
+	background: "Background",
+	spell: "Spell",
+	item: "Item",
+	condition: "Condition",
+	creature: "Companion or form",
+};
+
+/** Which step is showing. */
+type Step = "source" | "check" | "fix" | "done";
+
+/** A file that was read, with the compendium names it's matched against. */
+interface Loaded {
+	fileName: string | null;
+	source: ImportSource;
+	characters: ImportedCharacter[];
+	catalog: Catalog;
+}
+
+/**
+ * Import, with its own popup host: the screen is a native modal on iOS, which
+ * covers the app-wide popup host, so its popups render here, inside it.
+ *
+ * @param props - The navigation props.
+ * @returns The screen.
+ */
+export function ImportScreen(props: RootStackProps<"Import">) {
+	return (
+		<PopupProvider>
+			<ImportScreenBody {...props} />
+		</PopupProvider>
+	);
+}
+
+/**
+ * Import's card and its steps.
+ *
+ * Side effects: opens the file picker; reads the compendium's names; Import
+ * saves the characters and refreshes Home's list.
+ *
+ * @param props.navigation - Stack navigation (closes, or opens the new sheet).
+ * @param props.route - Route params; `redoCharacterId` reads that character's kept file again.
+ * @returns The screen.
+ */
+function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
+	const t = useTheme();
+	const insets = useSafeAreaInsets();
+	const { width } = useWindowDimensions();
+	const popup = usePopup();
+	const names = useCardNames();
+	const redoId = route.params?.redoCharacterId;
+	const listed = useCharacterStore((s) => s.characters);
+	const purchases = useEntitlementStore((s) => s.purchaseState);
+	const capOverride = useSettingsStore((s) => s.settings?.characterCapOverride ?? null);
+
+	const [step, setStep] = useState<Step>("source");
+	const [source, setSource] = useState<ImportSource>("dragonLedger");
+	const [loaded, setLoaded] = useState<Loaded | null>(null);
+	const [picked, setPicked] = useState<number[]>([]);
+	const [fixes, setFixes] = useState<Fixes>({});
+	const [newIds, setNewIds] = useState<string[]>([]);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+
+	const chosen = useMemo(() => (loaded ? picked.map((i) => loaded.characters[i]) : []), [loaded, picked]);
+	const bundles = useMemo(() => chosen.map((c) => c.bundle), [chosen]);
+	const unmatched = useMemo(() => (loaded ? findUnmatched(bundles, loaded.catalog) : []), [bundles, loaded]);
+	const finished = useMemo(() => (loaded ? bundles.map((b) => applyFixes(b, fixes, loaded.catalog)) : []), [bundles, fixes, loaded]);
+	const problem = fixProblem(bundles, unmatched, fixes);
+	const playable = listed.filter((c) => !c.isDraft).length;
+	// Importing the last of them must still be allowed, so ask about the count just before it.
+	const fits = chosen.length > 0 && canCreateCharacter(purchases, playable + chosen.length - 1, capOverride);
+
+	/**
+	 * Runs a step that can fail, one at a time, showing its message.
+	 *
+	 * @param work - The step.
+	 * @param fallback - Shown when the error isn't written for the player.
+	 * @returns Resolves when it settles.
+	 */
+	const run = async (work: () => Promise<void>, fallback: string) => {
+		setBusy(true);
+		setError(null);
+		try {
+			await work();
+		} catch (e) {
+			setError(e instanceof ImportError ? e.message : fallback);
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	/**
+	 * Reads a file's text and moves to step 2.
+	 *
+	 * @param from - The app that made it.
+	 * @param fileName - Its name, or null.
+	 * @param text - Its text.
+	 * @returns Resolves when read.
+	 * @throws ImportError when the file or this device's content can't be used.
+	 */
+	const readText = async (from: ImportSource, fileName: string | null, text: string) => {
+		const read = SOURCES.find((s) => s.key === from)?.read;
+		if (!read) throw new ImportError("This app version can't read that kind of file yet.");
+		const characters = read(text);
+		const catalog = await loadCatalog();
+		// On a first launch the compendium is still downloading, and nothing would match.
+		if (!catalog.class.length || !catalog.item.length || !catalog.spell.length) {
+			throw new ImportError("The rules content is still downloading. Try again in a minute.");
+		}
+		setFixes(suggestFixes(findUnmatched(characters.map((c) => c.bundle), catalog), catalog));
+		setLoaded({ fileName, source: from, characters, catalog });
+		setPicked(characters.map((_, i) => i));
+		setStep("check");
+	};
+
+	/** Opens the file picker and reads the file chosen. */
+	const chooseFile = () =>
+		run(async () => {
+			const file = await pickFile();
+			if (file) await readText(source, file.name, file.text);
+		}, "This file couldn't be read. Try again.");
+
+	// "Import again" skips step 1: the file is already here.
+	useEffect(() => {
+		if (!redoId) return;
+		void run(async () => {
+			const kept = await getCharacterImport(redoId);
+			if (!kept) throw new ImportError("The original file isn't here any more.");
+			await readText(kept.source as ImportSource, kept.fileName, kept.original);
+		}, "The original file couldn't be read. Try again.");
+		// Runs once per character: the functions it uses only change with this screen's own state.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [redoId]);
+
+	/** Saves the characters and shows step 4. */
+	const save = () =>
+		run(async () => {
+			const ids = await saveImports(
+				finished.map((bundle, i) => ({ bundle, origin: { source: loaded!.source, fileName: loaded!.fileName, original: chosen[i].original } })),
+			);
+			setNewIds(ids);
+			setStep("done");
+			// They are saved already, so a failed refresh mustn't look like a failed import: Home reloads when it's next shown.
+			await useCharacterStore
+				.getState()
+				.loadCharacterList()
+				.catch(() => undefined);
+		}, "The import couldn't be saved. Nothing was added. Try again.");
+
+	/** Goes back one step, or closes from the first one. */
+	const back = () => {
+		setError(null);
+		if (step === "fix") setStep("check");
+		else if (step === "check" && !redoId) setStep("source");
+		else navigation.goBack();
+	};
+
+	const only = chosen.length === 1 ? chosen[0].bundle.character : null;
+	const things = unmatched.length === 1 ? "1 thing" : `${unmatched.length} things`;
+	const [title, subtitle] = {
+		source: ["Import a character", "Step 1 · Source"],
+		check: [loaded?.fileName ?? "Import a character", "Step 2 · Check"],
+		fix: [`${things} to check`, "Step 3 · Fix"],
+		done: [only ? `${only.name} is ready` : `${chosen.length} characters are ready`, "Imported"],
+	}[step];
+
+	/** Step 1: the apps, where to find the export, and in development a sample file. */
+	const sourceStep = () => (
+		<>
+			<View style={styles.tiles}>
+				{SOURCES.map((s) => (
+					<Touchable
+						key={s.key}
+						onPress={() => setSource(s.key)}
+						disabled={!s.read}
+						accessibilityRole="radio"
+						accessibilityState={{ checked: s.key === source, disabled: !s.read }}
+						accessibilityLabel={s.read ? s.label : `${s.label}, coming soon`}
+						style={[styles.tile, { backgroundColor: t.surface, borderColor: s.key === source ? t.accent : t.border, opacity: s.read ? 1 : 0.6 }]}
+						testID={`import-source-${s.key}`}
+					>
+						<Text style={[styles.tileText, { color: t.ink }]}>{s.label}</Text>
+						{s.read ? null : <Text style={[styles.small, { color: t.muted }]}>Coming soon</Text>}
+					</Touchable>
+				))}
+				<Text style={[styles.tile, styles.moreApps, { color: t.muted }]}>More apps coming soon</Text>
+			</View>
+			<View style={[styles.note, { borderColor: t.border, backgroundColor: t.surface }]}>
+				<Text style={[styles.text, { color: t.ink }]}>{SOURCES.find((s) => s.key === source)?.help}</Text>
+			</View>
+			{__DEV__ ? (
+				<Button
+					label="Use the sample file (development)"
+					variant="secondary"
+					size="sm"
+					disabled={busy}
+					onPress={() => void run(() => readText("dragonLedger", SAMPLE_FILE_NAME, sampleFileText()), "The sample file couldn't be read.")}
+					testID="import-sample"
+				/>
+			) : null}
+		</>
+	);
+
+	/** Step 2: who is in the file (a pick list when there are several) and what was read. */
+	const checkStep = () => (
+		<>
+			{loaded!.characters.map(({ bundle }, i) => {
+				const text = cardText(bundle.character, names);
+				const on = picked.includes(i);
+				const several = loaded!.characters.length > 1;
+				return (
+					<Touchable
+						key={i}
+						disabled={!several}
+						onPress={() => setPicked(on ? picked.filter((p) => p !== i) : [...picked, i].sort((a, b) => a - b))}
+						accessibilityRole={several ? "checkbox" : undefined}
+						accessibilityState={several ? { checked: on } : undefined}
+						accessibilityLabel={`${bundle.character.name}, ${text.typeLine}, level ${text.level}`}
+						style={[styles.who, several && { borderColor: on ? t.accent : t.border, backgroundColor: t.surface, borderWidth: 1, borderRadius: radii.sm, padding: spacing.sm, opacity: on ? 1 : 0.6 }]}
+						testID={`import-character-${i}`}
+					>
+						<ClassBadge classKey={classIconKey(text.primaryClassId)} size={several ? 40 : 56} />
+						<View style={styles.grow}>
+							<Text style={[styles.name, { color: t.ink }]}>{bundle.character.name}</Text>
+							<Text style={[styles.small, { color: t.muted }]}>
+								{text.typeLine} · Level {text.level}
+							</Text>
+						</View>
+						{several ? <Text style={[styles.mark, { color: t.accent }]}>{on ? "✓" : ""}</Text> : null}
+					</Touchable>
+				);
+			})}
+			{checkRows(bundles, unmatched).map((r) => (
+				<Row key={r.key} mark="✓" color={t.success} label={r.label} value={r.value} testID={`import-check-${r.key}`} />
+			))}
+			{unmatched.length ? <Row mark="⚠" color={t.danger} label={`${things} not matched`} value="fix next" testID="import-check-unmatched" /> : null}
+			{chosen.length > 0 && !fits ? (
+				<Text style={[styles.warn, { color: t.danger }]} testID="import-limit">
+					The free version holds 3 characters. Upgrade to Adventurer, {chosen.length > 1 ? "import fewer, " : ""}or delete one first.
+				</Text>
+			) : null}
+		</>
+	);
+
+	/**
+	 * What an answer is called on its button.
+	 *
+	 * @param item - The unmatched thing.
+	 * @returns The matched entry's name, or what no match means.
+	 */
+	const answer = (item: Unmatched) => {
+		const id = fixes[item.key];
+		if (id) return loaded!.catalog[item.kind].find((e) => e.id === id)?.name ?? id;
+		return NO_MATCH[item.kind] ?? "Pick a class";
+	};
+
+	/** Step 3: one card per unmatched thing with its match. */
+	const fixStep = () => (
+		<>
+			{unmatched.map((item) => (
+				<View key={item.key} style={[styles.note, { borderColor: t.border, backgroundColor: t.surface }]}>
+					<Text style={[styles.tileText, { color: t.ink }]}>
+						“{item.name}” <Text style={[styles.small, { color: t.muted }]}>{KIND_LABELS[item.kind]}</Text>
+					</Text>
+					<View style={styles.matchRow}>
+						<Text style={[styles.matchLabel, { color: t.muted, fontFamily: t.fontDisplay }]}>Match</Text>
+						<Touchable
+							onPress={() =>
+								openMatchPicker(popup, {
+									name: item.name,
+									entries: candidates(item, loaded!.catalog, fixes),
+									noneLabel: NO_MATCH[item.kind],
+									picked: fixes[item.key] ?? null,
+									onPick: (id) => {
+										const next = { ...fixes, [item.key]: id };
+										// Another class has other subclasses, so the answers for the ones taken in it are cleared.
+										if (item.kind === "class") {
+											const subs = unmatched.filter((u) => u.kind === "subclass" && u.classId === item.id);
+											for (const s of subs) next[s.key] = null;
+										}
+										setFixes(next);
+									},
+								})
+							}
+							accessibilityLabel={`${item.name}: ${answer(item)}. Change match`}
+							style={[styles.match, { borderColor: t.border, backgroundColor: t.background }]}
+							testID={`import-fix-${item.key}`}
+						>
+							<Text style={[styles.text, { color: t.ink }]}>{answer(item)} ▾</Text>
+						</Touchable>
+					</View>
+				</View>
+			))}
+			{problem ? (
+				<Text style={[styles.warn, { color: t.danger }]} testID="import-problem">
+					{problem}
+				</Text>
+			) : null}
+		</>
+	);
+
+	/** Step 4: the new cards. */
+	const doneStep = () => (
+		<>
+			<View style={styles.cards}>
+				{finished.map(({ character }, i) => {
+					const text = cardText(character, names);
+					return (
+						<CharacterCard
+							key={newIds[i]}
+							id={newIds[i]}
+							name={character.name}
+							text={text}
+							classKey={classIconKey(text.primaryClassId)}
+							color={cardColorOf(character)}
+							marble={cardMarbleOf(character)}
+							width={only ? 190 : 130}
+						/>
+					);
+				})}
+			</View>
+			<View style={[styles.note, { borderColor: t.border, backgroundColor: t.surface }]}>
+				<Text style={[styles.text, { color: t.ink }]}>Original file kept, so the import can be redone: card ⋮ menu → Import again.</Text>
+			</View>
+		</>
+	);
+
+	/** The buttons at the bottom of the step showing. */
+	const footer = () => {
+		if (step === "done") {
+			return (
+				<>
+					<Button label="Back to Home" variant={only ? "secondary" : "primary"} grow onPress={() => navigation.popTo("CharacterList")} testID="import-home" />
+					{only ? <Button label="Open sheet" grow onPress={() => navigation.replace("CharacterSheet", { characterId: newIds[0] })} testID="import-open" /> : null}
+				</>
+			);
+		}
+		const importNow = <Button label="Import" grow disabled={busy || !fits || problem !== null} onPress={() => void save()} testID="import-confirm" />;
+		return (
+			<>
+				<Button label={step === "source" || (step === "check" && redoId) ? "Cancel" : "Back"} variant="secondary" grow disabled={busy} onPress={back} testID="import-back" />
+				{step === "source" ? <Button label="Choose file…" grow disabled={busy || !!redoId} onPress={() => void chooseFile()} testID="import-choose" /> : null}
+				{step === "check" && unmatched.length ? <Button label="Next" grow disabled={!fits} onPress={() => setStep("fix")} testID="import-next" /> : null}
+				{step === "fix" || (step === "check" && !unmatched.length) ? importNow : null}
+			</>
+		);
+	};
+
+	return (
+		<View style={[styles.backdrop, { paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + spacing.lg }]} testID="import">
+			<View style={[styles.card, { backgroundColor: t.background, borderColor: t.accent, width: Math.min(560, width - spacing.lg * 2) }]}>
+				<View style={[styles.header, { backgroundColor: t.accent }]}>
+					<View style={styles.grow}>
+						<Text style={[styles.title, { color: t.surface, fontFamily: t.fontDisplay }]} numberOfLines={2} accessibilityRole="header" testID="import-title">
+							{title}
+						</Text>
+						<Text style={[styles.subtitle, { color: t.surface }]}>{subtitle.toUpperCase()}</Text>
+					</View>
+					<Touchable onPress={() => navigation.goBack()} disabled={busy} accessibilityLabel="Close" style={[styles.close, { borderColor: t.surface }]} testID="import-close">
+						<Text style={[styles.closeText, { color: t.surface }]}>✕</Text>
+					</Touchable>
+				</View>
+				<ScrollView contentContainerStyle={styles.body} testID={`import-step-${step}`}>
+					{/* Import again has nothing to choose while its file is being read, or when it can't be. */}
+					{step === "source" && !redoId ? sourceStep() : null}
+					{step === "check" ? checkStep() : null}
+					{step === "fix" ? fixStep() : null}
+					{step === "done" ? doneStep() : null}
+					{busy ? <ActivityIndicator color={t.accent} /> : null}
+					{error ? (
+						<Text style={[styles.warn, { color: t.danger }]} accessibilityLiveRegion="polite" testID="import-error">
+							{error}
+						</Text>
+					) : null}
+				</ScrollView>
+				<View style={styles.footer}>{footer()}</View>
+			</View>
+		</View>
+	);
+}
+
+/**
+ * One line of step 2's checklist, read as one element.
+ *
+ * @param props.mark - ✓ or ⚠.
+ * @param props.color - The mark's color.
+ * @param props.label - What was read.
+ * @param props.value - How much of it.
+ * @param props.testID - Test id.
+ * @returns The line.
+ */
+function Row({ mark, color, label, value, testID }: { mark: string; color: string; label: string; value: string; testID: string }) {
+	const t = useTheme();
+	return (
+		<View style={[styles.row, { borderBottomColor: t.border }]} accessible accessibilityLabel={`${label}: ${value}`} testID={testID}>
+			<Text style={[styles.mark, { color }]}>{mark}</Text>
+			<Text style={[styles.rowLabel, { color: t.ink }]}>{label}</Text>
+			<Text style={[styles.text, { color: t.muted }]}>{value}</Text>
+		</View>
+	);
+}
+
+const styles = StyleSheet.create({
+	backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center" },
+	card: { maxHeight: "100%", borderWidth: 2, borderRadius: radii.md, overflow: "hidden" },
+	header: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
+	grow: { flex: 1 },
+	title: { fontSize: 26 },
+	subtitle: { fontFamily: FONTS.bodySemiBold, fontSize: 14, letterSpacing: 1.5 },
+	close: { width: 44, height: 44, borderRadius: 22, borderWidth: 2, alignItems: "center", justifyContent: "center" },
+	closeText: { fontSize: 20 },
+	body: { padding: spacing.lg, gap: spacing.md },
+	tiles: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md },
+	// Two per row: grows from just under half, leaving room for the gap.
+	tile: { flexGrow: 1, flexBasis: "45%", borderWidth: 2, borderRadius: radii.sm, padding: spacing.md },
+	moreApps: { borderColor: "transparent", fontFamily: FONTS.bodyItalic, fontSize: 15 },
+	tileText: { fontFamily: FONTS.bodySemiBold, fontSize: 18 },
+	small: { fontFamily: FONTS.bodyItalic, fontSize: 15 },
+	text: { fontFamily: FONTS.body, fontSize: 16 },
+	note: { borderWidth: 1, borderRadius: radii.sm, padding: spacing.md, gap: spacing.sm },
+	who: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+	name: { fontFamily: FONTS.bodyBold, fontSize: 20 },
+	row: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
+	mark: { fontSize: 18, width: 24, textAlign: "center" },
+	rowLabel: { flex: 1, fontFamily: FONTS.bodySemiBold, fontSize: 17 },
+	matchRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+	matchLabel: { fontSize: 15 },
+	match: { flex: 1, borderWidth: 1, borderRadius: radii.sm, paddingHorizontal: spacing.md, paddingVertical: 10 },
+	cards: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: spacing.md },
+	warn: { fontFamily: FONTS.bodySemiBold, fontSize: 16 },
+	footer: { flexDirection: "row", gap: spacing.md, paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
+});

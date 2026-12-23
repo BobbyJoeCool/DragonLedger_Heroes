@@ -1,0 +1,107 @@
+/** Unit tests for reading Dragon Ledger JSON: good files round-trip, broken ones give a clear message or lose only the broken part. */
+
+import { readDragonLedger } from "../../data/import/dragonLedger";
+import { sampleFileText } from "../../data/import/sampleFile";
+import { ImportError } from "../../data/import/types";
+import { OLD, bundle, fileText, state } from "../helpers/importFixtures";
+
+/**
+ * Reads a file holding one character with some raw fields replaced.
+ *
+ * @param change - Edits the parsed character entry in place.
+ * @returns The character read.
+ */
+function readChanged(change: (raw: any) => void) {
+	const file = JSON.parse(fileText(bundle()));
+	change(file.characters[0]);
+	return readDragonLedger(JSON.stringify(file))[0].bundle;
+}
+
+it("reads back everything an export holds", () => {
+	const full = bundle(
+		{
+			state: state({
+				inventory: [{ id: "i1", itemContentId: "srd_rope", quantity: 2, equipped: false, attuned: false }],
+				knownSpells: [{ contentId: "srd_bless", isPrepared: true, source: "class", sourceClassId: "srd_paladin", usesSlot: true }],
+				spellSlots: { "1": { current: 1, max: 2 } },
+				money: { pp: 0, gp: 7, ep: 0, sp: 0, cp: 3 },
+			}),
+			notes: [{ id: OLD.note, characterId: OLD.character, title: "Phandalin", body: "Met Gundren", sortOrder: 0, updatedAt: 5, tags: ["Session"], pinned: true, noteDate: 9, sessionNumber: 1 }],
+			settings: { levelUpHp: "roll" },
+		},
+		{ details: { alignment: "Lawful Good", cardMarble: false } },
+	);
+	const [{ bundle: read }] = readDragonLedger(fileText(full));
+	expect(read.state).toEqual(full.state);
+	expect(read.character).toMatchObject({ name: "Drake", raceId: "srd_dwarf", baseAbilityScores: full.character.baseAbilityScores, details: { alignment: "Lawful Good", cardMarble: false } });
+	expect(read.notes[0]).toMatchObject({ title: "Phandalin", tags: ["Session"], pinned: true, noteDate: 9, sessionNumber: 1 });
+	expect(read.hpRolls).toHaveLength(1);
+	expect(read.settings).toEqual({ levelUpHp: "roll" });
+});
+
+it("reads the development sample, and a file that starts with a byte-order mark", () => {
+	expect(readDragonLedger(`\uFEFF${sampleFileText()}`)[0].bundle.character.name).toBe("Maestro Import");
+});
+
+it("keeps a separate original for each character that can be read again on its own", () => {
+	const read = readDragonLedger(fileText(bundle(), bundle({}, { name: "Vigo" })));
+	expect(read.map((r) => r.bundle.character.name)).toEqual(["Drake", "Vigo"]);
+	expect(readDragonLedger(read[1].original).map((r) => r.bundle.character.name)).toEqual(["Vigo"]);
+});
+
+it("leaves drafts out", () => {
+	const draft = bundle({}, { name: "Half done", isDraft: true });
+	expect(readDragonLedger(fileText(draft, bundle()))).toHaveLength(1);
+	expect(() => readDragonLedger(fileText(draft))).toThrow("no finished characters");
+});
+
+it.each([
+	["not JSON", "<pc></pc>", "isn't Dragon Ledger JSON"],
+	["a cut-short file", fileText(bundle()).slice(0, 200), "cut short"],
+	["another app's JSON", '{"name":"Drake"}', "isn't a Dragon Ledger character export"],
+	["JSON null", "null", "isn't a Dragon Ledger character export"],
+	["a newer version", fileText(bundle()).replace('"version":1', '"version":2'), "newer version"],
+	["no characters", fileText(), "no finished characters"],
+])("rejects %s with a message for the player", (_name, text, message) => {
+	expect(() => readDragonLedger(text)).toThrow(ImportError);
+	expect(() => readDragonLedger(text)).toThrow(message);
+});
+
+it("rejects a character without a name, class or ability scores, a repeated class, or a level over 20", () => {
+	expect(() => readChanged((r) => (r.character.name = "  "))).toThrow("no name");
+	expect(() => readChanged((r) => (r.character.classes = []))).toThrow("no class");
+	expect(() => readChanged((r) => delete r.character.baseAbilityScores.WIS)).toThrow("WIS");
+	expect(() => readChanged((r) => r.character.classes.push(r.character.classes[0]))).toThrow("same class twice");
+	expect(() => readChanged((r) => (r.character.classes[0].level = 21))).toThrow("above level 20");
+});
+
+it("drops broken entries and fixes out-of-range numbers instead of failing", () => {
+	const read = readChanged((r) => {
+		r.state.inventory = [null, { id: "x" }, { id: "ok", itemContentId: "srd_rope", quantity: "two", containerId: "gone" }, { id: "c", itemContentId: "custom", custom: { weight: -3 } }];
+		r.state.exhaustionLevel = 99;
+		r.state.currentHp = "lots";
+		r.state.spellSlots = { "1": { current: 9, max: 2 }, "2": "none" };
+		r.state.skillEntries = [{ id: "arcana", kind: "skill", baseKey: "arcana", ability: "LUCK", proficiency: "super" }];
+		r.features = [{ name: "Lucky", grantSource: "magic", mechanicalEffectsOverride: "x" }, { description: "nameless" }];
+		r.character.details = { faith: 7, bonds: "Family" };
+		r.character.portraitUri = "file:///someone/elses/phone.png";
+		delete r.settings;
+		delete r.notes;
+	});
+	expect(read.state.inventory).toEqual([
+		{ id: "ok", itemContentId: "srd_rope", quantity: 1, equipped: false, attuned: false },
+		{ id: "c", itemContentId: "custom", quantity: 1, equipped: false, attuned: false, custom: { type: "Gear", weight: 0, costCp: 0, description: null } },
+	]);
+	expect(read.state).toMatchObject({ exhaustionLevel: 6, currentHp: 0, spellSlots: { "1": { current: 2, max: 2 } } });
+	expect(read.state.spellSlots["2"]).toBeUndefined();
+	expect(read.state.skillEntries[0]).toMatchObject({ ability: "STR", proficiency: null });
+	expect(read.features).toHaveLength(1);
+	expect(read.features[0]).toMatchObject({ grantSource: "manual", mechanicalEffectsOverride: null });
+	expect(read.character).toMatchObject({ details: { bonds: "Family" }, portraitUri: null });
+	expect(read.settings).toEqual({});
+	expect(read.notes).toEqual([]);
+});
+
+it("reads a character whose play state is missing as a fresh one", () => {
+	expect(readChanged((r) => delete r.state).state).toEqual(state({ currentHp: 0 }));
+});

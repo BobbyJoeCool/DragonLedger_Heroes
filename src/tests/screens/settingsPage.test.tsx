@@ -66,11 +66,13 @@ function char(id: string, isDraft = false): Character {
 	return { id, name: id, isDraft, classes: [], details: {}, sortOrder: 0 } as unknown as Character;
 }
 
+const onImport = jest.fn();
+
 /** Renders the page in a popup host. */
 function renderPage() {
 	render(
 		<PopupProvider>
-			<SettingsPage />
+			<SettingsPage onImport={onImport} />
 		</PopupProvider>,
 	);
 }
@@ -142,7 +144,13 @@ describe("Settings page", () => {
 		expect(screen.getByLabelText("Keep coins, Exactly the coins entered").props.accessibilityState).toMatchObject({ checked: true });
 	});
 
-	it("says the 2014 rules, Larger text, Dice animation, Import and Back up now are coming soon, and changes nothing", async () => {
+	it("opens Import", () => {
+		renderPage();
+		fireEvent.press(screen.getByTestId("settings-import"));
+		expect(onImport).toHaveBeenCalledTimes(1);
+	});
+
+	it("says the 2014 rules, Larger text, Dice animation and Back up now are coming soon, and changes nothing", async () => {
 		renderPage();
 		fireEvent.press(screen.getByTestId("settings-rules-2014"));
 		expect(screen.getByText("2014 rules isn't ready yet. It's planned for a later update.")).toBeTruthy();
@@ -150,9 +158,6 @@ describe("Settings page", () => {
 		expect(screen.getByTestId("settings-larger-text").props.accessibilityState).toMatchObject({ disabled: true });
 		expect(screen.getByTestId("settings-dice-animation").props.accessibilityState).toMatchObject({ disabled: true });
 		expect(screen.getByTestId("settings-source-legacy2014").props.accessibilityState).toMatchObject({ disabled: true, checked: false });
-		fireEvent.press(screen.getByTestId("settings-import"));
-		expect(screen.getByText("Import isn't ready yet. It's planned for a later update.")).toBeTruthy();
-		fireEvent.press(screen.getByLabelText("OK"));
 		fireEvent.press(screen.getByTestId("settings-backup"));
 		expect(screen.getByText("Backups isn't ready yet. It's planned for a later update.")).toBeTruthy();
 		expect(contentDb.updateAppSettings).not.toHaveBeenCalled();

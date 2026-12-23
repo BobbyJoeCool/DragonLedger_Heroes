@@ -161,6 +161,17 @@ CREATE TABLE IF NOT EXISTS characterNotes (
   FOREIGN KEY (characterId) REFERENCES characters(id)
 );
 
+-- The file an imported character came from, kept so the import can be redone (v14).
+-- Holds the whole text, so lists read characterId only.
+CREATE TABLE IF NOT EXISTS characterImports (
+  characterId TEXT PRIMARY KEY,
+  source      TEXT NOT NULL,     -- 'dragonLedger'|'fightClub'|'characterCraft'
+  fileName    TEXT,
+  original    TEXT NOT NULL,
+  importedAt  INTEGER NOT NULL,
+  FOREIGN KEY (characterId) REFERENCES characters(id)
+);
+
 -- Roll history feed. Display-only, never replayed to derive state.
 CREATE TABLE IF NOT EXISTS rollHistory (
   id              TEXT PRIMARY KEY,

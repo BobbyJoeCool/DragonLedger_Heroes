@@ -90,6 +90,19 @@ export async function getAll<T>(table: ContentTableName): Promise<T[]> {
 	return getDb().getAllAsync<T>(`SELECT * FROM ${table}`);
 }
 
+/**
+ * Reads only the ids and names in a content table (whole rows are large).
+ *
+ * Side effect: reads the content table.
+ *
+ * @param table - The content table (trusted, from code).
+ * @returns The entries; subclasses also give their class.
+ * @throws When the read fails.
+ */
+export async function getContentNames(table: ContentTableName): Promise<{ id: string; name: string; classId?: string }[]> {
+	return getDb().getAllAsync(`SELECT id, name${table === "contentSubclasses" ? ", classId" : ""} FROM ${table}`);
+}
+
 export async function getById<T>(
 	table: ContentTableName,
 	id: string,

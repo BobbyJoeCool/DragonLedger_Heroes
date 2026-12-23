@@ -63,9 +63,10 @@ export function sectionKey(section: string): string {
  *
  * Side effects: reads which content sources are imported; changes write the appSettings row; Export all reads every character and opens the share sheet.
  *
+ * @param props.onImport - Opens Import.
  * @returns The page (a loading line until settings are read).
  */
-export function SettingsPage() {
+export function SettingsPage({ onImport }: { onImport: () => void }) {
 	const t = useTheme();
 	const popup = usePopup();
 	const { width, height } = useWindowDimensions();
@@ -313,7 +314,7 @@ export function SettingsPage() {
 							}}
 							testID="settings-export-all"
 						/>
-						<Button label="Import…" variant="secondary" size="sm" onPress={() => soon("Import")} testID="settings-import" />
+						<Button label="Import…" variant="secondary" size="sm" onPress={onImport} testID="settings-import" />
 						<Button label="Back up now" size="sm" onPress={() => soon("Backups")} testID="settings-backup" />
 					</View>
 					<Text style={[styles.note, { color: t.muted }]} testID="settings-db-status">

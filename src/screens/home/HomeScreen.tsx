@@ -22,6 +22,7 @@ import { openCardColor, openCardMenu, openCreateNew, openDeleteCharacter, openEd
 import { useCardNames } from "../../components/home/useCardNames";
 import { classIconKey } from "../../components/sheet/SheetHeader";
 import { shareCharacters, exportTitle } from "../../data/characterExport";
+import { getImportedCharacterIds } from "../../db/characterDb";
 import {
 	HOME_SORTS,
 	cardColorOf,
@@ -78,7 +79,7 @@ function ErrorText({ message }: { message: string }) {
 /**
  * The Home screen.
  *
- * Side effects: loads the character list on mount and each time Home regains focus; card actions write to the database.
+ * Side effects: loads the character list on mount and each time Home regains focus, and which of them were imported; card actions write to the database.
  *
  * @param props.navigation - Stack navigation (opens the sheet and the builder).
  * @param props.route - Route params; `tab` picks the starting tab.
@@ -99,6 +100,7 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 	const [sort, setSort] = useState<HomeSort>("custom");
 	const [reordering, setReordering] = useState(false);
 	const [glowId, setGlowId] = useState<string | null>(null);
+	const [importedIds, setImportedIds] = useState<string[]>([]);
 	const known = useRef<Set<string> | null>(null);
 	const wide = Math.min(width, height) >= 600;
 
@@ -124,6 +126,22 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 		}
 		known.current = ids;
 	}, [characters]);
+
+	// Which characters have a kept file, for the card menu's Import again. Without the list the row is just missing.
+	useEffect(() => {
+		let cancelled = false;
+		getImportedCharacterIds()
+			.then((ids) => {
+				if (!cancelled) setImportedIds(ids);
+			})
+			.catch(() => undefined);
+		return () => {
+			cancelled = true;
+		};
+	}, [characters]);
+
+	/** Opens Import, which checks the character limit itself once it knows how many are in the file. */
+	const handleImport = useCallback(() => navigation.navigate("Import"), [navigation]);
 
 	/** Opens the builder, unless the free tier's character limit is reached. */
 	const handleBuilder = useCallback(() => {
@@ -188,6 +206,7 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 			onExport: () => {
 				shareCharacters([c.id], exportTitle(c.name)).catch(() => onError(`Couldn't export ${c.name}.`));
 			},
+			onImportAgain: importedIds.includes(c.id) ? () => navigation.navigate("Import", { redoCharacterId: c.id }) : undefined,
 			onReorder: () => {
 				setQuery("");
 				setReordering(true);
@@ -225,7 +244,7 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 					message="Build a character step by step, or bring one in from another app."
 					actions={[
 						{ label: "Character Builder", onPress: handleBuilder },
-						{ label: "Import character", onPress: () => openCreateNew(popup, handleBuilder) },
+						{ label: "Import character", onPress: handleImport },
 					]}
 					testID="home-empty"
 				/>
@@ -325,7 +344,7 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 			<View style={styles.flex}>
 				{tab === "characters" ? charactersPage() : null}
 				{tab === "compendium" ? <CompendiumPage /> : null}
-				{tab === "settings" ? <SettingsPage /> : null}
+				{tab === "settings" ? <SettingsPage onImport={handleImport} /> : null}
 			</View>
 
 			<View style={[styles.bottomBar, { backgroundColor: t.chrome, paddingBottom: insets.bottom + 8, paddingLeft: insets.left + 12, paddingRight: insets.right + 12 }]}>
@@ -335,7 +354,7 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 				<Touchable
 					onPress={() => {
 						Keyboard.dismiss();
-						openCreateNew(popup, handleBuilder);
+						openCreateNew(popup, handleBuilder, handleImport);
 					}}
 					accessibilityLabel="Create new"
 					style={[styles.create, { backgroundColor: t.danger }]}

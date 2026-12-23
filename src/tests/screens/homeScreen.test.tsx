@@ -56,9 +56,11 @@ function char(id: string, name: string, fields: Partial<Character> = {}): Charac
 }
 
 let mockList: Character[] = [];
+let mockImported: string[] = [];
 
 jest.mock("../../db/characterDb", () => ({
 	getAllCharacters: jest.fn(async () => mockList),
+	getImportedCharacterIds: jest.fn(async () => mockImported),
 	updateCharacterIdentity: jest.fn(async () => {}),
 	saveCharacterOrder: jest.fn(async () => {}),
 	deleteCharacter: jest.fn(async (id: string) => {
@@ -210,7 +212,27 @@ describe("Home cards", () => {
 		fireEvent.press(screen.getByLabelText("Character Builder"));
 		expect(navigate).toHaveBeenCalledWith("CreateWizard");
 		fireEvent.press(screen.getByLabelText("Import character"));
-		expect(screen.getByLabelText("Import character, coming soon")).toBeTruthy();
+		expect(navigate).toHaveBeenLastCalledWith("Import");
+	});
+
+	it("opens Import from Create New", async () => {
+		await renderHome();
+		fireEvent.press(screen.getByTestId("home-create-new"));
+		fireEvent.press(screen.getByTestId("create-new-import"));
+		expect(navigate).toHaveBeenLastCalledWith("Import");
+		expect(screen.queryByTestId("create-new")).toBeNull();
+	});
+
+	it("offers Import again only on imported characters", async () => {
+		mockImported = ["n"];
+		await renderHome();
+		fireEvent.press(screen.getByLabelText("Drake card menu"));
+		expect(screen.queryByTestId("card-menu-import-again")).toBeNull();
+		fireEvent.press(screen.getByTestId("card-menu-close"));
+		fireEvent.press(screen.getByLabelText("Noah Glowstorm card menu"));
+		fireEvent.press(screen.getByTestId("card-menu-import-again"));
+		expect(navigate).toHaveBeenLastCalledWith("Import", { redoCharacterId: "n" });
+		mockImported = [];
 	});
 
 	it("reloads the list when Home comes back into view, so Last updated reflects play on the sheet", async () => {

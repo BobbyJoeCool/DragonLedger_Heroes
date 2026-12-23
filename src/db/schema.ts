@@ -12,9 +12,10 @@ import { migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7To
  * pins, dates and session numbers), v11 Home and Settings (character sort
  * order, match the device, larger text, rules version, content sources), v12 the
  * Compendium's bookmarks and recently viewed, v13 the Character Builder's
- * draft (characters.draftState).
+ * draft (characters.draftState), v14 Import (the characterImports table, which
+ * CREATE TABLE IF NOT EXISTS adds, so it needs no migration).
  */
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 const DB_NAME = "heroes.db";
 

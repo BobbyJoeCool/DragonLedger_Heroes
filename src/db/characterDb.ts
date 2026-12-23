@@ -154,6 +154,57 @@ export async function getCharacter(id: string): Promise<Character> {
 }
 
 /**
+ * Inserts a character with empty state and settings, placed last in Home's My order.
+ *
+ * Side effect: inserts the characters, characterState and characterSettings rows.
+ *
+ * @param id - The new character's id.
+ * @param fields - Its identity.
+ * @param tx - The open transaction's writer (the three rows belong together).
+ * @param draftState - The Character Builder's picks as JSON text, or null.
+ * @returns Resolves when written.
+ * @throws When an insert fails.
+ */
+export async function insertCharacter(
+	id: string,
+	fields: Pick<Character, "name" | "raceId" | "subraceId" | "backgroundId" | "baseAbilityScores" | "isDraft" | "details">,
+	tx: Writer,
+	draftState: string | null = null,
+): Promise<void> {
+	const now = Date.now();
+	await tx.runAsync(
+		`INSERT INTO characters
+       (id, name, raceId, subraceId, backgroundId, baseAbilityScores,
+        portraitUri, isDraft, details, sortOrder, createdAt, updatedAt, draftState)
+     VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?,
+             (SELECT COALESCE(MAX(sortOrder) + 1, 0) FROM characters), ?, ?, ?)`,
+		[
+			id,
+			fields.name,
+			fields.raceId,
+			fields.subraceId,
+			fields.backgroundId,
+			JSON.stringify(fields.baseAbilityScores),
+			fields.isDraft ? 1 : 0,
+			JSON.stringify(fields.details),
+			now,
+			now,
+			draftState,
+		],
+	);
+	await tx.runAsync(
+		`INSERT INTO characterState
+       (characterId, currentHp, tempHp, exhaustionLevel,
+        inventory, spellSlots, knownSpells, classResources,
+        conditions, loadouts,
+        deathSaveSuccesses, deathSaveFailures, inCombat)
+     VALUES (?, 0, 0, 0, '[]', '{}', '[]', '{}', '[]', '[]', 0, 0, 0)`,
+		[id],
+	);
+	await tx.runAsync(`INSERT INTO characterSettings (characterId, preferences) VALUES (?, '{}')`, [id]);
+}
+
+/**
  * Creates a draft character with empty state and settings, placed last in Home's My order.
  *
  * Side effect: inserts the characters, characterState and characterSettings rows in one transaction.
@@ -168,43 +219,22 @@ export async function createCharacter(
 	draftState: string | null = null,
 ): Promise<Character> {
 	const id = generateId();
-	const now = Date.now();
-
-	await inTransaction(async (tx) => {
-		await tx.runAsync(
-			`INSERT INTO characters
-         (id, name, raceId, subraceId, backgroundId, baseAbilityScores,
-          portraitUri, isDraft, sortOrder, createdAt, updatedAt, draftState)
-       VALUES (?, ?, ?, ?, ?, ?, NULL, 1,
-               (SELECT COALESCE(MAX(sortOrder) + 1, 0) FROM characters), ?, ?, ?)`,
-			[
-				id,
-				input.name,
-				input.raceId ?? null,
-				input.subraceId ?? null,
-				input.backgroundId ?? null,
-				JSON.stringify(input.baseAbilityScores),
-				now,
-				now,
-				draftState,
-			],
-		);
-
-		await tx.runAsync(
-			`INSERT INTO characterState
-         (characterId, currentHp, tempHp, exhaustionLevel,
-          inventory, spellSlots, knownSpells, classResources,
-          conditions, loadouts,
-          deathSaveSuccesses, deathSaveFailures, inCombat)
-       VALUES (?, 0, 0, 0, '[]', '{}', '[]', '{}', '[]', '[]', 0, 0, 0)`,
-			[id],
-		);
-
-		await tx.runAsync(
-			`INSERT INTO characterSettings (characterId, preferences) VALUES (?, '{}')`,
-			[id],
-		);
-	});
+	await inTransaction((tx) =>
+		insertCharacter(
+			id,
+			{
+				name: input.name,
+				raceId: input.raceId ?? null,
+				subraceId: input.subraceId ?? null,
+				backgroundId: input.backgroundId ?? null,
+				baseAbilityScores: input.baseAbilityScores,
+				isDraft: true,
+				details: {},
+			},
+			tx,
+			draftState,
+		),
+	);
 
 	return getCharacter(id);
 }
@@ -364,6 +394,9 @@ export async function deleteCharacter(id: string, options: { onlyDraft?: boolean
 			const row = await getDb().getFirstAsync<{ isDraft: number }>(`SELECT isDraft FROM characters WHERE id = ?`, [id]);
 			if (row?.isDraft !== 1) return;
 		}
+		await tx.runAsync(`DELETE FROM characterImports    WHERE characterId = ?`, [
+			id,
+		]);
 		await tx.runAsync(`DELETE FROM rollHistory         WHERE characterId = ?`, [
 			id,
 		]);
@@ -754,14 +787,16 @@ export async function getCharacterCompanions(
  * Side effect: inserts a characterCompanions row.
  *
  * @param companion - The companion, without an id.
+ * @param tx - The open transaction's writer; leave out to write on its own.
  * @returns The new row's id.
  * @throws When the insert fails.
  */
 export async function addCompanion(
 	companion: Omit<CharacterCompanion, "id">,
+	tx: Writer = queuedWriter,
 ): Promise<string> {
 	const id = generateId();
-	await queuedWriter.runAsync(
+	await tx.runAsync(
 		`INSERT INTO characterCompanions
        (id, characterId, contentMonsterId, customName, source,
         currentHp, maxHpOverride, conditions, isActive)
@@ -832,14 +867,16 @@ export async function getCharacterTransforms(
  * Side effect: inserts a characterTransforms row.
  *
  * @param transform - The transform, without an id.
+ * @param tx - The open transaction's writer; leave out to write on its own.
  * @returns The new row's id.
  * @throws When the insert fails.
  */
 export async function addTransform(
 	transform: Omit<CharacterTransform, "id">,
+	tx: Writer = queuedWriter,
 ): Promise<string> {
 	const id = generateId();
-	await queuedWriter.runAsync(
+	await tx.runAsync(
 		`INSERT INTO characterTransforms (id, characterId, contentMonsterId, source)
      VALUES (?, ?, ?, ?)`,
 		[id, transform.characterId, transform.contentMonsterId, transform.source],
@@ -901,13 +938,15 @@ export async function getCharacterNotes(
  * Side effect: writes characterNotes.
  *
  * @param note - The note.
+ * @param tx - The open transaction's writer; leave out to write on its own.
  * @returns Resolves when saved.
  */
 export async function upsertNote(
 	note: Omit<CharacterNote, "updatedAt">,
+	tx: Writer = queuedWriter,
 ): Promise<void> {
 	const now = Date.now();
-	await queuedWriter.runAsync(
+	await tx.runAsync(
 		`INSERT INTO characterNotes (id, characterId, title, body, sortOrder, updatedAt, tags, pinned, noteDate, sessionNumber)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET title = excluded.title, body = excluded.body, sortOrder = excluded.sortOrder,
@@ -974,6 +1013,65 @@ export async function saveCharacterSettings(
      ON CONFLICT(characterId) DO UPDATE SET preferences = ?`,
 		[characterId, JSON.stringify(settings), JSON.stringify(settings)],
 	);
+}
+
+// ─── Imports ────────────────────────────────────────────────────────────────
+
+/** The file a character was imported from. */
+export interface CharacterImport {
+	/** The app that made it ("dragonLedger", "fightClub", "characterCraft"). */
+	source: string;
+	/** The file's name, or null when there was no file. */
+	fileName: string | null;
+	/** The original text, so the import can be redone. */
+	original: string;
+}
+
+/**
+ * Keeps the original text an imported character came from.
+ *
+ * Side effect: inserts a characterImports row.
+ *
+ * @param characterId - The imported character.
+ * @param origin - Its file.
+ * @param tx - The open transaction's writer; leave out to write on its own.
+ * @returns Resolves when saved.
+ * @throws When the insert fails.
+ */
+export async function saveCharacterImport(characterId: string, origin: CharacterImport, tx: Writer = queuedWriter): Promise<void> {
+	await tx.runAsync(`INSERT INTO characterImports (characterId, source, fileName, original, importedAt) VALUES (?, ?, ?, ?, ?)`, [
+		characterId,
+		origin.source,
+		origin.fileName,
+		origin.original,
+		Date.now(),
+	]);
+}
+
+/**
+ * Reads the file a character was imported from.
+ *
+ * Side effect: reads the database.
+ *
+ * @param characterId - The character.
+ * @returns Its file, or null when it wasn't imported.
+ * @throws When the read fails.
+ */
+export async function getCharacterImport(characterId: string): Promise<CharacterImport | null> {
+	return getDb().getFirstAsync<CharacterImport>(`SELECT source, fileName, original FROM characterImports WHERE characterId = ?`, [characterId]);
+}
+
+/**
+ * Lists the characters that were imported (without their files, which can be large).
+ *
+ * Side effect: reads the database.
+ *
+ * @returns Their ids.
+ * @throws When the read fails.
+ */
+export async function getImportedCharacterIds(): Promise<string[]> {
+	const rows = await getDb().getAllAsync<{ characterId: string }>(`SELECT characterId FROM characterImports`);
+	return rows.map((r) => r.characterId);
 }
 
 // ─── Money Log ──────────────────────────────────────────────────────────────
