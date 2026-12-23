@@ -56,9 +56,11 @@ function char(id: string, name: string, fields: Partial<Character> = {}): Charac
 }
 
 let mockList: Character[] = [];
+let mockImported: string[] = [];
 
 jest.mock("../../db/characterDb", () => ({
 	getAllCharacters: jest.fn(async () => mockList),
+	getImportedCharacterIds: jest.fn(async () => mockImported),
 	updateCharacterIdentity: jest.fn(async () => {}),
 	saveCharacterOrder: jest.fn(async () => {}),
 	deleteCharacter: jest.fn(async (id: string) => {
@@ -210,7 +212,27 @@ describe("Home cards", () => {
 		fireEvent.press(screen.getByLabelText("Character Builder"));
 		expect(navigate).toHaveBeenCalledWith("CreateWizard");
 		fireEvent.press(screen.getByLabelText("Import character"));
-		expect(screen.getByLabelText("Import character, coming soon")).toBeTruthy();
+		expect(navigate).toHaveBeenLastCalledWith("Import");
+	});
+
+	it("opens Import from Create New", async () => {
+		await renderHome();
+		fireEvent.press(screen.getByTestId("home-create-new"));
+		fireEvent.press(screen.getByTestId("create-new-import"));
+		expect(navigate).toHaveBeenLastCalledWith("Import");
+		expect(screen.queryByTestId("create-new")).toBeNull();
+	});
+
+	it("offers Import again only on imported characters", async () => {
+		mockImported = ["n"];
+		await renderHome();
+		fireEvent.press(screen.getByLabelText("Drake card menu"));
+		expect(screen.queryByTestId("card-menu-import-again")).toBeNull();
+		fireEvent.press(screen.getByTestId("card-menu-close"));
+		fireEvent.press(screen.getByLabelText("Noah Glowstorm card menu"));
+		fireEvent.press(screen.getByTestId("card-menu-import-again"));
+		expect(navigate).toHaveBeenLastCalledWith("Import", { redoCharacterId: "n" });
+		mockImported = [];
 	});
 
 	it("reloads the list when Home comes back into view, so Last updated reflects play on the sheet", async () => {
@@ -363,6 +385,25 @@ describe("bottom bar and tabs", () => {
 		await renderHome();
 		expect(screen.getByTestId("home-db-pill").props.accessibilityLabel).toBe("Database connected, local, LAN off");
 		expect(screen.queryByText(/connected/i)).toBeNull();
+	});
+
+	it("goes back to the asked-for tab when the same one is asked for again", async () => {
+		/**
+		 * Home as opened by a fresh request for the characters tab.
+		 *
+		 * @returns The element.
+		 */
+		const home = () => (
+			<PopupProvider>
+				<HomeScreen route={{ key: "home", name: "CharacterList", params: { tab: "characters" } }} navigation={{ navigate, addListener } as never} />
+			</PopupProvider>
+		);
+		render(home());
+		await act(async () => {});
+		await act(async () => fireEvent.press(screen.getByTestId("home-tab-settings")));
+		expect(screen.getByTestId("settings-page")).toBeTruthy();
+		await act(async () => screen.rerender(home()));
+		expect(screen.queryByTestId("settings-page")).toBeNull();
 	});
 
 	it("uses 4 columns and the full wordmark on a tablet in landscape", async () => {

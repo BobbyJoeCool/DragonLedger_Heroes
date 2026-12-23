@@ -1,0 +1,88 @@
+# Import (Phase 9.9b): bring in the development sample file (Maestro Import, a level 2
+# Dwarf Fighter with a longsword and a Lucky Coin no compendium has), keep the coin as a
+# custom item, and check the new sheet. Then Import again from the card menu makes it as
+# far as step 2 with the kept file. The system file picker isn't driven here: step 1's
+# "Use the sample file" button exists in development builds only.
+# The 4 samples fill the free tier, so the flow lifts the character limit first; its
+# clean-up deletes the character and puts the limit back even when a step fails.
+appId: host.exp.Exponent
+name: Import
+onFlowComplete:
+  - runFlow: subflows/import-cleanup.yaml
+---
+- runFlow: subflows/open-app.yaml
+
+# With the limit on, the file is read but can't be imported.
+- tapOn:
+    id: "home-create-new"
+- tapOn:
+    id: "create-new-import"
+- assertVisible:
+    id: "import-step-source"
+- tapOn:
+    id: "import-sample"
+- assertVisible: "Maestro Import, Dwarf.*"
+- scrollUntilVisible:
+    element:
+      id: "import-limit"
+    timeout: 60000
+- tapOn:
+    id: "import-close"
+
+- runFlow:
+    file: subflows/character-limit.yaml
+    env:
+      NO_LIMIT: "true"
+
+# Read the file: the longsword matches, the coin doesn't.
+- tapOn:
+    id: "home-create-new"
+- tapOn:
+    id: "create-new-import"
+- tapOn:
+    id: "import-sample"
+- assertVisible: "Maestro Import, Dwarf.*"
+- assertVisible: "Items: 1 / 2"
+- tapOn:
+    id: "import-next"
+
+# Fix: the picker opens with a search, and the coin stays a custom item.
+- assertVisible: "1 thing to check"
+- tapOn: "Lucky Coin: .*"
+- assertVisible:
+    id: "import-match-search"
+- tapOn:
+    id: "import-match-none"
+- assertVisible: "Lucky Coin: Keep as custom item.*"
+- tapOn:
+    id: "import-confirm"
+- assertVisible: "Maestro Import is ready"
+- tapOn:
+    id: "import-open"
+
+# The sheet has the level, the gold and the coin.
+- assertVisible: "Maestro Import, level 2"
+- tapOn:
+    id: "sheet-tab-inventory"
+- assertVisible:
+    id: "money-count-gp"
+    text: "15"
+- scrollUntilVisible:
+    element: "Lucky Coin.*"
+    timeout: 60000
+
+# Import again starts from the kept file.
+- tapOn:
+    id: "sheet-home"
+- scrollUntilVisible:
+    element: "Maestro Import card menu"
+    timeout: 60000
+- tapOn: "Maestro Import card menu"
+- tapOn:
+    id: "card-menu-import-again"
+- assertVisible:
+    id: "import-step-check"
+- tapOn:
+    id: "import-back"
+- assertNotVisible:
+    id: "import"

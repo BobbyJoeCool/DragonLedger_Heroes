@@ -41,8 +41,18 @@ onFlowComplete:
 - tapOn:
     id: "builder-save-draft"
 
-# The draft is a card on Home; tapping it resumes the builder.
+# The draft is a card on Home, and still there after the app restarts; tapping it resumes the builder.
+# The restart is also a workaround, here and wherever a draft is reopened below: when the builder opens
+# a second time in one run of the app, Maestro often reads the whole screen as empty and never recovers.
+# (The app is fine: VoiceOver and Apple's own UI tests read that same screen.)
+# The card comes after the 4 samples, behind the bottom bar on a phone, where Maestro calls it visible
+# but taps the wrong thing: center it first.
 - assertVisible: "New character, .*draft.*"
+- runFlow: subflows/open-app.yaml
+- scrollUntilVisible:
+    element: "New character, .*draft.*"
+    centerElement: true
+    timeout: 60000
 - tapOn: "New character, .*draft.*"
 - assertVisible:
     id: "builder-step-class"
@@ -119,27 +129,18 @@ onFlowComplete:
     timeout: 60000
 - tapOn:
     id: "choice-srd-2024-fighter-fightingStyle-1-list-srd-2024_defense"
-- scrollUntilVisible:
-    element:
-      id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_dagger"
-    centerElement: true
-    timeout: 60000
+# Weapon Mastery opens once the Fighting Style is picked. Only kinds of weapon are listed (#53): the magic
+# ones, "Dagger (+1)" and so on, would come between these three, which sit together near the top.
+# No scrolling here: a swipe can carry a row under the step bar, where a tap opens a step instead.
+- assertVisible:
+    id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_dart"
+- assertNotVisible: ".*\\(\\+1\\).*"
+- tapOn:
+    id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_club"
 - tapOn:
     id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_dagger"
-- scrollUntilVisible:
-    element:
-      id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_handaxe"
-    centerElement: true
-    timeout: 60000
 - tapOn:
-    id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_handaxe"
-- scrollUntilVisible:
-    element:
-      id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_longsword"
-    centerElement: true
-    timeout: 60000
-- tapOn:
-    id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_longsword"
+    id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_dart"
 - tapOn:
     id: "builder-next"
 
@@ -201,6 +202,11 @@ onFlowComplete:
     file: subflows/character-limit.yaml
     env:
       NO_LIMIT: "false"
+- runFlow: subflows/open-app.yaml
+- scrollUntilVisible:
+    element: "Maestro Fighter, .*draft.*"
+    centerElement: true
+    timeout: 60000
 - tapOn: "Maestro Fighter, .*draft.*"
 - assertVisible:
     id: "builder-step-review"
@@ -219,6 +225,11 @@ onFlowComplete:
     file: subflows/character-limit.yaml
     env:
       NO_LIMIT: "true"
+- runFlow: subflows/open-app.yaml
+- scrollUntilVisible:
+    element: "Maestro Fighter, .*draft.*"
+    centerElement: true
+    timeout: 60000
 - tapOn: "Maestro Fighter, .*draft.*"
 - assertVisible:
     id: "builder-step-review"

@@ -6,6 +6,12 @@
 appId: host.exp.Exponent
 ---
 - runFlow: open-app.yaml
+# The card comes after the 4 samples, behind the bottom bar on a phone. It's missing when the flow failed early.
+- scrollUntilVisible:
+    element: "Maestro Fighter card menu"
+    centerElement: true
+    timeout: 30000
+    optional: true
 - repeat:
     while:
       visible: "Maestro Fighter card menu"

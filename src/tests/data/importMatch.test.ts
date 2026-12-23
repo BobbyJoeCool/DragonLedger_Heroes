@@ -1,0 +1,201 @@
+/** Unit tests for matching an imported character to the compendium. */
+
+import { applyFixes, candidates, changeFix, checkRows, completeHpRolls, findUnmatched, fixProblem, plainName, suggestFixes } from "../../data/import/match";
+import { CATALOG, bundle, state } from "../helpers/importFixtures";
+
+/**
+ * A class row.
+ *
+ * @param classId - The class.
+ * @param subclassId - Its subclass, or null.
+ * @param order - Its place.
+ * @returns The row.
+ */
+const cls = (classId: string, subclassId: string | null = null, order = 0) => ({ id: classId, characterId: "", classId, subclassId, level: 3, order });
+
+/** An item that isn't in the compendium. */
+const pack = { id: "i1", itemContentId: "other_explorers-pack", quantity: 1, equipped: false, attuned: false };
+
+it("finds nothing to fix when everything exists here, custom items included", () => {
+	const b = bundle({ state: state({ inventory: [{ ...pack, itemContentId: "custom", customName: "Lucky Coin", custom: { type: "Gear", weight: 0, costCp: 0, description: null } }] }) });
+	expect(findUnmatched([b], CATALOG)).toEqual([]);
+	expect(fixProblem([b], [], {})).toBeNull();
+	expect(applyFixes(b, {}, CATALOG)).toEqual(b);
+});
+
+it("lists each missing id once, classes first, over every character", () => {
+	const b = bundle({ state: state({ inventory: [pack, { ...pack, id: "i2" }] }) }, { classes: [cls("x_knight")] });
+	expect(findUnmatched([b, b], CATALOG).map((u) => [u.key, u.name])).toEqual([
+		["class:x_knight", "Knight"],
+		["item:other_explorers-pack", "Explorers Pack"],
+	]);
+});
+
+it("ignores case, accents and punctuation in names", () => {
+	expect(plainName("Explorer’s Pack")).toBe(plainName("EXPLORERS PACK"));
+	expect(plainName("Émile")).toBe("emile");
+});
+
+it("suggests the closest name, and nothing when no name is close", () => {
+	const b = bundle({ state: state({ inventory: [pack, { ...pack, id: "i2", itemContentId: "x_lucky-coin" }] }) });
+	expect(suggestFixes([b], CATALOG)).toEqual({ "item:other_explorers-pack": "srd_explorers-pack", "item:x_lucky-coin": null });
+});
+
+it("offers only the matched class's subclasses", () => {
+	const b = bundle({}, { classes: [cls("x_wizard", "x_evocation")] });
+	const [klass, sub] = findUnmatched([b], CATALOG);
+	const fixes = suggestFixes([b], CATALOG);
+	expect(fixes[klass.key]).toBe("srd_wizard");
+	expect(candidates(sub, CATALOG, fixes).map((c) => c.id)).toEqual(["srd_evoker"]);
+	expect(candidates(sub, CATALOG, { [klass.key]: null })).toEqual([]);
+});
+
+it("needs every class matched, and to different classes", () => {
+	const b = bundle({}, { classes: [cls("x_knight"), cls("srd_wizard", null, 1)] });
+	const items = findUnmatched([b], CATALOG);
+	expect(fixProblem([b], items, { "class:x_knight": null })).toContain("Knight");
+	expect(fixProblem([b], items, { "class:x_knight": "srd_wizard" })).toContain("same class");
+	expect(fixProblem([b], items, { "class:x_knight": "srd_paladin" })).toBeNull();
+});
+
+it("moves everything tied to a class to its match, and drops a subclass of the old class", () => {
+	const b = bundle(
+		{
+			hpRolls: [{ id: "h", characterId: "", classId: "x_knight", characterLevel: 1, method: "max", rollValue: 10, conModifierSnapshot: 2 }],
+			state: state({ knownSpells: [{ contentId: "srd_bless", isPrepared: true, source: "class", sourceClassId: "x_knight", usesSlot: true }] }),
+		},
+		{ classes: [cls("x_knight", "srd_evoker")] },
+	);
+	const out = applyFixes(b, { "class:x_knight": "srd_paladin" }, CATALOG);
+	expect(out.character.classes[0]).toMatchObject({ classId: "srd_paladin", subclassId: null });
+	expect(out.hpRolls[0].classId).toBe("srd_paladin");
+	expect(out.state.knownSpells[0].sourceClassId).toBe("srd_paladin");
+	// The bundle given is left alone, so going back a step starts from the file again.
+	expect(b.character.classes[0].classId).toBe("x_knight");
+});
+
+it("without a match, keeps items and tools as custom, blanks species and background, and leaves out the rest", () => {
+	const b = bundle(
+		{
+			state: state({
+				inventory: [{ ...pack, quantity: 3 }],
+				knownSpells: [{ contentId: "x_hex", isPrepared: true, source: "class", usesSlot: true }],
+				conditions: [{ conditionContentId: "x_dazed" }, { conditionContentId: "srd_prone" }],
+				skillEntries: [{ id: "x_lute", kind: "tool", baseKey: "x_lute", name: null, ability: "CHA", proficiency: "full", description: null }],
+				quickAccessPins: [{ id: "p", pinType: "spell", referenceId: "x_hex", label: "Hex", subtitle: null }],
+				combat: { ...state().combat, concentration: { spellId: "x_hex", name: "Hex" } },
+				activeTransformId: "form",
+				transformTempHp: 5,
+			}),
+			companions: [{ id: "k", characterId: "", contentMonsterId: "x_drake", customName: null, source: "", currentHp: 1, maxHpOverride: null, conditions: [], isActive: true }],
+			transforms: [{ id: "form", characterId: "", contentMonsterId: "x_drake", source: "wildShape" }],
+		},
+		{ raceId: "x_half-orc", backgroundId: "x_pirate" },
+	);
+	const none = Object.fromEntries(findUnmatched([b], CATALOG).map((u) => [u.key, null]));
+	const out = applyFixes(b, none, CATALOG);
+	expect(out.character).toMatchObject({ raceId: null, backgroundId: null });
+	expect(out.state.inventory[0]).toMatchObject({ itemContentId: "custom", customName: "Explorers Pack", quantity: 3, custom: { type: "Gear" } });
+	expect(out.state.skillEntries[0]).toMatchObject({ kind: "custom", baseKey: null, name: "Lute", proficiency: "full" });
+	expect(out.state).toMatchObject({ knownSpells: [], quickAccessPins: [], activeTransformId: null, transformTempHp: null, conditions: [{ conditionContentId: "srd_prone" }] });
+	expect(out.state.combat.concentration).toBeNull();
+	expect(out.companions).toEqual([]);
+	expect(out.transforms).toEqual([]);
+	expect(findUnmatched([out], CATALOG)).toEqual([]);
+});
+
+it("lists a spell once when two are matched to the same one", () => {
+	const spell = { isPrepared: true, source: "class" as const, sourceClassId: "srd_paladin", usesSlot: true };
+	const b = bundle({ state: state({ knownSpells: [{ ...spell, contentId: "srd_bless" }, { ...spell, contentId: "x_blessing" }] }) });
+	expect(applyFixes(b, { "spell:x_blessing": "srd_bless" }, CATALOG).state.knownSpells).toHaveLength(1);
+});
+
+it("counts what matched for the checklist", () => {
+	const b = bundle({ state: state({ inventory: [pack, { ...pack, id: "i2", itemContentId: "srd_rope" }] }) });
+	const rows = Object.fromEntries(checkRows([b], findUnmatched([b], CATALOG)).map((r) => [r.key, r.value]));
+	expect(rows).toEqual({ core: "all", skills: "0", spells: "0 / 0", items: "1 / 2", features: "0", notes: "0" });
+});
+
+it("asks about a known subclass when its class is matched to another one, and again when the class changes", () => {
+	const b = bundle({}, { classes: [cls("x_knight", "srd_evoker")] });
+	const [klass] = findUnmatched([b], CATALOG);
+	const asPaladin = changeFix([b], CATALOG, suggestFixes([b], CATALOG), klass, "srd_paladin");
+	expect(findUnmatched([b], CATALOG, asPaladin).map((u) => [u.key, u.name])).toEqual([["class:x_knight", "Knight"], ["subclass:srd_evoker@x_knight", "Evoker"]]);
+	expect(asPaladin["subclass:srd_evoker@x_knight"]).toBeNull();
+	const picked = { ...asPaladin, "subclass:srd_evoker@x_knight": "srd_devotion" };
+	expect(applyFixes(b, picked, CATALOG).character.classes[0]).toMatchObject({ classId: "srd_paladin", subclassId: "srd_devotion" });
+	const asWizard = changeFix([b], CATALOG, picked, klass, "srd_wizard");
+	expect(findUnmatched([b], CATALOG, asWizard).map((u) => u.key)).toEqual(["class:x_knight"]);
+	expect(applyFixes(b, asWizard, CATALOG).character.classes[0].subclassId).toBe("srd_evoker");
+});
+
+it("empties a container that isn't one after matching, and keeps the contents of one that is", () => {
+	const b = bundle({ state: state({ inventory: [{ ...pack, id: "bag", itemContentId: "x_sack" }, { ...pack, id: "in", itemContentId: "srd_rope", containerId: "bag" }] }) });
+	const inside = (id: string | null) => applyFixes(b, { "item:x_sack": id }, CATALOG).state.inventory[1].containerId;
+	expect(inside(null)).toBeUndefined();
+	expect(inside("srd_rope")).toBeUndefined();
+	expect(inside("srd_backpack")).toBe("bag");
+});
+
+it("asks about a concentration spell that has left the spellbook", () => {
+	const b = bundle({ state: state({ combat: { ...state().combat, concentration: { spellId: "x_hex", name: "Hex" } } }) });
+	expect(findUnmatched([b], CATALOG).map((u) => [u.key, u.name])).toEqual([["spell:x_hex", "Hex"]]);
+	expect(applyFixes(b, { "spell:x_hex": null }, CATALOG).state.combat.concentration).toBeNull();
+	expect(applyFixes(b, { "spell:x_hex": "srd_bless" }, CATALOG).state.combat.concentration?.spellId).toBe("srd_bless");
+});
+
+describe("completeHpRolls", () => {
+	const classes = [{ classId: "srd_paladin", level: 2 }, { classId: "srd_wizard", level: 1 }];
+	const dice = new Map([["srd_paladin", 10], ["srd_wizard", 6]]);
+	const roll = (classId: string, characterLevel: number, rollValue: number) => ({ id: "", characterId: "", classId, characterLevel, method: "rolled" as const, rollValue, conModifierSnapshot: 2 });
+
+	it("leaves a complete record alone, whatever order its levels were taken in", () => {
+		const full = [roll("srd_paladin", 1, 10), roll("srd_wizard", 2, 5), roll("srd_paladin", 3, 9)];
+		expect(completeHpRolls(full, classes, dice)).toEqual(full);
+	});
+
+	it("fills in missing levels with the fixed value, and level 1 with the die's maximum", () => {
+		expect(completeHpRolls([], classes, dice).map((r) => [r.classId, r.characterLevel, r.rollValue])).toEqual([["srd_paladin", 1, 10], ["srd_paladin", 2, 6], ["srd_wizard", 3, 4]]);
+		expect(completeHpRolls([roll("srd_wizard", 2, 5)], classes, dice).map((r) => [r.classId, r.rollValue])).toEqual([["srd_paladin", 10], ["srd_wizard", 5], ["srd_paladin", 6]]);
+	});
+
+	it("drops repeats and records past the character's level", () => {
+		const extra = [roll("srd_paladin", 1, 10), roll("srd_paladin", 1, 9), roll("srd_paladin", 2, 8), roll("srd_paladin", 3, 7), roll("srd_wizard", 9, 6)];
+		expect(completeHpRolls(extra, classes, dice).map((r) => r.rollValue)).toEqual([10, 8, 4]);
+	});
+});
+
+it("offers only tools for a tool, even when it's in the inventory too", () => {
+	const lute = { id: "x_lute", kind: "tool" as const, baseKey: "x_lute", name: null, ability: "CHA" as const, proficiency: "full" as const, description: null };
+	const b = bundle({ state: state({ inventory: [{ ...pack, itemContentId: "x_lute" }], skillEntries: [lute] }) });
+	const [item] = findUnmatched([b], CATALOG);
+	expect(candidates(item, CATALOG, {}).map((c) => c.id)).toEqual(["srd_lyre"]);
+	expect(applyFixes(b, { [item.key]: "srd_lyre" }, CATALOG).state.skillEntries[0]).toMatchObject({ id: "srd_lyre", baseKey: "srd_lyre", kind: "tool" });
+});
+
+it("renames concentration and pins with the spell they're matched to", () => {
+	const b = bundle({ state: state({ quickAccessPins: [{ id: "p", pinType: "spell", referenceId: "x_hex", label: "Hex", subtitle: null }], combat: { ...state().combat, concentration: { spellId: "x_hex", name: "Hex" } } }) });
+	const out = applyFixes(b, { "spell:x_hex": "srd_bless" }, CATALOG).state;
+	expect(out.combat.concentration).toEqual({ spellId: "srd_bless", name: "Bless" });
+	expect(out.quickAccessPins[0]).toMatchObject({ referenceId: "srd_bless", label: "Bless" });
+});
+
+it("keeps a subclass answer to the class it was given for", () => {
+	// Same subclass id: it fits the Wizard, but not the Knight, who becomes a Paladin.
+	const knight = bundle({}, { classes: [cls("x_knight", "srd_evoker")] });
+	const wizard = bundle({}, { classes: [cls("srd_wizard", "srd_evoker")] });
+	const both = [knight, wizard];
+	const [klass] = findUnmatched(both, CATALOG);
+	const fixes = { ...changeFix(both, CATALOG, suggestFixes(both, CATALOG), klass, "srd_paladin"), "subclass:srd_evoker@x_knight": "srd_devotion" };
+	expect(findUnmatched(both, CATALOG, fixes).map((u) => u.key)).toEqual(["class:x_knight", "subclass:srd_evoker@x_knight"]);
+	expect(both.map((b) => applyFixes(b, fixes, CATALOG).character.classes[0])).toMatchObject([
+		{ classId: "srd_paladin", subclassId: "srd_devotion" },
+		{ classId: "srd_wizard", subclassId: "srd_evoker" },
+	]);
+});
+
+it("keeps a spell's own prepared mark when another spell is matched to it", () => {
+	const spell = { source: "class" as const, sourceClassId: "srd_paladin", usesSlot: true };
+	const b = bundle({ state: state({ knownSpells: [{ ...spell, contentId: "x_blessing", isPrepared: false }, { ...spell, contentId: "srd_bless", isPrepared: true }] }) });
+	expect(applyFixes(b, { "spell:x_blessing": "srd_bless" }, CATALOG).state.knownSpells).toEqual([{ ...spell, contentId: "srd_bless", isPrepared: true }]);
+});

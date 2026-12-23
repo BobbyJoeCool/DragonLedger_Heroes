@@ -28,7 +28,7 @@ name: Home
     point: "95%,50%"
 - assertVisible:
     id: "create-new-builder"
-- assertVisible: "Import character, coming soon"
+- assertVisible: "Import character"
 - tapOn:
     id: "create-new-close"
 

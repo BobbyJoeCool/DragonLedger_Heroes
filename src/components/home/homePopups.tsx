@@ -22,12 +22,14 @@ export interface CardMenuHandlers {
 	onEdit: () => void;
 	onColor: () => void;
 	onExport: () => void;
+	/** Imports the character's kept file again; left out for characters that weren't imported. */
+	onImportAgain?: () => void;
 	onReorder: () => void;
 	onDelete: () => void;
 }
 
 /**
- * Opens a card's ⋮ menu: Edit, Card color, Export as JSON, Reorder, Delete.
+ * Opens a card's ⋮ menu: Edit, Card color, Export as JSON, Import again (imported characters), Reorder, Delete.
  *
  * @param popup - The popup controller.
  * @param name - The character's name (the popup title).
@@ -38,6 +40,7 @@ export function openCardMenu(popup: PopupController, name: string, handlers: Car
 		{ key: "edit", icon: "✎", label: "Edit", hint: "name and tagline", run: handlers.onEdit },
 		{ key: "color", icon: "◆", label: "Card color", run: handlers.onColor },
 		{ key: "export", icon: "⇪", label: "Export as JSON", run: handlers.onExport },
+		...(handlers.onImportAgain ? [{ key: "import-again", icon: "⤓", label: "Import again", hint: "as a new character", run: handlers.onImportAgain }] : []),
 		{ key: "reorder", icon: "⇄", label: "Reorder", run: handlers.onReorder },
 		{ key: "delete", icon: "✕", label: "Delete", danger: true, run: handlers.onDelete },
 	];
@@ -271,12 +274,13 @@ function DeleteBody() {
 }
 
 /**
- * Opens the Create New menu: Character Builder, or Import character (coming in a later update).
+ * Opens the Create New menu: Character Builder, or Import character.
  *
  * @param popup - The popup controller.
  * @param onBuilder - Opens the Character Builder; the menu closes first.
+ * @param onImport - Opens Import; the menu closes first.
  */
-export function openCreateNew(popup: PopupController, onBuilder: () => void): void {
+export function openCreateNew(popup: PopupController, onBuilder: () => void, onImport: () => void): void {
 	let close = () => {};
 	close = popup.open({
 		title: "Create new",
@@ -287,6 +291,10 @@ export function openCreateNew(popup: PopupController, onBuilder: () => void): vo
 					close();
 					onBuilder();
 				}}
+				onImport={() => {
+					close();
+					onImport();
+				}}
 			/>
 		),
 	});
@@ -296,9 +304,10 @@ export function openCreateNew(popup: PopupController, onBuilder: () => void): vo
  * The Create New menu's two rows.
  *
  * @param props.onBuilder - Called by the Character Builder row.
+ * @param props.onImport - Called by the Import character row.
  * @returns The rows.
  */
-function CreateNewBody({ onBuilder }: { onBuilder: () => void }) {
+function CreateNewBody({ onBuilder, onImport }: { onBuilder: () => void; onImport: () => void }) {
 	const t = useTheme();
 	return (
 		<View style={[styles.createList, { backgroundColor: t.surface }]}>
@@ -309,18 +318,18 @@ function CreateNewBody({ onBuilder }: { onBuilder: () => void }) {
 					<Text style={[styles.createText, { color: t.muted }]}>Step by step: species, class, background, scores</Text>
 				</View>
 			</Touchable>
-			<View style={styles.createRow} accessible accessibilityLabel="Import character, coming soon" testID="create-new-import">
-				<Text style={[styles.createIcon, { color: t.muted }]}>⤓</Text>
+			<Touchable onPress={onImport} accessibilityLabel="Import character" style={styles.createRow} testID="create-new-import">
+				<Text style={[styles.createIcon, { color: t.accent }]}>⤓</Text>
 				<View style={styles.flex}>
-					<Text style={[styles.createTitle, { color: t.muted }]}>Import character · coming soon</Text>
+					<Text style={[styles.createTitle, { color: t.ink }]}>Import character</Text>
 					<View style={styles.badges}>
-						<Chip label="Dragon Ledger JSON" variant="muted" />
-						<Chip label="Fight Club 5e" variant="muted" />
-						<Chip label="Character Craft" variant="muted" />
+						<Chip label="Dragon Ledger JSON" />
+						<Chip label="Fight Club 5e · soon" variant="muted" />
+						<Chip label="Character Craft · soon" variant="muted" />
 					</View>
 					<Text style={[styles.more, { color: t.muted }]}>More apps coming soon</Text>
 				</View>
-			</View>
+			</Touchable>
 		</View>
 	);
 }
