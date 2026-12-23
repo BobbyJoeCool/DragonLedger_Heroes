@@ -300,3 +300,17 @@ it("imports a character that has everything while other content is still downloa
 	await tap("import-confirm");
 	expect(screen.getByText("Drake is ready")).toBeTruthy();
 });
+
+it("keeps the Done buttons off until Home's list is refreshed", async () => {
+	let refreshed: () => void = () => {};
+	const load = jest.spyOn(useCharacterStore.getState(), "loadCharacterList").mockImplementationOnce(() => new Promise<void>((resolve) => (refreshed = resolve)));
+	await pick(fileText(bundle()));
+	await tap("import-confirm");
+	expect(screen.getByText("Drake is ready")).toBeTruthy();
+	await tap("import-open");
+	expect(navigation.navigate).not.toHaveBeenCalled();
+	await act(async () => refreshed());
+	await tap("import-open");
+	expect(navigation.navigate).toHaveBeenCalledWith("CharacterSheet", { characterId: "new-0" });
+	load.mockRestore();
+});

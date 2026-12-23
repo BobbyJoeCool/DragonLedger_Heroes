@@ -331,7 +331,7 @@ function effects(v: unknown): MechanicalEffect[] | null {
 		return rule === "number" ? Number.isFinite(value) : typeof value === rule;
 	};
 	return objects(v).filter((e) => {
-		const fields = Object.hasOwn(EFFECT_FIELDS, String(e.type)) ? EFFECT_FIELDS[e.type as MechanicalEffect["type"]] : null;
+		const fields = typeof e.type === "string" && Object.hasOwn(EFFECT_FIELDS, e.type) ? EFFECT_FIELDS[e.type as MechanicalEffect["type"]] : null;
 		if (!fields || typeof e.id !== "string") return false;
 		if (e.scaling !== undefined && !(Array.isArray(e.scaling) && e.scaling.every((x) => isObject(x) && is(x.level, "number") && is(x.max, "number")))) return false;
 		return Object.entries(fields).every(([key, rule]) => {

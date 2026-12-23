@@ -165,3 +165,11 @@ it("counts a coin that isn't a number as none, without stopping the backup", () 
 	expect(read.problems).toEqual([]);
 	expect(read.characters.map((c) => c.bundle.state.money)).toMatchObject([{ gp: 0, sp: 4 }, { gp: 0 }]);
 });
+
+it("drops an effect whose type isn't text, without stopping the backup", () => {
+	const read = readChanged((r) => {
+		// String() throws on this type: neither of its conversions can be called.
+		r.features = [{ name: "Odd", mechanicalEffectsOverride: [{ type: { toString: 1, valueOf: 1 }, id: "x" }] }];
+	});
+	expect(read.features[0].mechanicalEffectsOverride).toEqual([]);
+});

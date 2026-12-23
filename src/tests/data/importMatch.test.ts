@@ -193,3 +193,9 @@ it("keeps a subclass answer to the class it was given for", () => {
 		{ classId: "srd_wizard", subclassId: "srd_evoker" },
 	]);
 });
+
+it("keeps a spell's own prepared mark when another spell is matched to it", () => {
+	const spell = { source: "class" as const, sourceClassId: "srd_paladin", usesSlot: true };
+	const b = bundle({ state: state({ knownSpells: [{ ...spell, contentId: "x_blessing", isPrepared: false }, { ...spell, contentId: "srd_bless", isPrepared: true }] }) });
+	expect(applyFixes(b, { "spell:x_blessing": "srd_bless" }, CATALOG).state.knownSpells).toEqual([{ ...spell, contentId: "srd_bless", isPrepared: true }]);
+});

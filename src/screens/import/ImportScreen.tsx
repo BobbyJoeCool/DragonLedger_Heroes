@@ -433,10 +433,11 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 	/** The buttons at the bottom of the step showing. */
 	const footer = () => {
 		if (step === "done") {
+			// Off while Home's list refreshes: until then the screen can't close, and Open sheet would put a second sheet on top of it.
 			return (
 				<>
-					<Button label="Back to Home" variant={only ? "secondary" : "primary"} grow onPress={() => navigation.popTo("CharacterList", { tab: "characters" })} testID="import-home" />
-					{only ? <Button label="Open sheet" grow onPress={openSheet} testID="import-open" /> : null}
+					<Button label="Back to Home" variant={only ? "secondary" : "primary"} grow disabled={busy} onPress={() => navigation.popTo("CharacterList", { tab: "characters" })} testID="import-home" />
+					{only ? <Button label="Open sheet" grow disabled={busy} onPress={openSheet} testID="import-open" /> : null}
 				</>
 			);
 		}

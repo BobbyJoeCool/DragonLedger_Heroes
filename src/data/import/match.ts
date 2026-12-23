@@ -299,13 +299,26 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 	 * @returns The label.
 	 */
 	const spellName = (from: string, to: string, label: string) => (from === to ? label : (catalog.spell.find((s) => s.id === to)?.name ?? label));
+	/**
+	 * What makes a spellbook entry unique: the same spell can be listed once per class and source.
+	 *
+	 * @param contentId - The spell's id.
+	 * @param classId - The class it's listed under, if any.
+	 * @param source - Where it comes from.
+	 * @returns The key.
+	 */
+	const spellKey = (contentId: string | null, classId: string | undefined, source: string) => `${contentId}|${classId ?? ""}|${source}`;
 	const spells = new Set<string>();
+	// Entries that keep their own spell. They win over one matched to the same spell, whose prepared mark was meant for another.
+	const kept = new Set(
+		state.knownSpells.filter((s) => fix("spell", s.contentId) === s.contentId).map((s) => spellKey(s.contentId, s.sourceClassId && (classIds.get(s.sourceClassId) ?? s.sourceClassId), s.source)),
+	);
 	const knownSpells = state.knownSpells.flatMap((s) => {
 		const contentId = fix("spell", s.contentId);
 		const sourceClassId = s.sourceClassId === undefined ? undefined : (classIds.get(s.sourceClassId) ?? s.sourceClassId);
 		// Two spells matched to the same entry would list it twice in one class.
-		const key = `${contentId}|${sourceClassId ?? ""}|${s.source}`;
-		if (!contentId || spells.has(key)) return [];
+		const key = spellKey(contentId, sourceClassId, s.source);
+		if (!contentId || spells.has(key) || (contentId !== s.contentId && kept.has(key))) return [];
 		spells.add(key);
 		return [{ ...s, contentId, ...(sourceClassId === undefined ? {} : { sourceClassId }) }];
 	});
