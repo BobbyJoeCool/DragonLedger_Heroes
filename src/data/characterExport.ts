@@ -2,10 +2,12 @@
  * Dragon Ledger JSON export: one character, or every character, with
  * everything that belongs to it (state, classes, features, HP rolls,
  * companions, transforms, notes and settings), handed to the system share
- * sheet as text. Import reads the same format (Phase 9.9).
+ * sheet: a .json file on iOS, text on Android. Import reads the same format
+ * (src/data/import/dragonLedger.ts).
  */
 
-import { Share } from "react-native";
+import { Platform, Share } from "react-native";
+import { File, Paths } from "expo-file-system";
 import * as charDb from "../db/characterDb";
 import type {
 	Character,
@@ -84,26 +86,40 @@ export function buildExportFile(bundles: CharacterBundle[], now: number): Export
  *
  * @param name - The character's name, or null for every character.
  * @returns "Drake.dragonledger.json" (characters a file name can't hold become
- *   single spaces), or "DragonLedger characters.json".
+ *   single spaces, and a very long name is cut so the file name stays legal), or "DragonLedger characters.json".
  */
 export function exportTitle(name: string | null): string {
 	if (name === null) return "DragonLedger characters.json";
-	const safe = name.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim() || "Character";
+	const legal = name.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
+	// File names hold 255 bytes and a character takes up to 4. Array.from keeps emoji whole.
+	const safe = Array.from(legal).slice(0, 50).join("").trim() || "Character";
 	return `${safe}.dragonledger.json`;
 }
 
 /**
  * Exports characters as Dragon Ledger JSON through the system share sheet.
  *
- * Side effects: reads the database and opens the share sheet.
+ * React Native's share sheet can only take a file on iOS; Android gets the
+ * JSON as text.
+ *
+ * Side effects: reads the database, writes the file to the cache folder (iOS)
+ * and opens the share sheet.
  *
  * @param ids - The characters to export, in order.
  * @param title - The share sheet title (see {@link exportTitle}).
  * @returns Resolves when the share sheet closes.
- * @throws When a character can't be read or the share sheet fails.
+ * @throws When a character can't be read, the file can't be written or the share sheet fails.
  */
 export async function shareCharacters(ids: string[], title: string): Promise<void> {
 	const bundles = await Promise.all(ids.map(loadCharacterBundle));
 	const json = JSON.stringify(buildExportFile(bundles, Date.now()), null, 2);
+	if (Platform.OS === "ios") {
+		const file = new File(Paths.cache, title);
+		// Replaces the file left by an earlier export with the same name.
+		file.create({ overwrite: true });
+		file.write(json);
+		await Share.share({ url: file.uri });
+		return;
+	}
 	await Share.share({ title, message: json });
 }

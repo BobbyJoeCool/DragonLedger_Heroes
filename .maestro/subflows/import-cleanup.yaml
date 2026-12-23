@@ -1,0 +1,24 @@
+# Clean-up for import.yaml, also run when it fails: deletes the "Maestro Import" character
+# it makes (a name no one else uses) and puts the character limit back.
+appId: host.exp.Exponent
+---
+- runFlow: open-app.yaml
+# The card comes after the 4 samples, below the screen on a small phone. It's missing when the flow failed early.
+- scrollUntilVisible:
+    element: "Maestro Import card menu"
+    timeout: 30000
+    optional: true
+- repeat:
+    while:
+      visible: "Maestro Import card menu"
+    times: 3
+    commands:
+      - tapOn: "Maestro Import card menu"
+      - tapOn:
+          id: "card-menu-delete"
+      - tapOn:
+          id: "delete-character-action-1"
+- runFlow:
+    file: character-limit.yaml
+    env:
+      NO_LIMIT: "false"

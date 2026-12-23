@@ -12,6 +12,8 @@ export type RootStackParamList = {
 	/** The Character Builder; `characterId` resumes a draft. */
 	CreateWizard: { characterId?: string } | undefined;
 	LevelUpWizard: { characterId: string };
+	/** Import a character; `redoCharacterId` reads an imported character's kept file again. */
+	Import: { redoCharacterId?: string } | undefined;
 	ThemeEditor: { basedOn: string; editId?: string };
 	/** Sheet pages not yet folded into the panes; opened from the ☰ menu's More group. */
 	Resources: undefined;

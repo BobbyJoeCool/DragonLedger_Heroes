@@ -22,7 +22,7 @@ name: Home
     id: "home-create-new"
 - assertVisible:
     id: "create-new-builder"
-- assertVisible: "Import character, coming soon"
+- assertVisible: "Import character"
 - tapOn:
     id: "create-new-close"
 

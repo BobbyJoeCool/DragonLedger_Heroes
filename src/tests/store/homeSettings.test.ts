@@ -12,7 +12,7 @@ import { EXPORT_FORMAT, EXPORT_VERSION, buildExportFile, exportTitle, loadCharac
 import type { AppSettings, Character } from "../../types/character";
 import * as charDb from "../../db/characterDb";
 import * as contentDb from "../../db/contentDb";
-import { Share } from "react-native";
+import { Platform, Share } from "react-native";
 
 jest.mock("../../db/characterDb", () => ({
 	getAllCharacters: jest.fn(async () => []),
@@ -209,7 +209,10 @@ describe("Dragon Ledger JSON export", () => {
 		expect(exportTitle(null)).toBe("DragonLedger characters.json");
 	});
 
-	it("shares the JSON through the share sheet", async () => {
+	// iOS shares a file instead (see data/importFile.test.ts).
+	it("shares the JSON as text through the share sheet on Android", async () => {
+		const realOS = Platform.OS;
+		Platform.OS = "android";
 		const share = jest.spyOn(Share, "share").mockResolvedValue({ action: "sharedAction" } as never);
 		await shareCharacters(["d"], "Drake.dragonledger.json");
 		const arg = share.mock.calls[0][0] as { title: string; message: string };
@@ -217,5 +220,6 @@ describe("Dragon Ledger JSON export", () => {
 		const file = JSON.parse(arg.message);
 		expect(file).toMatchObject({ format: "dragonledger-heroes", version: 1, characters: [{ character: { id: "d" } }] });
 		share.mockRestore();
+		Platform.OS = realOS;
 	});
 });
