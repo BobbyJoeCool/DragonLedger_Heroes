@@ -41,9 +41,14 @@ onFlowComplete:
 - tapOn:
     id: "builder-save-draft"
 
-# The draft is a card on Home; tapping it resumes the builder. It comes after the 4 samples, behind
-# the bottom bar on a phone, where Maestro calls it visible but taps the wrong thing: center it first.
+# The draft is a card on Home, and still there after the app restarts; tapping it resumes the builder.
+# The restart is also a workaround, here and wherever a draft is reopened below: when the builder opens
+# a second time in one run of the app, Maestro often reads the whole screen as empty and never recovers.
+# (The app is fine: VoiceOver and Apple's own UI tests read that same screen.)
+# The card comes after the 4 samples, behind the bottom bar on a phone, where Maestro calls it visible
+# but taps the wrong thing: center it first.
 - assertVisible: "New character, .*draft.*"
+- runFlow: subflows/open-app.yaml
 - scrollUntilVisible:
     element: "New character, .*draft.*"
     centerElement: true
@@ -206,6 +211,7 @@ onFlowComplete:
     file: subflows/character-limit.yaml
     env:
       NO_LIMIT: "false"
+- runFlow: subflows/open-app.yaml
 - scrollUntilVisible:
     element: "Maestro Fighter, .*draft.*"
     centerElement: true
@@ -228,6 +234,7 @@ onFlowComplete:
     file: subflows/character-limit.yaml
     env:
       NO_LIMIT: "true"
+- runFlow: subflows/open-app.yaml
 - scrollUntilVisible:
     element: "Maestro Fighter, .*draft.*"
     centerElement: true
