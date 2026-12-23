@@ -20,7 +20,8 @@ RETRY_REPORT=maestro-report-retry.xml
 TESTS_DIR="$HOME/.maestro/tests"
 # 14 minutes: up to 3 for the driver to start and 10 for the content import (OPEN_TIMEOUT in
 # warm-up.yaml), so this only stops one that hangs. Warm-ups that passed took 2.5 to 9.
-WARM_UP_LIMIT=840
+# The tests set a shorter one.
+WARM_UP_LIMIT=${WARM_UP_LIMIT:-840}
 
 # Opens the app once and waits for the content import, within the limit.
 # Exit status: 0 when it passed.

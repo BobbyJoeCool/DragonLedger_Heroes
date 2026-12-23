@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Runs a command, stopping it (and everything it started) if it takes too long.
+# Runs a command, stopping it if it takes too long. Whatever it started is stopped with it,
+# also when the command ends by itself, so nothing is left to get in the way of a retry.
 # macOS has no `timeout` command, and Maestro can hang after its driver crashes.
 #
 # Usage: run-limited.sh <seconds> <command> [arguments...]
-# Side effects: whatever the command does; ends its whole process group at the limit.
+# Side effects: whatever the command does; ends its whole process group.
 # Exit status: the command's own, or 124 when it was stopped (as GNU timeout does).
 set -uo pipefail
 
@@ -34,3 +35,7 @@ while kill -0 "$PID" 2> /dev/null; do
   sleep 1
 done
 wait "$PID"
+STATUS=$?
+# A command that crashed can leave its children running.
+kill -KILL -- "-$PID" 2> /dev/null
+exit "$STATUS"
