@@ -34,7 +34,7 @@ jest.mock("../../db/contentDb", () => ({
 }));
 jest.mock("../../purchases/purchaseManager", () => ({ getCustomerInfo: jest.fn(async () => null) }));
 
-const navigation = { goBack: jest.fn(), replace: jest.fn(), popTo: jest.fn() };
+const navigation = { goBack: jest.fn(), navigate: jest.fn(), popTo: jest.fn() };
 
 /**
  * Renders Import.
@@ -106,7 +106,10 @@ it("imports a file that matches completely without a fix step, then opens the sh
 	expect(mockSave.mock.calls[0][0][0]).toMatchObject({ bundle: { character: { name: "Drake" } }, origin: { source: "dragonLedger", fileName: "Drake.json" } });
 	expect(screen.getByText("Drake is ready")).toBeTruthy();
 	await tap("import-open");
-	expect(navigation.replace).toHaveBeenCalledWith("CharacterSheet", { characterId: "new-0" });
+	// Home first, so a sheet Import was opened from (☰ → Settings) doesn't stay underneath.
+	expect(navigation.popTo).toHaveBeenCalledWith("CharacterList");
+	expect(navigation.navigate).toHaveBeenCalledWith("CharacterSheet", { characterId: "new-0" });
+	expect(navigation.popTo.mock.invocationCallOrder[0]).toBeLessThan(navigation.navigate.mock.invocationCallOrder[0]);
 });
 
 it("suggests matches, lets one be changed, and keeps the rest as custom items", async () => {
@@ -219,4 +222,15 @@ it("offers the other apps as coming soon", async () => {
 	await renderImport();
 	expect(screen.getByLabelText("Fight Club 5e, coming soon").props.accessibilityState).toMatchObject({ disabled: true });
 	expect(screen.getByLabelText("Character Craft, coming soon")).toBeTruthy();
+});
+
+it("locks the pick list while saving, so Done shows exactly who was saved", async () => {
+	let finish: (ids: string[]) => void = () => {};
+	mockSave.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+	await pick(fileText(bundle(), bundle({}, { name: "Vigo" })));
+	await tap("import-confirm");
+	await tap("import-character-0");
+	expect(screen.getByTestId("import-character-0").props.accessibilityState).toMatchObject({ checked: true, disabled: true });
+	await act(async () => finish(["new-0", "new-1"]));
+	expect(screen.getByText("2 characters are ready")).toBeTruthy();
 });

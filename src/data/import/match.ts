@@ -6,7 +6,8 @@
 
 import { fallbackName } from "../../engine/home";
 import type { CharacterBundle } from "../characterExport";
-import type { InventoryEntry, SkillEntry } from "../../types/character";
+import { fixedHp } from "../../engine/builder";
+import type { CharacterClass, CharacterHpRoll, InventoryEntry, SkillEntry } from "../../types/character";
 import type { Catalog, CatalogEntry, RefKind } from "./types";
 
 /** One id that isn't in the compendium. */
@@ -45,6 +46,8 @@ function references({ character, state, companions, transforms }: CharacterBundl
 		...[character.raceId, character.subraceId].flatMap((id) => (id ? [{ kind: "species" as const, id }] : [])),
 		...(character.backgroundId ? [{ kind: "background" as const, id: character.backgroundId }] : []),
 		...state.knownSpells.map((s) => ({ kind: "spell" as const, id: s.contentId })),
+		// Concentration can be on a spell that has since left the spellbook.
+		...(state.combat.concentration ? [{ kind: "spell" as const, id: state.combat.concentration.spellId, name: state.combat.concentration.name }] : []),
 		...state.inventory.filter((e) => e.itemContentId !== CUSTOM_ITEM).map((e) => ({ kind: "item" as const, id: e.itemContentId, name: e.customName })),
 		...state.skillEntries.flatMap((s) => (s.kind === "tool" && s.baseKey ? [{ kind: "item" as const, id: s.baseKey }] : [])),
 		...conditions.map((c) => ({ kind: "condition" as const, id: c.conditionContentId })),
@@ -53,19 +56,23 @@ function references({ character, state, companions, transforms }: CharacterBundl
 }
 
 /**
- * The content ids that aren't on this device, each listed once.
+ * The content ids that need an answer, each listed once: the ones that aren't
+ * on this device, and a subclass whose class is matched to a different one.
  *
  * @param bundles - The characters being imported.
  * @param catalog - What's on this device.
- * @returns The missing ones: classes first, then in the order the character sheet lists them.
+ * @param fixes - The answers so far.
+ * @returns The ids: classes first, then in the order the character sheet lists them.
  */
-export function findUnmatched(bundles: CharacterBundle[], catalog: Catalog): Unmatched[] {
-	const known = Object.fromEntries(Object.entries(catalog).map(([kind, rows]) => [kind, new Set(rows.map((r) => r.id))])) as Record<RefKind, Set<string>>;
+export function findUnmatched(bundles: CharacterBundle[], catalog: Catalog, fixes: Fixes = {}): Unmatched[] {
+	const known = Object.fromEntries(Object.entries(catalog).map(([kind, rows]) => [kind, new Map(rows.map((r) => [r.id, r]))])) as Record<RefKind, Map<string, CatalogEntry>>;
 	const out = new Map<string, Unmatched>();
 	for (const { kind, id, name, classId } of bundles.flatMap(references)) {
 		const key = `${kind}:${id}`;
-		if (known[kind].has(id) || out.has(key)) continue;
-		out.set(key, { key, kind, id, name: name || fallbackName(id) || id, classId });
+		const entry = known[kind].get(id);
+		const fits = kind !== "subclass" || entry?.classId === (fixes[`class:${classId}`] ?? classId);
+		if ((entry && fits) || out.has(key)) continue;
+		out.set(key, { key, kind, id, name: name || entry?.name || fallbackName(id) || id, classId });
 	}
 	const order: RefKind[] = ["class", "subclass", "species", "background", "spell", "item", "condition", "creature"];
 	return [...out.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
@@ -128,19 +135,71 @@ export function candidates(item: Unmatched, catalog: Catalog, fixes: Fixes): Cat
 }
 
 /**
- * A first answer for every unmatched id: the closest name when it's close enough, otherwise no match.
+ * Fills in every missing answer: the closest name when it's close enough, otherwise no match.
  *
- * @param items - The unmatched ids, classes first (a subclass's guess depends on its class's).
+ * @param bundles - The characters being imported.
  * @param catalog - What's on this device.
- * @returns The answers.
+ * @param given - The answers so far; they are kept.
+ * @returns All the answers.
  */
-export function suggestFixes(items: Unmatched[], catalog: Catalog): Fixes {
-	const fixes: Fixes = {};
-	for (const item of items) {
-		const best = candidates(item, catalog, fixes)[0];
-		fixes[item.key] = best && likeness(plainName(item.name), plainName(best.name)) >= SUGGEST_AT ? best.id : null;
+export function suggestFixes(bundles: CharacterBundle[], catalog: Catalog, given: Fixes = {}): Fixes {
+	const fixes = { ...given };
+	// Twice: which subclasses need an answer depends on the classes answered the first time.
+	for (const kinds of [["class"], null]) {
+		for (const item of findUnmatched(bundles, catalog, fixes)) {
+			if ((kinds && !kinds.includes(item.kind)) || item.key in fixes) continue;
+			const best = candidates(item, catalog, fixes)[0];
+			fixes[item.key] = best && likeness(plainName(item.name), plainName(best.name)) >= SUGGEST_AT ? best.id : null;
+		}
 	}
 	return fixes;
+}
+
+/**
+ * Changes one answer. Another class has other subclasses, so the ones taken in it are suggested again.
+ *
+ * @param bundles - The characters being imported.
+ * @param catalog - What's on this device.
+ * @param fixes - The answers so far.
+ * @param item - The thing answered.
+ * @param id - Its new match, or null for none.
+ * @returns The new answers.
+ */
+export function changeFix(bundles: CharacterBundle[], catalog: Catalog, fixes: Fixes, item: Unmatched, id: string | null): Fixes {
+	const next = { ...fixes, [item.key]: id };
+	if (item.kind !== "class") return next;
+	for (const c of bundles.flatMap((b) => b.character.classes)) if (c.classId === item.id && c.subclassId) delete next[`subclass:${c.subclassId}`];
+	return suggestFixes(bundles, catalog, next);
+}
+
+/**
+ * Hit point records for every level. A file can be missing some, and the sheet
+ * adds up the records for the maximum, so a missing level would count as 0:
+ * those get the fixed value (the die's maximum at level 1).
+ *
+ * @param rolls - The file's records.
+ * @param classes - The character's classes.
+ * @param dice - Hit die sizes by class id.
+ * @returns One record per level, numbered 1 up without gaps or repeats.
+ */
+export function completeHpRolls(rolls: CharacterHpRoll[], classes: Pick<CharacterClass, "classId" | "level">[], dice: ReadonlyMap<string, number | undefined>): CharacterHpRoll[] {
+	const total = classes.reduce((n, c) => n + c.level, 0);
+	const byLevel = new Map<number, CharacterHpRoll>();
+	const left = new Map(classes.map((c) => [c.classId, c.level]));
+	for (const r of [...rolls].sort((a, b) => a.characterLevel - b.characterLevel)) {
+		const room = left.get(r.classId) ?? 0;
+		if (room === 0 || r.characterLevel > total || byLevel.has(r.characterLevel)) continue;
+		left.set(r.classId, room - 1);
+		byLevel.set(r.characterLevel, r);
+	}
+	for (let level = 1; level <= total; level++) {
+		if (byLevel.has(level)) continue;
+		const classId = classes.find((c) => left.get(c.classId)! > 0)!.classId;
+		left.set(classId, left.get(classId)! - 1);
+		const die = dice.get(classId) ?? 8;
+		byLevel.set(level, { id: "", characterId: "", classId, characterLevel: level, method: level === 1 ? "max" : "average", rollValue: level === 1 ? die : fixedHp(die), conModifierSnapshot: 0 });
+	}
+	return [...byLevel.values()].sort((a, b) => a.characterLevel - b.characterLevel);
 }
 
 /**
@@ -165,7 +224,8 @@ export function fixProblem(bundles: CharacterBundle[], items: Unmatched[], fixes
  * Rewrites a character's content ids with the player's answers. Without a
  * match, an item becomes a custom item and a tool a custom skill row; a
  * species, subclass or background is left blank; a spell, condition or
- * creature is left out.
+ * creature is left out. Things inside an item that is no longer a container
+ * become loose, and missing hit point records are filled in.
  *
  * @param bundle - The character.
  * @param fixes - The answers (every class must have one; see {@link fixProblem}).
@@ -220,7 +280,7 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 		spells.add(key);
 		return [{ ...s, contentId, ...(sourceClassId === undefined ? {} : { sourceClassId }) }];
 	});
-	const inventory = state.inventory.map((e): InventoryEntry => {
+	const converted = state.inventory.map((e): InventoryEntry => {
 		if (e.itemContentId === CUSTOM_ITEM) return e;
 		const id = fix("item", e.itemContentId);
 		if (id) return { ...e, itemContentId: id };
@@ -231,6 +291,13 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 			custom: e.custom ?? { type: "Gear", weight: 0, costCp: 0, description: null },
 		};
 	});
+	const holds = new Set(catalog.item.filter((i) => i.container).map((i) => i.id));
+	const containers = new Set(converted.filter((e) => (e.custom ? !!e.custom.capacity : holds.has(e.itemContentId))).map((e) => e.id));
+	const inventory = converted.map((e): InventoryEntry => {
+		if (e.containerId === undefined || containers.has(e.containerId)) return e;
+		const { containerId: _gone, ...loose } = e;
+		return loose;
+	});
 	const skillEntries = state.skillEntries.map((s): SkillEntry => {
 		if (s.kind !== "tool" || !s.baseKey) return s;
 		const id = fix("item", s.baseKey);
@@ -240,6 +307,13 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 	});
 	const held = state.combat.concentration;
 	const heldId = held ? fix("spell", held.spellId) : null;
+	const classes = character.classes.map((c) => {
+		const classId = classIds.get(c.classId)!;
+		const subclassId = fix("subclass", c.subclassId);
+		// A class matched to another one can't keep the old class's subclass.
+		return { ...c, classId, subclassId: subclassId && subclassClass.get(subclassId) === classId ? subclassId : null };
+	});
+	const dice = new Map(catalog.class.map((c) => [c.id, c.hitDie]));
 	const transforms = creatures(bundle.transforms);
 	const transformed = transforms.some((x) => x.id !== "" && x.id === state.activeTransformId);
 	return {
@@ -249,14 +323,13 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 			raceId: fix("species", character.raceId),
 			subraceId: fix("species", character.subraceId),
 			backgroundId: fix("background", character.backgroundId),
-			classes: character.classes.map((c) => {
-				const classId = classIds.get(c.classId)!;
-				const subclassId = fix("subclass", c.subclassId);
-				// A class matched to another one can't keep the old class's subclass.
-				return { ...c, classId, subclassId: subclassId && subclassClass.get(subclassId) === classId ? subclassId : null };
-			}),
+			classes,
 		},
-		hpRolls: bundle.hpRolls.map((h) => ({ ...h, classId: classIds.get(h.classId) ?? h.classId })),
+		hpRolls: completeHpRolls(
+			bundle.hpRolls.map((h) => ({ ...h, classId: classIds.get(h.classId) ?? h.classId })),
+			classes,
+			dice,
+		),
 		companions: creatures(bundle.companions).map((c) => ({ ...c, conditions: conditions(c.conditions) })),
 		transforms,
 		state: {

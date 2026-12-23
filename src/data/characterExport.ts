@@ -86,11 +86,13 @@ export function buildExportFile(bundles: CharacterBundle[], now: number): Export
  *
  * @param name - The character's name, or null for every character.
  * @returns "Drake.dragonledger.json" (characters a file name can't hold become
- *   single spaces), or "DragonLedger characters.json".
+ *   single spaces, and a very long name is cut so the file name stays legal), or "DragonLedger characters.json".
  */
 export function exportTitle(name: string | null): string {
 	if (name === null) return "DragonLedger characters.json";
-	const safe = name.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim() || "Character";
+	const legal = name.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
+	// File names hold 255 bytes and a character takes up to 4. Array.from keeps emoji whole.
+	const safe = Array.from(legal).slice(0, 50).join("").trim() || "Character";
 	return `${safe}.dragonledger.json`;
 }
 

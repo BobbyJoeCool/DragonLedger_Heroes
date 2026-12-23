@@ -15,12 +15,12 @@ export const OLD = {
 
 /** A small compendium. */
 export const CATALOG: Catalog = {
-	class: [{ id: "srd_paladin", name: "Paladin" }, { id: "srd_wizard", name: "Wizard" }],
+	class: [{ id: "srd_paladin", name: "Paladin", hitDie: 10 }, { id: "srd_wizard", name: "Wizard", hitDie: 6 }],
 	subclass: [{ id: "srd_devotion", name: "Oath of Devotion", classId: "srd_paladin" }, { id: "srd_evoker", name: "Evoker", classId: "srd_wizard" }],
 	species: [{ id: "srd_dwarf", name: "Dwarf" }, { id: "srd_elf", name: "Elf" }],
 	background: [{ id: "srd_soldier", name: "Soldier" }],
 	spell: [{ id: "srd_bless", name: "Bless" }, { id: "srd_shield", name: "Shield" }],
-	item: [{ id: "srd_explorers-pack", name: "Explorer’s Pack" }, { id: "srd_rope", name: "Rope" }],
+	item: [{ id: "srd_explorers-pack", name: "Explorer’s Pack" }, { id: "srd_rope", name: "Rope" }, { id: "srd_backpack", name: "Backpack", container: true }],
 	condition: [{ id: "srd_prone", name: "Prone" }],
 	creature: [{ id: "srd_owl", name: "Owl" }],
 };

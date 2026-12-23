@@ -933,19 +933,20 @@ export async function getCharacterNotes(
 }
 
 /**
- * Inserts a journal note, or replaces every field of an existing one, stamping updatedAt.
+ * Inserts a journal note, or replaces every field of an existing one.
  *
  * Side effect: writes characterNotes.
  *
  * @param note - The note.
  * @param tx - The open transaction's writer; leave out to write on its own.
+ * @param updatedAt - When it was last changed (ms); now, unless it's being imported.
  * @returns Resolves when saved.
  */
 export async function upsertNote(
 	note: Omit<CharacterNote, "updatedAt">,
 	tx: Writer = queuedWriter,
+	updatedAt: number = Date.now(),
 ): Promise<void> {
-	const now = Date.now();
 	await tx.runAsync(
 		`INSERT INTO characterNotes (id, characterId, title, body, sortOrder, updatedAt, tags, pinned, noteDate, sessionNumber)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -958,7 +959,7 @@ export async function upsertNote(
 			note.title,
 			note.body,
 			note.sortOrder,
-			now,
+			updatedAt,
 			JSON.stringify(note.tags),
 			note.pinned ? 1 : 0,
 			note.noteDate,

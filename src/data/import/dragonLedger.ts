@@ -17,8 +17,12 @@ import {
 	type CharacterSettings,
 	type CharacterState,
 	type ConditionEntry,
+	type CustomItem,
+	type FeatureOverride,
+	type FeatureSnapshot,
 	type InventoryEntry,
 	type KnownSpellEntry,
+	type QuickAccessPin,
 	type SkillEntry,
 } from "../../types/character";
 import { ImportError, type ImportedCharacter } from "./types";
@@ -97,34 +101,134 @@ function pools(v: unknown): Record<string, { current: number; max: number }> {
  * @returns The entries that name a condition.
  */
 function conditions(v: unknown): ConditionEntry[] {
-	return objects(v).filter((c) => text(c.conditionContentId)) as unknown as ConditionEntry[];
+	return objects(v)
+		.filter((c) => text(c.conditionContentId))
+		.map((c) => {
+			const d = isObject(c.duration) ? c.duration : null;
+			const timed = d && typeof d.amount === "number" && ["rounds", "minutes", "hours", "until_removed"].includes(d.unit as string);
+			return {
+				conditionContentId: c.conditionContentId as string,
+				...(text(c.source) ? { source: c.source as string } : {}),
+				...(text(c.notes) ? { notes: c.notes as string } : {}),
+				...(timed ? { duration: d as unknown as ConditionEntry["duration"] } : {}),
+			};
+		});
 }
 
 /**
- * Inventory entries, with a missing quantity read as 1.
+ * A custom item's details.
+ *
+ * @param v - The file's `custom`.
+ * @returns The details, with defaults for what's missing or broken.
+ */
+function customItem(v: unknown): CustomItem {
+	const c: Raw = isObject(v) ? v : {};
+	return {
+		type: text(c.type) ?? "Gear",
+		weight: typeof c.weight === "number" && c.weight >= 0 ? c.weight : 0,
+		costCp: int(c.costCp, 0),
+		description: text(c.description),
+		...(typeof c.capacity === "number" && c.capacity > 0 ? { capacity: c.capacity } : {}),
+		...(c.contentsWeightless === true ? { contentsWeightless: true } : {}),
+	};
+}
+
+/**
+ * Inventory entries, with a missing quantity read as 1. An item whose
+ * container isn't in the list, or that sits inside itself through a loop of
+ * containers, becomes loose: the Inventory pane would never show it.
  *
  * @param v - Any parsed JSON value.
- * @returns The entries that have an id and an item.
+ * @returns The entries that have an id of their own and an item.
  */
 function inventory(v: unknown): InventoryEntry[] {
-	const rows = objects(v).filter((e) => text(e.id) && text(e.itemContentId));
-	const ids = new Set(rows.map((e) => e.id));
-	return rows.map((e) => {
-		const entry = { ...e, quantity: int(e.quantity, 1), equipped: e.equipped === true, attuned: e.attuned === true } as unknown as InventoryEntry;
-		// An item whose container was dropped would be invisible, so it becomes loose.
-		if (entry.containerId !== undefined && !ids.has(entry.containerId)) delete entry.containerId;
-		if (entry.custom !== undefined) {
-			const c: Raw = isObject(e.custom) ? e.custom : {};
-			entry.custom = {
-				...c,
-				type: text(c.type) ?? "Gear",
-				weight: typeof c.weight === "number" && c.weight >= 0 ? c.weight : 0,
-				costCp: int(c.costCp, 0),
-				description: text(c.description),
-			};
+	const byId = new Map<string, InventoryEntry>();
+	for (const e of objects(v)) {
+		const id = text(e.id);
+		const itemContentId = text(e.itemContentId);
+		if (!id || !itemContentId || byId.has(id)) continue;
+		const charges = isObject(e.charges) && typeof e.charges.max === "number" ? e.charges : null;
+		byId.set(id, {
+			id,
+			itemContentId,
+			quantity: int(e.quantity, 1),
+			equipped: e.equipped === true,
+			attuned: e.attuned === true,
+			...(text(e.customName) ? { customName: e.customName as string } : {}),
+			...(charges ? { charges: { current: int(charges.current, 0), max: int(charges.max, 0) } } : {}),
+			...(e.isTrackedResource === true ? { isTrackedResource: true } : {}),
+			...(text(e.containerId) ? { containerId: e.containerId as string } : {}),
+			// A custom item without details has nothing to show, so it gets the defaults.
+			...(isObject(e.custom) || itemContentId === "custom" ? { custom: customItem(e.custom) } : {}),
+		});
+	}
+	for (const entry of byId.values()) {
+		const seen = new Set([entry.id]);
+		for (let at = entry.containerId; at !== undefined; at = byId.get(at)?.containerId) {
+			if (byId.has(at) && !seen.has(at)) {
+				seen.add(at);
+				continue;
+			}
+			delete entry.containerId;
+			break;
 		}
-		return entry;
-	});
+	}
+	return [...byId.values()];
+}
+
+/**
+ * Known spells.
+ *
+ * @param v - Any parsed JSON value.
+ * @returns The entries that name a spell.
+ */
+function knownSpells(v: unknown): KnownSpellEntry[] {
+	return objects(v)
+		.filter((k) => text(k.contentId))
+		.map((k) => {
+			const free = isObject(k.freeCasts) && typeof k.freeCasts.max === "number" ? k.freeCasts : null;
+			return {
+				contentId: k.contentId as string,
+				isPrepared: k.isPrepared === true,
+				source: k.source === "racial" ? "racial" : "class",
+				...(text(k.sourceClassId) ? { sourceClassId: k.sourceClassId as string } : {}),
+				usesSlot: k.usesSlot !== false,
+				...(k.alwaysPrepared === true ? { alwaysPrepared: true } : {}),
+				...(free ? { freeCasts: { used: int(free.used, 0), max: int(free.max, 0) } } : {}),
+				...(ABILITY_KEYS.includes(k.castingAbility as never) ? { castingAbility: k.castingAbility as KnownSpellEntry["castingAbility"] } : {}),
+			};
+		});
+}
+
+/**
+ * The character's settings. Only known ones are kept, and each feature
+ * override is checked: the sheet reads them while it loads.
+ *
+ * @param v - The file's `settings`.
+ * @returns The settings.
+ */
+function readSettings(v: unknown): CharacterSettings {
+	const s: Raw = isObject(v) ? v : {};
+	const overrides: Record<string, FeatureOverride> = {};
+	for (const [key, o] of Object.entries(isObject(s.featureOverrides) ? s.featureOverrides : {})) {
+		if (!isObject(o)) continue;
+		const uses = isObject(o.uses) && text(o.uses.name) && typeof o.uses.max === "number" ? o.uses : null;
+		overrides[key] = {
+			...(o.pinned === true ? { pinned: true } : {}),
+			...(o.hidden === true ? { hidden: true } : {}),
+			...(typeof o.text === "string" ? { text: o.text } : {}),
+			...(uses ? { uses: { name: uses.name as string, max: int(uses.max, 0), resetOn: uses.resetOn === "shortRest" ? "shortRest" : "longRest" } } : {}),
+		};
+	}
+	return {
+		...(typeof s.cardTint === "string" ? { cardTint: s.cardTint } : {}),
+		...(Array.isArray(s.quickAccessItems) ? { quickAccessItems: s.quickAccessItems.filter((i): i is string => typeof i === "string") } : {}),
+		// The pane layout and dice presets are checked again each time they're read.
+		...(isObject(s.paneLayout) ? { paneLayout: s.paneLayout } : {}),
+		...(Array.isArray(s.dicePresets) ? { dicePresets: s.dicePresets } : {}),
+		...(isObject(s.featureOverrides) ? { featureOverrides: overrides } : {}),
+		...(s.levelUpHp === "fixed" || s.levelUpHp === "roll" ? { levelUpHp: s.levelUpHp } : {}),
+	};
 }
 
 /**
@@ -148,9 +252,7 @@ function readState(v: unknown): CharacterState {
 		exhaustionLevel: int(s.exhaustionLevel, 0, 0, 6),
 		inventory: inventory(s.inventory),
 		spellSlots: pools(s.spellSlots),
-		knownSpells: objects(s.knownSpells)
-			.filter((k) => text(k.contentId))
-			.map((k) => ({ ...k, isPrepared: k.isPrepared === true, usesSlot: k.usesSlot !== false, source: k.source === "racial" ? "racial" : "class" })) as unknown as KnownSpellEntry[],
+		knownSpells: knownSpells(s.knownSpells),
 		classResources: pools(s.classResources),
 		conditions: conditions(s.conditions),
 		loadouts: objects(s.loadouts)
@@ -172,7 +274,9 @@ function readState(v: unknown): CharacterState {
 				proficiency: ["none", "half", "full", "expertise"].includes(e.proficiency as string) ? (e.proficiency as SkillEntry["proficiency"]) : null,
 				description: text(e.description),
 			})),
-		quickAccessPins: objects(s.quickAccessPins).filter((p) => text(p.id) && text(p.referenceId) && text(p.label)) as unknown as CharacterState["quickAccessPins"],
+		quickAccessPins: objects(s.quickAccessPins)
+			.filter((p) => text(p.id) && text(p.referenceId) && text(p.label) && ["spell", "item", "feature", "action", "custom"].includes(p.pinType as string))
+			.map((p) => ({ id: p.id as string, pinType: p.pinType as QuickAccessPin["pinType"], referenceId: p.referenceId as string, label: p.label as string, subtitle: text(p.subtitle) })),
 		hitDiceUsed: isObject(s.hitDiceUsed) ? Object.fromEntries(Object.entries(s.hitDiceUsed).filter(([, n]) => typeof n === "number").map(([d, n]) => [d, int(n, 0)])) : {},
 		inspiration: s.inspiration === true,
 		maxHpOverride: s.maxHpOverride == null ? null : int(s.maxHpOverride, 1, 1),
@@ -258,7 +362,14 @@ function readBundle(raw: Raw): CharacterBundle {
 				isAutomatic: f.isAutomatic === true,
 				chosenOptions: isObject(f.chosenOptions) ? f.chosenOptions : null,
 				mechanicalEffectsOverride: Array.isArray(f.mechanicalEffectsOverride) ? (objects(f.mechanicalEffectsOverride) as unknown as CharacterFeature["mechanicalEffectsOverride"]) : null,
-				snapshot: isObject(f.snapshot) && text(f.snapshot.name) ? (f.snapshot as unknown as CharacterFeature["snapshot"]) : null,
+				snapshot:
+					isObject(f.snapshot) && text(f.snapshot.name)
+						? {
+								name: f.snapshot.name as string,
+								text: text(f.snapshot.text),
+								mechanicalEffects: Array.isArray(f.snapshot.mechanicalEffects) ? (objects(f.snapshot.mechanicalEffects) as unknown as FeatureSnapshot["mechanicalEffects"]) : null,
+							}
+						: null,
 				name: f.name as string,
 				description: text(f.description),
 			})),
@@ -301,7 +412,7 @@ function readBundle(raw: Raw): CharacterBundle {
 			noteDate: typeof n.noteDate === "number" ? n.noteDate : null,
 			sessionNumber: typeof n.sessionNumber === "number" ? n.sessionNumber : null,
 		})),
-		settings: (isObject(raw.settings) ? raw.settings : {}) as CharacterSettings,
+		settings: readSettings(raw.settings),
 	};
 }
 

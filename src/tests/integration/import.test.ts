@@ -10,12 +10,12 @@ import { CREATE_TABLES_SQL } from "../../db/schemaSql";
 import { buildExportFile, loadCharacterBundle } from "../../data/characterExport";
 import { readDragonLedger } from "../../data/import/dragonLedger";
 import { findUnmatched } from "../../data/import/match";
-import { loadCatalog, saveImports, swapIds } from "../../data/import/save";
+import { loadCatalog, saveImports } from "../../data/import/save";
 import { OLD, bundle, fileText, state } from "../helpers/importFixtures";
 
 let mockDb: Database.Database;
 let mockNextId = 0;
-// UUID-shaped, like the app's: only whole UUIDs are swapped inside saved JSON.
+// UUID-shaped, like the app's.
 jest.mock("../../utils/uuid", () => ({ newId: () => `00000000-0000-4000-8000-${String(++mockNextId).padStart(12, "0")}` }));
 jest.mock("../../db/schema", () => {
 	const db = {
@@ -47,6 +47,8 @@ beforeEach(() => {
 	insertContent("contentRaces", "srd_dwarf", "Dwarf");
 	insertContent("contentBackgrounds", "srd_soldier", "Soldier");
 	insertContent("contentMonsters", "srd_owl", "Owl");
+	insertContent("contentItems", "srd_backpack", "Backpack", { description: "A backpack holds up to 30 pounds." });
+	insertContent("contentItems", "srd_rope", "Rope", { description: "50 feet long." });
 	mockDb.pragma("foreign_keys = ON");
 });
 
@@ -135,7 +137,7 @@ it("keeps the original file with the character, and deletes it with them", async
 
 it("saves nobody when one character in the file fails", async () => {
 	const broken = bundle({}, { name: "Vigo", raceId: "x_half-orc" });
-	await expect(importText(fileText(FULL, broken))).rejects.toThrow(/FOREIGN KEY/);
+	await expect(importText(fileText(FULL, broken))).rejects.toMatchObject({ code: "SQLITE_CONSTRAINT_FOREIGNKEY" });
 	expect(await charDb.getAllCharacters()).toEqual([]);
 	expect(await charDb.getImportedCharacterIds()).toEqual([]);
 });
@@ -143,9 +145,30 @@ it("saves nobody when one character in the file fails", async () => {
 it("reads the names on this device for matching", async () => {
 	const catalog = await loadCatalog();
 	expect(catalog.subclass).toEqual([{ id: "srd_devotion", name: "Oath of Devotion", classId: "srd_paladin" }]);
+	expect(catalog.item).toEqual([
+		{ id: "srd_backpack", name: "Backpack", container: true },
+		{ id: "srd_rope", name: "Rope", container: false },
+	]);
+	expect(catalog.class[0]).toHaveProperty("hitDie");
 	expect(findUnmatched([FULL], catalog)).toEqual([]);
 });
 
-it("swaps whole ids only, so a short id in an edited file can't change other text", () => {
-	expect(swapIds({ note: "a cat", id: "a" }, new Map([["a", "NEW"]]))).toEqual({ note: "a cat", id: "a" });
+it("moves references for row ids of any shape, and never touches text the player wrote", async () => {
+	const file = bundle({
+		state: state({ activeTransformId: "form-1", classResources: { "feature:custom:f1": { current: 1, max: 3 }, rage: { current: 2, max: 2 } } }),
+		features: [{ ...FULL.features[0], id: "f1" }],
+		transforms: [{ ...FULL.transforms[0], id: "form-1" }],
+		settings: { featureOverrides: { "custom:f1": { text: "See custom:f1", uses: { name: "Luck", max: 3, resetOn: "longRest" } }, "srd_rage": { hidden: true } } },
+	});
+	const [id] = await importText(fileText(file));
+	const saved = await loadCharacterBundle(id);
+	const key = `custom:${saved.features[0].id}`;
+	expect(saved.state.activeTransformId).toBe(saved.transforms[0].id);
+	expect(saved.state.classResources).toEqual({ [`feature:${key}`]: { current: 1, max: 3 }, rage: { current: 2, max: 2 } });
+	expect(saved.settings.featureOverrides).toEqual({ [key]: { text: "See custom:f1", uses: { name: "Luck", max: 3, resetOn: "longRest" } }, srd_rage: { hidden: true } });
+});
+
+it("keeps when a journal note was last changed", async () => {
+	const [id] = await importText(fileText(FULL));
+	expect((await loadCharacterBundle(id)).notes[0].updatedAt).toBe(5);
 });

@@ -3,7 +3,7 @@
 import { Platform, Share } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
 import { pickFile } from "../../data/import/file";
-import { shareCharacters } from "../../data/characterExport";
+import { exportTitle, shareCharacters } from "../../data/characterExport";
 
 jest.mock("expo-document-picker", () => ({ getDocumentAsync: jest.fn() }));
 
@@ -58,4 +58,11 @@ it("shares a file on iOS and text on Android", async () => {
 	Platform.OS = "android";
 	await shareCharacters(["d"], "Drake.dragonledger.json");
 	expect(Share.share).toHaveBeenLastCalledWith({ title: "Drake.dragonledger.json", message: expect.stringContaining("dragonledger-heroes") });
+});
+
+it("cuts a very long name so the file name stays legal, without splitting an emoji", () => {
+	const title = exportTitle("🐉".repeat(200));
+	expect(title).toBe(`${"🐉".repeat(50)}.dragonledger.json`);
+	expect(new TextEncoder().encode(title).length).toBeLessThanOrEqual(255);
+	expect(exportTitle("Drake")).toBe("Drake.dragonledger.json");
 });

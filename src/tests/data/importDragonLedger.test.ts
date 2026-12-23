@@ -105,3 +105,27 @@ it("drops broken entries and fixes out-of-range numbers instead of failing", () 
 it("reads a character whose play state is missing as a fresh one", () => {
 	expect(readChanged((r) => delete r.state).state).toEqual(state({ currentHp: 0 }));
 });
+
+it("drops broken names, settings and pins the sheet would trip over", () => {
+	const read = readChanged((r) => {
+		r.state.inventory = [{ id: "a", itemContentId: "srd_rope", customName: 7, charges: "many" }];
+		r.state.knownSpells = [{ contentId: "srd_bless", freeCasts: 3, castingAbility: "LUCK" }];
+		r.state.quickAccessPins = [{ id: "p", pinType: "portal", referenceId: "x", label: "X" }];
+		r.settings = { featureOverrides: { a: null, b: { pinned: true, uses: { max: 2 } }, c: { uses: { name: "Luck", max: 3 } } }, levelUpHp: "cheat", other: 1 };
+	});
+	expect(read.state.inventory[0]).toEqual({ id: "a", itemContentId: "srd_rope", quantity: 1, equipped: false, attuned: false });
+	expect(read.state.knownSpells[0]).toEqual({ contentId: "srd_bless", isPrepared: false, source: "class", usesSlot: true });
+	expect(read.state.quickAccessPins).toEqual([]);
+	expect(read.settings).toEqual({ featureOverrides: { b: { pinned: true }, c: { uses: { name: "Luck", max: 3, resetOn: "longRest" } } } });
+});
+
+it("keeps nested containers, and frees items in a loop of containers or with a repeated id", () => {
+	const item = (id: string, containerId?: string) => ({ id, itemContentId: "srd_rope", containerId });
+	const read = readChanged((r) => (r.state.inventory = [item("box"), item("bag", "box"), item("coin", "bag"), item("x", "y"), item("y", "x"), item("coin")]));
+	expect(read.state.inventory.map((e) => [e.id, e.containerId])).toEqual([["box", undefined], ["bag", "box"], ["coin", "bag"], ["x", undefined], ["y", "x"]]);
+});
+
+it("keeps a condition's source and time", () => {
+	const kept = { conditionContentId: "srd_prone", source: "Ogre", duration: { amount: 1, unit: "minutes" } };
+	expect(readChanged((r) => (r.state.conditions = [kept, { conditionContentId: "srd_prone", duration: { amount: "x" } }])).state.conditions).toEqual([kept, { conditionContentId: "srd_prone" }]);
+});

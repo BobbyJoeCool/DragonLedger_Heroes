@@ -5,6 +5,10 @@ import { getContentNames, type ContentTableName } from "../../db/contentDb";
 import { inTransaction } from "../../db/transaction";
 import { newId } from "../../utils/uuid";
 import type { CharacterBundle } from "../characterExport";
+import { containerInfo } from "../../engine/inventory";
+import { featureResourceKey } from "../../engine/features";
+import type { InventoryEntry } from "../../types/character";
+import type { ContentItem } from "../../types/content";
 import type { Catalog, ImportSource, RefKind } from "./types";
 
 /** The content table each kind of reference lives in. */
@@ -19,9 +23,6 @@ const TABLES: Record<RefKind, ContentTableName> = {
 	creature: "contentMonsters",
 };
 
-/** Matches a UUID, the only kind of row id the app makes. */
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
-
 /**
  * Reads the names of everything a character can be matched to, from every
  * source (a source switched off in Settings still counts: characters keep
@@ -35,21 +36,47 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 export async function loadCatalog(): Promise<Catalog> {
 	const kinds = Object.keys(TABLES) as RefKind[];
 	const rows = await Promise.all(kinds.map((k) => getContentNames(TABLES[k])));
-	return Object.fromEntries(kinds.map((k, i) => [k, rows[i]])) as Catalog;
+	return Object.fromEntries(
+		kinds.map((k, i) => [
+			k,
+			rows[i].map(({ description, ...entry }) =>
+				k === "item" ? { ...entry, container: containerInfo({ itemContentId: entry.id } as InventoryEntry, { weight: 0, description } as ContentItem) !== null } : entry,
+			),
+		]),
+	) as Catalog;
 }
 
 /**
- * Swaps old row ids for new ones anywhere inside a value. Settings and play
- * state refer to feature rows and forms by id, inside keys as well as values
- * ("custom:<id>"), so the swap works on the JSON text. Only whole UUIDs are
- * swapped: a short id in a hand-edited file could match ordinary text.
+ * Points play state and settings at the new feature rows and forms. Only the
+ * places that hold a row id are changed, never text the player wrote.
  *
- * @param value - Any JSON value.
- * @param ids - New ids by old id.
- * @returns The value with the ids swapped.
+ * @param bundle - The character, with the file's row ids.
+ * @param ids - New ids by the file's id.
+ * @returns Its state and settings with the new ids.
  */
-export function swapIds<T>(value: T, ids: ReadonlyMap<string, string>): T {
-	return JSON.parse(JSON.stringify(value).replace(UUID, (id) => ids.get(id) ?? id)) as T;
+export function moveReferences({ state, settings }: Pick<CharacterBundle, "state" | "settings">, ids: ReadonlyMap<string, string>): Pick<CharacterBundle, "state" | "settings"> {
+	/**
+	 * A feature's key with its row id swapped ("custom:<id>", "saved:<id>"); other keys are content ids and stay.
+	 *
+	 * @param key - The key.
+	 * @returns The new key.
+	 */
+	const moveKey = (key: string) => {
+		const [, kind, id] = /^(custom|saved):(.+)$/.exec(key) ?? [];
+		return kind && ids.has(id) ? `${kind}:${ids.get(id)}` : key;
+	};
+	const overrides = Object.entries(settings.featureOverrides ?? {});
+	// A feature's tracked uses are a pool named after its key.
+	const pools = new Map(overrides.map(([key]) => [featureResourceKey(key), featureResourceKey(moveKey(key))]));
+	return {
+		state: {
+			...state,
+			activeTransformId: state.activeTransformId === null ? null : (ids.get(state.activeTransformId) ?? state.activeTransformId),
+			classResources: Object.fromEntries(Object.entries(state.classResources).map(([key, pool]) => [pools.get(key) ?? key, pool])),
+			quickAccessPins: state.quickAccessPins.map((p) => (p.pinType === "feature" ? { ...p, referenceId: ids.get(p.referenceId) ?? moveKey(p.referenceId) } : p)),
+		},
+		settings: settings.featureOverrides ? { ...settings, featureOverrides: Object.fromEntries(overrides.map(([key, o]) => [moveKey(key), o])) } : settings,
+	};
 }
 
 /** Where an imported character came from. */
@@ -77,17 +104,18 @@ export async function saveImports(imports: { bundle: CharacterBundle; origin: Im
 		for (const [i, { bundle, origin }] of imports.entries()) {
 			const id = newIds[i];
 			const { character } = bundle;
-			const ids = new Map<string, string>([[character.id, id]]);
+			const ids = new Map<string, string>();
 			await charDb.insertCharacter(id, character, tx);
 			for (const c of character.classes) await charDb.upsertCharacterClass(id, c.classId, c.level, c.order, c.subclassId, tx);
 			for (const h of bundle.hpRolls) await charDb.addHpRoll({ ...h, characterId: id }, tx);
 			for (const f of bundle.features) ids.set(f.id, await charDb.addCharacterFeature({ ...f, characterId: id }, tx));
 			for (const c of bundle.companions) await charDb.addCompanion({ ...c, characterId: id }, tx);
 			for (const x of bundle.transforms) ids.set(x.id, await charDb.addTransform({ ...x, characterId: id }, tx));
-			for (const n of bundle.notes) await charDb.upsertNote({ ...n, id: newId(), characterId: id }, tx);
+			for (const n of bundle.notes) await charDb.upsertNote({ ...n, id: newId(), characterId: id }, tx, n.updatedAt || undefined);
 			// State and settings go last: they refer to the rows above, whose new ids are known only now.
-			await charDb.saveCharacterState(id, swapIds(bundle.state, ids), tx);
-			await charDb.saveCharacterSettings(id, swapIds(bundle.settings, ids), tx);
+			const { state, settings } = moveReferences(bundle, ids);
+			await charDb.saveCharacterState(id, state, tx);
+			await charDb.saveCharacterSettings(id, settings, tx);
 			await charDb.saveCharacterImport(id, origin, tx);
 		}
 	});

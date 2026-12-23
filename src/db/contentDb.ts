@@ -96,11 +96,12 @@ export async function getAll<T>(table: ContentTableName): Promise<T[]> {
  * Side effect: reads the content table.
  *
  * @param table - The content table (trusted, from code).
- * @returns The entries; subclasses also give their class.
+ * @returns The entries; subclasses also give their class, classes their hit die, and items their text (it says which ones are containers).
  * @throws When the read fails.
  */
-export async function getContentNames(table: ContentTableName): Promise<{ id: string; name: string; classId?: string }[]> {
-	return getDb().getAllAsync(`SELECT id, name${table === "contentSubclasses" ? ", classId" : ""} FROM ${table}`);
+export async function getContentNames(table: ContentTableName): Promise<{ id: string; name: string; classId?: string; hitDie?: number; description?: string | null }[]> {
+	const extra: Partial<Record<ContentTableName, string>> = { contentSubclasses: ", classId", contentClasses: ", hitDie", contentItems: ", description" };
+	return getDb().getAllAsync(`SELECT id, name${extra[table] ?? ""} FROM ${table}`);
 }
 
 export async function getById<T>(

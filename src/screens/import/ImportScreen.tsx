@@ -26,11 +26,12 @@ import { useSettingsStore } from "../../store/settingsStore";
 import { getCharacterImport } from "../../db/characterDb";
 import { readDragonLedger } from "../../data/import/dragonLedger";
 import { pickFile } from "../../data/import/file";
-import { applyFixes, candidates, checkRows, findUnmatched, fixProblem, suggestFixes, type Fixes, type Unmatched } from "../../data/import/match";
+import { applyFixes, candidates, changeFix, checkRows, findUnmatched, fixProblem, suggestFixes, type Fixes, type Unmatched } from "../../data/import/match";
 import { SAMPLE_FILE_NAME, sampleFileText } from "../../data/import/sampleFile";
 import { loadCatalog, saveImports } from "../../data/import/save";
 import { ImportError, type Catalog, type ImportSource, type ImportedCharacter, type RefKind } from "../../data/import/types";
 import type { RootStackProps } from "../../navigation/types";
+import type { Character } from "../../types/character";
 import { openMatchPicker } from "./MatchPicker";
 
 /** The apps a file can come from. A source without a reader is coming soon. */
@@ -121,13 +122,13 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 	const [loaded, setLoaded] = useState<Loaded | null>(null);
 	const [picked, setPicked] = useState<number[]>([]);
 	const [fixes, setFixes] = useState<Fixes>({});
-	const [newIds, setNewIds] = useState<string[]>([]);
+	const [saved, setSaved] = useState<{ id: string; character: Character }[]>([]);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
 	const chosen = useMemo(() => (loaded ? picked.map((i) => loaded.characters[i]) : []), [loaded, picked]);
 	const bundles = useMemo(() => chosen.map((c) => c.bundle), [chosen]);
-	const unmatched = useMemo(() => (loaded ? findUnmatched(bundles, loaded.catalog) : []), [bundles, loaded]);
+	const unmatched = useMemo(() => (loaded ? findUnmatched(bundles, loaded.catalog, fixes) : []), [bundles, fixes, loaded]);
 	const finished = useMemo(() => (loaded ? bundles.map((b) => applyFixes(b, fixes, loaded.catalog)) : []), [bundles, fixes, loaded]);
 	const problem = fixProblem(bundles, unmatched, fixes);
 	const playable = listed.filter((c) => !c.isDraft).length;
@@ -171,7 +172,7 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 		if (!catalog.class.length || !catalog.item.length || !catalog.spell.length) {
 			throw new ImportError("The rules content is still downloading. Try again in a minute.");
 		}
-		setFixes(suggestFixes(findUnmatched(characters.map((c) => c.bundle), catalog), catalog));
+		setFixes(suggestFixes(characters.map((c) => c.bundle), catalog));
 		setLoaded({ fileName, source: from, characters, catalog });
 		setPicked(characters.map((_, i) => i));
 		setStep("check");
@@ -202,7 +203,7 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 			const ids = await saveImports(
 				finished.map((bundle, i) => ({ bundle, origin: { source: loaded!.source, fileName: loaded!.fileName, original: chosen[i].original } })),
 			);
-			setNewIds(ids);
+			setSaved(ids.map((id, i) => ({ id, character: finished[i].character })));
 			setStep("done");
 			// They are saved already, so a failed refresh mustn't look like a failed import: Home reloads when it's next shown.
 			await useCharacterStore
@@ -219,13 +220,13 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 		else navigation.goBack();
 	};
 
-	const only = chosen.length === 1 ? chosen[0].bundle.character : null;
+	const only = saved.length === 1 ? saved[0] : null;
 	const things = unmatched.length === 1 ? "1 thing" : `${unmatched.length} things`;
 	const [title, subtitle] = {
 		source: ["Import a character", "Step 1 · Source"],
 		check: [loaded?.fileName ?? "Import a character", "Step 2 · Check"],
 		fix: [`${things} to check`, "Step 3 · Fix"],
-		done: [only ? `${only.name} is ready` : `${chosen.length} characters are ready`, "Imported"],
+		done: [only ? `${only.character.name} is ready` : `${saved.length} characters are ready`, "Imported"],
 	}[step];
 
 	/** Step 1: the apps, where to find the export, and in development a sample file. */
@@ -275,7 +276,7 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 				return (
 					<Touchable
 						key={i}
-						disabled={!several}
+						disabled={!several || busy}
 						onPress={() => setPicked(on ? picked.filter((p) => p !== i) : [...picked, i].sort((a, b) => a - b))}
 						accessibilityRole={several ? "checkbox" : undefined}
 						accessibilityState={several ? { checked: on } : undefined}
@@ -329,21 +330,14 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 					<View style={styles.matchRow}>
 						<Text style={[styles.matchLabel, { color: t.muted, fontFamily: t.fontDisplay }]}>Match</Text>
 						<Touchable
+							disabled={busy}
 							onPress={() =>
 								openMatchPicker(popup, {
 									name: item.name,
 									entries: candidates(item, loaded!.catalog, fixes),
 									noneLabel: NO_MATCH[item.kind],
 									picked: fixes[item.key] ?? null,
-									onPick: (id) => {
-										const next = { ...fixes, [item.key]: id };
-										// Another class has other subclasses, so the answers for the ones taken in it are cleared.
-										if (item.kind === "class") {
-											const subs = unmatched.filter((u) => u.kind === "subclass" && u.classId === item.id);
-											for (const s of subs) next[s.key] = null;
-										}
-										setFixes(next);
-									},
+									onPick: (id) => setFixes(changeFix(loaded!.characters.map((c) => c.bundle), loaded!.catalog, fixes, item, id)),
 								})
 							}
 							accessibilityLabel={`${item.name}: ${answer(item)}. Change match`}
@@ -367,12 +361,12 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 	const doneStep = () => (
 		<>
 			<View style={styles.cards}>
-				{finished.map(({ character }, i) => {
+				{saved.map(({ id, character }) => {
 					const text = cardText(character, names);
 					return (
 						<CharacterCard
-							key={newIds[i]}
-							id={newIds[i]}
+							key={id}
+							id={id}
 							name={character.name}
 							text={text}
 							classKey={classIconKey(text.primaryClassId)}
@@ -389,13 +383,23 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 		</>
 	);
 
+	/**
+	 * Opens the new character's sheet on top of Home. Import can be opened from
+	 * another character's sheet (☰ → Settings), and two sheets in the stack
+	 * would share one loaded character, so everything above Home closes first.
+	 */
+	const openSheet = () => {
+		navigation.popTo("CharacterList");
+		navigation.navigate("CharacterSheet", { characterId: only!.id });
+	};
+
 	/** The buttons at the bottom of the step showing. */
 	const footer = () => {
 		if (step === "done") {
 			return (
 				<>
 					<Button label="Back to Home" variant={only ? "secondary" : "primary"} grow onPress={() => navigation.popTo("CharacterList")} testID="import-home" />
-					{only ? <Button label="Open sheet" grow onPress={() => navigation.replace("CharacterSheet", { characterId: newIds[0] })} testID="import-open" /> : null}
+					{only ? <Button label="Open sheet" grow onPress={openSheet} testID="import-open" /> : null}
 				</>
 			);
 		}

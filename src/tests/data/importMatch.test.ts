@@ -1,6 +1,6 @@
 /** Unit tests for matching an imported character to the compendium. */
 
-import { applyFixes, candidates, checkRows, findUnmatched, fixProblem, plainName, suggestFixes } from "../../data/import/match";
+import { applyFixes, candidates, changeFix, checkRows, completeHpRolls, findUnmatched, fixProblem, plainName, suggestFixes } from "../../data/import/match";
 import { CATALOG, bundle, state } from "../helpers/importFixtures";
 
 /**
@@ -17,7 +17,7 @@ const cls = (classId: string, subclassId: string | null = null, order = 0) => ({
 const pack = { id: "i1", itemContentId: "other_explorers-pack", quantity: 1, equipped: false, attuned: false };
 
 it("finds nothing to fix when everything exists here, custom items included", () => {
-	const b = bundle({ state: state({ inventory: [{ ...pack, itemContentId: "custom", customName: "Lucky Coin" }] }) });
+	const b = bundle({ state: state({ inventory: [{ ...pack, itemContentId: "custom", customName: "Lucky Coin", custom: { type: "Gear", weight: 0, costCp: 0, description: null } }] }) });
 	expect(findUnmatched([b], CATALOG)).toEqual([]);
 	expect(fixProblem([b], [], {})).toBeNull();
 	expect(applyFixes(b, {}, CATALOG)).toEqual(b);
@@ -38,13 +38,13 @@ it("ignores case, accents and punctuation in names", () => {
 
 it("suggests the closest name, and nothing when no name is close", () => {
 	const b = bundle({ state: state({ inventory: [pack, { ...pack, id: "i2", itemContentId: "x_lucky-coin" }] }) });
-	expect(suggestFixes(findUnmatched([b], CATALOG), CATALOG)).toEqual({ "item:other_explorers-pack": "srd_explorers-pack", "item:x_lucky-coin": null });
+	expect(suggestFixes([b], CATALOG)).toEqual({ "item:other_explorers-pack": "srd_explorers-pack", "item:x_lucky-coin": null });
 });
 
 it("offers only the matched class's subclasses", () => {
 	const b = bundle({}, { classes: [cls("x_wizard", "x_evocation")] });
 	const [klass, sub] = findUnmatched([b], CATALOG);
-	const fixes = suggestFixes([klass, sub], CATALOG);
+	const fixes = suggestFixes([b], CATALOG);
 	expect(fixes[klass.key]).toBe("srd_wizard");
 	expect(candidates(sub, CATALOG, fixes).map((c) => c.id)).toEqual(["srd_evoker"]);
 	expect(candidates(sub, CATALOG, { [klass.key]: null })).toEqual([]);
@@ -114,4 +114,53 @@ it("counts what matched for the checklist", () => {
 	const b = bundle({ state: state({ inventory: [pack, { ...pack, id: "i2", itemContentId: "srd_rope" }] }) });
 	const rows = Object.fromEntries(checkRows([b], findUnmatched([b], CATALOG)).map((r) => [r.key, r.value]));
 	expect(rows).toEqual({ core: "all", skills: "0", spells: "0 / 0", items: "1 / 2", features: "0", notes: "0" });
+});
+
+it("asks about a known subclass when its class is matched to another one, and again when the class changes", () => {
+	const b = bundle({}, { classes: [cls("x_knight", "srd_evoker")] });
+	const [klass] = findUnmatched([b], CATALOG);
+	const asPaladin = changeFix([b], CATALOG, suggestFixes([b], CATALOG), klass, "srd_paladin");
+	expect(findUnmatched([b], CATALOG, asPaladin).map((u) => [u.key, u.name])).toEqual([["class:x_knight", "Knight"], ["subclass:srd_evoker", "Evoker"]]);
+	expect(asPaladin["subclass:srd_evoker"]).toBeNull();
+	const picked = { ...asPaladin, "subclass:srd_evoker": "srd_devotion" };
+	expect(applyFixes(b, picked, CATALOG).character.classes[0]).toMatchObject({ classId: "srd_paladin", subclassId: "srd_devotion" });
+	const asWizard = changeFix([b], CATALOG, picked, klass, "srd_wizard");
+	expect(findUnmatched([b], CATALOG, asWizard).map((u) => u.key)).toEqual(["class:x_knight"]);
+	expect(applyFixes(b, asWizard, CATALOG).character.classes[0].subclassId).toBe("srd_evoker");
+});
+
+it("empties a container that isn't one after matching, and keeps the contents of one that is", () => {
+	const b = bundle({ state: state({ inventory: [{ ...pack, id: "bag", itemContentId: "x_sack" }, { ...pack, id: "in", itemContentId: "srd_rope", containerId: "bag" }] }) });
+	const inside = (id: string | null) => applyFixes(b, { "item:x_sack": id }, CATALOG).state.inventory[1].containerId;
+	expect(inside(null)).toBeUndefined();
+	expect(inside("srd_rope")).toBeUndefined();
+	expect(inside("srd_backpack")).toBe("bag");
+});
+
+it("asks about a concentration spell that has left the spellbook", () => {
+	const b = bundle({ state: state({ combat: { ...state().combat, concentration: { spellId: "x_hex", name: "Hex" } } }) });
+	expect(findUnmatched([b], CATALOG).map((u) => [u.key, u.name])).toEqual([["spell:x_hex", "Hex"]]);
+	expect(applyFixes(b, { "spell:x_hex": null }, CATALOG).state.combat.concentration).toBeNull();
+	expect(applyFixes(b, { "spell:x_hex": "srd_bless" }, CATALOG).state.combat.concentration?.spellId).toBe("srd_bless");
+});
+
+describe("completeHpRolls", () => {
+	const classes = [{ classId: "srd_paladin", level: 2 }, { classId: "srd_wizard", level: 1 }];
+	const dice = new Map([["srd_paladin", 10], ["srd_wizard", 6]]);
+	const roll = (classId: string, characterLevel: number, rollValue: number) => ({ id: "", characterId: "", classId, characterLevel, method: "rolled" as const, rollValue, conModifierSnapshot: 2 });
+
+	it("leaves a complete record alone, whatever order its levels were taken in", () => {
+		const full = [roll("srd_paladin", 1, 10), roll("srd_wizard", 2, 5), roll("srd_paladin", 3, 9)];
+		expect(completeHpRolls(full, classes, dice)).toEqual(full);
+	});
+
+	it("fills in missing levels with the fixed value, and level 1 with the die's maximum", () => {
+		expect(completeHpRolls([], classes, dice).map((r) => [r.classId, r.characterLevel, r.rollValue])).toEqual([["srd_paladin", 1, 10], ["srd_paladin", 2, 6], ["srd_wizard", 3, 4]]);
+		expect(completeHpRolls([roll("srd_wizard", 2, 5)], classes, dice).map((r) => [r.classId, r.rollValue])).toEqual([["srd_paladin", 10], ["srd_wizard", 5], ["srd_paladin", 6]]);
+	});
+
+	it("drops repeats and records past the character's level", () => {
+		const extra = [roll("srd_paladin", 1, 10), roll("srd_paladin", 1, 9), roll("srd_paladin", 2, 8), roll("srd_paladin", 3, 7), roll("srd_wizard", 9, 6)];
+		expect(completeHpRolls(extra, classes, dice).map((r) => r.rollValue)).toEqual([10, 8, 4]);
+	});
 });

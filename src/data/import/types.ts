@@ -18,6 +18,10 @@ export interface CatalogEntry {
 	name: string;
 	/** Subclasses only: the class it belongs to. */
 	classId?: string;
+	/** Items only: other items can be put in it. */
+	container?: boolean;
+	/** Classes only: the size of its hit die. */
+	hitDie?: number;
 }
 
 /** Everything on this device a character can be matched to. */
