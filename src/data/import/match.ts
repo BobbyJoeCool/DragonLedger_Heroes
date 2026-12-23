@@ -21,6 +21,8 @@ export interface Unmatched {
 	name: string;
 	/** Subclasses only: the class id (as in the file) it was taken in. */
 	classId?: string;
+	/** Items only: it has a tool row on the Stats pane, so it can only be matched to a tool. */
+	tool?: boolean;
 }
 
 /** The player's answers by {@link Unmatched} key: a compendium id, or null to go without a match. */
@@ -38,7 +40,7 @@ const SUGGEST_AT = 0.5;
  * @param bundle - The character.
  * @returns One entry per use (the same id can appear more than once).
  */
-function references({ character, state, companions, transforms }: CharacterBundle): { kind: RefKind; id: string; name?: string; classId?: string }[] {
+function references({ character, state, companions, transforms }: CharacterBundle): { kind: RefKind; id: string; name?: string; classId?: string; tool?: boolean }[] {
 	const conditions = [...state.conditions, ...companions.flatMap((c) => c.conditions)];
 	return [
 		...character.classes.map((c) => ({ kind: "class" as const, id: c.classId })),
@@ -49,7 +51,7 @@ function references({ character, state, companions, transforms }: CharacterBundl
 		// Concentration can be on a spell that has since left the spellbook.
 		...(state.combat.concentration ? [{ kind: "spell" as const, id: state.combat.concentration.spellId, name: state.combat.concentration.name }] : []),
 		...state.inventory.filter((e) => e.itemContentId !== CUSTOM_ITEM).map((e) => ({ kind: "item" as const, id: e.itemContentId, name: e.customName })),
-		...state.skillEntries.flatMap((s) => (s.kind === "tool" && s.baseKey ? [{ kind: "item" as const, id: s.baseKey }] : [])),
+		...state.skillEntries.flatMap((s) => (s.kind === "tool" && s.baseKey ? [{ kind: "item" as const, id: s.baseKey, tool: true }] : [])),
 		...conditions.map((c) => ({ kind: "condition" as const, id: c.conditionContentId })),
 		...[...companions, ...transforms].map((c) => ({ kind: "creature" as const, id: c.contentMonsterId })),
 	];
@@ -67,12 +69,15 @@ function references({ character, state, companions, transforms }: CharacterBundl
 export function findUnmatched(bundles: CharacterBundle[], catalog: Catalog, fixes: Fixes = {}): Unmatched[] {
 	const known = Object.fromEntries(Object.entries(catalog).map(([kind, rows]) => [kind, new Map(rows.map((r) => [r.id, r]))])) as Record<RefKind, Map<string, CatalogEntry>>;
 	const out = new Map<string, Unmatched>();
-	for (const { kind, id, name, classId } of bundles.flatMap(references)) {
+	for (const { kind, id, name, classId, tool } of bundles.flatMap(references)) {
 		const key = `${kind}:${id}`;
 		const entry = known[kind].get(id);
 		const fits = kind !== "subclass" || entry?.classId === (fixes[`class:${classId}`] ?? classId);
-		if ((entry && fits) || out.has(key)) continue;
-		out.set(key, { key, kind, id, name: name || entry?.name || fallbackName(id) || id, classId });
+		if (entry && fits) continue;
+		const listed = out.get(key);
+		// The same item can be in the inventory and on the Stats pane.
+		if (listed) listed.tool ||= tool;
+		else out.set(key, { key, kind, id, name: name || entry?.name || fallbackName(id) || id, classId, tool });
 	}
 	const order: RefKind[] = ["class", "subclass", "species", "background", "spell", "item", "condition", "creature"];
 	return [...out.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
@@ -121,14 +126,14 @@ function likeness(a: string, b: string): number {
  *
  * @param item - The unmatched id.
  * @param catalog - What's on this device.
- * @param fixes - The answers so far (a subclass only offers its matched class's subclasses).
- * @returns The entries.
+ * @param fixes - The answers so far.
+ * @returns The entries: only the matched class's for a subclass, only tools for a tool.
  */
 export function candidates(item: Unmatched, catalog: Catalog, fixes: Fixes): CatalogEntry[] {
 	const classId = item.classId ? (fixes[`class:${item.classId}`] ?? item.classId) : null;
 	const name = plainName(item.name);
 	return catalog[item.kind]
-		.filter((e) => item.kind !== "subclass" || e.classId === classId)
+		.filter((e) => (item.kind !== "subclass" || e.classId === classId) && (!item.tool || e.tool))
 		.map((entry) => ({ entry, score: likeness(name, plainName(entry.name)) }))
 		.sort((a, b) => b.score - a.score || a.entry.name.localeCompare(b.entry.name))
 		.map((x) => x.entry);
@@ -270,6 +275,15 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 			const id = fix("condition", c.conditionContentId);
 			return id ? [{ ...c, conditionContentId: id }] : [];
 		});
+	/**
+	 * A spell's saved label, renamed when it was matched to another spell.
+	 *
+	 * @param from - Its id in the file.
+	 * @param to - Its id now.
+	 * @param label - The saved label.
+	 * @returns The label.
+	 */
+	const spellName = (from: string, to: string, label: string) => (from === to ? label : (catalog.spell.find((s) => s.id === to)?.name ?? label));
 	const spells = new Set<string>();
 	const knownSpells = state.knownSpells.flatMap((s) => {
 		const contentId = fix("spell", s.contentId);
@@ -343,9 +357,9 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 			quickAccessPins: state.quickAccessPins.flatMap((p) => {
 				if (p.pinType !== "spell") return [p];
 				const id = fix("spell", p.referenceId);
-				return id ? [{ ...p, referenceId: id }] : [];
+				return id ? [{ ...p, referenceId: id, label: spellName(p.referenceId, id, p.label) }] : [];
 			}),
-			combat: { ...state.combat, concentration: held && heldId ? { ...held, spellId: heldId } : null },
+			combat: { ...state.combat, concentration: held && heldId ? { spellId: heldId, name: spellName(held.spellId, heldId, held.name) } : null },
 		},
 	};
 }

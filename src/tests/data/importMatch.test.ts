@@ -164,3 +164,18 @@ describe("completeHpRolls", () => {
 		expect(completeHpRolls(extra, classes, dice).map((r) => r.rollValue)).toEqual([10, 8, 4]);
 	});
 });
+
+it("offers only tools for a tool, even when it's in the inventory too", () => {
+	const lute = { id: "x_lute", kind: "tool" as const, baseKey: "x_lute", name: null, ability: "CHA" as const, proficiency: "full" as const, description: null };
+	const b = bundle({ state: state({ inventory: [{ ...pack, itemContentId: "x_lute" }], skillEntries: [lute] }) });
+	const [item] = findUnmatched([b], CATALOG);
+	expect(candidates(item, CATALOG, {}).map((c) => c.id)).toEqual(["srd_lyre"]);
+	expect(applyFixes(b, { [item.key]: "srd_lyre" }, CATALOG).state.skillEntries[0]).toMatchObject({ id: "srd_lyre", baseKey: "srd_lyre", kind: "tool" });
+});
+
+it("renames concentration and pins with the spell they're matched to", () => {
+	const b = bundle({ state: state({ quickAccessPins: [{ id: "p", pinType: "spell", referenceId: "x_hex", label: "Hex", subtitle: null }], combat: { ...state().combat, concentration: { spellId: "x_hex", name: "Hex" } } }) });
+	const out = applyFixes(b, { "spell:x_hex": "srd_bless" }, CATALOG).state;
+	expect(out.combat.concentration).toEqual({ spellId: "srd_bless", name: "Bless" });
+	expect(out.quickAccessPins[0]).toMatchObject({ referenceId: "srd_bless", label: "Bless" });
+});

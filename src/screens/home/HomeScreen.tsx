@@ -113,9 +113,10 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 		});
 	}, [loadList, navigation]);
 
+	// Follows the params object, not just its tab: asking twice for the same tab must work after the player switched away.
 	useEffect(() => {
 		if (route.params?.tab) setTab(route.params.tab);
-	}, [route.params?.tab]);
+	}, [route.params]);
 
 	// A card that wasn't there before (new or imported) glows once.
 	useEffect(() => {

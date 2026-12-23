@@ -28,14 +28,14 @@ import { readDragonLedger } from "../../data/import/dragonLedger";
 import { pickFile } from "../../data/import/file";
 import { applyFixes, candidates, changeFix, checkRows, findUnmatched, fixProblem, suggestFixes, type Fixes, type Unmatched } from "../../data/import/match";
 import { SAMPLE_FILE_NAME, sampleFileText } from "../../data/import/sampleFile";
-import { loadCatalog, saveImports } from "../../data/import/save";
-import { ImportError, type Catalog, type ImportSource, type ImportedCharacter, type RefKind } from "../../data/import/types";
+import { contentReady, loadCatalog, saveImports } from "../../data/import/save";
+import { ImportError, type Catalog, type ImportSource, type ImportedCharacter, type ReadFile, type RefKind } from "../../data/import/types";
 import type { RootStackProps } from "../../navigation/types";
 import type { Character } from "../../types/character";
 import { openMatchPicker } from "./MatchPicker";
 
 /** The apps a file can come from. A source without a reader is coming soon. */
-const SOURCES: { key: ImportSource; label: string; help: string; read?: (text: string) => ImportedCharacter[] }[] = [
+const SOURCES: { key: ImportSource; label: string; help: string; read?: (text: string) => ReadFile }[] = [
 	{
 		key: "dragonLedger",
 		label: "Dragon Ledger JSON",
@@ -78,6 +78,8 @@ interface Loaded {
 	fileName: string | null;
 	source: ImportSource;
 	characters: ImportedCharacter[];
+	/** One sentence for each character in the file that can't be imported. */
+	problems: string[];
 	catalog: Catalog;
 }
 
@@ -129,7 +131,6 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 	const chosen = useMemo(() => (loaded ? picked.map((i) => loaded.characters[i]) : []), [loaded, picked]);
 	const bundles = useMemo(() => chosen.map((c) => c.bundle), [chosen]);
 	const unmatched = useMemo(() => (loaded ? findUnmatched(bundles, loaded.catalog, fixes) : []), [bundles, fixes, loaded]);
-	const finished = useMemo(() => (loaded ? bundles.map((b) => applyFixes(b, fixes, loaded.catalog)) : []), [bundles, fixes, loaded]);
 	const problem = fixProblem(bundles, unmatched, fixes);
 	const playable = listed.filter((c) => !c.isDraft).length;
 	// Importing the last of them must still be allowed, so ask about the count just before it.
@@ -166,14 +167,14 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 	const readText = async (from: ImportSource, fileName: string | null, text: string) => {
 		const read = SOURCES.find((s) => s.key === from)?.read;
 		if (!read) throw new ImportError("This app version can't read that kind of file yet.");
-		const characters = read(text);
+		const { characters, problems } = read(text);
 		const catalog = await loadCatalog();
-		// On a first launch the compendium is still downloading, and nothing would match.
-		if (!catalog.class.length || !catalog.item.length || !catalog.spell.length) {
-			throw new ImportError("The rules content is still downloading. Try again in a minute.");
+		const missing = findUnmatched(characters.map((c) => c.bundle), catalog).map((u) => u.kind);
+		if (!(await contentReady(missing, catalog))) {
+			throw new ImportError("The rules content this file needs is still downloading. Keep the app open and online, then try again in a minute.");
 		}
 		setFixes(suggestFixes(characters.map((c) => c.bundle), catalog));
-		setLoaded({ fileName, source: from, characters, catalog });
+		setLoaded({ fileName, source: from, characters, problems, catalog });
 		setPicked(characters.map((_, i) => i));
 		setStep("check");
 	};
@@ -200,6 +201,8 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 	/** Saves the characters and shows step 4. */
 	const save = () =>
 		run(async () => {
+			// The buttons are off while there's a problem: these answers can be applied.
+			const finished = bundles.map((b) => applyFixes(b, fixes, loaded!.catalog));
 			const ids = await saveImports(
 				finished.map((bundle, i) => ({ bundle, origin: { source: loaded!.source, fileName: loaded!.fileName, original: chosen[i].original } })),
 			);
@@ -211,6 +214,12 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 				.loadCharacterList()
 				.catch(() => undefined);
 		}, "The import couldn't be saved. Nothing was added. Try again.");
+
+	// Android's Back button would close the screen mid-save, hiding whether it worked; a retry would then add everyone twice.
+	useEffect(() => {
+		if (!busy) return;
+		return navigation.addListener("beforeRemove", (e) => e.preventDefault());
+	}, [busy, navigation]);
 
 	/** Goes back one step, or closes from the first one. */
 	const back = () => {
@@ -295,6 +304,11 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 					</Touchable>
 				);
 			})}
+			{loaded!.problems.map((p, i) => (
+				<Text key={i} style={[styles.warn, { color: t.danger }]} testID={`import-unusable-${i}`}>
+					Left out: {p}
+				</Text>
+			))}
 			{checkRows(bundles, unmatched).map((r) => (
 				<Row key={r.key} mark="✓" color={t.success} label={r.label} value={r.value} testID={`import-check-${r.key}`} />
 			))}
@@ -389,7 +403,7 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 	 * would share one loaded character, so everything above Home closes first.
 	 */
 	const openSheet = () => {
-		navigation.popTo("CharacterList");
+		navigation.popTo("CharacterList", { tab: "characters" });
 		navigation.navigate("CharacterSheet", { characterId: only!.id });
 	};
 
@@ -398,7 +412,7 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 		if (step === "done") {
 			return (
 				<>
-					<Button label="Back to Home" variant={only ? "secondary" : "primary"} grow onPress={() => navigation.popTo("CharacterList")} testID="import-home" />
+					<Button label="Back to Home" variant={only ? "secondary" : "primary"} grow onPress={() => navigation.popTo("CharacterList", { tab: "characters" })} testID="import-home" />
 					{only ? <Button label="Open sheet" grow onPress={openSheet} testID="import-open" /> : null}
 				</>
 			);

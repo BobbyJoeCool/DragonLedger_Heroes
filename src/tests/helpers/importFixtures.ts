@@ -20,7 +20,7 @@ export const CATALOG: Catalog = {
 	species: [{ id: "srd_dwarf", name: "Dwarf" }, { id: "srd_elf", name: "Elf" }],
 	background: [{ id: "srd_soldier", name: "Soldier" }],
 	spell: [{ id: "srd_bless", name: "Bless" }, { id: "srd_shield", name: "Shield" }],
-	item: [{ id: "srd_explorers-pack", name: "Explorer’s Pack" }, { id: "srd_rope", name: "Rope" }, { id: "srd_backpack", name: "Backpack", container: true }],
+	item: [{ id: "srd_explorers-pack", name: "Explorer’s Pack" }, { id: "srd_rope", name: "Rope" }, { id: "srd_backpack", name: "Backpack", container: true }, { id: "srd_lyre", name: "Lyre", tool: true }],
 	condition: [{ id: "srd_prone", name: "Prone" }],
 	creature: [{ id: "srd_owl", name: "Owl" }],
 };

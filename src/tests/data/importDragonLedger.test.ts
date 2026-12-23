@@ -14,7 +14,7 @@ import { OLD, bundle, fileText, state } from "../helpers/importFixtures";
 function readChanged(change: (raw: any) => void) {
 	const file = JSON.parse(fileText(bundle()));
 	change(file.characters[0]);
-	return readDragonLedger(JSON.stringify(file))[0].bundle;
+	return readDragonLedger(JSON.stringify(file)).characters[0].bundle;
 }
 
 it("reads back everything an export holds", () => {
@@ -31,7 +31,7 @@ it("reads back everything an export holds", () => {
 		},
 		{ details: { alignment: "Lawful Good", cardMarble: false } },
 	);
-	const [{ bundle: read }] = readDragonLedger(fileText(full));
+	const [{ bundle: read }] = readDragonLedger(fileText(full)).characters;
 	expect(read.state).toEqual(full.state);
 	expect(read.character).toMatchObject({ name: "Drake", raceId: "srd_dwarf", baseAbilityScores: full.character.baseAbilityScores, details: { alignment: "Lawful Good", cardMarble: false } });
 	expect(read.notes[0]).toMatchObject({ title: "Phandalin", tags: ["Session"], pinned: true, noteDate: 9, sessionNumber: 1 });
@@ -40,18 +40,18 @@ it("reads back everything an export holds", () => {
 });
 
 it("reads the development sample, and a file that starts with a byte-order mark", () => {
-	expect(readDragonLedger(`\uFEFF${sampleFileText()}`)[0].bundle.character.name).toBe("Maestro Import");
+	expect(readDragonLedger(`\uFEFF${sampleFileText()}`).characters[0].bundle.character.name).toBe("Maestro Import");
 });
 
 it("keeps a separate original for each character that can be read again on its own", () => {
-	const read = readDragonLedger(fileText(bundle(), bundle({}, { name: "Vigo" })));
+	const read = readDragonLedger(fileText(bundle(), bundle({}, { name: "Vigo" }))).characters;
 	expect(read.map((r) => r.bundle.character.name)).toEqual(["Drake", "Vigo"]);
-	expect(readDragonLedger(read[1].original).map((r) => r.bundle.character.name)).toEqual(["Vigo"]);
+	expect(readDragonLedger(read[1].original).characters.map((r) => r.bundle.character.name)).toEqual(["Vigo"]);
 });
 
 it("leaves drafts out", () => {
 	const draft = bundle({}, { name: "Half done", isDraft: true });
-	expect(readDragonLedger(fileText(draft, bundle()))).toHaveLength(1);
+	expect(readDragonLedger(fileText(draft, bundle())).characters).toHaveLength(1);
 	expect(() => readDragonLedger(fileText(draft))).toThrow("no finished characters");
 });
 
@@ -128,4 +128,22 @@ it("keeps nested containers, and frees items in a loop of containers or with a r
 it("keeps a condition's source and time", () => {
 	const kept = { conditionContentId: "srd_prone", source: "Ogre", duration: { amount: 1, unit: "minutes" } };
 	expect(readChanged((r) => (r.state.conditions = [kept, { conditionContentId: "srd_prone", duration: { amount: "x" } }])).state.conditions).toEqual([kept, { conditionContentId: "srd_prone" }]);
+});
+
+it("keeps the good characters of a backup and says what's wrong with the others", () => {
+	const read = readDragonLedger(fileText(bundle({}, { name: "Vigo", classes: [] }), bundle()));
+	expect(read.characters.map((c) => c.bundle.character.name)).toEqual(["Drake"]);
+	expect(read.problems).toEqual(["Vigo has no class in this file, so it can't be imported."]);
+});
+
+it("drops effects and choices the engine can't read, and keeps the good ones", () => {
+	const good = { type: "ProficiencyGrant", id: "p", category: "skill", options: ["arcana"] };
+	const scaled = { type: "ResourceGrant", id: "r", resourceKey: "rage", displayName: "Rage", maxFormula: "2", resetOn: "longRest", scaling: [{ level: 3, max: 3 }] };
+	const bad = [{ type: "ProficiencyGrant", id: "p", category: "skill" }, { type: "toString", id: "x" }, { type: "FlatBonus", id: "f", target: "maxHp", amount: "2" }, { ...scaled, scaling: [null] }, { type: "Custom", description: "no id" }];
+	const read = readChanged((r) => {
+		r.features = [{ name: "Lucky", chosenOptions: { customSource: 5, via: "srd_lucky", weaponIds: ["a"] }, mechanicalEffectsOverride: [good, ...bad, scaled], snapshot: { name: "Lucky", text: 3, mechanicalEffects: [bad[0], good] } }];
+	});
+	expect(read.features[0]).toMatchObject({ chosenOptions: { via: "srd_lucky", weaponIds: ["a"] }, mechanicalEffectsOverride: [good, scaled], snapshot: { name: "Lucky", text: null, mechanicalEffects: [good] } });
+	expect(read.features[0].chosenOptions).not.toHaveProperty("customSource");
+	expect(read.features[0].mechanicalEffectsOverride).toHaveLength(2);
 });

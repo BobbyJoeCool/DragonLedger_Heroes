@@ -13,9 +13,11 @@ import type { Character } from "../../types/character";
 import { CATALOG, bundle, fileText, state } from "../helpers/importFixtures";
 
 let mockCatalog: Catalog;
+let mockReady = true;
 const mockSave = jest.fn(async (list: { bundle: CharacterBundle }[]) => list.map((_, i) => `new-${i}`));
 jest.mock("../../data/import/save", () => ({
 	loadCatalog: jest.fn(async () => mockCatalog),
+	contentReady: jest.fn(async () => mockReady),
 	saveImports: (list: { bundle: CharacterBundle }[]) => mockSave(list),
 }));
 
@@ -34,7 +36,28 @@ jest.mock("../../db/contentDb", () => ({
 }));
 jest.mock("../../purchases/purchaseManager", () => ({ getCustomerInfo: jest.fn(async () => null) }));
 
-const navigation = { goBack: jest.fn(), navigate: jest.fn(), popTo: jest.fn() };
+/** What currently listens for the screen being closed. */
+const leaveListeners = new Set<(e: { preventDefault: () => void }) => void>();
+const navigation = {
+	goBack: jest.fn(),
+	navigate: jest.fn(),
+	popTo: jest.fn(),
+	addListener: (_event: string, listener: (e: { preventDefault: () => void }) => void) => {
+		leaveListeners.add(listener);
+		return () => leaveListeners.delete(listener);
+	},
+};
+
+/**
+ * Tries to close the screen the way Android's Back button does.
+ *
+ * @returns True when the screen refused.
+ */
+function leaveBlocked(): boolean {
+	const preventDefault = jest.fn();
+	leaveListeners.forEach((l) => l({ preventDefault }));
+	return preventDefault.mock.calls.length > 0;
+}
 
 /**
  * Renders Import.
@@ -93,6 +116,8 @@ function existing(n: number): void {
 beforeEach(() => {
 	jest.clearAllMocks();
 	mockCatalog = CATALOG;
+	mockReady = true;
+	leaveListeners.clear();
 	existing(0);
 });
 
@@ -107,7 +132,7 @@ it("imports a file that matches completely without a fix step, then opens the sh
 	expect(screen.getByText("Drake is ready")).toBeTruthy();
 	await tap("import-open");
 	// Home first, so a sheet Import was opened from (☰ → Settings) doesn't stay underneath.
-	expect(navigation.popTo).toHaveBeenCalledWith("CharacterList");
+	expect(navigation.popTo).toHaveBeenCalledWith("CharacterList", { tab: "characters" });
 	expect(navigation.navigate).toHaveBeenCalledWith("CharacterSheet", { characterId: "new-0" });
 	expect(navigation.popTo.mock.invocationCallOrder[0]).toBeLessThan(navigation.navigate.mock.invocationCallOrder[0]);
 });
@@ -155,7 +180,7 @@ it("shows several imported characters with only Back to Home", async () => {
 	expect(screen.getByText("2 characters are ready")).toBeTruthy();
 	expect(screen.queryByTestId("import-open")).toBeNull();
 	await tap("import-home");
-	expect(navigation.popTo).toHaveBeenCalledWith("CharacterList");
+	expect(navigation.popTo).toHaveBeenCalledWith("CharacterList", { tab: "characters" });
 });
 
 it("stops at the free tier's 3 characters, counting how many are ticked", async () => {
@@ -188,7 +213,7 @@ it("shows the picker's own error, and nothing when it's cancelled", async () => 
 });
 
 it("asks to wait while the rules content is still downloading", async () => {
-	mockCatalog = { ...CATALOG, item: [] };
+	mockReady = false;
 	await pick(fileText(bundle()));
 	expect(screen.getByTestId("import-error").props.children).toContain("still downloading");
 });
@@ -231,6 +256,29 @@ it("locks the pick list while saving, so Done shows exactly who was saved", asyn
 	await tap("import-confirm");
 	await tap("import-character-0");
 	expect(screen.getByTestId("import-character-0").props.accessibilityState).toMatchObject({ checked: true, disabled: true });
+	expect(leaveBlocked()).toBe(true);
 	await act(async () => finish(["new-0", "new-1"]));
+	expect(leaveBlocked()).toBe(false);
 	expect(screen.getByText("2 characters are ready")).toBeTruthy();
+});
+
+it("warns when two classes are matched to the same one, instead of crashing", async () => {
+	const classes = [
+		{ id: "a", characterId: "", classId: "srd_paladin", subclassId: null, level: 2, order: 0 },
+		{ id: "b", characterId: "", classId: "x_paladins", subclassId: null, level: 1, order: 1 },
+	];
+	await pick(fileText(bundle({}, { classes })));
+	await tap("import-next");
+	expect(screen.getByTestId("import-problem").props.children).toContain("same class");
+	await tap("import-fix-class:x_paladins");
+	await tap("import-match-srd_wizard");
+	await tap("import-confirm");
+	expect(mockSave.mock.calls[0][0][0].bundle.hpRolls.map((r) => r.classId)).toEqual(["srd_paladin", "srd_paladin", "srd_wizard"]);
+});
+
+it("names the characters in a backup that can't be imported", async () => {
+	await pick(fileText(bundle(), bundle({}, { name: "Vigo", classes: [] })));
+	expect(screen.getByTestId("import-unusable-0")).toHaveTextContent("Left out: Vigo has no class in this file, so it can't be imported.");
+	await tap("import-confirm");
+	expect(screen.getByText("Drake is ready")).toBeTruthy();
 });

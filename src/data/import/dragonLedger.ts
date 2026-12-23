@@ -19,13 +19,13 @@ import {
 	type ConditionEntry,
 	type CustomItem,
 	type FeatureOverride,
-	type FeatureSnapshot,
 	type InventoryEntry,
 	type KnownSpellEntry,
 	type QuickAccessPin,
 	type SkillEntry,
 } from "../../types/character";
-import { ImportError, type ImportedCharacter } from "./types";
+import type { MechanicalEffect } from "../../types/mechanicalEffects";
+import { ImportError, type ImportedCharacter, type ReadFile } from "./types";
 
 /** A parsed JSON object whose fields haven't been checked. */
 type Raw = Record<string, unknown>;
@@ -285,6 +285,59 @@ function readState(v: unknown): CharacterState {
 	};
 }
 
+/** What each effect type's fields must be for the engine to read it; optional fields end in "?". */
+const EFFECT_FIELDS: Record<MechanicalEffect["type"], Record<string, "string" | "number" | "strings">> = {
+	AbilityScoreBonus: { ability: "string", amount: "number", "choiceCount?": "number" },
+	ProficiencyGrant: { category: "string", options: "strings", "count?": "number", "proficiencyLevel?": "string" },
+	SpeedModifier: { mode: "string", amount: "number", operation: "string", "condition?": "string" },
+	FlatBonus: { target: "string", amount: "number", "skillKey?": "string" },
+	DamageResistance: { damageTypes: "strings", level: "string" },
+	AC: { mode: "string", "formula?": "string", "amount?": "number" },
+	SenseGrant: { sense: "string", range: "number", operation: "string" },
+	ResourceGrant: { resourceKey: "string", displayName: "string", maxFormula: "string", resetOn: "string" },
+	Custom: { description: "string" },
+};
+
+/**
+ * A feature's effects, without the ones the engine couldn't read (it runs them all while the sheet loads).
+ *
+ * @param v - Any parsed JSON value.
+ * @returns The usable effects, or null when it isn't a list.
+ */
+function effects(v: unknown): MechanicalEffect[] | null {
+	if (!Array.isArray(v)) return null;
+	/**
+	 * Whether a field has the type the engine expects.
+	 *
+	 * @param value - The field.
+	 * @param type - The type.
+	 * @returns True when it does.
+	 */
+	const is = (value: unknown, type: "string" | "number" | "strings") =>
+		type === "strings" ? Array.isArray(value) && value.every((x) => typeof x === "string") : type === "number" ? Number.isFinite(value) : typeof value === "string";
+	return objects(v).filter((e) => {
+		const fields = Object.hasOwn(EFFECT_FIELDS, String(e.type)) ? EFFECT_FIELDS[e.type as MechanicalEffect["type"]] : null;
+		if (!fields || typeof e.id !== "string") return false;
+		if (e.scaling !== undefined && !(Array.isArray(e.scaling) && e.scaling.every((x) => isObject(x) && is(x.level, "number") && is(x.max, "number")))) return false;
+		return Object.entries(fields).every(([key, type]) => {
+			const value = e[key.replace("?", "")];
+			return (key.endsWith("?") && value === undefined) || is(value, type);
+		});
+	}) as unknown as MechanicalEffect[];
+}
+
+/**
+ * A feature's saved choices, without the known fields that have the wrong type.
+ *
+ * @param v - The file's `chosenOptions`.
+ * @returns The choices, or null when there are none.
+ */
+function chosenOptions(v: unknown): Raw | null {
+	if (!isObject(v)) return null;
+	const words = ["via", "slotKey", "summary", "customSource"];
+	return Object.fromEntries(Object.entries(v).filter(([key, value]) => !words.includes(key) || typeof value === "string"));
+}
+
 /**
  * The class rows, in order, one per class.
  *
@@ -360,14 +413,14 @@ function readBundle(raw: Raw): CharacterBundle {
 				grantedById: text(f.grantedById),
 				grantedAtLevel: f.grantedAtLevel == null ? null : int(f.grantedAtLevel, 1, 1, MAX_LEVEL),
 				isAutomatic: f.isAutomatic === true,
-				chosenOptions: isObject(f.chosenOptions) ? f.chosenOptions : null,
-				mechanicalEffectsOverride: Array.isArray(f.mechanicalEffectsOverride) ? (objects(f.mechanicalEffectsOverride) as unknown as CharacterFeature["mechanicalEffectsOverride"]) : null,
+				chosenOptions: chosenOptions(f.chosenOptions),
+				mechanicalEffectsOverride: effects(f.mechanicalEffectsOverride),
 				snapshot:
 					isObject(f.snapshot) && text(f.snapshot.name)
 						? {
 								name: f.snapshot.name as string,
 								text: text(f.snapshot.text),
-								mechanicalEffects: Array.isArray(f.snapshot.mechanicalEffects) ? (objects(f.snapshot.mechanicalEffects) as unknown as FeatureSnapshot["mechanicalEffects"]) : null,
+								mechanicalEffects: effects(f.snapshot.mechanicalEffects),
 							}
 						: null,
 				name: f.name as string,
@@ -420,10 +473,10 @@ function readBundle(raw: Raw): CharacterBundle {
  * Reads a Dragon Ledger JSON file.
  *
  * @param fileText - The file's text.
- * @returns Its characters, in file order (drafts are left out: their builder picks aren't in the file).
- * @throws ImportError when it isn't a Dragon Ledger export, comes from a newer app version, or a character in it can't be used.
+ * @returns Its characters, in file order, and what's wrong with any that can't be used (drafts are left out: their builder picks aren't in the file).
+ * @throws ImportError when it isn't a Dragon Ledger export, comes from a newer app version, or no character in it can be used.
  */
-export function readDragonLedger(fileText: string): ImportedCharacter[] {
+export function readDragonLedger(fileText: string): ReadFile {
 	let file: unknown;
 	try {
 		// Some editors and share targets put an invisible byte-order mark first, which JSON.parse rejects.
@@ -438,9 +491,21 @@ export function readDragonLedger(fileText: string): ImportedCharacter[] {
 	const exportedAt = int(file.exportedAt, 0);
 	const raws = objects(file.characters).filter((r) => !(isObject(r.character) && r.character.isDraft === true));
 	if (!raws.length) throw new ImportError("There are no finished characters in this file.");
-	return raws.map((raw) => ({
-		bundle: readBundle(raw),
-		// Each character keeps a file of its own, so importing one again doesn't bring the others.
-		original: JSON.stringify(buildExportFile([raw as unknown as CharacterBundle], exportedAt)),
-	}));
+	const characters: ImportedCharacter[] = [];
+	const problems: string[] = [];
+	for (const raw of raws) {
+		try {
+			characters.push({
+				bundle: readBundle(raw),
+				// Each character keeps a file of its own, so importing one again doesn't bring the others.
+				original: JSON.stringify(buildExportFile([raw as unknown as CharacterBundle], exportedAt)),
+			});
+		} catch (e) {
+			// One broken character mustn't stop the rest of a backup from being restored.
+			if (!(e instanceof ImportError)) throw e;
+			problems.push(e.message);
+		}
+	}
+	if (!characters.length) throw new ImportError(problems.join(" "));
+	return { characters, problems };
 }

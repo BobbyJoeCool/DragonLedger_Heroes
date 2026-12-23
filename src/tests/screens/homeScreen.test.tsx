@@ -381,6 +381,25 @@ describe("bottom bar and tabs", () => {
 		expect(screen.getByTestId("settings-page")).toBeTruthy();
 	});
 
+	it("goes back to the asked-for tab when the same one is asked for again", async () => {
+		/**
+		 * Home as opened by a fresh request for the characters tab.
+		 *
+		 * @returns The element.
+		 */
+		const home = () => (
+			<PopupProvider>
+				<HomeScreen route={{ key: "home", name: "CharacterList", params: { tab: "characters" } }} navigation={{ navigate, addListener } as never} />
+			</PopupProvider>
+		);
+		render(home());
+		await act(async () => {});
+		await act(async () => fireEvent.press(screen.getByTestId("home-tab-settings")));
+		expect(screen.getByTestId("settings-page")).toBeTruthy();
+		await act(async () => screen.rerender(home()));
+		expect(screen.queryByTestId("settings-page")).toBeNull();
+	});
+
 	it("uses 4 columns and the full wordmark on a tablet in landscape", async () => {
 		mockWindow = { width: 1180, height: 820, scale: 2, fontScale: 1 };
 		await renderHome();

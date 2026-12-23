@@ -10,7 +10,7 @@ import { CREATE_TABLES_SQL } from "../../db/schemaSql";
 import { buildExportFile, loadCharacterBundle } from "../../data/characterExport";
 import { readDragonLedger } from "../../data/import/dragonLedger";
 import { findUnmatched } from "../../data/import/match";
-import { loadCatalog, saveImports } from "../../data/import/save";
+import { contentReady, loadCatalog, saveImports } from "../../data/import/save";
 import { OLD, bundle, fileText, state } from "../helpers/importFixtures";
 
 let mockDb: Database.Database;
@@ -48,6 +48,7 @@ beforeEach(() => {
 	insertContent("contentBackgrounds", "srd_soldier", "Soldier");
 	insertContent("contentMonsters", "srd_owl", "Owl");
 	insertContent("contentItems", "srd_backpack", "Backpack", { description: "A backpack holds up to 30 pounds." });
+	insertContent("contentItems", "srd_lyre", "Lyre", { type: "tools" });
 	insertContent("contentItems", "srd_rope", "Rope", { description: "50 feet long." });
 	mockDb.pragma("foreign_keys = ON");
 });
@@ -96,7 +97,7 @@ const FULL = bundle(
  * @returns The new characters' ids.
  */
 function importText(text: string): Promise<string[]> {
-	return saveImports(readDragonLedger(text).map((c) => ({ bundle: c.bundle, origin: { source: "dragonLedger", fileName: "Drake.json", original: c.original } })));
+	return saveImports(readDragonLedger(text).characters.map((c) => ({ bundle: c.bundle, origin: { source: "dragonLedger", fileName: "Drake.json", original: c.original } })));
 }
 
 it("saves every part of a character, with references pointing at the new rows", async () => {
@@ -146,8 +147,9 @@ it("reads the names on this device for matching", async () => {
 	const catalog = await loadCatalog();
 	expect(catalog.subclass).toEqual([{ id: "srd_devotion", name: "Oath of Devotion", classId: "srd_paladin" }]);
 	expect(catalog.item).toEqual([
-		{ id: "srd_backpack", name: "Backpack", container: true },
-		{ id: "srd_rope", name: "Rope", container: false },
+		{ id: "srd_backpack", name: "Backpack", container: true, tool: false },
+		{ id: "srd_lyre", name: "Lyre", container: false, tool: true },
+		{ id: "srd_rope", name: "Rope", container: false, tool: false },
 	]);
 	expect(catalog.class[0]).toHaveProperty("hitDie");
 	expect(findUnmatched([FULL], catalog)).toEqual([]);
@@ -171,4 +173,16 @@ it("moves references for row ids of any shape, and never touches text the player
 it("keeps when a journal note was last changed", async () => {
 	const [id] = await importText(fileText(FULL));
 	expect((await loadCharacterBundle(id)).notes[0].updatedAt).toBe(5);
+});
+
+it("knows when what a file needs is still downloading", async () => {
+	const catalog = await loadCatalog();
+	expect(await contentReady([], catalog)).toBe(true);
+	expect(await contentReady(["creature"], catalog)).toBe(true);
+	expect(await contentReady(["creature"], { ...catalog, creature: [] })).toBe(false);
+	// Mundane items are saved before the magic ones.
+	expect(await contentReady(["item"], catalog)).toBe(false);
+	mockDb.pragma("foreign_keys = OFF");
+	insertContent("contentItems", "srd_bag", "Bag of Holding", { sourceId: "srd2024", type: "wondrous-item", requiresAttunement: "0" });
+	expect(await contentReady(["item"], catalog)).toBe(true);
 });

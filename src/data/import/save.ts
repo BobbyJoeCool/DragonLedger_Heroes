@@ -1,11 +1,13 @@
 /** Import's database side: the compendium's names for matching, and saving the finished character. */
 
 import * as charDb from "../../db/characterDb";
-import { getContentNames, type ContentTableName } from "../../db/contentDb";
+import { getContentNames, isMagicItemCached, type ContentTableName } from "../../db/contentDb";
 import { inTransaction } from "../../db/transaction";
 import { newId } from "../../utils/uuid";
 import type { CharacterBundle } from "../characterExport";
 import { containerInfo } from "../../engine/inventory";
+import { isTool } from "../../engine/skills";
+import { SRD_SOURCE_ID } from "../srdTransforms";
 import { featureResourceKey } from "../../engine/features";
 import type { InventoryEntry } from "../../types/character";
 import type { ContentItem } from "../../types/content";
@@ -39,11 +41,30 @@ export async function loadCatalog(): Promise<Catalog> {
 	return Object.fromEntries(
 		kinds.map((k, i) => [
 			k,
-			rows[i].map(({ description, ...entry }) =>
-				k === "item" ? { ...entry, container: containerInfo({ itemContentId: entry.id } as InventoryEntry, { weight: 0, description } as ContentItem) !== null } : entry,
-			),
+			rows[i].map(({ description, type, ...entry }) => {
+				if (k !== "item") return entry;
+				const item = { weight: 0, type, description } as ContentItem;
+				return { ...entry, container: containerInfo({ itemContentId: entry.id } as InventoryEntry, item) !== null, tool: isTool(item) };
+			}),
 		]),
 	) as Catalog;
+}
+
+/**
+ * Whether the content some kinds need is all on this device. A first launch
+ * downloads it type by type, creatures and magic items last, and until then a
+ * valid id looks like one that doesn't exist.
+ *
+ * Side effect: may read the item table.
+ *
+ * @param kinds - The kinds something wasn't found in.
+ * @param catalog - What's on this device.
+ * @returns True when anything still missing really isn't in the compendium.
+ * @throws When the read fails.
+ */
+export async function contentReady(kinds: readonly RefKind[], catalog: Catalog): Promise<boolean> {
+	if (kinds.some((k) => !catalog[k].length)) return false;
+	return !kinds.includes("item") || isMagicItemCached(SRD_SOURCE_ID);
 }
 
 /**

@@ -20,6 +20,8 @@ export interface CatalogEntry {
 	classId?: string;
 	/** Items only: other items can be put in it. */
 	container?: boolean;
+	/** Items only: it's a tool, so it can have a row on the Stats pane. */
+	tool?: boolean;
 	/** Classes only: the size of its hit die. */
 	hitDie?: number;
 }
@@ -33,6 +35,14 @@ export interface ImportedCharacter {
 	bundle: CharacterBundle;
 	/** The text to keep so this one character can be imported again. */
 	original: string;
+}
+
+/** What a converter found in a file. */
+export interface ReadFile {
+	/** The characters that can be imported (at least one). */
+	characters: ImportedCharacter[];
+	/** One sentence for each character that can't be. */
+	problems: string[];
 }
 
 /** A file Import can't use. The message is written for the player. */
