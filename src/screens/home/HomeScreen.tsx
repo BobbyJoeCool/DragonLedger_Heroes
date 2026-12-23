@@ -351,10 +351,13 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 						testID="home-db-pill"
 					>
 						<View style={[styles.dot, { backgroundColor: t.success }]} />
-						<View>
-							<Text style={[styles.pillTitle, { color: t.chromeInk }]}>{wide ? "Database connected" : "Connected"}</Text>
-							{wide ? <Text style={[styles.pillText, { color: t.chromeMuted }]}>Local · LAN off</Text> : null}
-						</View>
+						{/* A phone has no room for the words beside Create New: just the dot, and the label above for screen readers. */}
+						{wide ? (
+							<View>
+								<Text style={[styles.pillTitle, { color: t.chromeInk }]}>Database connected</Text>
+								<Text style={[styles.pillText, { color: t.chromeMuted }]}>Local · LAN off</Text>
+							</View>
+						) : null}
 					</View>
 				</View>
 			</View>

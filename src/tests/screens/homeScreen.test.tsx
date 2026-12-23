@@ -359,6 +359,12 @@ describe("bottom bar and tabs", () => {
 		expect(screen.getByTestId("settings-page")).toBeTruthy();
 	});
 
+	it("shows the database connection as only a dot on a phone, with the words for screen readers", async () => {
+		await renderHome();
+		expect(screen.getByTestId("home-db-pill").props.accessibilityLabel).toBe("Database connected, local, LAN off");
+		expect(screen.queryByText(/connected/i)).toBeNull();
+	});
+
 	it("uses 4 columns and the full wordmark on a tablet in landscape", async () => {
 		mockWindow = { width: 1180, height: 820, scale: 2, fontScale: 1 };
 		await renderHome();

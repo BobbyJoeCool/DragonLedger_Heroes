@@ -131,7 +131,7 @@ Home shows each character as a trading card in a 4-across grid (tablet landscape
 
 **Card color picker:** live mini-card preview, 8 swatches (Crimson, Gold, Emerald, Sapphire, Amethyst, Silver, Oak, Obsidian), custom hex, Marble texture switch (on).
 
-**Bottom bar:** wordmark logo left (no action) · large crimson **+ CREATE NEW** center · database connection pill right (later: LAN status).
+**Bottom bar:** wordmark logo left (no action) · large crimson **+ CREATE NEW** center · database connection pill right, only its dot on a phone (later: LAN status).
 
 **Create New menu:** Character Builder, or Import character. Import shows Dragon Ledger JSON, Fight Club 5e and Character Craft as badges; “More apps coming soon” is plain text, not a badge.
 
