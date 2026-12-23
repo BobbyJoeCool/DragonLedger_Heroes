@@ -119,27 +119,18 @@ onFlowComplete:
     timeout: 60000
 - tapOn:
     id: "choice-srd-2024-fighter-fightingStyle-1-list-srd-2024_defense"
-- scrollUntilVisible:
-    element:
-      id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_dagger"
-    centerElement: true
-    timeout: 60000
+# Weapon Mastery opens once the Fighting Style is picked. Only kinds of weapon are listed (#53): the magic
+# ones, "Dagger (+1)" and so on, would come between these three, which sit together near the top.
+# No scrolling here: a swipe can carry a row under the step bar, where a tap opens a step instead.
+- assertVisible:
+    id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_dart"
+- assertNotVisible: ".*\\(\\+1\\).*"
+- tapOn:
+    id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_club"
 - tapOn:
     id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_dagger"
-- scrollUntilVisible:
-    element:
-      id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_handaxe"
-    centerElement: true
-    timeout: 60000
 - tapOn:
-    id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_handaxe"
-- scrollUntilVisible:
-    element:
-      id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_longsword"
-    centerElement: true
-    timeout: 60000
-- tapOn:
-    id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_longsword"
+    id: "choice-srd-2024-fighter-weaponMastery-1-list-srd-2024_dart"
 - tapOn:
     id: "builder-next"
 
