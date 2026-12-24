@@ -7,12 +7,22 @@ const mockFetch = jest.fn();
 jest.mock("expo/fetch", () => ({ fetch: (...args: unknown[]) => mockFetch(...args) }));
 
 const LINK = "https://i.example.com/a.png";
-/** The first bytes of a PNG (with the length of its first part) and a JPEG. */
-const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d];
-const JPEG = [0xff, 0xd8, 0xff, 0xe0];
-/** What a whole file of each has at its end. */
-const PNG_END = [...Buffer.from("IEND")];
-const JPEG_END = [0xff, 0xd9];
+/**
+ * One part of a PNG. The checksum isn't checked, so it's left 0.
+ *
+ * @param name - Its name.
+ * @param data - Its data.
+ * @returns The bytes.
+ */
+const chunk = (name: string, data: number[] = []) => [0, (data.length >> 16) & 255, (data.length >> 8) & 255, data.length & 255, ...Buffer.from(name), ...data, 0, 0, 0, 0];
+const PNG_START = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...chunk("IHDR", [0, 0, 0, 1])];
+/** Has the name of the last part inside a text, which must not count as the end. */
+const PNG_CUT = [...PNG_START, ...chunk("tEXt", [...Buffer.from("IEND")])];
+const PNG = [...PNG_CUT, ...chunk("IEND")];
+/** A segment that holds a preview: a small JPEG with its own start and end. */
+const PREVIEW = [0xff, 0xe1, 0, 10, 0xff, 0xd8, 0xff, 0xda, 1, 1, 0xff, 0xd9];
+const JPEG_CUT = [0xff, 0xd8, ...PREVIEW, 0xff, 0xff, 0xdb, 0, 3, 7, 0xff, 0xda, 0, 2, 5, 6];
+const JPEG = [...JPEG_CUT, 0xff, 0xd9];
 
 /**
  * Makes the site answer.
@@ -30,16 +40,15 @@ beforeEach(() => mockFetch.mockReset());
 afterEach(() => jest.useRealTimers());
 
 it("downloads a PNG or JPEG that arrives in pieces, without cookies", async () => {
-	answer([new Uint8Array(PNG.slice(0, 3)), new Uint8Array([...PNG.slice(3), ...PNG_END])]);
-	expect(await downloadPortrait(LINK)).toEqual({ type: "png", base64: Buffer.from([...PNG, ...PNG_END]).toString("base64") });
+	answer([new Uint8Array(PNG.slice(0, 3)), new Uint8Array(PNG.slice(3))]);
+	expect(await downloadPortrait(LINK)).toEqual({ type: "png", base64: Buffer.from(PNG).toString("base64") });
 	expect(mockFetch).toHaveBeenCalledWith(LINK, expect.objectContaining({ credentials: "omit", redirect: "error" }));
-	answer([new Uint8Array([...JPEG, ...JPEG_END])]);
+	answer([new Uint8Array(JPEG)]);
 	expect(await downloadPortrait(LINK)).toMatchObject({ type: "jpg" });
 });
 
 it("keeps every byte of a large picture", async () => {
-	const bytes = Uint8Array.from({ length: 100_001 }, (_, i) => PNG[i] ?? i % 256);
-	bytes.set(PNG_END, bytes.length - 4);
+	const bytes = new Uint8Array([...PNG_START, ...chunk("IDAT", Array.from({ length: 100_001 }, (_, i) => i % 256)), ...chunk("IEND")]);
 	answer([bytes]);
 	expect((await downloadPortrait(LINK))?.base64).toBe(Buffer.from(bytes).toString("base64"));
 });
@@ -47,12 +56,12 @@ it("keeps every byte of a large picture", async () => {
 it("gives no picture for a web page, an error, an empty answer or a file cut short", async () => {
 	answer([new Uint8Array(Buffer.from("<html>"))]);
 	expect(await downloadPortrait(LINK)).toBeNull();
-	answer([new Uint8Array([...PNG, ...PNG_END])], { ok: false });
+	answer([new Uint8Array(PNG)], { ok: false });
 	expect(await downloadPortrait(LINK)).toBeNull();
 	answer([], { body: null });
 	expect(await downloadPortrait(LINK)).toBeNull();
-	for (const start of [PNG, JPEG]) {
-		answer([new Uint8Array(start)]);
+	for (const cut of [PNG_CUT, PNG_START.slice(0, 14), JPEG_CUT, JPEG.slice(0, 2 + PREVIEW.length)]) {
+		answer([new Uint8Array(cut)]);
 		expect(await downloadPortrait(LINK)).toBeNull();
 	}
 });
@@ -69,8 +78,8 @@ it("gives up when offline or after 15 seconds", async () => {
 	mockFetch.mockRejectedValue(new Error("offline"));
 	expect(await downloadPortrait(LINK)).toBeNull();
 	jest.useFakeTimers();
-	// A site that never answers, until the download is cancelled.
-	mockFetch.mockImplementation((_link, { signal }: { signal: AbortSignal }) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))));
+	// A site that starts to answer and then goes quiet, even when the download is cancelled.
+	mockFetch.mockResolvedValue({ ok: true, body: { getReader: () => ({ read: () => new Promise(() => {}) }) } });
 	const waiting = downloadPortrait(LINK);
 	jest.advanceTimersByTime(15_000);
 	expect(await waiting).toBeNull();

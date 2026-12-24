@@ -253,11 +253,11 @@ function effectsOf(feature: Json, numbers: Numbers): MechanicalEffect[] | null {
 	const speed = formulaValue(feature.bonusSpeed, numbers);
 	if (speed) out.push({ type: "SpeedModifier", id: "speed", mode: "walk", amount: speed, operation: "add" });
 	// Unarmored Defense: Dexterity (always counted) and the marked abilities. Only the total is kept, because effects can't
-	// follow the scores; the sheet uses it only without body armor.
+	// follow the scores; the sheet uses it only without body armor. The Monk's, the one with Wisdom, doesn't allow a shield either.
 	const toAc = ABILITY_KEYS.filter((_, i) => obj(feature.attributesToAc)[ABILITY_NAMES[i]] === true && ABILITY_NAMES[i] !== "Dexterity");
 	if (toAc.length) {
 		const amount = ["DEX" as const, ...toAc].reduce((sum, key) => sum + abilityModifier(numbers.scores[key]), 10);
-		out.push({ type: "AC", id: "ac", mode: "formula", formula: plain(feature.name) || "Unarmored Defense", amount, requiresUnarmored: true });
+		out.push({ type: "AC", id: "ac", mode: "formula", formula: plain(feature.name) || "Unarmored Defense", amount, requiresUnarmored: true, ...(toAc.includes("WIS") ? { requiresNoShield: true } : {}) });
 	}
 	const damageTypes = Array.isArray(feature.resistances) ? feature.resistances.map((r) => str(r).toLowerCase()).filter(Boolean) : [];
 	if (damageTypes.length) out.push({ type: "DamageResistance", id: "resistance", damageTypes, level: "resistance" });
@@ -371,6 +371,17 @@ interface Spells {
 }
 
 /**
+ * Free casts from one more counter. Two features can each give a free cast of the same spell.
+ *
+ * @param had - The free casts the spell has already.
+ * @param counter - The counter, if any.
+ * @returns All of them together, or undefined when there are none.
+ */
+function addCasts(had: KnownSpellEntry["freeCasts"], counter: Counter | undefined): KnownSpellEntry["freeCasts"] {
+	return counter ? { used: (had?.used ?? 0) + counter.spent, max: (had?.max ?? 0) + counter.max } : had;
+}
+
+/**
  * The spellbook: the character's own list, and the spells its features bring.
  *
  * @param c - The character.
@@ -397,7 +408,7 @@ function readSpells(c: Json, list: Json[], classes: CharacterClass[], found: Fou
 		const key = `${classId}|${contentId}`.toLowerCase();
 		const had = out.get(key);
 		const alwaysPrepared = always || !!had?.alwaysPrepared;
-		const freeCasts = counter ? { used: counter.spent, max: counter.max } : had?.freeCasts;
+		const freeCasts = addCasts(had?.freeCasts, counter);
 		out.set(key, { contentId, isPrepared: cantrip || alwaysPrepared || spell.prepared === true || !!had?.isPrepared, source: "class", sourceClassId: classId, usesSlot: !cantrip, ...(alwaysPrepared && !cantrip ? { alwaysPrepared } : {}), ...(freeCasts ? { freeCasts } : {}) });
 	};
 	/**
@@ -409,12 +420,16 @@ function readSpells(c: Json, list: Json[], classes: CharacterClass[], found: Fou
 	const addToSpecies = (spell: Json, counter?: Counter) => {
 		const contentId = nameId(plain(spell.title));
 		const castingAbility = abilityOf(spell.spellcastingAttribute) ?? abilityOf(obj(c.species).spellAbility);
-		out.set(`species|${contentId}`.toLowerCase(), {
+		const key = `species|${contentId}`.toLowerCase();
+		const had = out.get(key);
+		const freeCasts = addCasts(had?.freeCasts, counter);
+		out.set(key, {
+			...had,
 			contentId,
 			isPrepared: true,
 			source: "racial",
 			usesSlot: count(spell.level) > 0,
-			...(counter ? { freeCasts: { used: counter.spent, max: counter.max } } : {}),
+			...(freeCasts ? { freeCasts } : {}),
 			...(castingAbility ? { castingAbility } : {}),
 		});
 	};
@@ -439,8 +454,8 @@ function readSpells(c: Json, list: Json[], classes: CharacterClass[], found: Fou
 		 */
 		const paidBy = (spell: Json) => (num(obj(spell.chargeCost).cost) > 0 ? str(obj(spell.chargeCost).resourceName) : "");
 		for (const spell of spells) {
-			// Free casts come back on a long rest and belong to one spell. Any other counter stays on the feature.
-			const counter = countersIn(f).find((x) => x.name === paidBy(spell) && x.resetOn === "longRest" && count(spell.level) > 0 && spells.filter((s) => paidBy(s) === x.name).length === 1);
+			// Free casts come back on a long rest, belong to one spell and cost 1 each. Any other counter stays on the feature.
+			const counter = countersIn(f).find((x) => x.name === paidBy(spell) && x.resetOn === "longRest" && num(obj(spell.chargeCost).cost) === 1 && count(spell.level) > 0 && spells.filter((s) => paidBy(s) === x.name).length === 1);
 			if (counter) usedCounters.set(f.json, (usedCounters.get(f.json) ?? new Set()).add(counter.name));
 			if (f.classIndex === undefined) addToSpecies(spell, counter);
 			else addToClass(spell, classes[f.classIndex].classId, true, counter);

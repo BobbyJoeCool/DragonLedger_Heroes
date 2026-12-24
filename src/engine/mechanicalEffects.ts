@@ -62,11 +62,21 @@ export interface ResolvedFlatBonuses {
 
 export type ResistanceLevel = "resistance" | "immunity" | "vulnerability";
 
+/** One way a feature sets the armor class. */
+interface AcFormula {
+	formula: string;
+	amount: number;
+	requiresUnarmored: boolean;
+	requiresNoShield: boolean;
+}
+
 export interface ResolvedAC {
 	baseFormula: string | null;
 	baseAmount: number;
 	bonuses: number;
 	requiresUnarmored: boolean;
+	/** Set when the best formula doesn't work with a shield: the best one that does, or null when there is none. */
+	withShield?: { formula: string; amount: number } | null;
 }
 
 export interface ResolvedSenses {
@@ -137,7 +147,7 @@ export function resolveMechanicalEffects(
 	const speedAdds: Record<string, number[]> = {};
 	const senseSets: Record<string, number[]> = {};
 	const senseAdds: Record<string, number[]> = {};
-	const acFormulas: { formula: string; amount: number; requiresUnarmored: boolean }[] = [];
+	const acFormulas: AcFormula[] = [];
 	const acBonuses: number[] = [];
 	const profMap = new Map<string, ProficiencyLevel>();
 
@@ -206,6 +216,10 @@ export function resolveMechanicalEffects(
 		result.ac.baseFormula = best.formula;
 		result.ac.baseAmount = best.amount;
 		result.ac.requiresUnarmored = best.requiresUnarmored;
+		if (best.requiresNoShield) {
+			const allowed = acFormulas.filter((f) => !f.requiresNoShield).sort((a, b) => b.amount - a.amount);
+			result.ac.withShield = allowed.length ? { formula: allowed[0].formula, amount: allowed[0].amount } : null;
+		}
 	}
 	result.ac.bonuses = acBonuses.reduce((a, b) => a + b, 0);
 
@@ -282,7 +296,7 @@ function resolveDamageResistance(
 }
 
 function resolveAC(
-	formulas: { formula: string; amount: number; requiresUnarmored: boolean }[],
+	formulas: AcFormula[],
 	bonuses: number[],
 	effect: ACEffect,
 ): void {
@@ -291,6 +305,7 @@ function resolveAC(
 			formula: effect.formula,
 			amount: effect.amount ?? 0,
 			requiresUnarmored: effect.requiresUnarmored ?? false,
+			requiresNoShield: effect.requiresNoShield ?? false,
 		});
 	} else if (effect.mode === "bonus" && effect.amount) {
 		bonuses.push(effect.amount);

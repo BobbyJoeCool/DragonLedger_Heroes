@@ -137,6 +137,16 @@ describe("armorClass", () => {
 		expect(armorClass(SCORES, r, [CHAIN_MAIL]).total).toBe(17);
 	});
 
+	it("drops a formula that doesn't allow a shield, for one that does if there is any", () => {
+		const monk = { type: "AC" as const, id: "m", mode: "formula" as const, formula: "Monk", amount: 16, requiresUnarmored: true, requiresNoShield: true };
+		const barbarian = { ...monk, id: "b", formula: "Barbarian", amount: 14, requiresNoShield: false };
+		const dex = 10 + Math.floor((SCORES.DEX - 10) / 2);
+		expect(armorClass(SCORES, resolveMechanicalEffects([monk], 1), []).total).toBe(16);
+		expect(armorClass(SCORES, resolveMechanicalEffects([monk], 1), [SHIELD]).total).toBe(dex + 2);
+		expect(armorClass(SCORES, resolveMechanicalEffects([monk, barbarian], 1), [SHIELD]).total).toBe(16);
+		expect(armorClass(SCORES, resolveMechanicalEffects([barbarian], 1), [SHIELD]).total).toBe(16);
+	});
+
 	it("recognizes the SRD Shield even though it's listed as heavy armor", () => {
 		expect(isShield(SHIELD)).toBe(true);
 		expect(isShield(CHAIN_MAIL)).toBe(false);

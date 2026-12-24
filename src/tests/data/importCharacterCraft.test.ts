@@ -214,6 +214,23 @@ describe("spells", () => {
 		expect(b.state.classResources).toEqual({});
 	});
 
+	it("adds up the free casts two features give of the same spell", () => {
+		const gives = (name: string, spent: number) => ({
+			name,
+			customFields: { Uses: { "1": 1, recovery: { longRest: "all" } } },
+			spentCustomFields: { Uses: { "1": spent } },
+			attachedSpells: [{ title: "Detect Magic", level: 1, chargeCost: { resourceName: "Uses", cost: 1 } }],
+		});
+		expect(read({ feats: [gives("Magic Initiate", 1), gives("Lineage", 0)] }).state.knownSpells).toMatchObject([{ freeCasts: { used: 1, max: 2 } }]);
+	});
+
+	it("keeps a counter on the feature when a cast costs more than 1 of it", () => {
+		const feat = { name: "Star Map", customFields: { Stars: { "1": 5, recovery: { longRest: "all" } } }, spentCustomFields: { Stars: { "1": 1 } }, attachedSpells: [{ title: "Bane", level: 1, chargeCost: { resourceName: "Stars", cost: 2 } }] };
+		const b = read({ feats: [feat] });
+		expect(b.state.knownSpells[0].freeCasts).toBeUndefined();
+		expect(Object.values(b.state.classResources)).toEqual([{ max: 5, current: 4 }]);
+	});
+
 	it("keeps a counter on the feature when two spells use it", () => {
 		const cost = { resourceName: "Casts", cost: 1 };
 		const b = read({ feats: [{ name: "Fey Touched", customFields: { Casts: { "1": 1, recovery: { longRest: "all" } } }, attachedSpells: [{ title: "Bane", level: 1, chargeCost: cost }, { title: "Bless", level: 1, chargeCost: cost }] }] });
@@ -301,6 +318,8 @@ it("keeps Unarmored Defense as an armor class for when no armor is worn", () => 
 	const scores = { ...SCORES, Dexterity: 13, Constitution: 17 };
 	const feature = (marks: Json) => read({ attributes: scores, featuresAndTraits: [{ name: "Level 1: Unarmored Defense", attributesToAc: marks }] }).features[0].mechanicalEffectsOverride;
 	expect(feature({ Constitution: true, Dexterity: false })).toEqual([{ type: "AC", id: "ac", mode: "formula", formula: "Unarmored Defense", amount: 14, requiresUnarmored: true }]);
+	// The Monk's doesn't work with a shield.
+	expect(feature({ Wisdom: true })).toMatchObject([{ amount: 11, requiresNoShield: true }]);
 	// Dexterity alone is what everyone has.
 	expect(feature({ Constitution: false, Dexterity: true })).toBeNull();
 });
