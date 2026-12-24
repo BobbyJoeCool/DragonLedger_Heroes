@@ -20,6 +20,8 @@ const UNDO_LOOKBACK = 1000;
 
 /**
  * Adds a Roll history entry for a state change, keeping the fields it changed as they were.
+ * An HP change also keeps the maximum set by hand at the time (null for none), so undoing
+ * a level-up later can tell what limited the healing.
  *
  * Side effect: inserts a Roll history row (through the character store).
  *
@@ -34,7 +36,7 @@ export function recordStateChange(
 	after: CharacterState,
 ): Promise<void> {
 	const patch = undoPatch(before, normalizeVitals(after));
-	const context = { ...(entry.context ?? {}), ...(Object.keys(patch).length ? { undoPatch: patch } : {}) };
+	const context = { ...(entry.context ?? {}), ...(patch.currentHp !== undefined ? { maxHpOverride: after.maxHpOverride } : {}), ...(Object.keys(patch).length ? { undoPatch: patch } : {}) };
 	return useCharacterStore.getState().recordRoll({ ...entry, context });
 }
 

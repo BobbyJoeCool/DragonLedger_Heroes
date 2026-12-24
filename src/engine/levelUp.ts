@@ -123,26 +123,28 @@ export function hpAfterUndo(current: number, gain: number, maxHp: number): numbe
 }
 
 /**
- * HP saved by the changes made after a level-up, as it would be without that
- * level-up. Once a change starts from 0 HP the level-up's HP was already used
- * up, so later healing stays. But healing above the maximum without the
- * level-up was only possible because of it, so that part counts as its HP
- * again, and still does after damage. Nothing is capped at a maximum here:
- * undoing the change does that, with the maximum of that moment.
+ * HP since a level-up, as it would be without that level-up.
  *
- * @param saved - HP before each later change, oldest first.
- * @param gain - Current HP the level-up gained (LevelUpRecord.currentGain).
- * @param maxWithout - Maximum HP without the level-up.
- * @returns The corrected HP in the same order, and how much of the gain the character still has.
+ * The level-up's HP comes off every value, with three exceptions. A drop to
+ * 0 HP uses it up, so later healing stays. Healing above the maximum without
+ * the level-up was only possible because of it, so that part counts as its HP
+ * again. And HP never goes below 1 (0 stays 0), so healing after that counts
+ * from 1. Nothing is capped at today's maximum here: whoever uses a value does that.
+ *
+ * @param hp - HP before each later change, oldest first, and then HP now. Each has the maximum
+ *   without the level-up when the character got there (Infinity when it isn't known).
+ * @param currentGain - Current HP the level-up gained (LevelUpRecord.currentGain).
+ * @param hpGain - Maximum HP it gained: the most that healing can owe to it.
+ * @returns The corrected HP, in the same order.
  */
-export function savedHpAfterUndo(saved: readonly number[], gain: number, maxWithout: number): { saved: number[]; gainLeft: number } {
-	let gainLeft = gain;
-	const out = saved.map((hp) => {
-		if (hp <= 0) gainLeft = 0;
-		else gainLeft = Math.max(gainLeft, Math.min(gain, hp - maxWithout));
-		return hpAfterUndo(hp, gainLeft, Infinity);
+export function savedHpAfterUndo(hp: readonly { hp: number; maxWithout: number }[], currentGain: number, hpGain: number): number[] {
+	let extra = currentGain;
+	return hp.map(({ hp: was, maxWithout }) => {
+		if (was <= 0) extra = 0;
+		// At most everything above 1, so the value and what comes after it agree.
+		else extra = Math.min(was - 1, Math.max(extra, Math.min(hpGain, was - maxWithout)));
+		return was <= 0 ? 0 : was - extra;
 	});
-	return { saved: out, gainLeft };
 }
 
 /**

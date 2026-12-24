@@ -237,8 +237,6 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 		);
 		// HP healed since can be above the maximum the character goes back to.
 		const maxAfter = effectiveMaxHp(computedAfter, state.maxHpOverride);
-		// Roll history doesn't have changes to a maximum set by hand, so with one there's no telling what limited the healing.
-		const healedTo = state.maxHpOverride === null ? computedAfter : Infinity;
 		const currentGain = record.currentGain ?? record.hpGain;
 		const dice = after.map((c) => ({ hitDie: content.classes.find((x) => x.id === c.classId)?.hitDie, level: c.level }));
 		/**
@@ -257,7 +255,22 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 		});
 		// Oldest first, because a drop to 0 HP uses the gain up, and healing past the old maximum gets it back.
 		const hpChanges = changes.filter((c) => c.patch.currentHp !== undefined).reverse();
-		const { saved, gainLeft } = savedHpAfterUndo(hpChanges.map((c) => c.patch.currentHp ?? 0), currentGain, healedTo);
+		/**
+		 * The maximum without the level-up when a change was made.
+		 *
+		 * @param e - The change's entry.
+		 * @returns The maximum set by hand then, or the computed one. Infinity for entries logged before they said.
+		 */
+		const maxWithout = (e: RollHistoryEntry) => {
+			const { maxHpOverride } = (e.context ?? {}) as { maxHpOverride?: number | null };
+			return maxHpOverride === undefined ? Infinity : effectiveMaxHp(computedAfter, maxHpOverride);
+		};
+		// A change saves the HP from before it, so each HP comes from the change before that one (the first from the level-up).
+		const saved = savedHpAfterUndo(
+			[...hpChanges.map((c) => c.patch.currentHp ?? 0), state.currentHp].map((hp, i) => ({ hp, maxWithout: i ? maxWithout(hpChanges[i - 1].entry) : Infinity })),
+			currentGain,
+			record.hpGain,
+		);
 		const savedHp = new Map(hpChanges.map((c, i) => [c.entry.id, saved[i]]));
 		const later = changes.map(({ entry: e, patch }) => {
 			const currentHp = savedHp.get(e.id);
@@ -276,7 +289,7 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 			for (const id of record.featureIds) await charDb.removeCharacterFeature(id, tx);
 			await charDb.saveCharacterState(characterId, {
 				...state,
-				currentHp: hpAfterUndo(state.currentHp, gainLeft, maxAfter),
+				currentHp: hpAfterUndo(saved[saved.length - 1], 0, maxAfter),
 				knownSpells: state.knownSpells.filter((k) => !removed.has(`${k.sourceClassId}|${k.contentId}`)),
 				spellSlots: record.slotsBefore ? slotsAfterUndo(state.spellSlots, record.slotsBefore) : slotsFor(after, content, state.spellSlots),
 				hitDiceUsed: keepDice(state.hitDiceUsed ?? {}),

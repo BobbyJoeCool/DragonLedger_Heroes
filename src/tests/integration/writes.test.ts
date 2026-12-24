@@ -120,7 +120,7 @@ const WITH_WIZARD = { ...CONTENT, classes: [FIGHTER, { ...FIGHTER, id: "wiz", na
 async function changeHp(id: string, currentHp: number): Promise<void> {
 	const before = await charDb.getCharacterState(id);
 	const after = { ...before, currentHp };
-	await charDb.addRollHistoryEntry({ characterId: id, rollType: "hp", label: `HP ${currentHp}`, components: [], grandTotal: null, advantageState: null, rawD20Rolls: null, modifiers: null, context: { undoPatch: undoPatch(before, after) } });
+	await charDb.addRollHistoryEntry({ characterId: id, rollType: "hp", label: `HP ${currentHp}`, components: [], grandTotal: null, advantageState: null, rawD20Rolls: null, modifiers: null, context: { undoPatch: undoPatch(before, after), maxHpOverride: after.maxHpOverride } });
 	await charDb.saveCharacterState(id, after);
 }
 
@@ -193,14 +193,33 @@ it("takes off healing that only the level-up's maximum allowed, after a drop to 
 	expect(await savedHp(id)).toEqual([20, 0, 20]);
 });
 
-it("leaves healing alone while a maximum is set by hand", async () => {
-	const id = await fighter();
-	await applyLevelUp(id, { ...LEVEL, classId: "fig" }, CONTENT);
-	for (const hp of [0, 28]) await changeHp(id, hp);
-	await charDb.saveCharacterState(id, { ...(await charDb.getCharacterState(id)), maxHpOverride: 30 });
-	await changeHp(id, 18);
-	await undoLevelUp(id, (await latestUndoableLevelUp(id))!, CONTENT);
-	expect((await charDb.getCharacterState(id)).currentHp).toBe(18);
+it("goes by the maximum set by hand when the healing happened, not the one now", async () => {
+	/**
+	 * Undoes a level-up after a drop to 0, a heal to 28 and 10 damage.
+	 *
+	 * @param healing - The maximum set by hand during the heal, or null.
+	 * @param now - The one set by hand afterwards, or null.
+	 * @returns HP after the undo.
+	 */
+	const undone = async (healing: number | null, now: number | null) => {
+		const id = await fighter();
+		/**
+		 * Sets the maximum by hand, which Roll history doesn't log.
+		 *
+		 * @param maxHpOverride - The maximum, or null to clear it.
+		 */
+		const setMax = async (maxHpOverride: number | null) => charDb.saveCharacterState(id, { ...(await charDb.getCharacterState(id)), maxHpOverride });
+		await applyLevelUp(id, { ...LEVEL, classId: "fig" }, CONTENT);
+		await changeHp(id, 0);
+		await setMax(healing);
+		await changeHp(id, 28);
+		await setMax(now);
+		await changeHp(id, 18);
+		await undoLevelUp(id, (await latestUndoableLevelUp(id))!, CONTENT);
+		return (await charDb.getCharacterState(id)).currentHp;
+	};
+	expect(await undone(28, null)).toBe(18);
+	expect(await undone(null, 30)).toBe(10);
 });
 
 it("orders changes saved in the same millisecond by when they were saved", async () => {
