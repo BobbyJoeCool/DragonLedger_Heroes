@@ -147,6 +147,11 @@ describe("initiative and speed", () => {
 		expect(read("You gain a +5 bonus to initiative.")).toMatchObject([{ target: "initiative", amount: 5 }]);
 	});
 
+	it("ends a sentence at \"ft.\" only before a new one", () => {
+		expect(read("Your speed increases by 10 ft. You can stand up using 5 feet of movement.")).toMatchObject([{ amount: 10 }]);
+		expect(read("Your speed increases by 10 ft. while you aren't wearing armor.")).toMatchObject([{ amount: 10, condition: "noArmor" }]);
+	});
+
 	it("stops a speed bonus in the armor its text names", () => {
 		const fast = resolve([], [rule("Fast Movement", "Your speed increases by 10 feet while you aren't wearing Heavy armor.")]);
 		expect(speed(30, fast, 0, null, [LEATHER, SHIELD]).walk).toBe(40);
@@ -166,6 +171,7 @@ it("leaves alone what isn't always on", () => {
 		"While raging, you gain a +2 bonus to Armor Class.",
 		"While you aren't wearing armor, your base Armor Class equals 10 plus your Dexterity and Constitution modifiers until the spell ends.",
 		"Choose one of the following options.\n\n**Swift.** Your speed increases by 10 feet while you aren't wearing armor.",
+		"You have practiced climbing. You can add your Proficiency Bonus to the roll.",
 		"### Mobile\n\nYour speed increases by 10 feet while you aren't wearing armor.",
 		"| 3 | Your speed increases by 10 feet while you aren't wearing armor. |",
 		"At 6th level, your hit point maximum increases by 1, and it increases by 1 again whenever you gain a level.",
@@ -190,6 +196,30 @@ describe("a feature the character has twice", () => {
 		const both = resolve([own("Unarmored Movement", MONK_SPEED, [saved])], [rule("Unarmoed Movement", MONK_SPEED, { id: "srd_monk_unarmored-movement", tableValue: 20 })]);
 		expect(speed(30, both, 0).walk).toBe(50);
 		expect(speed(30, both, 0, null, [SHIELD]).walk).toBe(30);
+	});
+
+	it("keeps the armor condition when a bigger saved speed wins", () => {
+		const saved: MechanicalEffect = { type: "SpeedModifier", id: "s", mode: "walk", amount: 15, operation: "add" };
+		const r = resolve([own("Unarmored Movement", MONK_SPEED, [saved])], []);
+		expect(speed(30, r, 0, null, [SHIELD]).walk).toBe(30);
+		expect(speed(30, r, 0).walk).toBe(45);
+	});
+
+	it("keeps a Monk's and a Barbarian's Unarmored Defense apart", () => {
+		const r = resolve([], [rule("Unarmored Defense", MONK_AC, { id: "srd_monk_unarmored-defense" }), rule("Unarmored Defense", BARBARIAN_AC, { id: "srd_barbarian_unarmored-defense" })]);
+		expect(armorClass(SCORES, r, [SHIELD]).total).toBe(17);
+		expect(armorClass({ ...SCORES, WIS: 20 }, r, []).total).toBe(17);
+	});
+
+	it("counts a species' bonus once when one row stands for all its traits", () => {
+		const poison: MechanicalEffect = { type: "DamageResistance", id: "r", damageTypes: ["poison"], level: "resistance" };
+		const perLevel: MechanicalEffect = { type: "FlatBonus", id: "hp", target: "maxHp", amount: 1, perLevel: true };
+		const trait = rule("Dwarven Toughness", DWARF, { id: "srd-2024_dwarf_dwarven-toughness", classLevel: null });
+		const r = resolve([own("Dwarf Traits", DWARF, [perLevel, poison])], [trait]);
+		expect(r.flatBonuses.maxHp).toBe(5);
+		expect(r.damageResistances).toEqual({ poison: "resistance" });
+		// Another species' traits are something else.
+		expect(resolve([own("Elf Traits", null, [perLevel])], [trait]).flatBonuses.maxHp).toBe(10);
 	});
 
 	it("replaces an imported fixed Unarmored Defense and leaves other saved effects", () => {

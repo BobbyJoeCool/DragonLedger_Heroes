@@ -332,7 +332,10 @@ function effects(v: unknown): MechanicalEffect[] | null {
 		if (rule === "strings") return Array.isArray(value) && value.every((x) => typeof x === "string");
 		return rule === "number" ? Number.isFinite(value) : typeof value === rule;
 	};
-	return objects(v).filter((e) => {
+	const known = EFFECT_FIELDS.SpeedModifier["condition?"];
+	// Older files could have any text as a speed's condition, and it was ignored: the speed still counts without it.
+	const list = objects(v).map((e) => (e.type === "SpeedModifier" && e.condition !== undefined && !is(e.condition, known) ? { ...e, condition: undefined } : e));
+	return list.filter((e) => {
 		const fields = typeof e.type === "string" && Object.hasOwn(EFFECT_FIELDS, e.type) ? EFFECT_FIELDS[e.type as MechanicalEffect["type"]] : null;
 		if (!fields || typeof e.id !== "string") return false;
 		if (e.scaling !== undefined && !(Array.isArray(e.scaling) && e.scaling.every((x) => isObject(x) && is(x.level, "number") && is(x.max, "number")))) return false;

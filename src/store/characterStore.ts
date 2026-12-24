@@ -28,7 +28,7 @@ import {
 	type ResolvedEffects,
 } from "../engine/mechanicalEffects";
 import { abilityModifier, effectiveAbilityScores } from "../engine/abilities";
-import { maxHp } from "../engine/hp";
+import { effectiveMaxHp, maxHp } from "../engine/hp";
 import { trackedUseEffects } from "../engine/features";
 import { characterEffects, type RuleFeature } from "../engine/featureText";
 import { loadRuleFeatures } from "../data/ruleFeatures";
@@ -132,6 +132,10 @@ interface CharacterStore {
 	 * Side effect: inserts a characterFeatures row.
 	 */
 	addFeature: (feature: Omit<CharacterFeature, "id">) => Promise<string>;
+	/**
+	 * Removes a feature row and reloads the character, lowering current HP to the maximum when the feature had raised it.
+	 * Side effects: deletes a characterFeatures row; may write characterState.
+	 */
 	removeFeature: (id: string) => Promise<void>;
 	addHpRoll: (roll: Omit<CharacterHpRoll, "id">) => Promise<void>;
 	upsertNote: (note: Omit<CharacterNote, "updatedAt">) => Promise<void>;
@@ -487,7 +491,14 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	removeFeature: async (featureId) => {
 		await charDb.removeCharacterFeature(featureId);
 		const id = get().activeCharacterId;
-		if (id) await get().loadCharacter(id);
+		if (!id) return;
+		const before = get().computedMaxHp;
+		await get().loadCharacter(id);
+		const { activeCharacterId, activeState: state, computedMaxHp } = get();
+		if (activeCharacterId !== id || !state || computedMaxHp >= before) return;
+		// Without a feat like Tough the maximum is lower, and current HP can't stay above it.
+		const max = effectiveMaxHp(computedMaxHp, state.maxHpOverride);
+		if (state.currentHp > max) await get().saveState({ ...state, currentHp: max });
 	},
 
 	addHpRoll: async (roll) => {

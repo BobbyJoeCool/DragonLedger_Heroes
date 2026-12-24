@@ -317,4 +317,16 @@ describe("hit points from a species trait", () => {
 		await new Promise((done) => setTimeout(done, 0));
 		expect(useCharacterStore.getState().computedMaxHp).toBe(22);
 	});
+
+	it("lowers current HP when the feat that raised the maximum is removed", async () => {
+		const id = await createDraft(DRAFT);
+		await finishDraft(id, DRAFT, CONTENT);
+		const store = useCharacterStore.getState();
+		await store.loadCharacter(id);
+		const tough = await store.addFeature({ characterId: id, grantSource: "feat", sourceContentId: null, grantedById: null, grantedAtLevel: null, isAutomatic: false, chosenOptions: null, mechanicalEffectsOverride: null, snapshot: null, name: "Tough", description: "Your Hit Point maximum increases by an amount equal to twice your character level." });
+		expect(useCharacterStore.getState().computedMaxHp).toBe(24);
+		await store.updateHp(24);
+		await store.removeFeature(tough);
+		expect((await charDb.getCharacterState(id)).currentHp).toBe(20);
+	});
 });

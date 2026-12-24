@@ -94,7 +94,7 @@ const ARMORED_BONUS = /^while you're wearing (?:any |light, medium, or heavy )?a
 const HP_PER_LEVEL =
 	/^your hit point maximum increases by (\d+),? and (?:it )?increases by (\d+)(?: again)? (?:whenever|every time|each time) you gain (?:a|an|another) (?:([\w ]+) )?level( in this class)?$/;
 const HP_TWICE_LEVEL = /^your hit point maximum increases by an amount equal to twice your (?:character )?level(?: when you gain this feat)?$/;
-const INITIATIVE_PROFICIENCY = /^(?:when you roll initiative, )?you can add your proficiency bonus to (?:the roll|(?:your )?initiative(?: rolls?)?)$/;
+const INITIATIVE_PROFICIENCY = /^(?:when you roll initiative, you can add your proficiency bonus to (?:the roll|it)|you can add your proficiency bonus to (?:your )?initiative(?: rolls?)?)$/;
 const INITIATIVE_BONUS = /^you (?:gain|have) a \+(\d+) bonus to initiative(?: rolls?)?$/;
 const SPEED = /^your (?:walking )?speed increases by (\d+) feet( while you aren't wearing (heavy )?armor( or (?:wielding|using) a shield)?)?$/;
 /** Text that lists options describes ones the player didn't take as well, so none of it can be counted. */
@@ -116,9 +116,10 @@ function sentencesOf(text: string): string[] {
 				.replace(/^\s*(?:[-*•]\s+)?\*{2,3}[^*]+\*{2,3}\s*/, "")
 				.replace(/[*_]/g, "")
 				.replace(/[\u2018\u2019]/g, "'")
-				.toLowerCase()
-				// "10 ft." would otherwise end the sentence.
+				// The period of "10 ft." only ends the sentence before a capital or at the end.
+				.replace(/\bft\.(?=\s+[A-Z]|\s*$)/g, "feet.")
 				.replace(/\bft\b\.?/g, "feet")
+				.toLowerCase()
 				// One spelling each, so the patterns stay readable.
 				.replace(/\b(are|do|is) not\b(?! wielding| using)/g, "$1n't")
 				.replace(/\byou are wearing (?!no\b)/g, "you're wearing ")
@@ -237,6 +238,45 @@ function changes(effect: MechanicalEffect): string | null {
 }
 
 /**
+ * Whether two effects read from the same feature name are the same one. A
+ * Monk's and a Barbarian's Unarmored Defense share a name but not a formula.
+ *
+ * @param effect - The effect.
+ * @returns A key that's equal for the same effect.
+ */
+function readKey(effect: MechanicalEffect): string {
+	return effect.type === "AC" && effect.mode === "formula" ? `ac:formula:${effect.abilities?.join("+")}:${!!effect.requiresNoShield}` : `${changes(effect)}`;
+}
+
+/**
+ * The names a row on the character goes by. Character Craft can put all of a
+ * species' bonuses on one row, "Dwarf Traits", which stands for each trait of the matched species.
+ *
+ * @param name - The row's name.
+ * @param rules - The features the character's content gives.
+ * @returns The names to compare, from {@link nameKey}.
+ */
+function ownKeys(name: string, rules: RuleFeature[]): string[] {
+	const species = /^(.+) traits$/i.exec(name.trim())?.[1];
+	if (!species) return [nameKey(name)];
+	const key = nameKey(species);
+	// "srd-2024_dwarf_dwarven-toughness": the part between the source and the trait is the species.
+	const traits = rules.filter((r) => r.classLevel === null && r.id.split("_").slice(1, -1).some((part) => nameKey(part) !== "" && key.includes(nameKey(part))));
+	return [nameKey(name), ...traits.flatMap(ruleKeys)];
+}
+
+/**
+ * The names a feature from the content goes by. Open5e misspells a name or two
+ * ("Unarmoed Movement"); the id has it right.
+ *
+ * @param rule - The feature.
+ * @returns The names to compare, from {@link nameKey}.
+ */
+function ruleKeys(rule: RuleFeature): string[] {
+	return [nameKey(rule.name), nameKey(rule.id.replace(/^.*_/, ""))];
+}
+
+/**
  * Every effect of a character's features: the ones saved on their own rows,
  * and the ones read from the text of those rows and of their class, subclass,
  * species and background features.
@@ -244,7 +284,7 @@ function changes(effect: MechanicalEffect): string | null {
  * The same feature can be there twice, as an imported row and through the
  * matched class or species, so each feature name changes a number only once.
  * A version that follows the character's scores or level beats a saved
- * number, and a saved number beats fixed text.
+ * number, and a saved number beats fixed text (but takes its armor condition).
  *
  * @param own - The character's feature rows.
  * @param rules - The features their content gives, from {@link ruleFeaturesOf}.
@@ -255,36 +295,43 @@ export function characterEffects(own: CharacterFeature[], rules: RuleFeature[], 
 	const level = classes.reduce((sum, c) => sum + c.level, 0);
 	// "srd-2024_sorcerer" is "sorcerer" and "homebrew_blood-hunter" is "blood hunter".
 	const classLevels = new Map(classes.map((c) => [c.classId.replace(/^.*[_:]/, "").replace(/-/g, " ").toLowerCase(), c.level]));
-	const saved = own.flatMap((f) => (f.mechanicalEffectsOverride ?? []).map((effect) => ({ key: nameKey(f.name), effect })));
+	const saved = own.flatMap((f) => (f.mechanicalEffectsOverride ?? []).map((effect) => ({ keys: ownKeys(f.name, rules), effect })));
 	const read = [
 		...rules.map((f) => ({
-			// Open5e misspells a name or two ("Unarmoed Movement"); the id has it right.
-			keys: [nameKey(f.name), nameKey(f.id.replace(/^.*_/, ""))],
+			keys: ruleKeys(f),
 			effects: readFeatureText(f.name, f.text, { level, classLevel: f.classLevel, gainedAt: f.gainedAt, tableValue: f.tableValue, classLevels }),
 		})),
 		...own.map((f) => ({
-			keys: [nameKey(f.name)],
+			keys: ownKeys(f.name, rules),
 			effects: readFeatureText(f.name, f.description ?? f.snapshot?.text ?? null, { level, classLevel: null, gainedAt: f.grantedAtLevel, tableValue: null, classLevels }),
 		})),
 	].flatMap(({ keys, effects }) => effects.map((e) => ({ ...e, keys })));
 	// The ones that follow the character go first, so a fixed version of the same feature is the one left out.
 	read.sort((a, b) => Number(b.follows) - Number(a.follows));
 
-	const replaced = new Set<object>();
+	/** Saved effects that the text replaces, with what counts instead (null when it's already in the list). */
+	const replaced = new Map<MechanicalEffect, MechanicalEffect | null>();
 	const taken = new Set<string>();
 	const out: MechanicalEffect[] = [];
 	for (const { effect, follows, keys } of read) {
 		const what = changes(effect);
-		if (keys.some((k) => taken.has(`${k}|${what}`))) continue;
-		const same = saved.filter((s) => keys.includes(s.key) && changes(s.effect) === what);
+		const id = readKey(effect);
+		if (keys.some((k) => taken.has(`${k}|${id}`))) continue;
+		const same = saved.filter((s) => s.keys.some((k) => keys.includes(k)) && changes(s.effect) === what && !(s.effect.type === "AC" && s.effect.abilities));
 		// The same number with its armor condition is better than the number alone.
 		const better = follows || same.every((s) => "amount" in s.effect && "amount" in effect && s.effect.amount === effect.amount);
-		if (!better) continue;
-		for (const s of same) replaced.add(s.effect);
-		for (const k of keys) taken.add(`${k}|${what}`);
+		for (const k of keys) taken.add(`${k}|${id}`);
+		if (!better) {
+			// The saved number stays, but the armor the text names still stops it.
+			if (effect.type === "SpeedModifier" && effect.condition) {
+				for (const s of same) if (s.effect.type === "SpeedModifier" && !replaced.has(s.effect)) replaced.set(s.effect, { ...s.effect, condition: effect.condition });
+			}
+			continue;
+		}
+		for (const s of same) replaced.set(s.effect, null);
 		out.push(effect);
 	}
-	return [...saved.map((s) => s.effect).filter((e) => !replaced.has(e)), ...out];
+	return [...saved.flatMap(({ effect }) => (replaced.has(effect) ? (replaced.get(effect) ?? []) : effect)), ...out];
 }
 
 /**
