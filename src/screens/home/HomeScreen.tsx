@@ -371,10 +371,13 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 						testID="home-db-pill"
 					>
 						<View style={[styles.dot, { backgroundColor: t.success }]} />
-						<View>
-							<Text style={[styles.pillTitle, { color: t.chromeInk }]}>{wide ? "Database connected" : "Connected"}</Text>
-							{wide ? <Text style={[styles.pillText, { color: t.chromeMuted }]}>Local · LAN off</Text> : null}
-						</View>
+						{/* A phone has no room for the words beside Create New: just the dot, and the label above for screen readers. */}
+						{wide ? (
+							<View>
+								<Text style={[styles.pillTitle, { color: t.chromeInk }]}>Database connected</Text>
+								<Text style={[styles.pillText, { color: t.chromeMuted }]}>Local · LAN off</Text>
+							</View>
+						) : null}
 					</View>
 				</View>
 			</View>
@@ -397,13 +400,14 @@ const styles = StyleSheet.create({
 	sortGlyph: { fontSize: 22 },
 	grid: { flexDirection: "row", flexWrap: "wrap" },
 	reorderBar: { width: "100%", flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderRadius: radii.md, padding: 12 },
-	bottomBar: { flexDirection: "row", alignItems: "center", paddingTop: 8 },
-	bottomSide: { flex: 1 },
+	bottomBar: { flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 8 },
+	// Room for the emblem and the database dot even when large text makes Create New wide: the button shrinks and its text wraps.
+	bottomSide: { flex: 1, minWidth: 40 },
 	pillSide: { alignItems: "flex-end" },
 	wordmark: { width: 160, height: 48 },
 	emblem: { width: 40, height: 40 },
-	create: { borderRadius: 30, paddingHorizontal: 26, paddingVertical: 12 },
-	createText: { color: "#FFFFFF", fontFamily: FONTS.bodyBold, letterSpacing: 2 },
+	create: { flexShrink: 1, borderRadius: 30, paddingHorizontal: 26, paddingVertical: 12 },
+	createText: { color: "#FFFFFF", textAlign: "center", fontFamily: FONTS.bodyBold, letterSpacing: 2 },
 	pill: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderRadius: 24, paddingHorizontal: 12, paddingVertical: 6 },
 	dot: { width: 10, height: 10, borderRadius: 5 },
 	pillTitle: { fontFamily: FONTS.bodySemiBold, fontSize: 15 },

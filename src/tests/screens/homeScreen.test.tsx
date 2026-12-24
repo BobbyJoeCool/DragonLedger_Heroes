@@ -381,6 +381,12 @@ describe("bottom bar and tabs", () => {
 		expect(screen.getByTestId("settings-page")).toBeTruthy();
 	});
 
+	it("shows the database connection as only a dot on a phone, with the words for screen readers", async () => {
+		await renderHome();
+		expect(screen.getByTestId("home-db-pill").props.accessibilityLabel).toBe("Database connected, local, LAN off");
+		expect(screen.queryByText(/connected/i)).toBeNull();
+	});
+
 	it("goes back to the asked-for tab when the same one is asked for again", async () => {
 		/**
 		 * Home as opened by a fresh request for the characters tab.
