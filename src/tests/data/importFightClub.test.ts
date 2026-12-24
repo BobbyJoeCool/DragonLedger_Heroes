@@ -164,8 +164,10 @@ it("has a 2014 Bard's known spells ready, but not a Paladin's or a whole class l
 	const five = spells(["A", 1], ["B", 1], ["C", 1], ["D", 1], ["E", 1]);
 	const ready = (p: Parts) => read(p).state.knownSpells.filter((k) => k.isPrepared).length;
 	expect(ready({ cls: five })).toBe(5);
-	expect(ready({ cls: five + spells(["F", 1]) })).toBe(0);
+	expect(ready({ cls: five + spells(["F", 1], ["G", 1]) })).toBe(0);
 	expect(ready({ cls: five, className: "Paladin" })).toBe(0);
+	// A level 10 Lore Bard's 14, and 2 from Additional Magical Secrets.
+	expect(ready({ level: 10, cls: spells(...Array.from({ length: 16 }, (_, i): [string, number] => [`S${i}`, 1])) })).toBe(16);
 });
 
 it("reads spell slots and what's left of them", () => {
@@ -187,6 +189,13 @@ it("keeps a Warlock's Pact Magic apart from other slots", () => {
 	expect(read({ className: "Warlock", cls: slots("2,0,2,0,", "2,0,1,0,") }).state.spellSlots).toEqual(pactOnly);
 	const both = `<class><name>Bard</name><level>1</level>${slots("2,2,", "2,2,")}</class><class><name>Warlock</name><level>3</level>${slots("2,0,2,", "2,0,1,")}</class>`;
 	expect(read({ classes: both, rest: slots("2,2,", "2,1,") }).state.spellSlots).toEqual({ "1": { max: 2, current: 1 }, ...pactOnly });
+	// The same, with the pact slots added into the total: at a level of their own, and at the Bard's.
+	expect(read({ classes: both, rest: slots("2,2,2,", "2,1,1,") }).state.spellSlots).toEqual({ "1": { max: 2, current: 1 }, ...pactOnly });
+	const sameLevel = `<class><name>Bard</name><level>3</level>${slots("2,4,2,", "2,4,2,")}</class><class><name>Warlock</name><level>3</level>${slots("2,0,2,", "2,0,1,")}</class>`;
+	expect(read({ classes: sameLevel, rest: slots("2,4,4,", "2,4,2,") }).state.spellSlots).toEqual({ "1": { max: 4, current: 4 }, "2": { max: 2, current: 1 }, ...pactOnly });
+	// Two other casters share slots, so theirs come from the table (level 3 together), not from adding their own.
+	const three = `<class><name>Cleric</name><level>2</level>${slots("3,3,", "3,3,")}</class>` + both;
+	expect(read({ classes: three, rest: slots("5,4,4,", "5,4,3,") }).state.spellSlots).toEqual({ "1": { max: 4, current: 4 }, "2": { max: 2, current: 2 }, ...pactOnly });
 	// Slots written only on the class still count.
 	expect(read({ cls: slots("2,2,", "2,2,") }).state.spellSlots).toEqual({ "1": { max: 2, current: 2 } });
 });
@@ -262,6 +271,21 @@ it("works out tracked uses from a formula, and skips dice and counters that neve
 	expect(Object.values(b.state.classResources)).toEqual([{ max: 4, current: 2 }, { max: 3, current: 2 }, { max: 1, current: 1 }]);
 });
 
+it("keeps the player's own counters without a feature, but not a class's", () => {
+	const tracker = (label: string) => `<tracker><label>${label}</label><formula>3</formula><value>1</value><resetType>2</resetType></tracker>`;
+	const b = read({ cls: feat("Call the Hunt (Path of the Beast)") + tracker("Call the Hunt") + tracker("Psionic Energy"), rest: tracker("Hero Points") });
+	expect(b.features.map((f) => f.name)).toEqual(["Call the Hunt (Path of the Beast)", "Hero Points"]);
+	expect(Object.values(b.settings.featureOverrides!).map((o) => o.uses!.name)).toEqual(["Call the Hunt (Path of the Beast)", "Hero Points"]);
+	expect(b.state.classResources[`feature:custom:${b.features[1].id}`]).toEqual({ max: 3, current: 1 });
+});
+
+it("adds Unconscious at 0 hit points", () => {
+	const b = readFightClub(`<pc>${xml().replace("<hpCurrent>8</hpCurrent>", "")}</pc>`).characters[0].bundle;
+	expect(b.state.currentHp).toBe(0);
+	expect(b.state.conditions).toHaveLength(1);
+	expect(read().state.conditions).toEqual([]);
+});
+
 it("reads several classes, with hit dice and hit points for each", () => {
 	/**
 	 * A `<class>` tag.
@@ -289,6 +313,12 @@ it("keeps a separate original, with its own picture, for each character", () => 
 	expect(out.characters.map((c) => [c.bundle.character.name, c.portrait?.base64])).toEqual([["Vigo", "/9j/7000"], ["Bea", "/9j/8000"]]);
 	const again = readFightClub(out.characters[1].original).characters;
 	expect(again.map((c) => [c.bundle.character.name, c.portrait?.base64])).toEqual([["Bea", "/9j/8000"]]);
+});
+
+it("isn't misled by a closing tag inside a text or a comment when it splits the file", () => {
+	const text = `<pc>${xml({ race: "<!-- </character> --><feat><name>Lore</name><text><![CDATA[Ends with </character>]]></text></feat>" })}${xml({ name: "Bea" })}</pc>`;
+	const again = readFightClub(readFightClub(text).characters[0].original).characters;
+	expect(again.map((c) => [c.bundle.character.name, c.bundle.features[0].description])).toEqual([["Vigo", "Ends with </character>"]]);
 });
 
 it.each([

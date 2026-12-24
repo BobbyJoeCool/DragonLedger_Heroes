@@ -29,7 +29,7 @@ import { readFightClub } from "../../data/import/fightClub";
 import { portraitAddress } from "../../data/portraits";
 import type { CharacterBundle } from "../../data/characterExport";
 import { pickFile } from "../../data/import/file";
-import { applyFixes, candidates, changeFix, checkRows, dropCovered, findUnmatched, fixProblem, matchNames, suggestFixes, type Fixes, type Unmatched } from "../../data/import/match";
+import { applyFixes, candidates, changeFix, checkRows, dropCovered, findUnmatched, fixProblem, keepSkills, matchNames, suggestFixes, type Fixes, type Unmatched } from "../../data/import/match";
 import { SAMPLES } from "../../data/import/sampleFile";
 import { loadCatalog, pendingKinds, saveImports, withFeatures } from "../../data/import/save";
 import { ImportError, type Catalog, type ImportSource, type ImportedCharacter, type ReadFile, type RefKind } from "../../data/import/types";
@@ -163,7 +163,7 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 			bundles.map((b) => {
 				if (problem) return b;
 				const fixed = applyFixes(b, fixes, loaded!.catalog);
-				return loaded!.source === "dragonLedger" ? fixed : dropCovered(fixed, loaded!.catalog);
+				return loaded!.source === "dragonLedger" ? fixed : keepSkills(dropCovered(fixed, loaded!.catalog), loaded!.catalog);
 			}),
 		[bundles, fixes, loaded, problem],
 	);

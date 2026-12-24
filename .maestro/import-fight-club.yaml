@@ -1,7 +1,7 @@
 # Import a Fight Club 5e file (Phase 9.9c): the development sample (Maestro Brawler, a level 3 2014
 # Monk) is matched by name, its unmatched subclass, background and dice are kept or left blank, and
-# the sheet has the file's hit points, gold, custom item and features. The Import again and
-# character limit parts are in import.yaml. The system file picker isn't driven here either.
+# the sheet has the file's hit points, gold, custom item and features. Then Import again reads
+# the kept original. The character limit part is in import.yaml. The system file picker isn't driven here either.
 appId: host.exp.Exponent
 name: Import Fight Club
 onFlowComplete:
@@ -57,3 +57,16 @@ onFlowComplete:
 - scrollUntilVisible:
     element: "Drunken Technique.*"
     timeout: 60000
+
+# Import again reads the kept original. The app restarts first, for the reason given in import.yaml.
+- runFlow: subflows/open-app.yaml
+- scrollUntilVisible:
+    element: "Maestro Brawler card menu"
+    centerElement: true
+    timeout: 60000
+- tapOn: "Maestro Brawler card menu"
+- tapOn:
+    id: "card-menu-import-again"
+- assertVisible:
+    id: "import-step-check"
+- assertVisible: "Maestro Brawler, .*Monk.*level 3"

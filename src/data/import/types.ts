@@ -27,6 +27,8 @@ export interface CatalogEntry {
 	hitDie?: number;
 	/** Classes, subclasses, species and backgrounds: the features it gives and the class level each comes at. */
 	features?: { id: string; name: string; level: number }[];
+	/** Backgrounds only: the keys of the skills it makes the character proficient in. */
+	skills?: string[];
 }
 
 /** Everything on this device a character can be matched to. */

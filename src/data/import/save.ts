@@ -7,7 +7,7 @@ import { newId } from "../../utils/uuid";
 import type { CharacterBundle } from "../characterExport";
 import { deletePortrait, savePortrait } from "../portraits";
 import { containerInfo } from "../../engine/inventory";
-import { isTool } from "../../engine/skills";
+import { contentProficiencies, isTool } from "../../engine/skills";
 import { SRD_SOURCE_ID } from "../srdTransforms";
 import { MAX_LEVEL } from "../../engine/builder";
 import { featureResourceKey, featuresUpTo, speciesTraitIds } from "../../engine/features";
@@ -53,14 +53,14 @@ export async function loadCatalog(): Promise<Catalog> {
 }
 
 /**
- * Adds which features each class, subclass, species and background gives.
+ * Adds which features each class, subclass, species and background gives, and each background's skills.
  * Only needed for files that carry features of their own, so it's read apart
  * from the names.
  *
  * Side effect: reads the content tables.
  *
  * @param catalog - The names from {@link loadCatalog}.
- * @returns A new catalog with `features` filled in.
+ * @returns A new catalog with `features` and `skills` filled in.
  * @throws When a read fails.
  */
 export async function withFeatures(catalog: Catalog): Promise<Catalog> {
@@ -84,7 +84,14 @@ export async function withFeatures(catalog: Catalog): Promise<Catalog> {
 	 */
 	const fill = (rows: CatalogEntry[]) =>
 		rows.map((r) => ({ ...r, features: [...(gives.get(r.id) ?? [])].flatMap(([id, level]) => (nameOf.has(id) ? [{ id, name: nameOf.get(id)!, level }] : [])) }));
-	return { ...catalog, class: fill(catalog.class), subclass: fill(catalog.subclass), species: fill(catalog.species), background: fill(catalog.background) };
+	const skills = new Map(backgrounds.map((b) => [b.id, contentProficiencies(null, b).flatMap((p) => (p.category === "skill" ? [p.key] : []))]));
+	return {
+		...catalog,
+		class: fill(catalog.class),
+		subclass: fill(catalog.subclass),
+		species: fill(catalog.species),
+		background: fill(catalog.background).map((b) => ({ ...b, skills: skills.get(b.id) ?? [] })),
+	};
 }
 
 /**

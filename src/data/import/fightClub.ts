@@ -16,7 +16,8 @@ import { abilityModifier, proficiencyBonus } from "../../engine/abilities";
 import { MAX_LEVEL } from "../../engine/builder";
 import { featureResourceKey } from "../../engine/features";
 import { EMPTY_PURSE } from "../../engine/money";
-import { EMPTY_COMBAT } from "../../engine/vitals";
+import { effectiveCasterLevel, maxSpellSlots } from "../../engine/spells";
+import { EMPTY_COMBAT, normalizeVitals } from "../../engine/vitals";
 import {
 	ABILITY_KEYS,
 	type AbilityScores,
@@ -30,6 +31,7 @@ import {
 	type KnownSpellEntry,
 	type SkillEntry,
 } from "../../types/character";
+import type { CasterType } from "../../types/content";
 import type { AbilityKey, MechanicalEffect } from "../../types/mechanicalEffects";
 import type { CharacterBundle } from "../characterExport";
 import { ImportError, idName, nameId, type ImportedCharacter, type Portrait, type ReadFile } from "./types";
@@ -79,6 +81,12 @@ const CATEGORY = { ability: 1, skill: 4 };
 
 /** Classes that could cast every spell they knew in 2014, so their files mark none as prepared. */
 const KNOWN_CASTERS = /^(bard|ranger|sorcerer|warlock)$/i;
+
+/** The most spells a subclass or feature adds to the ones a known caster picks (2014's largest is 10). */
+const MOST_BONUS_SPELLS = 10;
+
+/** The classes whose levels count toward shared spell slots. A Warlock's don't. */
+const CASTER_TYPES: Record<string, CasterType> = { bard: "FULL", cleric: "FULL", druid: "FULL", sorcerer: "FULL", wizard: "FULL", artificer: "HALF", paladin: "HALF", ranger: "HALF" };
 
 /** Entries that describe the species or background, or that the app already covers, rather than being features. */
 const NOT_FEATURES = /^(description|age|size|speed|life ?span|creature type|suggested characteristics|ability score (increases?|improvement)|starting .+)$/i;
@@ -336,8 +344,10 @@ function readSpells(classTags: Tag[], classes: CharacterClass[], race: Tag | und
 		const { classId, level } = classes[i];
 		const spells = kids(tag, "spell").filter((s) => text(s, "name"));
 		const leveled = spells.filter((s) => num(s, "level") > 0);
-		// A 2014 Bard never knows more than its level + 4 spells. A longer list is the whole class list, not what they can cast.
-		const allReady = KNOWN_CASTERS.test(idName(classId)) && leveled.length <= level + 4 && !leveled.some((s) => text(s, "prepared"));
+		// Most 2014 known casters pick at most level + 4 spells, and subclasses add up to one per level or so.
+		// A longer list is the whole class list, not what they can cast.
+		const mostKnown = level + 4 + Math.min(MOST_BONUS_SPELLS, level);
+		const allReady = KNOWN_CASTERS.test(idName(classId)) && leveled.length <= mostKnown && !leveled.some((s) => text(s, "prepared"));
 		for (const s of spells) {
 			const contentId = nameId(withoutEdition(text(s, "name")));
 			const cantrip = num(s, "level") === 0;
@@ -379,17 +389,27 @@ function readSlots(c: Tag, classTags: Tag[], classes: CharacterClass[]): Charact
 		const [most, now] = [numbers(text(tag, "slots")), numbers(text(tag, "slotsCurrent"))];
 		return most.flatMap((max, l) => (l > 0 && l <= 9 && max > 0 ? [[String(l), { max, current: Math.min(max, now[l] ?? 0) }] as const] : []));
 	};
-	const pact = classTags.filter((_, i) => /^warlock$/i.test(idName(classes[i].classId))).flatMap(slotsOf);
-	const others = classTags.filter((_, i) => !/^warlock$/i.test(idName(classes[i].classId))).flatMap(slotsOf);
+	const own = classTags.map((tag, i) => ({ name: idName(classes[i].classId).toLowerCase(), classLevel: classes[i].level, slots: slotsOf(tag) }));
+	const pact = own.filter((k) => k.name === "warlock").flatMap((k) => k.slots);
+	const others = own.filter((k) => k.name !== "warlock" && k.slots.length);
 	const together = slotsOf(c);
-	const isWarlock = classes.some((k) => /^warlock$/i.test(idName(k.classId)));
-	const only = isWarlock && !others.length;
+	const only = own.some((k) => k.name === "warlock") && !others.length;
 	const pool = pact.length ? pact : only ? together : [];
+	// All pact slots are of one level; the sheet works out which.
+	const [pactLevel, pactSlots] = pool.length ? pool[pool.length - 1] : [];
+	// The slots without Pact Magic: a single caster's own, or the shared table for several.
+	const usual: CharacterBundle["state"]["spellSlots"] =
+		others.length === 1 ? Object.fromEntries(others[0].slots) : maxSpellSlots(effectiveCasterLevel(others.map((k) => ({ classLevel: k.classLevel, casterType: CASTER_TYPES[k.name] ?? "NONE" }))));
+	const shared = (together.length ? together : others.flatMap((k) => k.slots)).flatMap(([level, slot]) => {
+		// The whole character's total can have the pact slots added in. They're taken out, or they'd count twice.
+		if (!pactSlots || level !== pactLevel || slot.max !== (usual[level]?.max ?? 0) + pactSlots.max) return [[level, slot] as const];
+		const max = slot.max - pactSlots.max;
+		return max > 0 ? [[level, { max, current: Math.min(max, Math.max(0, slot.current - pactSlots.current)) }] as const] : [];
+	});
 	return {
 		// With no other caster, the slots of the whole character are the Warlock's.
-		...(only ? {} : Object.fromEntries(together.length ? together : others)),
-		// All pact slots are of one level; the sheet works out which.
-		...(pool.length ? { pact: pool[pool.length - 1][1] } : {}),
+		...(only ? {} : Object.fromEntries(shared)),
+		...(pactSlots ? { pact: pactSlots } : {}),
 	};
 }
 
@@ -474,23 +494,49 @@ function readInventory(c: Tag): { inventory: InventoryEntry[]; money: CharacterB
  * The features, and the uses tracked on them.
  *
  * @param feats - The features found, best source first.
- * @param trackers - The `<tracker>` tags (counters with a name).
+ * @param classTrackers - The classes' `<tracker>` tags (counters with a name). Used only with a feature
+ *   of the same name: the file also lists the counters of subclasses the character doesn't have.
+ * @param ownTrackers - The character's own. One without a feature is the player's, and gets a row of its own.
  * @param scores - The ability scores, for trackers with a formula.
  * @param level - The character's level.
  * @returns The custom feature rows, the settings that track their uses, and the uses left.
  */
 function readFeatures(
 	feats: FoundFeat[],
-	trackers: Tag[],
+	classTrackers: Tag[],
+	ownTrackers: Tag[],
 	scores: AbilityScores,
 	level: number,
 ): { features: CharacterFeature[]; featureOverrides: NonNullable<CharacterSettings["featureOverrides"]>; classResources: CharacterBundle["state"]["classResources"] } {
 	const features: CharacterFeature[] = [];
 	const featureOverrides: NonNullable<CharacterSettings["featureOverrides"]> = {};
 	const classResources: CharacterBundle["state"]["classResources"] = {};
-	const left = new Map(trackers.map((t) => [text(t, "label").toLowerCase(), t]));
+	const trackers = new Map([...classTrackers, ...ownTrackers].map((t) => [text(t, "label").toLowerCase(), t]));
+	/**
+	 * The uses a tracker counts.
+	 *
+	 * @param tracker - The tracker, if any.
+	 * @returns Its maximum and when it resets, or null when it doesn't count uses.
+	 */
+	const usesOf = (tracker: Tag | undefined) => {
+		const max = tracker ? formulaValue(text(tracker, "formula"), scores, level) : null;
+		const reset = num(tracker, "resetType");
+		// Trackers that never reset are notes (a save DC, a die size), not uses.
+		return max === null || (reset !== 1 && reset !== 2) ? null : { max, resetOn: reset === 1 ? ("shortRest" as const) : ("longRest" as const) };
+	};
+	/**
+	 * The names a feature's tracker can have: "Rage", or "Call the Hunt" for "Call the Hunt (Path of the Beast)".
+	 *
+	 * @param name - The feature's name.
+	 * @returns The names, in lower case.
+	 */
+	const labels = (name: string) => [name, name.replace(/\s*\(.*\)$/, "")].map((n) => n.toLowerCase());
+	const named = new Set(feats.flatMap((f) => labels(f.name)));
+	const loose = ownTrackers
+		.filter((t) => text(t, "label") && !named.has(text(t, "label").toLowerCase()) && usesOf(t))
+		.map((tag): FoundFeat => ({ tag, name: text(tag, "label"), source: "Counter", taken: true }));
 	const seen = new Set<string>();
-	for (const feat of feats) {
+	for (const feat of [...feats, ...loose]) {
 		// The same feature can be listed twice (once chosen, once given).
 		if (seen.has(feat.name.toLowerCase())) continue;
 		seen.add(feat.name.toLowerCase());
@@ -510,14 +556,12 @@ function readFeatures(
 			name: feat.name,
 			description: texts(feat.tag, "text").join("\n\n") || null,
 		});
-		const tracker = left.get(feat.name.toLowerCase());
-		const max = tracker ? formulaValue(text(tracker, "formula"), scores, level) : null;
-		const reset = num(tracker, "resetType");
-		// Trackers that never reset are notes (a save DC, a die size), not uses.
-		if (!tracker || max === null || (reset !== 1 && reset !== 2)) continue;
+		const tracker = labels(feat.name).map((l) => trackers.get(l)).find(Boolean);
+		const uses = usesOf(tracker);
+		if (!uses) continue;
 		const key = `custom:${id}`;
-		featureOverrides[key] = { uses: { name: feat.name, max, resetOn: reset === 1 ? "shortRest" : "longRest" } };
-		classResources[featureResourceKey(key)] = { max, current: Math.min(max, Math.max(0, Math.trunc(num(tracker, "value")))) };
+		featureOverrides[key] = { uses: { name: feat.name, ...uses } };
+		classResources[featureResourceKey(key)] = { max: uses.max, current: Math.min(uses.max, Math.max(0, Math.trunc(num(tracker, "value")))) };
 	}
 	return { features, featureOverrides, classResources };
 }
@@ -590,7 +634,8 @@ function readCharacter(c: Tag): CharacterBundle {
 	const { features, featureOverrides, classResources } = readFeatures(
 		// The bare "Sacred Oath" only says that a subclass is chosen here.
 		feats.filter((f) => f.taken || !(NOT_FEATURES.test(f.name) || (SUBCLASS_FEATURE.test(f.name) && !f.name.includes(":")))),
-		[...classTags, c].flatMap((t) => kids(t, "tracker")),
+		classTags.flatMap((t) => kids(t, "tracker")),
+		kids(c, "tracker"),
 		scores,
 		level,
 	);
@@ -613,7 +658,8 @@ function readCharacter(c: Tag): CharacterBundle {
 			createdAt: 0,
 			updatedAt: 0,
 		},
-		state: {
+		// At 0 hit points this adds Unconscious, as the sheet would.
+		state: normalizeVitals({
 			currentHp: Math.max(0, Math.trunc(num(c, "hpCurrent"))),
 			tempHp: 0,
 			exhaustionLevel: 0,
@@ -635,7 +681,7 @@ function readCharacter(c: Tag): CharacterBundle {
 			maxHpOverride: null,
 			money,
 			combat: { ...EMPTY_COMBAT },
-		},
+		}),
 		features,
 		hpRolls: readHpRolls(Math.trunc(num(c, "hpMax", 1)), classes, dice, abilityModifier(scores.CON)),
 		companions: [],
@@ -653,10 +699,28 @@ function readCharacter(c: Tag): CharacterBundle {
  * @returns One text per character, readable by {@link readFightClub}. The whole file for each when it can't be split.
  */
 function splitFile(fileText: string, count: number): string[] {
+	/**
+	 * Blanks out parts of a text without moving the rest.
+	 *
+	 * @param from - The text.
+	 * @param part - Matches what to blank out.
+	 * @returns A text of the same length.
+	 */
+	const blank = (from: string, part: RegExp) => from.replace(part, (m) => " ".repeat(m.length));
+	// Comments and CDATA can hold text that looks like a tag. Places are looked up in a copy without them.
+	const tagsOnly = blank(fileText, /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>/g);
+	/**
+	 * The parts of the file where a pattern is found.
+	 *
+	 * @param within - A copy of the file with some parts blanked out.
+	 * @param pattern - What to find.
+	 * @returns The file's own text at each place.
+	 */
+	const cut = (within: string, pattern: RegExp) => [...within.matchAll(pattern)].map((m) => fileText.slice(m.index, m.index + m[0].length));
 	const whole = /<character(?:\s[^>]*)?>[\s\S]*?<\/character\s*>/g;
-	const parts = count > 1 ? (fileText.match(whole) ?? []) : [];
+	const parts = count > 1 ? cut(tagsOnly, whole) : [];
 	if (parts.length !== count) return Array.from({ length: count }, () => fileText);
-	const images = (fileText.replace(whole, "").match(/<imageData>[\s\S]*?<\/imageData>/g) ?? []).map((xml) => ({ xml, uid: /<uid>([^<]*)<\/uid>/.exec(xml)?.[1] }));
+	const images = cut(blank(tagsOnly, whole), /<imageData>[\s\S]*?<\/imageData>/g).map((xml) => ({ xml, uid: /<uid>([^<]*)<\/uid>/.exec(xml)?.[1] }));
 	return parts.map((part) => {
 		const uid = /<imageData>\s*<uid>([^<]*)<\/uid>/.exec(part)?.[1];
 		return `<pc version="5">${part}${images.find((i) => uid && i.uid === uid)?.xml ?? ""}</pc>`;
