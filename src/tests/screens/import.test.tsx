@@ -10,6 +10,7 @@ import { useCharacterStore } from "../../store/characterStore";
 import { ImportError, type Catalog, type RefKind } from "../../data/import/types";
 import type { CharacterBundle } from "../../data/characterExport";
 import type { Character } from "../../types/character";
+import { fightClubSampleText } from "../../data/import/sampleFile";
 import { CATALOG, bundle, fileText, state } from "../helpers/importFixtures";
 
 let mockCatalog: Catalog;
@@ -17,6 +18,7 @@ let mockPending: RefKind[] = [];
 const mockSave = jest.fn(async (list: { bundle: CharacterBundle }[]) => list.map((_, i) => `new-${i}`));
 jest.mock("../../data/import/save", () => ({
 	loadCatalog: jest.fn(async () => mockCatalog),
+	withFeatures: jest.fn(async (c: Catalog) => c),
 	pendingKinds: jest.fn(async () => mockPending),
 	saveImports: (list: { bundle: CharacterBundle }[]) => mockSave(list),
 }));
@@ -243,10 +245,10 @@ it("says so when the kept file is gone", async () => {
 	expect(screen.getByTestId("import-error").props.children).toContain("isn't here any more");
 });
 
-it("offers the other apps as coming soon", async () => {
+it("offers Fight Club 5e, and Character Craft as coming soon", async () => {
 	await renderImport();
-	expect(screen.getByLabelText("Fight Club 5e, coming soon").props.accessibilityState).toMatchObject({ disabled: true });
-	expect(screen.getByLabelText("Character Craft, coming soon")).toBeTruthy();
+	expect(screen.getByLabelText("Fight Club 5e").props.accessibilityState).toMatchObject({ disabled: false });
+	expect(screen.getByLabelText("Character Craft, coming soon").props.accessibilityState).toMatchObject({ disabled: true });
 });
 
 it("locks the pick list while saving, so Done shows exactly who was saved", async () => {
@@ -313,4 +315,27 @@ it("keeps the Done buttons off until Home's list is refreshed", async () => {
 	await tap("import-open");
 	expect(navigation.navigate).toHaveBeenCalledWith("CharacterSheet", { characterId: "new-0" });
 	load.mockRestore();
+});
+
+it("imports a Fight Club file: names are matched, covered features left out, the picture passed on", async () => {
+	mockCatalog = {
+		...CATALOG,
+		class: [...CATALOG.class, { id: "srd_monk", name: "Monk", hitDie: 8, features: [{ id: "f_arts", name: "Martial Arts", level: 1 }] }],
+		species: [{ id: "srd_dwarf", name: "Dwarf", features: [{ id: "f_dark", name: "Darkvision", level: 1 }] }],
+		item: [...CATALOG.item, { id: "srd_quarterstaff", name: "Quarterstaff" }],
+	};
+	mockPick.mockResolvedValue({ name: "Brawler.xml", text: fightClubSampleText() });
+	await renderImport();
+	await tap("import-source-fightClub");
+	expect(screen.getByText(/export it as an \.xml file/)).toBeTruthy();
+	await tap("import-choose");
+	// 8 features in the file; Martial Arts and Darkvision come with the Monk and the Dwarf.
+	expect(screen.getByTestId("import-check-features").props.accessibilityLabel).toContain("6");
+	await tap("import-next");
+	expect(screen.getByLabelText(/^Hill Dwarf: Dwarf/)).toBeTruthy();
+	await tap("import-confirm");
+	const [[saved]] = mockSave.mock.calls as unknown as [[{ bundle: CharacterBundle; origin: { source: string; fileName: string }; portrait: { type: string } }[]]];
+	expect(saved[0].bundle.character).toMatchObject({ name: "Maestro Brawler", raceId: "srd_dwarf", backgroundId: null, classes: [{ classId: "srd_monk", subclassId: null }] });
+	expect(saved[0].bundle.features.map((f) => f.name)).not.toContain("Martial Arts");
+	expect(saved[0]).toMatchObject({ origin: { source: "fightClub", fileName: "Brawler.xml" }, portrait: { type: "png" } });
 });

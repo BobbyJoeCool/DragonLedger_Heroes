@@ -1,6 +1,7 @@
 /** Unit tests for matching an imported character to the compendium. */
 
-import { applyFixes, candidates, changeFix, checkRows, completeHpRolls, findUnmatched, fixProblem, plainName, suggestFixes } from "../../data/import/match";
+import { applyFixes, candidates, changeFix, checkRows, completeHpRolls, findUnmatched, dropCovered, fixProblem, keepSkills, matchNames, plainName, suggestFixes } from "../../data/import/match";
+import { nameId, type Catalog } from "../../data/import/types";
 import { CATALOG, bundle, state } from "../helpers/importFixtures";
 
 /**
@@ -112,8 +113,8 @@ it("lists a spell once when two are matched to the same one", () => {
 
 it("counts what matched for the checklist", () => {
 	const b = bundle({ state: state({ inventory: [pack, { ...pack, id: "i2", itemContentId: "srd_rope" }] }) });
-	const rows = Object.fromEntries(checkRows([b], findUnmatched([b], CATALOG)).map((r) => [r.key, r.value]));
-	expect(rows).toEqual({ core: "all", skills: "0", spells: "0 / 0", items: "1 / 2", features: "0", notes: "0" });
+	const rows = Object.fromEntries(checkRows([b], findUnmatched([b], CATALOG), 4).map((r) => [r.key, r.value]));
+	expect(rows).toEqual({ core: "all", skills: "0", spells: "0 / 0", items: "1 / 2", features: "4", notes: "0" });
 });
 
 it("asks about a known subclass when its class is matched to another one, and again when the class changes", () => {
@@ -198,4 +199,153 @@ it("keeps a spell's own prepared mark when another spell is matched to it", () =
 	const spell = { source: "class" as const, sourceClassId: "srd_paladin", usesSlot: true };
 	const b = bundle({ state: state({ knownSpells: [{ ...spell, contentId: "x_blessing", isPrepared: false }, { ...spell, contentId: "srd_bless", isPrepared: true }] }) });
 	expect(applyFixes(b, { "spell:x_blessing": "srd_bless" }, CATALOG).state.knownSpells).toEqual([{ ...spell, contentId: "srd_bless", isPrepared: true }]);
+});
+
+it("compares subclasses without the words most of them share", () => {
+	const lore: Catalog = { ...CATALOG, class: [{ id: "srd_bard", name: "Bard" }], subclass: [{ id: "srd_lore", name: "College of Lore", classId: "srd_bard" }, { id: "srd_hand", name: "Warrior of the Open Hand", classId: "srd_bard" }] };
+	/**
+	 * What's suggested for a Bard subclass.
+	 *
+	 * @param name - The subclass's name in the file.
+	 * @returns The suggested id, or null.
+	 */
+	const suggested = (name: string) => {
+		const b = bundle({}, { classes: [cls("srd_bard", nameId(name))] });
+		return suggestFixes([b], lore)[`subclass:${nameId(name)}@srd_bard`];
+	};
+	expect(suggested("College of Swords")).toBeNull();
+	expect(suggested("Way of the Open Hand")).toBe("srd_hand");
+});
+
+it("moves Weapon Mastery picks along with a weapon matched to another one", () => {
+	const feature = { id: "f", characterId: "", grantSource: "class" as const, sourceContentId: null, grantedById: null, grantedAtLevel: 1, isAutomatic: false, chosenOptions: { slotKey: "s", weaponIds: ["x_cord", "srd_lyre", "x_gone"] }, mechanicalEffectsOverride: null, snapshot: null, name: "Weapon Mastery", description: null };
+	const out = applyFixes(bundle({ features: [feature] }), { "item:x_cord": "srd_rope", "item:x_gone": null }, CATALOG);
+	expect(out.features[0].chosenOptions).toEqual({ slotKey: "s", weaponIds: ["srd_rope", "srd_lyre", "x_gone"] });
+});
+
+it("gives entries known only by name the ids of the ones with exactly that name", () => {
+	const spell = { isPrepared: true, source: "class" as const, sourceClassId: nameId("Paladin"), usesSlot: true };
+	const custom = { type: "Gear", weight: 1, costCp: 0, description: "From the file" };
+	const b = bundle(
+		{
+			state: state({
+				knownSpells: [{ ...spell, contentId: nameId("BLESS*") }, { ...spell, contentId: nameId("Hex") }],
+				inventory: [
+					{ ...pack, itemContentId: nameId("Explorer's Pack"), customName: "Explorer's Pack", custom },
+					{ ...pack, id: "i2", itemContentId: nameId("Bone/Dice"), customName: "Bone/Dice", custom },
+				],
+			}),
+			hpRolls: [{ ...bundle().hpRolls[0], classId: nameId("Paladin") }],
+		},
+		{ raceId: nameId("Dwarf"), backgroundId: null, classes: [cls(nameId("Paladin"), nameId("Oath of Devotion"))] },
+	);
+	const out = matchNames(b, CATALOG);
+	expect(out.character).toMatchObject({ raceId: "srd_dwarf", backgroundId: null, classes: [{ classId: "srd_paladin", subclassId: "srd_devotion" }] });
+	expect(out.hpRolls[0].classId).toBe("srd_paladin");
+	expect(out.state.knownSpells.map((k) => [k.contentId, k.sourceClassId])).toEqual([["srd_bless", "srd_paladin"], [nameId("Hex"), "srd_paladin"]]);
+	expect(out.state.inventory[0]).toEqual({ ...pack, itemContentId: "srd_explorers-pack" });
+	// A whole name is shown, even one with the marks that split an id.
+	expect(findUnmatched([out], CATALOG).map((u) => u.name)).toEqual(["Hex", "Bone/Dice"]);
+	const none = applyFixes(out, suggestFixes([out], CATALOG), CATALOG);
+	expect(none.state.inventory[1]).toMatchObject({ itemContentId: "custom", customName: "Bone/Dice", custom });
+	// Matched by hand, it uses the compendium's details.
+	expect(applyFixes(out, { [`item:${nameId("Bone/Dice")}`]: "srd_rope" }, CATALOG).state.inventory[1].custom).toBeUndefined();
+});
+
+it("leaves out features the matched content gives, up to the character's level, and moves their uses and bonuses", () => {
+	const gives: Catalog = {
+		...CATALOG,
+		class: [{ id: "srd_paladin", name: "Paladin", features: [{ id: "f_lay", name: "Lay On Hands", level: 1 }, { id: "f_extra", name: "Extra Attack", level: 5 }] }],
+		subclass: [{ id: "srd_devotion", name: "Oath of Devotion", classId: "srd_paladin", features: [{ id: "f_weapon", name: "Sacred Weapon", level: 1 }] }],
+		species: [{ id: "srd_dwarf", name: "Dwarf", features: [{ id: "f_dark", name: "Darkvision", level: 1 }] }],
+		background: [],
+	};
+	const effect = { type: "FlatBonus" as const, id: "e", target: "maxHp" as const, amount: 2 };
+	/**
+	 * A custom feature.
+	 *
+	 * @param name - Its name, also its id.
+	 * @param bonus - It has a bonus of its own.
+	 * @returns The row.
+	 */
+	const feature = (name: string, bonus = false) => ({ id: name, characterId: "", grantSource: "manual" as const, sourceContentId: null, grantedById: null, grantedAtLevel: null, isAutomatic: false, chosenOptions: null, mechanicalEffectsOverride: bonus ? [effect] : null, snapshot: null, name, description: null });
+	const names = ["Lay on Hands", "Extra Attack", "Sacred Weapon (Oath of Devotion)", "Sacred Oath: Oath of Devotion", "Feature: Devotion", "Darkvision", "Superior Darkvision", "Dwarven Armor"];
+	const uses = (name: string) => ({ uses: { name, max: 5, resetOn: "longRest" as const } });
+	const b = bundle(
+		{
+			features: [...names.map((n) => feature(n)), feature("Sacred Weapon!", true)],
+			settings: { levelUpHp: "roll", featureOverrides: { "custom:Lay on Hands": uses("Lay on Hands"), "custom:Dwarven Armor": uses("Dwarven Armor") } },
+			state: state({ classResources: { "feature:custom:Lay on Hands": { current: 5, max: 5 }, "feature:custom:Dwarven Armor": { current: 1, max: 5 } } }),
+		},
+		{ classes: [cls("srd_paladin", "srd_devotion")] },
+	);
+	const out = dropCovered(b, gives);
+	expect(out.features.map((f) => f.name)).toEqual(["Extra Attack", "Feature: Devotion", "Superior Darkvision", "Dwarven Armor", "Sacred Weapon!"]);
+	// Points at the matched feature, so the list doesn't show it twice, but keeps its bonus.
+	expect(out.features[4]).toMatchObject({ grantSource: "class", sourceContentId: "f_weapon", mechanicalEffectsOverride: [effect] });
+	expect(out.settings).toEqual({ levelUpHp: "roll", featureOverrides: { f_lay: uses("Lay on Hands"), "custom:Dwarven Armor": uses("Dwarven Armor") } });
+	expect(out.state.classResources).toEqual({ "feature:f_lay": { current: 5, max: 5 }, "feature:custom:Dwarven Armor": { current: 1, max: 5 } });
+	// With nothing matched, everything stays.
+	expect(dropCovered(b, CATALOG).features).toHaveLength(names.length);
+});
+
+it("keeps a feature whose brackets hold the player's choice, and leaves out one where they're only a note", () => {
+	const names = ["Fighting Style", "Extra Attack", "Bardic Inspiration", "Deft Explorer", "Multiattack", "Prey", "Draconic Ancestry"];
+	const gives: Catalog = { ...CATALOG, class: [{ id: "srd_paladin", name: "Paladin", features: names.map((name) => ({ id: name, name, level: 1 })) }] };
+	/**
+	 * A custom feature of the class.
+	 *
+	 * @param name - Its name, also its id.
+	 * @returns The row.
+	 */
+	const feature = (name: string) => ({ id: name, characterId: "", grantSource: "manual" as const, sourceContentId: null, grantedById: null, grantedAtLevel: null, isAutomatic: false, chosenOptions: { customSource: "Paladin" }, mechanicalEffectsOverride: null, snapshot: null, name, description: null });
+	const b = bundle({
+		features: ["Fighting Style (Dueling)", "Extra Attack (Paladin)", "Bardic Inspiration (d8)", "Deft Explorer (replaces the Natural Explorer feature)", "Ranger Conclave: Hunter", "Prey (Hunter Conclave)", "Multiattack (Brute (UA))", "Draconic Ancestry (Red)", "Draconic Ancestry: Red", "Draconic Ancestory"].map(feature),
+	});
+	expect(dropCovered(b, gives).features.map((f) => f.name)).toEqual(["Fighting Style (Dueling)", "Ranger Conclave: Hunter", "Multiattack (Brute (UA))", "Draconic Ancestry (Red)", "Draconic Ancestry: Red"]);
+});
+
+it("sets the skills a matched background would add to not proficient", () => {
+	const gives: Catalog = { ...CATALOG, background: [{ id: "srd_soldier", name: "Soldier", skills: ["stealth", "sleightOfHand"] }] };
+	const stealth = { id: "stealth", kind: "skill" as const, baseKey: "stealth", name: null, ability: "DEX" as const, proficiency: "full" as const, description: null };
+	const b = bundle({ state: state({ skillEntries: [stealth] }) });
+	expect(keepSkills(b, gives).state.skillEntries).toEqual([stealth, { ...stealth, id: "sleightOfHand", baseKey: "sleightOfHand", proficiency: "none" }]);
+	expect(keepSkills({ ...b, character: { ...b.character, backgroundId: null } }, gives).state.skillEntries).toEqual([stealth]);
+});
+
+it("matches an item with things in it only to a container", () => {
+	const custom = { type: "Container", weight: 1, costCp: 0, description: null, capacity: 30 };
+	const rope = { ...pack, itemContentId: nameId("Rope"), customName: "Rope", custom };
+	const b = bundle({ state: state({ inventory: [rope, { ...pack, id: "i2", itemContentId: "srd_lyre", containerId: "i1" }, { ...rope, id: "i3" }] }) });
+	const out = matchNames(b, CATALOG);
+	// The empty one takes the exact match.
+	expect(out.state.inventory.map((e) => e.itemContentId)).toEqual([nameId("Rope"), "srd_lyre", "srd_rope"]);
+	const [item] = findUnmatched([out], CATALOG);
+	expect(candidates(item, CATALOG, {}).map((c) => c.id)).toEqual(["srd_backpack"]);
+	const fixed = applyFixes(out, suggestFixes([out], CATALOG), CATALOG).state.inventory;
+	expect(fixed[0]).toMatchObject({ itemContentId: "custom", customName: "Rope", custom });
+	expect(fixed[1].containerId).toBe("i1");
+});
+
+it("keeps a container whose contents weigh nothing, unless the match is like that too", () => {
+	const items: Catalog = { ...CATALOG, item: [...CATALOG.item, { id: "srd_holding", name: "Bag of Holding", container: true, weightless: true }] };
+	const custom = { type: "Container", weight: 5, costCp: 0, description: null, capacity: 30, contentsWeightless: true };
+	const b = bundle({ state: state({ inventory: ["Backpack", "Bag of Holding"].map((name, i) => ({ ...pack, id: `i${i}`, itemContentId: nameId(name), customName: name, custom })) }) });
+	const out = matchNames(b, items);
+	expect(out.state.inventory.map((e) => e.itemContentId)).toEqual([nameId("Backpack"), "srd_holding"]);
+	expect(candidates(findUnmatched([out], items)[0], items, {}).map((c) => c.id)).toEqual(["srd_holding"]);
+	expect(applyFixes(out, suggestFixes([out], items), items).state.inventory[0]).toMatchObject({ itemContentId: "custom", customName: "Backpack", custom });
+});
+
+it("turns hit dice spent by class into the matched class's die", () => {
+	const b = bundle({ state: state({ hitDiceUsed: { [nameId("Knight")]: 1, [nameId("Wizard")]: 2, d10: 1 } }) }, { classes: [cls(nameId("Knight")), cls(nameId("Wizard"), null, 1)] });
+	const out = matchNames(b, CATALOG);
+	expect(applyFixes(out, { [`class:${nameId("Knight")}`]: "srd_paladin" }, CATALOG).state.hitDiceUsed).toEqual({ d10: 2, d6: 2 });
+});
+
+it("only suggests a spell or item with a close name", () => {
+	const barrier: Catalog = { ...CATALOG, spell: [{ id: "srd_barrier", name: "Blade Barrier" }, { id: "srd_laughter", name: "Hideous Laughter" }] };
+	const spell = { isPrepared: true, source: "class" as const, sourceClassId: "srd_paladin", usesSlot: true };
+	const b = bundle({ state: state({ knownSpells: ["Blade Ward", "Tasha's Hideous Laughter"].map((n) => ({ ...spell, contentId: nameId(n) })) }) });
+	expect(suggestFixes([b], barrier)).toEqual({ "spell:name:Blade Ward": null, "spell:name:Tasha's Hideous Laughter": "srd_laughter" });
 });

@@ -7,6 +7,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Image, Keyboard, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { portraitAddress } from "../../data/portraits";
 import { useCharacterStore } from "../../store/characterStore";
 import { useEntitlementStore } from "../../store/entitlementStore";
 import { useSettingsStore } from "../../store/settingsStore";
@@ -281,7 +282,7 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 							classKey={classIconKey(text.primaryClassId)}
 							color={cardColorOf(c)}
 							marble={cardMarbleOf(c)}
-							portraitUri={c.portraitUri}
+							portraitUri={portraitAddress(c.portraitUri)}
 							width={cardWidth}
 							isDraft={c.isDraft}
 							glow={c.id === glowId}

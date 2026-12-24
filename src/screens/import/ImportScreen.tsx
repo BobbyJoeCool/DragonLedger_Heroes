@@ -25,11 +25,13 @@ import { useEntitlementStore } from "../../store/entitlementStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { getCharacterImport } from "../../db/characterDb";
 import { readDragonLedger } from "../../data/import/dragonLedger";
+import { readFightClub } from "../../data/import/fightClub";
+import { portraitAddress } from "../../data/portraits";
 import type { CharacterBundle } from "../../data/characterExport";
 import { pickFile } from "../../data/import/file";
-import { applyFixes, candidates, changeFix, checkRows, findUnmatched, fixProblem, suggestFixes, type Fixes, type Unmatched } from "../../data/import/match";
-import { SAMPLE_FILE_NAME, sampleFileText } from "../../data/import/sampleFile";
-import { loadCatalog, pendingKinds, saveImports } from "../../data/import/save";
+import { applyFixes, candidates, changeFix, checkRows, dropCovered, findUnmatched, fixProblem, keepSkills, matchNames, suggestFixes, type Fixes, type Unmatched } from "../../data/import/match";
+import { SAMPLES } from "../../data/import/sampleFile";
+import { loadCatalog, pendingKinds, saveImports, withFeatures } from "../../data/import/save";
 import { ImportError, type Catalog, type ImportSource, type ImportedCharacter, type ReadFile, type RefKind } from "../../data/import/types";
 import type { RootStackProps } from "../../navigation/types";
 import type { Character } from "../../types/character";
@@ -43,7 +45,12 @@ const SOURCES: { key: ImportSource; label: string; help: string; read?: (text: s
 		help: "On Home, open the character's ⋮ menu → Export as JSON (or Settings → Export all characters), save the file, then pick it here.",
 		read: readDragonLedger,
 	},
-	{ key: "fightClub", label: "Fight Club 5e", help: "" },
+	{
+		key: "fightClub",
+		label: "Fight Club 5e",
+		help: "In Fight Club 5e, open the character, export it as an .xml file, save the file, then pick it here. Its scores, hit points and spell slots stay as they are; classes and spells use the 2024 rules here.",
+		read: readFightClub,
+	},
 	{ key: "characterCraft", label: "Character Craft", help: "" },
 ];
 
@@ -149,6 +156,17 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 	const unmatched = useMemo(() => (loaded ? findUnmatched(bundles, loaded.catalog, fixes) : []), [bundles, fixes, loaded]);
 	const waiting = useMemo(() => (loaded ? bundles.filter((b) => mustWait(b, loaded.catalog, loaded.pending)) : []), [bundles, loaded]);
 	const problem = fixProblem(bundles, unmatched, fixes);
+	// What will be saved. Answers with a problem can't be applied, so until it's solved these are the characters as read.
+	// Another app's features are left out where the matched content gives them already.
+	const finished = useMemo(
+		() =>
+			bundles.map((b) => {
+				if (problem) return b;
+				const fixed = applyFixes(b, fixes, loaded!.catalog);
+				return loaded!.source === "dragonLedger" ? fixed : keepSkills(dropCovered(fixed, loaded!.catalog), loaded!.catalog);
+			}),
+		[bundles, fixes, loaded, problem],
+	);
 	const playable = listed.filter((c) => !c.isDraft).length;
 	// Importing the last of them must still be allowed, so ask about the count just before it.
 	const fits = chosen.length > 0 && canCreateCharacter(purchases, playable + chosen.length - 1, capOverride);
@@ -184,8 +202,12 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 	const readText = async (from: ImportSource, fileName: string | null, text: string) => {
 		const read = SOURCES.find((s) => s.key === from)?.read;
 		if (!read) throw new ImportError("This app version can't read that kind of file yet.");
-		const { characters, problems } = read(text);
-		const catalog = await loadCatalog();
+		const { characters: found, problems } = read(text);
+		const listed = await loadCatalog();
+		// Another app's file names its content instead of using ids, and brings features of its own.
+		const foreign = from !== "dragonLedger";
+		const catalog = foreign ? await withFeatures(listed) : listed;
+		const characters = foreign ? found.map((c) => ({ ...c, bundle: matchNames(c.bundle, catalog) })) : found;
 		const pending = await pendingKinds(catalog);
 		// When only some have to wait, step 2 opens so they can be unticked.
 		if (characters.every((c) => mustWait(c.bundle, catalog, pending))) {
@@ -219,10 +241,9 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 	/** Saves the characters and shows step 4. */
 	const save = () =>
 		run(async () => {
-			// The buttons are off while there's a problem: these answers can be applied.
-			const finished = bundles.map((b) => applyFixes(b, fixes, loaded!.catalog));
+			// The buttons are off while there's a problem, so the finished characters can be saved.
 			const ids = await saveImports(
-				finished.map((bundle, i) => ({ bundle, origin: { source: loaded!.source, fileName: loaded!.fileName, original: chosen[i].original } })),
+				finished.map((bundle, i) => ({ bundle, origin: { source: loaded!.source, fileName: loaded!.fileName, original: chosen[i].original }, portrait: chosen[i].portrait })),
 			);
 			setSaved(ids.map((id, i) => ({ id, character: finished[i].character })));
 			setStep("done");
@@ -280,13 +301,13 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 			<View style={[styles.note, { borderColor: t.border, backgroundColor: t.surface }]}>
 				<Text style={[styles.text, { color: t.ink }]}>{SOURCES.find((s) => s.key === source)?.help}</Text>
 			</View>
-			{__DEV__ ? (
+			{__DEV__ && SAMPLES[source] ? (
 				<Button
 					label="Use the sample file (development)"
 					variant="secondary"
 					size="sm"
 					disabled={busy}
-					onPress={() => void run(() => readText("dragonLedger", SAMPLE_FILE_NAME, sampleFileText()), "The sample file couldn't be read.")}
+					onPress={() => void run(() => readText(source, SAMPLES[source]!.fileName, SAMPLES[source]!.text()), "The sample file couldn't be read.")}
 					testID="import-sample"
 				/>
 			) : null}
@@ -332,7 +353,7 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 					Rules content is still downloading for {waiting.map((b) => b.character.name).join(", ")}. Untick {waiting.length > 1 ? "them" : "this character"} to import the rest now, or open the file again in a minute.
 				</Text>
 			) : null}
-			{checkRows(bundles, unmatched).map((r) => (
+			{checkRows(bundles, unmatched, finished.reduce((n, b) => n + b.features.filter((f) => loaded!.source === "dragonLedger" || f.grantSource === "manual").length, 0)).map((r) => (
 				<Row key={r.key} mark="✓" color={t.success} label={r.label} value={r.value} testID={`import-check-${r.key}`} />
 			))}
 			{unmatched.length ? <Row mark="⚠" color={t.danger} label={`${things} not matched`} value="fix next" testID="import-check-unmatched" /> : null}
@@ -409,6 +430,8 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 							classKey={classIconKey(text.primaryClassId)}
 							color={cardColorOf(character)}
 							marble={cardMarbleOf(character)}
+							// The picture is saved with the character, so its address comes from the refreshed list.
+							portraitUri={portraitAddress(listed.find((c) => c.id === id)?.portraitUri)}
 							width={only ? 190 : 130}
 						/>
 					);

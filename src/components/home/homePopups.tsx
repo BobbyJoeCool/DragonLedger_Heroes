@@ -324,7 +324,7 @@ function CreateNewBody({ onBuilder, onImport }: { onBuilder: () => void; onImpor
 					<Text style={[styles.createTitle, { color: t.ink }]}>Import character</Text>
 					<View style={styles.badges}>
 						<Chip label="Dragon Ledger JSON" />
-						<Chip label="Fight Club 5e · soon" variant="muted" />
+						<Chip label="Fight Club 5e" />
 						<Chip label="Character Craft · soon" variant="muted" />
 					</View>
 					<Text style={[styles.more, { color: t.muted }]}>More apps coming soon</Text>

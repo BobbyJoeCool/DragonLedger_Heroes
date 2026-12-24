@@ -16,6 +16,7 @@ import { Platform, Share } from "react-native";
 
 jest.mock("../../db/characterDb", () => ({
 	getAllCharacters: jest.fn(async () => []),
+	deleteCharacter: jest.fn(async () => {}),
 	updateCharacterIdentity: jest.fn(async () => {}),
 	saveCharacterOrder: jest.fn(async () => {}),
 	getCharacter: jest.fn(async (id: string) => ({ id, name: "Drake" })),
@@ -27,6 +28,9 @@ jest.mock("../../db/characterDb", () => ({
 	getCharacterNotes: jest.fn(async () => [{ id: "n" }]),
 	getCharacterSettings: jest.fn(async () => ({ cardTint: "blue" })),
 }));
+
+const mockDeletePortrait = jest.fn();
+jest.mock("../../data/portraits", () => ({ deletePortrait: (stored: unknown) => mockDeletePortrait(stored) }));
 
 jest.mock("../../db/contentDb", () => ({
 	...jest.requireActual("../../db/contentDb"),
@@ -44,6 +48,25 @@ jest.mock("../../db/contentDb", () => ({
 function char(id: string, sortOrder: number): Character {
 	return { id, name: id.toUpperCase(), details: {}, sortOrder, createdAt: sortOrder, classes: [] } as unknown as Character;
 }
+
+describe("deleteCharacter", () => {
+	beforeEach(() => {
+		mockDeletePortrait.mockClear();
+		useCharacterStore.setState({ characters: [{ ...char("a", 0), portraitUri: "portraits/a.jpg" }] } as never);
+	});
+
+	it("deletes the character's picture with it", async () => {
+		await useCharacterStore.getState().deleteCharacter("a");
+		expect(mockDeletePortrait).toHaveBeenCalledWith("portraits/a.jpg");
+	});
+
+	it("keeps the picture when the delete fails, or was only meant for a draft", async () => {
+		(charDb.deleteCharacter as jest.Mock).mockRejectedValueOnce(new Error("locked"));
+		await expect(useCharacterStore.getState().deleteCharacter("a")).rejects.toThrow("locked");
+		await useCharacterStore.getState().deleteCharacter("a", { onlyDraft: true });
+		expect(mockDeletePortrait).not.toHaveBeenCalled();
+	});
+});
 
 describe("updateListedCharacter", () => {
 	beforeEach(() => {

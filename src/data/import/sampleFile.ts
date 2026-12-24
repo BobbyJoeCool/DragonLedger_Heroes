@@ -1,12 +1,13 @@
 /**
- * A small Dragon Ledger export for development builds, so the end-to-end flow
- * can import a character without driving the system file picker. Its ids are
- * SRD 2024 ones, except the Lucky Coin, which no compendium has.
+ * Small export files for development builds, so the end-to-end flows can
+ * import a character without driving the system file picker. The Dragon Ledger
+ * one's ids are SRD 2024 ones, except the Lucky Coin, which no compendium has.
  */
 
 import { buildExportFile, type CharacterBundle } from "../characterExport";
 import { EMPTY_COMBAT } from "../../engine/vitals";
 import { EMPTY_PURSE } from "../../engine/money";
+import type { ImportSource } from "./types";
 
 /** The sample file's name. */
 export const SAMPLE_FILE_NAME = "Maestro Import.dragonledger.json";
@@ -72,3 +73,34 @@ export function sampleFileText(): string {
 	};
 	return JSON.stringify(buildExportFile([bundle], 0));
 }
+
+/** A 1 by 1 pixel red PNG, in base64. */
+const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
+
+/**
+ * Builds a Fight Club 5e export: Maestro Brawler, a level 3 2014 Monk with a
+ * subclass, a feat and an item that aren't in the SRD.
+ *
+ * @returns The XML text.
+ */
+export function fightClubSampleText(): string {
+	return `<?xml version="1.0" encoding="UTF-8"?>
+<pc version="5">
+<character><version>38</version><uid>1</uid><name>Maestro Brawler</name><imageData><uid>2</uid></imageData>
+<race><name>Hill Dwarf</name><age>52</age><feat><name>Description</name><text>Bold and hardy.</text></feat><feat><name>Darkvision</name><text>See in the dark.</text></feat><feat><name>Dwarven Combat Training</name><text>You know the battleaxe.</text></feat><mod><category>1</category><type>2</type><value>2</value></mod><mod><category>1</category><type>4</type><value>1</value></mod></race>
+<class><name>Monk (One D&amp;D)</name><level>3</level><hd>2</hd><hdCurrent>2</hdCurrent><proficiency>0</proficiency><proficiency>1</proficiency><proficiency>100</proficiency><slots>0,0,0,0,0,0,0,0,0,0,</slots><slotsCurrent>0,0,0,0,0,0,0,0,0,0,</slotsCurrent>
+<feat><name>Martial Arts</name><text>You fight well unarmed.</text></feat><feat><name>Ki</name><text>You have 3 ki points.</text></feat><feat><name>Monastic Tradition: Way of the Drunken Master</name><text>You sway.</text></feat><feat><name>Drunken Technique (Way of the Drunken Master)</name><text>You twist and turn.</text></feat>
+<tracker><label>Ki</label><value>2</value><formula>3</formula><resetType>1</resetType></tracker></class>
+<background><name>Hermit</name><proficiency>109</proficiency><proficiency>114</proficiency><feat><name>Feature: Discovery</name><text>You know a secret.</text></feat></background>
+<feat><name>Tough</name><text>Your hit point maximum increases.</text><mod><type>9</type><value>6</value></mod></feat>
+<item><name>Quarterstaff</name><slot>3</slot><damage1H>1d6</damage1H><weight>4.0</weight></item><item><name>Gold (gp)</name><type>15</type><quantity>25</quantity></item><item><name>Engraved Bone Dice</name><text>Made from an ogre &#8226; lucky.</text><weight>0.5</weight></item>
+<abilities>12,15,13,10,14,8,</abilities><hpMax>24</hpMax><hpCurrent>28</hpCurrent></character>
+<imageData><uid>2</uid><encoded>${PIXEL}</encoded></imageData>
+</pc>`;
+}
+
+/** The sample file of each app that has one. */
+export const SAMPLES: Partial<Record<ImportSource, { fileName: string; text: () => string }>> = {
+	dragonLedger: { fileName: SAMPLE_FILE_NAME, text: sampleFileText },
+	fightClub: { fileName: "Maestro Brawler.xml", text: fightClubSampleText },
+};

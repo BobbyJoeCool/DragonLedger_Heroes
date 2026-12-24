@@ -10,8 +10,11 @@ import { CREATE_TABLES_SQL } from "../../db/schemaSql";
 import { buildExportFile, loadCharacterBundle } from "../../data/characterExport";
 import { readDragonLedger } from "../../data/import/dragonLedger";
 import { findUnmatched } from "../../data/import/match";
-import { loadCatalog, pendingKinds, saveImports } from "../../data/import/save";
+import { loadCatalog, pendingKinds, saveImports, withFeatures } from "../../data/import/save";
 import { OLD, bundle, fileText, state } from "../helpers/importFixtures";
+
+const mockFiles = { save: jest.fn((id: string) => `portraits/${id}.png`), remove: jest.fn() };
+jest.mock("../../data/portraits", () => ({ savePortrait: (id: string) => mockFiles.save(id), deletePortrait: (stored: string | null) => mockFiles.remove(stored) }));
 
 let mockDb: Database.Database;
 let mockNextId = 0;
@@ -147,9 +150,9 @@ it("reads the names on this device for matching", async () => {
 	const catalog = await loadCatalog();
 	expect(catalog.subclass).toEqual([{ id: "srd_devotion", name: "Oath of Devotion", classId: "srd_paladin" }]);
 	expect(catalog.item).toEqual([
-		{ id: "srd_backpack", name: "Backpack", container: true, tool: false },
-		{ id: "srd_lyre", name: "Lyre", container: false, tool: true },
-		{ id: "srd_rope", name: "Rope", container: false, tool: false },
+		{ id: "srd_backpack", name: "Backpack", container: true, weightless: false, tool: false },
+		{ id: "srd_lyre", name: "Lyre", container: false, weightless: false, tool: true },
+		{ id: "srd_rope", name: "Rope", container: false, weightless: false, tool: false },
 	]);
 	expect(catalog.class[0]).toHaveProperty("hitDie");
 	expect(findUnmatched([FULL], catalog)).toEqual([]);
@@ -184,4 +187,46 @@ it("knows which kinds of content are still downloading", async () => {
 	insertContent("contentItems", "srd_bag", "Bag of Holding", { sourceId: "srd2024", type: "wondrous-item", requiresAttunement: "0" });
 	expect(await pendingKinds(catalog)).toEqual([]);
 	expect(await pendingKinds({ ...catalog, creature: [] })).toEqual(["creature"]);
+});
+
+/** A character with a picture, ready to save. */
+const WITH_PICTURE = { bundle: bundle(), origin: { source: "fightClub" as const, fileName: "Drake.xml", original: "<pc/>" }, portrait: { base64: "iVBORw0KGgo=", type: "png" as const } };
+
+it("saves the picture and points the character at it", async () => {
+	const [id, plain] = await saveImports([WITH_PICTURE, { ...WITH_PICTURE, portrait: undefined }]);
+	expect((await charDb.getCharacter(id)).portraitUri).toBe(`portraits/${id}.png`);
+	expect((await charDb.getCharacter(plain)).portraitUri).toBeNull();
+});
+
+it("imports without the picture when it can't be written, and removes it when the import fails", async () => {
+	mockFiles.save.mockImplementationOnce(() => {
+		throw new Error("disk full");
+	});
+	const [id] = await saveImports([WITH_PICTURE]);
+	expect((await charDb.getCharacter(id)).portraitUri).toBeNull();
+	mockFiles.remove.mockClear();
+	const broken = { ...WITH_PICTURE, bundle: bundle({}, { raceId: "nowhere" }) };
+	await expect(saveImports([broken])).rejects.toMatchObject({ code: "SQLITE_CONSTRAINT_FOREIGNKEY" });
+	expect(mockFiles.remove.mock.calls[0][0]).toMatch(/^portraits\/.+\.png$/);
+});
+
+it("lists the features each class, subclass, species and background gives", async () => {
+	mockDb.pragma("foreign_keys = OFF");
+	for (const name of ["Smite", "Aura", "Darkvision", "Feat"]) insertContent("contentFeatures", `f_${name}`, name);
+	/**
+	 * Fills in a JSON column.
+	 *
+	 * @param table - The content table.
+	 * @param column - The column.
+	 * @param value - What to store.
+	 */
+	const set = (table: string, column: string, value: unknown) => mockDb.prepare(`UPDATE ${table} SET ${column} = ?`).run(JSON.stringify(value));
+	set("contentClasses", "progression", [{ level: 2, featureId: "f_Smite" }, { level: 3, featureId: "f_gone" }]);
+	set("contentSubclasses", "progression", [{ level: 7, featureId: "f_Aura" }]);
+	set("contentRaces", "featureIds", ["f_Darkvision"]);
+	set("contentBackgrounds", "featureIds", ["f_Feat"]);
+	set("contentBackgrounds", "skillProficiencies", ["Stealth and Sleight of Hand"]);
+	const c = await withFeatures(await loadCatalog());
+	expect(c.background[0].skills).toEqual(["sleightOfHand", "stealth"]);
+	expect([c.class, c.subclass, c.species, c.background].map((rows) => rows[0].features)).toEqual([[{ id: "f_Smite", name: "Smite", level: 2 }], [{ id: "f_Aura", name: "Aura", level: 7 }], [{ id: "f_Darkvision", name: "Darkvision", level: 1 }], [{ id: "f_Feat", name: "Feat", level: 1 }]]);
 });
