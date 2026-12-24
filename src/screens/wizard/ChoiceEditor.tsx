@@ -7,7 +7,7 @@
  */
 
 import React, { useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { Keyboard, StyleSheet, Text, TextInput, View } from "react-native";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS, radii, spacing } from "../../theme/tokens";
 import { RadioCard, SegmentedControl, usePopup } from "../../components/ui";
@@ -222,6 +222,8 @@ export function ChoiceEditor({
 			? "This list has nothing to pick here. Try another spell list."
 			: "Nothing to pick from. The content sources that have them may be switched off.";
 	const max = slot.kind === "subclass" || slot.kind === "fightingStyle" ? 1 : slot.count;
+	// Everything on the list is picked and there are picks left, which Level up may be waiting for.
+	const usedUp = isSpells && !!onSpellList && !search && options.length > 0 && picked.length < max && options.every((o) => picked.includes(o.id));
 	return (
 		<View style={styles.box} testID={testID}>
 			<Hint>
@@ -243,6 +245,7 @@ export function ChoiceEditor({
 			) : null}
 			{matches.length ? null : <Hint testID={`${testID}-empty`}>{emptyText}</Hint>}
 			{shown.length ? <PickList options={shown} picked={picked} max={max} onChange={set} testID={`${testID}-list`} /> : null}
+			{usedUp ? <Hint testID={`${testID}-used-up`}>This list has nothing more to pick. Try another spell list.</Hint> : null}
 		</View>
 	);
 }
@@ -250,7 +253,7 @@ export function ChoiceEditor({
 /**
  * The button that shows which spell list a class picks from, and opens a popup to switch it.
  *
- * Side effect: opens a popup.
+ * Side effects: closes the keyboard and opens a popup.
  *
  * @param props.classId - The class picking spells.
  * @param props.content - The builder content.
@@ -277,6 +280,8 @@ function SpellListButton({
 	const current = currentSpellList(classId, content, spellLists);
 	/** Opens the popup with every list; picking one closes it. */
 	const open = () => {
+		// With the keyboard still up from a search, the first tap in the popup would only close the keyboard.
+		Keyboard.dismiss();
 		const close = popup.open({
 			title: "Spell list",
 			subtitle: content.classes.find((c) => c.id === classId)?.name,

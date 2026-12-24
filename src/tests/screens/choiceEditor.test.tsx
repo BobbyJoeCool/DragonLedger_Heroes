@@ -5,6 +5,7 @@
  */
 
 import React, { useState } from "react";
+import { Keyboard } from "react-native";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { ChoiceEditor, choiceOptions } from "../../screens/wizard/ChoiceEditor";
 import type { BuilderContent } from "../../data/builder";
@@ -137,6 +138,38 @@ describe("the spell editor", () => {
 		fireEvent.press(screen.getByText("Vicious Mockery"));
 		expect(screen.getByText("2/2 picked")).toBeTruthy();
 		expect(screen.getByLabelText("Fire Bolt")).toBeChecked();
+	});
+
+	it("closes the keyboard when the list popup opens, so the first tap picks a list", () => {
+		const dismiss = jest.spyOn(Keyboard, "dismiss").mockImplementation(() => {});
+		render(<CantripEditor />);
+		fireEvent.press(screen.getByTestId("choice-wiz24-cantrips-1-spell-list"));
+		expect(dismiss).toHaveBeenCalledTimes(1);
+		dismiss.mockRestore();
+	});
+
+	it("points to another list once everything on this one is picked", () => {
+		const hint = "This list has nothing more to pick. Try another spell list.";
+		const scores = { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 };
+		/**
+		 * The cantrip editor with picks already made.
+		 *
+		 * @param ids - The cantrips picked.
+		 * @param count - How many can be picked.
+		 * @returns The editor.
+		 */
+		const editor = (ids: string[], count: number) => (
+			<PopupProvider>
+				<ChoiceEditor slot={{ ...CANTRIPS, count }} value={{ ids }} onChange={jest.fn()} content={SPELLS} scores={scores} onSpellList={jest.fn()} />
+			</PopupProvider>
+		);
+		const view = render(editor(["fire-bolt"], 3));
+		expect(screen.queryByText(hint)).toBeNull();
+		view.rerender(editor(["fire-bolt", "mage-hand"], 3));
+		expect(screen.getByText(hint)).toBeTruthy();
+		// Nothing left to pick at all: no hint.
+		view.rerender(editor(["fire-bolt", "mage-hand"], 2));
+		expect(screen.queryByText(hint)).toBeNull();
 	});
 
 	it("searches by name and says when nothing matches", () => {
