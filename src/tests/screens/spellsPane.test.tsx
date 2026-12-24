@@ -186,7 +186,8 @@ describe("the Paladin source", () => {
 	it("shows states: prepared, always (granted) and unprepared class-list spells", async () => {
 		await renderPane();
 		expect(screen.getByLabelText("Bless, prepared")).toBeTruthy();
-		expect(screen.getByLabelText("Divine Smite, always prepared")).toBeTruthy();
+		// The feature that grants it loads after the class, a moment after the pane shows.
+		expect(await screen.findByLabelText("Divine Smite, always prepared")).toBeTruthy();
 		expect(screen.getByLabelText("Command, not prepared")).toBeTruthy();
 		// Paladin 3 casts up to 1st level; Fire Bolt isn't on the Paladin list.
 		expect(screen.queryByTestId(`spell-${PALADIN}-aid`)).toBeNull();
