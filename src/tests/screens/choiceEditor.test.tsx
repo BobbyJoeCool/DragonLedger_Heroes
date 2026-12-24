@@ -148,4 +148,18 @@ describe("the spell editor", () => {
 		fireEvent.changeText(search, "xyz");
 		expect(screen.getByText("No match for “xyz”.")).toBeTruthy();
 	});
+
+	it("keeps picked spells in sight during a search, so one can be swapped for a match", () => {
+		render(<CantripEditor />);
+		fireEvent.press(screen.getByText("Fire Bolt"));
+		const search = screen.getByTestId("choice-wiz24-cantrips-1-search");
+		fireEvent.changeText(search, "xyz");
+		expect(screen.getByText("No match for “xyz”.")).toBeTruthy();
+		expect(screen.getByText("Fire Bolt")).toBeTruthy();
+		fireEvent.changeText(search, "hand");
+		fireEvent.press(screen.getByText("Fire Bolt"));
+		expect(screen.queryByText("Fire Bolt")).toBeNull();
+		fireEvent.press(screen.getByText("Mage Hand"));
+		expect(screen.getByText("1/2 picked")).toBeTruthy();
+	});
 });

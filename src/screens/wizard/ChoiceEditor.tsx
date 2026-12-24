@@ -213,7 +213,9 @@ export function ChoiceEditor({
 	};
 	const isSpells = slot.kind === "cantrips" || slot.kind === "spells";
 	const search = isSpells ? query.trim() : "";
-	const shown = search ? options.filter((o) => o.label.toLowerCase().includes(search.toLowerCase())) : options;
+	const matches = search ? options.filter((o) => o.label.toLowerCase().includes(search.toLowerCase())) : options;
+	// What's picked stays in sight during a search, so it can be swapped for a match.
+	const shown = options.filter((o) => matches.includes(o) || picked.includes(o.id));
 	const emptyText = search
 		? `No match for “${search}”.`
 		: isSpells && onSpellList
@@ -239,7 +241,8 @@ export function ChoiceEditor({
 					testID={`${testID}-search`}
 				/>
 			) : null}
-			{shown.length ? <PickList options={shown} picked={picked} max={max} onChange={set} testID={`${testID}-list`} /> : <Hint testID={`${testID}-empty`}>{emptyText}</Hint>}
+			{matches.length ? null : <Hint testID={`${testID}-empty`}>{emptyText}</Hint>}
+			{shown.length ? <PickList options={shown} picked={picked} max={max} onChange={set} testID={`${testID}-list`} /> : null}
 		</View>
 	);
 }
