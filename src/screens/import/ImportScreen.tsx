@@ -358,6 +358,13 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 					Left out: {p}
 				</Text>
 			))}
+			{chosen.map(({ bundle, leftOut }, i) =>
+				leftOut ? (
+					<Text key={i} style={[styles.warn, { color: t.danger }]} testID={`import-left-out-${i}`}>
+						Left out {leftOut.length === 1 ? "1 feature" : `${leftOut.length} features`} from subclasses {bundle.character.name} doesn’t have: {leftOut.join(", ")}.
+					</Text>
+				) : null,
+			)}
 			{waiting.length ? (
 				<Text style={[styles.warn, { color: t.danger }]} testID="import-waiting">
 					Rules content is still downloading for {waiting.map((b) => b.character.name).join(", ")}. Untick {waiting.length > 1 ? "them" : "this character"} to import the rest now, or open the file again in a minute.

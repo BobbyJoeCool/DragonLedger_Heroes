@@ -413,6 +413,43 @@ it("names starting equipment without the choice it came from", () => {
 	expect(read({ equipment: [{ title: "Choose A or B: (A) Calligrapher's Supplies" }, { title: "Rope (A)" }] }).state.inventory.map((e) => e.customName)).toEqual(["Calligrapher's Supplies", "Rope (A)"]);
 });
 
+describe("features of other subclasses", () => {
+	/** A Warlock's own feature with a name. */
+	const own = (name: string, fields: Json = {}) => ({ id: name, name, type: "Warlock 2024 Class Feature", ...fields });
+	const subClasses = {
+		"3": [
+			{ subClassId: "fiend", name: "Fiend Patron 2024", features: { "3": [{ id: "both", name: "Shared" }] } },
+			{ subClassId: "hex", name: "The Hexblade 2014", features: { "3": [{ id: "listed", name: "Accursed" }, { id: "both", name: "Shared" }] } },
+			{ subClassId: "undead", name: "The Undead 2014" },
+		],
+	};
+	const names = ["Hexblade's Curse (Hexblade) 2014", "Form of Dread (The Undead) 2014", "Dark One's Blessing (The Fiend) 2014", "Fighting Style (Dueling)", "listed", "both"];
+	/**
+	 * Reads a level 3 Warlock with all of them.
+	 *
+	 * @param fields - Fields of the class to add.
+	 * @returns The character.
+	 */
+	const warlock = (fields: Json) =>
+		readCharacterCraft(
+			file({ class: [cls("Warlock 2024", 3, { subClasses, ...fields })], maxHP: 30, featuresAndTraits: names.map((n) => own(n, n.startsWith("Hexblade's") ? { bonusHitPoints: 5, attachedSpells: [{ title: "Hex", level: 1 }] } : {})) }),
+		).characters[0];
+
+	it("leaves them out with what they do, and names them", () => {
+		const { bundle, leftOut } = warlock({ selectedSubclassId: "fiend" });
+		expect(leftOut).toEqual(["Hexblade's Curse (Hexblade)", "Form of Dread (The Undead)", "listed"]);
+		expect(bundle.features.map((f) => f.name)).toEqual(["Dark One's Blessing (The Fiend)", "Fighting Style (Dueling)", "both"]);
+		expect(bundle.state.knownSpells).toEqual([]);
+		expect(bundle.features.every((f) => !f.mechanicalEffectsOverride)).toBe(true);
+	});
+
+	it("keeps everything when no subclass is chosen", () => {
+		const { bundle, leftOut } = warlock({});
+		expect(leftOut).toBeUndefined();
+		expect(bundle.features).toHaveLength(names.length);
+	});
+});
+
 describe("features", () => {
 	/**
 	 * The uses and what's left for a feature of a level 5 Paladin / level 1 Bard.

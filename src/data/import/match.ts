@@ -6,7 +6,7 @@
 
 import type { CharacterBundle } from "../characterExport";
 import { MAX_LEVEL, fixedHp, itemStackSize } from "../../engine/builder";
-import type { CharacterClass, CharacterFeature, CharacterHpRoll, InventoryEntry, SkillEntry } from "../../types/character";
+import type { CharacterClass, CharacterFeature, CharacterHpRoll, InventoryEntry, KnownSpellEntry, SkillEntry } from "../../types/character";
 import { SKILLS } from "../../engine/abilities";
 import { featureResourceKey } from "../../engine/features";
 import { SUBCLASS_FEATURE, idName, nameId, type Catalog, type CatalogEntry, type FreeCastRow, type RefKind } from "./types";
@@ -132,7 +132,7 @@ const SUBCLASS_WORDS = /\b(arcane|bloodline|circle|college|domain|oath|of|path|p
  * @param name - The name.
  * @returns The plain name; a subclass's without the words most of them share.
  */
-function comparedName(kind: RefKind, name: string): string {
+export function comparedName(kind: RefKind, name: string): string {
 	return (kind === "subclass" && plainName(name.replace(SUBCLASS_WORDS, " "))) || plainName(name);
 }
 
@@ -549,6 +549,7 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 	const spells = new Set<string>();
 	// The spells that stay, by their id in the file.
 	const listed = new Set<string>();
+	const extraCasts: [string, NonNullable<KnownSpellEntry["freeCasts"]>][] = [];
 	// Entries that keep their own spell. They win over one matched to the same spell, whose prepared mark was meant for another.
 	const kept = new Set(
 		state.knownSpells.filter((s) => fix("spell", s.contentId) === s.contentId).map((s) => spellKey(s.contentId, s.sourceClassId && (classIds.get(s.sourceClassId) ?? s.sourceClassId), s.source)),
@@ -558,11 +559,18 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 		const sourceClassId = s.sourceClassId === undefined ? undefined : (classIds.get(s.sourceClassId) ?? s.sourceClassId);
 		// Two spells matched to the same entry would list it twice in one class.
 		const key = spellKey(contentId, sourceClassId, s.source);
+		// The same spell twice, once spelled differently: its free casts go to the entry that stays.
+		if (s.freeCasts && spells.has(key) && listed.has(s.contentId)) extraCasts.push([key, s.freeCasts]);
 		if (!contentId || spells.has(key) || (contentId !== s.contentId && kept.has(key))) return [];
 		spells.add(key);
 		listed.add(s.contentId);
 		return [{ ...s, contentId, ...(sourceClassId === undefined ? {} : { sourceClassId }) }];
 	});
+	for (const [key, { used, max }] of extraCasts) {
+		const entry = knownSpells.find((s) => spellKey(s.contentId, s.sourceClassId, s.source) === key)!;
+		// A copy was made above, so the character given stays as it was.
+		entry.freeCasts = { used: (entry.freeCasts?.used ?? 0) + used, max: (entry.freeCasts?.max ?? 0) + max };
+	}
 	const itemNames = new Map(catalog.item.map((i) => [i.id, i.name]));
 	const converted = state.inventory.map((e): InventoryEntry => {
 		if (e.itemContentId === CUSTOM_ITEM) return e;

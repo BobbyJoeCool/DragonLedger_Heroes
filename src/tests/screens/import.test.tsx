@@ -372,3 +372,17 @@ describe("a Character Craft file with a linked picture", () => {
 		expect(screen.getByTestId("import-no-picture")).toHaveTextContent("The picture for Maestro Tinker couldn’t be added, so the card has none.");
 	});
 });
+
+it("warns about features of subclasses the character doesn't have", async () => {
+	const tinker = JSON.parse(characterCraftSampleText());
+	const type = "Bard Class Feature";
+	tinker.class[0].subClasses = { "3": [{ subClassId: "lore", name: "College of Lore" }, { subClassId: "swords", name: "College of Swords" }] };
+	tinker.class[0].selectedSubclassId = "lore";
+	tinker.featuresAndTraits.push({ name: "Blade Flourish (College of Swords)", type });
+	mockCatalog = { ...CATALOG, class: [...CATALOG.class, { id: "srd_bard", name: "Bard", hitDie: 8 }] };
+	mockPick.mockResolvedValue({ name: "Tinker.json", text: JSON.stringify(tinker) });
+	await renderImport();
+	await tap("import-source-characterCraft");
+	await tap("import-choose");
+	expect(screen.getByTestId("import-left-out-0")).toHaveTextContent("Left out 1 feature from subclasses Maestro Tinker doesn’t have: Blade Flourish (College of Swords).");
+});

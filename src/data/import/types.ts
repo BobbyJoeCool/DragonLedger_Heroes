@@ -87,6 +87,8 @@ export interface ImportedCharacter {
 	bundle: CharacterBundle;
 	/** The text to keep so this one character can be imported again. */
 	original: string;
+	/** The names of features in the file that weren't read, because they belong to a subclass the character doesn't have. */
+	leftOut?: string[];
 	/** Its picture, when the file has one. */
 	portrait?: Portrait;
 	/** Where its picture is on the web, when the file only links to one. Downloaded when the character is saved. */

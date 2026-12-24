@@ -377,3 +377,12 @@ it("recognizes a feature Open5e misspells", () => {
 	const row = { id: "m", characterId: "", grantSource: "manual" as const, sourceContentId: null, grantedById: null, grantedAtLevel: null, isAutomatic: false, chosenOptions: null, mechanicalEffectsOverride: null, snapshot: null, name: "Magical Cunning", description: null };
 	expect(dropCovered(bundle({ features: [row] }), catalog).features).toEqual([]);
 });
+
+it("adds up the free casts of one spell that's spelled two ways", () => {
+	const spell = (name: string, used: number) => ({ contentId: nameId(name), isPrepared: true, source: "racial" as const, usesSlot: true, freeCasts: { used, max: 1 } });
+	const catalog = { ...CATALOG, spell: [{ id: "srd_mark", name: "Hunter's Mark" }] };
+	const named = matchNames(bundle({ state: state({ knownSpells: [spell("Hunter's Mark", 1), spell("Hunter’s Mark", 0)] }) }), catalog);
+	expect(applyFixes(named, {}, catalog).state.knownSpells).toEqual([{ ...spell("x", 1), contentId: "srd_mark", freeCasts: { used: 1, max: 2 } }]);
+	// The character that was given isn't changed.
+	expect(named.state.knownSpells[0].freeCasts).toEqual({ used: 1, max: 1 });
+});

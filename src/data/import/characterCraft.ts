@@ -33,7 +33,7 @@ import {
 } from "../../types/character";
 import type { AbilityKey, MechanicalEffect } from "../../types/mechanicalEffects";
 import type { CharacterBundle } from "../characterExport";
-import { plainName } from "./match";
+import { comparedName, plainName } from "./match";
 import { BACKPACK_POUNDS, NOT_FEATURES, linkSite, readHpRolls, withoutEdition } from "./shared";
 import { ImportError, SUBCLASS_FEATURE, idName, nameId, type FreeCastRow, type ImportedCharacter, type ReadFile } from "./types";
 
@@ -741,9 +741,10 @@ function readFeatures(
  *
  * @param c - The character.
  * @param list - The file's classes.
- * @returns The features: feats first, then from the classes, species and background.
+ * @param classes - Their rows, in the same order.
+ * @returns The features: feats first, then from the classes, species and background; and the names of the ones left out because another subclass gives them.
  */
-function findFeatures(c: Json, list: Json[]): Found[] {
+function findFeatures(c: Json, list: Json[], classes: CharacterClass[]): { found: Found[]; leftOut: string[] } {
 	const [species, background] = [obj(c.species), obj(c.background)];
 	const speciesName = plain(species.name) || "Species";
 	const classNames = list.map((k) => plain(k.name));
@@ -792,24 +793,48 @@ function findFeatures(c: Json, list: Json[]): Found[] {
 		...traits,
 		...objs(background.features).map((json): Found => ({ json, name: plain(json.name), source: plain(background.name) || "Background" })),
 	];
+	const subclasses = list.map((k) => Object.values(obj(k.subClasses)).flatMap(objs));
+	/**
+	 * Whether a feature belongs to a subclass the character didn't take. Classes made from other apps' content can hand
+	 * out features of every subclass: a Fiend Warlock with "Hexblade's Curse (Hexblade)".
+	 *
+	 * @param f - The feature.
+	 * @returns False when it's the class's own, the chosen subclass's, or when no subclass was chosen.
+	 */
+	const isOthers = ({ json, name, classIndex }: Found): boolean => {
+		const taken = classIndex === undefined ? null : classes[classIndex].subclassId;
+		if (classIndex === undefined || !taken) return false;
+		const mine = comparedName("subclass", idName(taken));
+		// The subclasses that list it, and the one its name ends with: both ways are used.
+		const lists = subclasses[classIndex].filter((s) => Object.values(obj(s.features)).flatMap(objs).some((f) => str(f.id) && str(f.id) === str(json.id)));
+		const note = comparedName("subclass", /\(([^()]+)\)$/.exec(name)?.[1] ?? "");
+		// Only the name of a subclass counts: "Fighting Style (Dueling)" is a choice.
+		const named = note ? subclasses[classIndex].filter((s) => comparedName("subclass", plain(s.name)) === note) : [];
+		const givers = [...lists, ...named].map((s) => comparedName("subclass", plain(s.name)));
+		return givers.length > 0 && !givers.includes(mine);
+	};
+	const leftOut = [...new Set(all.filter(isOthers).map((f) => f.name))];
 	const seen = new Set<string>();
-	return all.filter(({ name, classIndex }) => {
+	const found = all.filter((f) => {
+		const { name, classIndex } = f;
+		if (isOthers(f)) return false;
 		// Two classes can each have Spellcasting or Extra Attack; the rest is the same thing listed twice.
 		const key = `${classIndex ?? ""}|${plainName(name)}`;
 		if (!name || seen.has(key)) return false;
 		seen.add(key);
 		return true;
 	});
+	return { found, leftOut };
 }
 
 /**
  * One character.
  *
  * @param c - The character in the file.
- * @returns The character in the app's own shape, with names for content ids.
+ * @returns The character in the app's own shape, with names for content ids, and the names of the features left out.
  * @throws ImportError when it has no name, usable class or ability scores.
  */
-function readCharacter(c: Json): CharacterBundle {
+function readCharacter(c: Json): { bundle: CharacterBundle; leftOut: string[] } {
 	const name = str(c.name);
 	if (!name) throw new ImportError("A character in this file has no name.");
 	const list = objs(c.class);
@@ -819,7 +844,7 @@ function readCharacter(c: Json): CharacterBundle {
 	if (ABILITY_NAMES.some((a) => num(attributes[a]) < 1)) throw new ImportError(`${name} is missing ability scores in this file.`);
 	const scores = Object.fromEntries(ABILITY_KEYS.map((k, i) => [k, Math.min(30, Math.trunc(num(attributes[ABILITY_NAMES[i]])))])) as AbilityScores;
 	const numbers: Numbers = { scores, level, classLevels: new Map(classes.map((k, i) => [plain(list[i].name).toLowerCase(), k.level])) };
-	const found = findFeatures(c, list);
+	const { found, leftOut } = findFeatures(c, list, classes);
 	/**
 	 * The counters of a feature at the character's level.
 	 *
@@ -844,7 +869,7 @@ function readCharacter(c: Json): CharacterBundle {
 	if (str(c.alignment)) details.alignment = str(c.alignment);
 	if (str(c.bio)) details.backstory = str(c.bio);
 	const [species, background] = [plain(obj(c.species).name), plain(obj(c.background).name)];
-	return {
+	const bundle: CharacterBundle = {
 		character: {
 			id: "",
 			name,
@@ -892,6 +917,7 @@ function readCharacter(c: Json): CharacterBundle {
 		notes: readNotes(c),
 		settings: Object.keys(featureOverrides).length ? { featureOverrides } : {},
 	};
+	return { bundle, leftOut };
 }
 
 /**
@@ -920,7 +946,8 @@ export function readCharacterCraft(fileText: string): ReadFile {
 	for (const c of list) {
 		try {
 			const portraitLink = str(c.image);
-			characters.push({ bundle: readCharacter(c), original: list.length === 1 ? fileText : JSON.stringify(c), ...(linkSite(portraitLink) ? { portraitLink } : {}) });
+			const { bundle, leftOut } = readCharacter(c);
+			characters.push({ bundle, ...(leftOut.length ? { leftOut } : {}), original: list.length === 1 ? fileText : JSON.stringify(c), ...(linkSite(portraitLink) ? { portraitLink } : {}) });
 		} catch (e) {
 			// One broken character mustn't stop the others.
 			if (!(e instanceof ImportError)) throw e;
