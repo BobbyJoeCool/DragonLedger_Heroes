@@ -536,7 +536,10 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 			// Another app's file counts single arrows; "Arrows (20)" is a stack, so 20 of them are 1.
 			const name = idName(e.itemContentId);
 			const stack = id !== e.itemContentId && e.itemContentId === nameId(name) && itemStackSize(name) === 1 ? itemStackSize(itemNames.get(id) ?? "") : 1;
-			return { ...matched, itemContentId: id, quantity: Math.ceil(e.quantity / stack) };
+			if (stack === 1) return { ...matched, itemContentId: id };
+			// Called "Arrow", the stack would look like a single one.
+			const { customName: _single, ...stacked } = matched;
+			return { ...stacked, itemContentId: id, quantity: Math.ceil(e.quantity / stack) };
 		}
 		return {
 			...e,

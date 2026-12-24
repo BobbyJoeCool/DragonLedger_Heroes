@@ -6,6 +6,7 @@ import { inTransaction } from "../../db/transaction";
 import { newId } from "../../utils/uuid";
 import type { CharacterBundle } from "../characterExport";
 import { deletePortrait, savePortrait } from "../portraits";
+import { downloadPortrait } from "./portraitLink";
 import { containerInfo } from "../../engine/inventory";
 import { contentProficiencies, isTool } from "../../engine/skills";
 import { SRD_SOURCE_ID } from "../srdTransforms";
@@ -153,26 +154,55 @@ export interface ImportOrigin {
 	original: string;
 }
 
+/** How many pictures are fetched at once. Each can take up to 8 MB of memory until it's written to its file. */
+const PICTURES_AT_ONCE = 3;
+
+/** A character to save. */
+export interface ImportToSave {
+	/** The character; all its content ids exist here. */
+	bundle: CharacterBundle;
+	origin: ImportOrigin;
+	/** Its picture, when the file had it. */
+	portrait?: Portrait;
+	/** Where its picture is, when the file only had a link. */
+	portraitLink?: string;
+}
+
+/**
+ * Puts a character's picture in the app's folder. The character matters more than its picture, so this never fails.
+ *
+ * Side effects: may download the picture; writes its file.
+ *
+ * @param id - The character's new id.
+ * @param item - The character.
+ * @returns What to store as its portrait, or null when it has none or it couldn't be had or written.
+ */
+async function storePicture(id: string, { portrait, portraitLink }: ImportToSave): Promise<string | null> {
+	try {
+		const picture = portrait ?? (portraitLink ? await downloadPortrait(portraitLink) : null);
+		return picture && savePortrait(id, picture);
+	} catch {
+		// For example when storage is nearly full.
+		return null;
+	}
+}
+
 /**
  * Saves imported characters as new ones at the end of Home, with their
  * original text. They never replace a character, even one with the same id.
  *
- * Side effects: writes every character's rows in one transaction, and its picture to the app's folder.
+ * Side effects: downloads linked pictures, writes pictures to the app's folder, and writes every character's rows in one transaction.
  *
- * @param imports - Characters whose content ids all exist here, where each came from, and its picture if it has one.
- * @returns The new characters' ids, in order.
+ * @param imports - The characters.
+ * @returns For each, in order: its new id, and whether it should have had a picture but doesn't.
  * @throws When a write fails (nothing is saved).
  */
-export async function saveImports(imports: { bundle: CharacterBundle; origin: ImportOrigin; portrait?: Portrait }[]): Promise<string[]> {
+export async function saveImports(imports: ImportToSave[]): Promise<{ id: string; pictureLost: boolean }[]> {
 	const newIds = imports.map(() => newId());
-	const portraits = imports.map(({ portrait }, i) => {
-		try {
-			return portrait ? savePortrait(newIds[i], portrait) : null;
-		} catch {
-			// The character matters more than its picture, for example when storage is nearly full.
-			return null;
-		}
-	});
+	const portraits: (string | null)[] = [];
+	for (let i = 0; i < imports.length; i += PICTURES_AT_ONCE) {
+		portraits.push(...(await Promise.all(imports.slice(i, i + PICTURES_AT_ONCE).map((item, j) => storePicture(newIds[i + j], item)))));
+	}
 	try {
 		await inTransaction(async (tx) => {
 			for (const [i, { bundle, origin }] of imports.entries()) {
@@ -198,5 +228,5 @@ export async function saveImports(imports: { bundle: CharacterBundle; origin: Im
 		portraits.forEach(deletePortrait);
 		throw e;
 	}
-	return newIds;
+	return newIds.map((id, i) => ({ id, pictureLost: !portraits[i] && !!(imports[i].portrait || imports[i].portraitLink) }));
 }

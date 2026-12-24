@@ -13,6 +13,9 @@ import { findUnmatched } from "../../data/import/match";
 import { loadCatalog, pendingKinds, saveImports, withFeatures } from "../../data/import/save";
 import { OLD, bundle, fileText, state } from "../helpers/importFixtures";
 
+const mockDownload = jest.fn();
+jest.mock("../../data/import/portraitLink", () => ({ downloadPortrait: (link: string) => mockDownload(link) }));
+
 const mockFiles = { save: jest.fn((id: string) => `portraits/${id}.png`), remove: jest.fn() };
 jest.mock("../../data/portraits", () => ({ savePortrait: (id: string) => mockFiles.save(id), deletePortrait: (stored: string | null) => mockFiles.remove(stored) }));
 
@@ -99,8 +102,9 @@ const FULL = bundle(
  * @param text - The file.
  * @returns The new characters' ids.
  */
-function importText(text: string): Promise<string[]> {
-	return saveImports(readDragonLedger(text).characters.map((c) => ({ bundle: c.bundle, origin: { source: "dragonLedger", fileName: "Drake.json", original: c.original } })));
+async function importText(text: string): Promise<string[]> {
+	const saved = await saveImports(readDragonLedger(text).characters.map((c) => ({ bundle: c.bundle, origin: { source: "dragonLedger", fileName: "Drake.json", original: c.original } })));
+	return saved.map((s) => s.id);
 }
 
 it("saves every part of a character, with references pointing at the new rows", async () => {
@@ -193,16 +197,33 @@ it("knows which kinds of content are still downloading", async () => {
 const WITH_PICTURE = { bundle: bundle(), origin: { source: "fightClub" as const, fileName: "Drake.xml", original: "<pc/>" }, portrait: { base64: "iVBORw0KGgo=", type: "png" as const } };
 
 it("saves the picture and points the character at it", async () => {
-	const [id, plain] = await saveImports([WITH_PICTURE, { ...WITH_PICTURE, portrait: undefined }]);
+	const [{ id, pictureLost }, plain] = await saveImports([WITH_PICTURE, { ...WITH_PICTURE, portrait: undefined }]);
 	expect((await charDb.getCharacter(id)).portraitUri).toBe(`portraits/${id}.png`);
-	expect((await charDb.getCharacter(plain)).portraitUri).toBeNull();
+	expect((await charDb.getCharacter(plain.id)).portraitUri).toBeNull();
+	expect([pictureLost, plain.pictureLost]).toEqual([false, false]);
+});
+
+it("downloads linked pictures a few at a time, and says which ones couldn't be had", async () => {
+	let [running, most] = [0, 0];
+	mockDownload.mockImplementation(async (link: string) => {
+		most = Math.max(most, ++running);
+		await new Promise((resolve) => setTimeout(resolve, 1));
+		running--;
+		return link.endsWith("2") ? null : WITH_PICTURE.portrait;
+	});
+	const saved = await saveImports([0, 1, 2, 3, 4].map((i) => ({ ...WITH_PICTURE, portrait: undefined, portraitLink: `https://i.example.com/${i}` })));
+	expect(saved.map((s) => s.pictureLost)).toEqual([false, false, true, false, false]);
+	expect((await charDb.getCharacter(saved[4].id)).portraitUri).toBe(`portraits/${saved[4].id}.png`);
+	expect((await charDb.getCharacter(saved[2].id)).portraitUri).toBeNull();
+	expect(most).toBe(3);
 });
 
 it("imports without the picture when it can't be written, and removes it when the import fails", async () => {
 	mockFiles.save.mockImplementationOnce(() => {
 		throw new Error("disk full");
 	});
-	const [id] = await saveImports([WITH_PICTURE]);
+	const [{ id, pictureLost }] = await saveImports([WITH_PICTURE]);
+	expect(pictureLost).toBe(true);
 	expect((await charDb.getCharacter(id)).portraitUri).toBeNull();
 	mockFiles.remove.mockClear();
 	const broken = { ...WITH_PICTURE, bundle: bundle({}, { raceId: "nowhere" }) };

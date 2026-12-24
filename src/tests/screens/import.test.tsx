@@ -15,16 +15,13 @@ import { CATALOG, bundle, fileText, state } from "../helpers/importFixtures";
 
 let mockCatalog: Catalog;
 let mockPending: RefKind[] = [];
-const mockSave = jest.fn(async (list: { bundle: CharacterBundle }[]) => list.map((_, i) => `new-${i}`));
+const mockSave = jest.fn(async (list: { bundle: CharacterBundle }[]) => list.map((_, i) => ({ id: `new-${i}`, pictureLost: false })));
 jest.mock("../../data/import/save", () => ({
 	loadCatalog: jest.fn(async () => mockCatalog),
 	withFeatures: jest.fn(async (c: Catalog) => c),
 	pendingKinds: jest.fn(async () => mockPending),
 	saveImports: (list: { bundle: CharacterBundle }[]) => mockSave(list),
 }));
-
-const mockDownload = jest.fn();
-jest.mock("../../data/import/portraitLink", () => ({ downloadPortrait: (link: string) => mockDownload(link) }));
 
 const mockPick = jest.fn();
 jest.mock("../../data/import/file", () => ({ pickFile: () => mockPick() }));
@@ -258,14 +255,14 @@ it("offers all three apps, one ticked at a time", async () => {
 });
 
 it("locks the pick list while saving, so Done shows exactly who was saved", async () => {
-	let finish: (ids: string[]) => void = () => {};
+	let finish: (saved: { id: string; pictureLost: boolean }[]) => void = () => {};
 	mockSave.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
 	await pick(fileText(bundle(), bundle({}, { name: "Vigo" })));
 	await tap("import-confirm");
 	await tap("import-character-0");
 	expect(screen.getByTestId("import-character-0").props.accessibilityState).toMatchObject({ checked: true, disabled: true });
 	expect(leaveBlocked()).toBe(true);
-	await act(async () => finish(["new-0", "new-1"]));
+	await act(async () => finish(["new-0", "new-1"].map((id) => ({ id, pictureLost: false }))));
 	expect(leaveBlocked()).toBe(false);
 	expect(screen.getByText("2 characters are ready")).toBeTruthy();
 });
@@ -356,24 +353,22 @@ describe("a Character Craft file with a linked picture", () => {
 		await tap("import-choose");
 	};
 
-	it("names the website first, and downloads only when Import is tapped", async () => {
-		mockDownload.mockResolvedValue({ base64: "abcd", type: "png" });
+	it("names the website first, and passes the link on only when Import is tapped", async () => {
 		await pickLinked();
 		expect(screen.getByTestId("import-picture-site")).toHaveTextContent("The picture will be downloaded from i.example.com.");
 		await tap("import-next");
-		expect(mockDownload).not.toHaveBeenCalled();
+		expect(mockSave).not.toHaveBeenCalled();
 		await tap("import-confirm");
-		expect(mockDownload).toHaveBeenCalledWith("https://i.example.com/a.png");
-		expect(mockSave.mock.calls[0][0][0]).toMatchObject({ bundle: { character: { name: "Maestro Tinker" } }, origin: { source: "characterCraft" }, portrait: { base64: "abcd", type: "png" } });
+		expect(mockSave.mock.calls[0][0][0]).toMatchObject({ bundle: { character: { name: "Maestro Tinker" } }, origin: { source: "characterCraft" }, portraitLink: "https://i.example.com/a.png" });
 		expect(screen.queryByTestId("import-no-picture")).toBeNull();
 	});
 
-	it("imports without the picture when it can't be downloaded, and says so", async () => {
-		mockDownload.mockResolvedValue(null);
+	it("says so when the picture couldn't be had", async () => {
+		mockSave.mockResolvedValueOnce([{ id: "new-0", pictureLost: true }]);
 		await pickLinked();
 		await tap("import-next");
 		await tap("import-confirm");
 		expect(screen.getByText("Maestro Tinker is ready")).toBeTruthy();
-		expect(screen.getByTestId("import-no-picture")).toHaveTextContent("The picture for Maestro Tinker couldn’t be downloaded, so the card has none.");
+		expect(screen.getByTestId("import-no-picture")).toHaveTextContent("The picture for Maestro Tinker couldn’t be added, so the card has none.");
 	});
 });

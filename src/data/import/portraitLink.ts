@@ -14,15 +14,15 @@ const TIME_LIMIT = 15_000;
 const CHUNK = 0x8000;
 
 /**
- * Bytes as base64 text.
+ * Bytes as text with one character per byte, which is what btoa takes.
  *
  * @param parts - The bytes, in pieces.
  * @returns The text.
  */
-function toBase64(parts: Uint8Array[]): string {
+function toBinary(parts: Uint8Array[]): string {
 	let binary = "";
 	for (const part of parts) for (let i = 0; i < part.length; i += CHUNK) binary += String.fromCharCode(...part.subarray(i, i + CHUNK));
-	return btoa(binary);
+	return binary;
 }
 
 /**
@@ -31,16 +31,16 @@ function toBase64(parts: Uint8Array[]): string {
  * Side effect: contacts the picture's website, without cookies.
  *
  * @param link - The picture's address.
- * @returns The picture, or null when it can't be had: offline, too slow, too large, not secure, or not a JPEG or PNG.
+ * @returns The picture, or null when it can't be had: offline, too slow, too large, not secure, sent on to another address, or not a whole JPEG or PNG.
  */
 export async function downloadPortrait(link: string): Promise<Portrait | null> {
 	if (!linkSite(link)) return null;
 	const stop = new AbortController();
 	const timer = setTimeout(() => stop.abort(), TIME_LIMIT);
 	try {
-		const response = await fetch(link, { signal: stop.signal, credentials: "omit" });
-		// A site can send the request on to another address, which has to be secure too.
-		if (!response.ok || !response.body || (response.url && !linkSite(response.url))) return null;
+		// The player was told which website is contacted, so being sent on to another address counts as a failure.
+		const response = await fetch(link, { signal: stop.signal, credentials: "omit", redirect: "error" });
+		if (!response.ok || !response.body) return null;
 		const parts: Uint8Array[] = [];
 		let size = 0;
 		// Read piece by piece, so a file that's too large is given up on before it fills the memory.
@@ -50,9 +50,11 @@ export async function downloadPortrait(link: string): Promise<Portrait | null> {
 			if (size > MAX_BYTES) return null;
 			parts.push(next.value);
 		}
-		const base64 = toBase64(parts);
+		const binary = toBinary(parts);
+		const base64 = btoa(binary);
 		const type = pictureType(base64);
-		return type && { base64, type };
+		// Every whole PNG has an IEND part and every whole JPEG the bytes FF D9 at its end. Without them the file was cut short.
+		return type && binary.includes(type === "png" ? "IEND" : "\xff\xd9") ? { base64, type } : null;
 	} catch {
 		return null;
 	} finally {

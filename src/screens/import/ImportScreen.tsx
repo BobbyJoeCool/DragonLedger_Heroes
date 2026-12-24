@@ -30,7 +30,6 @@ import { readFightClub } from "../../data/import/fightClub";
 import { portraitAddress } from "../../data/portraits";
 import type { CharacterBundle } from "../../data/characterExport";
 import { pickFile } from "../../data/import/file";
-import { downloadPortrait } from "../../data/import/portraitLink";
 import { linkSite } from "../../data/import/shared";
 import { applyFixes, candidates, changeFix, checkRows, dropCovered, findUnmatched, fixProblem, keepSkills, matchNames, suggestFixes, type Fixes, type Unmatched } from "../../data/import/match";
 import { SAMPLES } from "../../data/import/sampleFile";
@@ -156,7 +155,7 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 	const [picked, setPicked] = useState<number[]>([]);
 	const [fixes, setFixes] = useState<Fixes>({});
 	const [saved, setSaved] = useState<{ id: string; character: Character }[]>([]);
-	/** The names of the saved characters whose picture couldn't be downloaded. */
+	/** The names of the saved characters whose picture couldn't be downloaded or stored. */
 	const [noPicture, setNoPicture] = useState<string[]>([]);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -253,14 +252,12 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 	/** Downloads the pictures that are only links, saves the characters and shows step 4. */
 	const save = () =>
 		run(async () => {
-			// Before saving, so the picture is on the card from the start. A failed download is null, never an error.
-			const pictures = await Promise.all(chosen.map((c) => c.portrait ?? (c.portraitLink ? downloadPortrait(c.portraitLink) : null)));
 			// The buttons are off while there's a problem, so the finished characters can be saved.
-			const ids = await saveImports(
-				finished.map((bundle, i) => ({ bundle, origin: { source: loaded!.source, fileName: loaded!.fileName, original: chosen[i].original }, portrait: pictures[i] ?? undefined })),
+			const results = await saveImports(
+				finished.map((bundle, i) => ({ bundle, origin: { source: loaded!.source, fileName: loaded!.fileName, original: chosen[i].original }, portrait: chosen[i].portrait, portraitLink: chosen[i].portraitLink })),
 			);
-			setNoPicture(chosen.flatMap((c, i) => (c.portraitLink && !pictures[i] ? [c.bundle.character.name] : [])));
-			setSaved(ids.map((id, i) => ({ id, character: finished[i].character })));
+			setNoPicture(results.flatMap((r, i) => (r.pictureLost ? [finished[i].character.name] : [])));
+			setSaved(results.map(({ id }, i) => ({ id, character: finished[i].character })));
 			setStep("done");
 			// They are saved already, so a failed refresh mustn't look like a failed import: Home reloads when it's next shown.
 			await useCharacterStore
@@ -457,7 +454,7 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 			</View>
 			{noPicture.length ? (
 				<Text style={[styles.text, { color: t.muted }]} testID="import-no-picture">
-					The picture for {noPicture.join(", ")} couldn’t be downloaded, so the card has none.
+					The picture for {noPicture.join(", ")} couldn’t be added, so the card has none.
 				</Text>
 			) : null}
 			<View style={[styles.note, { borderColor: t.border, backgroundColor: t.surface }]}>

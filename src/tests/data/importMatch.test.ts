@@ -353,15 +353,18 @@ it("only suggests a spell or item with a close name", () => {
 it("counts single pieces from another app in stacks, rounded up", () => {
 	const catalog = { ...CATALOG, item: [{ id: "srd_arrows-20", name: "Arrows (20)" }] };
 	/**
-	 * The quantity after matching to the stack.
+	 * The entry after matching to the stack.
 	 *
 	 * @param itemContentId - The id in the file.
 	 * @param quantity - The quantity in the file.
-	 * @returns The new quantity.
+	 * @returns The new entry.
 	 */
-	const after = (itemContentId: string, quantity: number) =>
-		applyFixes(bundle({ state: state({ inventory: [{ id: "i", itemContentId, quantity, equipped: false, attuned: false }] }) }), { [`item:${itemContentId}`]: "srd_arrows-20" }, catalog).state.inventory[0].quantity;
+	const entry = (itemContentId: string, quantity: number) =>
+		applyFixes(bundle({ state: state({ inventory: [{ id: "i", itemContentId, quantity, equipped: false, attuned: false, customName: "Arrow" }] }) }), { [`item:${itemContentId}`]: "srd_arrows-20" }, catalog).state.inventory[0];
+	const after = (itemContentId: string, quantity: number) => entry(itemContentId, quantity).quantity;
 	expect(after("name:Arrow", 20)).toBe(1);
+	// Named after the stack, not the single arrow.
+	expect(entry("name:Arrow", 20)).not.toHaveProperty("customName");
 	expect(after("name:Arrow", 21)).toBe(2);
 	expect(after("name:Arrow", 0)).toBe(0);
 	// Already a stack, or an id from Dragon Ledger, which counts stacks itself.

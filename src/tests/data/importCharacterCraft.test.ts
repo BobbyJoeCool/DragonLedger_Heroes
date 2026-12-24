@@ -162,6 +162,12 @@ describe("spell slots", () => {
 		expect(slots([cls("Fighter", 7)], { featuresAndTraits: [table] })).toEqual({ "1": { max: 4, current: 4 }, "2": { max: 2, current: 2 } });
 	});
 
+	it("gives a 2014 Paladin or Ranger none until level 2", () => {
+		expect(slots([cls("Paladin")], { uses2014RuleSet: true })).toEqual({});
+		expect(slots([cls("Ranger", 2)], { uses2014RuleSet: true })["1"].max).toBe(2);
+		expect(slots([cls("Paladin")])["1"].max).toBe(2);
+	});
+
 	it("gives none to a class that doesn't cast, and never fewer than 0 left", () => {
 		expect(slots([cls("Rogue", 5, { spellcastingMultiplier: 0.33 })])).toEqual({});
 		expect(slots([cls("Bard")], { spellSlotsUsed: [9] })).toEqual({ "1": { max: 2, current: 0 } });
@@ -213,6 +219,19 @@ describe("spells", () => {
 		const b = read({ feats: [{ name: "Fey Touched", customFields: { Casts: { "1": 1, recovery: { longRest: "all" } } }, attachedSpells: [{ title: "Bane", level: 1, chargeCost: cost }, { title: "Bless", level: 1, chargeCost: cost }] }] });
 		expect(b.state.knownSpells.every((s) => !s.freeCasts)).toBe(true);
 		expect(Object.values(b.state.classResources)).toEqual([{ max: 1, current: 1 }]);
+	});
+
+	it("gives a class feature's spell its free casts", () => {
+		const smite = {
+			name: "Level 2: Paladin's Smite",
+			type: "Paladin Class Feature",
+			customFields: { "Divine Smite Uses": { "1": 1, recovery: { longRest: "all" } } },
+			spentCustomFields: { "Divine Smite Uses": { "1": 1 } },
+			attachedSpells: [{ title: "Divine Smite", level: 1, chargeCost: { resourceName: "Divine Smite Uses", cost: 1 }, ...mark }],
+		};
+		const b = read({ class: [cls("Paladin", 2)], featuresAndTraits: [smite] });
+		expect(b.state.knownSpells).toMatchObject([{ source: "class", alwaysPrepared: true, freeCasts: { used: 1, max: 1 } }]);
+		expect(b.state.classResources).toEqual({});
 	});
 
 	it("marks a class feature's spell always prepared, and leaves Metamagic options out", () => {
@@ -276,6 +295,14 @@ describe("features", () => {
 		const b = read({ species: { name: "Dragonborn", traits: [{ name: "Draconic Ancestry" }], features: [{ name: "Dragonborn Traits" }, { name: "Draconic Ancestry (Silver)" }] } });
 		expect(b.features.map((f) => f.name)).toEqual(["Draconic Ancestry (Silver)", "Draconic Ancestry"]);
 	});
+});
+
+it("keeps Unarmored Defense as an armor class for when no armor is worn", () => {
+	const scores = { ...SCORES, Dexterity: 13, Constitution: 17 };
+	const feature = (marks: Json) => read({ attributes: scores, featuresAndTraits: [{ name: "Level 1: Unarmored Defense", attributesToAc: marks }] }).features[0].mechanicalEffectsOverride;
+	expect(feature({ Constitution: true, Dexterity: false })).toEqual([{ type: "AC", id: "ac", mode: "formula", formula: "Unarmored Defense", amount: 14, requiresUnarmored: true }]);
+	// Dexterity alone is what everyone has.
+	expect(feature({ Constitution: false, Dexterity: true })).toBeNull();
 });
 
 it("reads skills from the character, feats and features, best one first, without saving throws", () => {

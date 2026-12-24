@@ -252,6 +252,13 @@ function effectsOf(feature: Json, numbers: Numbers): MechanicalEffect[] | null {
 	if (initiative) out.push({ type: "FlatBonus", id: "initiative", target: "initiative", amount: initiative });
 	const speed = formulaValue(feature.bonusSpeed, numbers);
 	if (speed) out.push({ type: "SpeedModifier", id: "speed", mode: "walk", amount: speed, operation: "add" });
+	// Unarmored Defense: Dexterity (always counted) and the marked abilities. Only the total is kept, because effects can't
+	// follow the scores; the sheet uses it only without body armor.
+	const toAc = ABILITY_KEYS.filter((_, i) => obj(feature.attributesToAc)[ABILITY_NAMES[i]] === true && ABILITY_NAMES[i] !== "Dexterity");
+	if (toAc.length) {
+		const amount = ["DEX" as const, ...toAc].reduce((sum, key) => sum + abilityModifier(numbers.scores[key]), 10);
+		out.push({ type: "AC", id: "ac", mode: "formula", formula: plain(feature.name) || "Unarmored Defense", amount, requiresUnarmored: true });
+	}
 	const damageTypes = Array.isArray(feature.resistances) ? feature.resistances.map((r) => str(r).toLowerCase()).filter(Boolean) : [];
 	if (damageTypes.length) out.push({ type: "DamageResistance", id: "resistance", damageTypes, level: "resistance" });
 	return out.length ? out : null;
@@ -382,14 +389,16 @@ function readSpells(c: Json, list: Json[], classes: CharacterClass[], found: Fou
 	 * @param spell - The spell.
 	 * @param classId - The class.
 	 * @param always - It's always prepared.
+	 * @param counter - The counter that pays for casting it without a slot, if any.
 	 */
-	const addToClass = (spell: Json, classId: string, always: boolean) => {
+	const addToClass = (spell: Json, classId: string, always: boolean, counter?: Counter) => {
 		const contentId = nameId(plain(spell.title));
 		const cantrip = count(spell.level) === 0;
 		const key = `${classId}|${contentId}`.toLowerCase();
 		const had = out.get(key);
 		const alwaysPrepared = always || !!had?.alwaysPrepared;
-		out.set(key, { contentId, isPrepared: cantrip || alwaysPrepared || spell.prepared === true || !!had?.isPrepared, source: "class", sourceClassId: classId, usesSlot: !cantrip, ...(alwaysPrepared && !cantrip ? { alwaysPrepared } : {}) });
+		const freeCasts = counter ? { used: counter.spent, max: counter.max } : had?.freeCasts;
+		out.set(key, { contentId, isPrepared: cantrip || alwaysPrepared || spell.prepared === true || !!had?.isPrepared, source: "class", sourceClassId: classId, usesSlot: !cantrip, ...(alwaysPrepared && !cantrip ? { alwaysPrepared } : {}), ...(freeCasts ? { freeCasts } : {}) });
 	};
 	/**
 	 * Adds a spell of the species or a feat.
@@ -430,14 +439,11 @@ function readSpells(c: Json, list: Json[], classes: CharacterClass[], found: Fou
 		 */
 		const paidBy = (spell: Json) => (num(obj(spell.chargeCost).cost) > 0 ? str(obj(spell.chargeCost).resourceName) : "");
 		for (const spell of spells) {
-			if (f.classIndex !== undefined) {
-				addToClass(spell, classes[f.classIndex].classId, true);
-				continue;
-			}
 			// Free casts come back on a long rest and belong to one spell. Any other counter stays on the feature.
 			const counter = countersIn(f).find((x) => x.name === paidBy(spell) && x.resetOn === "longRest" && count(spell.level) > 0 && spells.filter((s) => paidBy(s) === x.name).length === 1);
 			if (counter) usedCounters.set(f.json, (usedCounters.get(f.json) ?? new Set()).add(counter.name));
-			addToSpecies(spell, counter);
+			if (f.classIndex === undefined) addToSpecies(spell, counter);
+			else addToClass(spell, classes[f.classIndex].classId, true, counter);
 		}
 	}
 	return { knownSpells: [...out.values()], usedCounters };
@@ -458,6 +464,8 @@ function readSlots(c: Json, list: Json[], classes: CharacterClass[], found: Foun
 		const table = found.find((f) => f.classIndex === i && f.json.hasPactMagic !== true && Object.keys(obj(f.json.spellSlotsPerLevel)).length)?.json.spellSlotsPerLevel;
 		if (/^warlock$/i.test(name)) return [];
 		if (FULL_CASTERS.test(name)) return [{ level, share: 1, table, up: false }];
+		// In 2014, Paladins and Rangers learn to cast at level 2.
+		if (c.uses2014RuleSet === true && level < 2 && /^(paladin|ranger)$/i.test(name)) return [];
 		// 2024 rounds a Paladin's or Ranger's half up; 2014 rounds it down. An Artificer's is always rounded up.
 		if (HALF_CASTERS.test(name)) return [{ level, share: 1 / 2, table, up: c.uses2014RuleSet !== true || /^artificer$/i.test(name) }];
 		// Any other class with a slot table has it from a subclass such as Eldritch Knight, which counts a third.
