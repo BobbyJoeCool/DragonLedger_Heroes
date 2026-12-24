@@ -381,7 +381,7 @@ describe("spells", () => {
 	it("doesn't list a feat's spell a second time when the spell list doesn't say where it's from", () => {
 		const spell = { title: "Detect Magic", level: 1, spellcastingAttribute: "Wisdom" };
 		const b = read({ class: [cls("Fighter")], spells: [{ title: "Detect Magic", level: 1 }, { title: "Bane", level: 1 }], feats: [{ name: "Magic Initiate", attachedSpells: [spell] }] });
-		expect(b.state.knownSpells.map((k) => [k.contentId, k.sourceName])).toEqual([["name:Bane", undefined], ["name:Detect Magic", "Magic Initiate"]]);
+		expect(b.state.knownSpells.map((k) => [k.contentId, k.sourceName])).toEqual([["name:Detect Magic", "Magic Initiate"], ["name:Bane", undefined]]);
 	});
 
 	it("moves a spell from the list to the feat that gives it, with the ability only the list has", () => {
@@ -391,6 +391,22 @@ describe("spells", () => {
 		expect(from([feat("Fey Touched")])).toEqual([["Fey Touched", "WIS"]]);
 		expect(from([feat("Fey Touched"), feat("Magic Initiate")])).toEqual([["Fey Touched", undefined], ["Magic Initiate", undefined]]);
 		expect(from([])).toEqual([[undefined, "WIS"]]);
+	});
+
+	it("puts an unlabelled spell with its one feat on a character that casts too, and keeps labelled copies", () => {
+		const feats = [{ name: "Fey Touched", attachedSpells: [{ title: "Bless", level: 1 }] }];
+		const row = { title: "Bless", level: 1, spellcastingAttribute: "Wisdom" };
+		const from = (spells: Json[]) =>
+			read({ class: [cls("Paladin", 2, { spellAbility: "Charisma" })], species: { name: "Elf, High" }, feats, spells }).state.knownSpells.map((k) => [k.sourceClassId ?? k.sourceName ?? k.source, k.castingAbility]);
+		expect(from([row])).toEqual([["Fey Touched", "WIS"]]);
+		expect(from([row, { ...row, preparingClass: "Always Prepared (Elf, High)" }])).toEqual([["racial", "WIS"], ["Fey Touched", undefined], ["name:Paladin", undefined]]);
+		expect(from([{ ...row, preparingClass: "Paladin" }])).toEqual([["name:Paladin", undefined], ["Fey Touched", undefined]]);
+	});
+
+	it("takes a species feature's spells from the species when the character's copy only has the spent uses", () => {
+		const lineage = { name: "Elf: Lineage", customFields: { Uses: { "1": 1, recovery: { longRest: "all" } } }, attachedSpells: [{ title: "Misty Step", level: 2, chargeCost: { resourceName: "Uses", cost: 1 } }] };
+		const b = read({ species: { name: "Elf, High", features: [lineage] }, featuresAndTraits: [{ name: "Elf: Lineage", attachedSpells: [], spentCustomFields: { Uses: { "1": 1 } } }] });
+		expect(b.state.knownSpells).toMatchObject([{ source: "racial", freeCasts: [{ name: "Lineage", used: 1, max: 1 }] }]);
 	});
 
 	it("knows a species feature that's also in the character's own list, and keeps that copy's spent uses", () => {

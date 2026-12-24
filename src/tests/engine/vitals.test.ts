@@ -311,6 +311,12 @@ describe("castOptions", () => {
 		expect(castSpell(s, o[1].choice)).toBeNull();
 	});
 
+	it("offers a feat's free cast from a class's unprepared copy, but no slots", () => {
+		const knownSpells: KnownSpellEntry[] = [{ contentId: "x", isPrepared: true, source: "racial", sourceName: "Fey Touched", usesSlot: true, freeCasts: [{ used: 0, max: 1 }] }];
+		const o = castOptions(state({ knownSpells, spellSlots: slots }), { id: "x", level: 1, ritual: true }, { pactLevel: null, species: false, prepared: false });
+		expect(o.map((x) => x.label)).toEqual(["Free cast · Fey Touched (1 left)"]);
+	});
+
 	it("names free casts saved without a name after their class or species", () => {
 		const knownSpells: KnownSpellEntry[] = [{ contentId: "x", isPrepared: true, source: "racial", usesSlot: true, freeCasts: [{ used: 0, max: 1 }] }];
 		const o = castOptions(state({ knownSpells }), { id: "x", level: 1, ritual: false }, { pactLevel: null, species: true, sourceNameOf: () => "Elf" });

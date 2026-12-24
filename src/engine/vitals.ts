@@ -316,8 +316,8 @@ export interface CastOption {
  * The ways a spell can be cast: a cantrip needs nothing; each feature that gives free
  * casts of it is listed on its own, whichever source the spell was opened from; then each slot level at or above the spell's, numbered and pact alike (2024 multiclassing
  * lets either pool cast spells from either class; the source's own pool comes first); a ritual
- * can also be cast without a slot. An unprepared spell can't be cast, except as a ritual when
- * the source allows that (a Wizard's spellbook).
+ * can also be cast without a slot. An unprepared spell can only be cast with a feature's
+ * free cast, or as a ritual when the source allows that (a Wizard's spellbook).
  *
  * @param state - The state.
  * @param spell - The spell's id, level and whether it's a ritual.
@@ -332,10 +332,7 @@ export function castOptions(
 	spell: { id: string; level: number; ritual: boolean },
 	opts: { pactLevel: number | null; species: boolean; prepared?: boolean; unpreparedRitual?: boolean; pactFirst?: boolean; sourceNameOf?: (entry: KnownSpellEntry) => string | null },
 ): CastOption[] {
-	if (opts.prepared === false) {
-		return spell.ritual && opts.unpreparedRitual ? [{ label: "As a ritual (no slot)", choice: { slotKey: null }, available: true }] : [];
-	}
-	if (spell.level === 0) return [{ label: "Cast (cantrip)", choice: { slotKey: null }, available: true }];
+	if (spell.level === 0) return opts.prepared === false ? [] : [{ label: "Cast (cantrip)", choice: { slotKey: null }, available: true }];
 	const options: CastOption[] = [];
 	for (const entry of state.knownSpells.filter((k) => k.contentId === spell.id)) {
 		(entry.freeCasts ?? []).forEach((casts, index) => {
@@ -344,6 +341,9 @@ export function castOptions(
 			options.push({ label: `Free cast${from ? ` · ${from}` : ""} (${left} left)`, choice: { slotKey: null, freeCast: { entry, index } }, available: left > 0 });
 		});
 	}
+	const ritual: CastOption = { label: "As a ritual (no slot)", choice: { slotKey: null }, available: true };
+	// A feature's free cast doesn't need the class's copy to be prepared, so those stay.
+	if (opts.prepared === false) return spell.ritual && opts.unpreparedRitual ? [...options, ritual] : options;
 	// 2024 multiclassing: either pool casts prepared spells from either feature.
 	const numbered: CastOption[] = [];
 	for (let l = spell.level; l <= 9; l++) {
@@ -357,7 +357,7 @@ export function castOptions(
 			? [{ label: `${ordinal(opts.pactLevel)}-level pact slot (${pactSlot.current} left)`, choice: { slotKey: "pact" }, available: pactSlot.current > 0 }]
 			: [];
 	options.push(...(opts.pactFirst ? [...pact, ...numbered] : [...numbered, ...pact]));
-	if (spell.ritual) options.push({ label: "As a ritual (no slot)", choice: { slotKey: null }, available: true });
+	if (spell.ritual) options.push(ritual);
 	if (opts.species && options.length === 0) options.push({ label: "Cast", choice: { slotKey: null }, available: true });
 	return options;
 }

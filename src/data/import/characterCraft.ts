@@ -520,9 +520,8 @@ function readSpells(c: Json, list: Json[], classes: CharacterClass[], found: Fou
 	 * @param spell - The spell.
 	 * @param feat - The feat's name; omit for the species' own spells.
 	 * @param giver - The feature that brings it, if any.
-	 * @returns The spell's key in the list.
 	 */
-	const addToOther = (spell: Json, feat?: string, giver?: Giver): string => {
+	const addToOther = (spell: Json, feat?: string, giver?: Giver) => {
 		const contentId = nameId(plain(spell.title));
 		// The species' ability is only for its own spells: a feat has one of its own.
 		const castingAbility = abilityOf(spell.spellcastingAttribute) ?? (feat ? undefined : abilityOf(obj(c.species).spellAbility));
@@ -539,7 +538,6 @@ function readSpells(c: Json, list: Json[], classes: CharacterClass[], found: Fou
 			...(freeCasts ? { freeCasts } : {}),
 			...(castingAbility ? { castingAbility } : {}),
 		});
-		return key;
 	};
 	// The first class that casts, for spells that don't say which class they belong to.
 	const caster = classes[list.findIndex((k) => str(k.spellAbility))]?.classId;
@@ -565,9 +563,8 @@ function readSpells(c: Json, list: Json[], classes: CharacterClass[], found: Fou
 		const feature = found.find((f) => plainName(f.name) === name);
 		return feature && (feature.classIndex === undefined ? { feat: featOf(feature) } : { classId: classes[feature.classIndex].classId });
 	};
-	// Spells the list doesn't say the source of. They're with the species unless a feat turns out to give them.
-	// By their key in the list: the ability the file itself has for the spell, if any.
-	const unplaced = new Map<string, AbilityKey | undefined>();
+	// Spells the list doesn't say the source of. They wait until everything that says it is in.
+	const unplaced: { spell: Json; always: boolean; named: boolean }[] = [];
 	for (const spell of objs(c.spells).filter((s) => plain(s.title))) {
 		const by = plain(spell.preparingClass);
 		const classId = classes.find((k) => k.classId.toLowerCase() === nameId(by).toLowerCase())?.classId;
@@ -576,8 +573,7 @@ function readSpells(c: Json, list: Json[], classes: CharacterClass[], found: Fou
 		if (classId) addToClass(spell, classId, false);
 		else if (giver?.classId) addToClass(spell, giver.classId, true);
 		else if (giver) addToOther(spell, giver.feat);
-		else if (caster && (always || !by)) addToClass(spell, caster, always);
-		else unplaced.set(addToOther(spell), abilityOf(spell.spellcastingAttribute));
+		else unplaced.push({ spell, always, named: !always && !!by });
 	}
 	for (const f of found) {
 		const spells = objs(f.json.attachedSpells).filter((s) => plain(s.title) && !isMetamagic(s));
@@ -593,20 +589,22 @@ function readSpells(c: Json, list: Json[], classes: CharacterClass[], found: Fou
 			const counter = countersIn(f).find((x) => x.name === paidBy(spell) && x.resetOn === "longRest" && num(obj(spell.chargeCost).cost) === 1 && count(spell.level) > 0 && spells.filter((s) => paidBy(s) === x.name).length === 1);
 			if (counter) usedCounters.set(f.json, (usedCounters.get(f.json) ?? new Map<string, string>()).set(counter.name, nameId(plain(spell.title))));
 			const giver = { feature: f, counter };
-			// A species feature that gives it settles where it goes.
-			if (f.classIndex === undefined) unplaced.delete(addToOther(spell, featOf(f), giver));
+			if (f.classIndex === undefined) addToOther(spell, featOf(f), giver);
 			else addToClass(spell, classes[f.classIndex].classId, true, giver);
 		}
 	}
-	for (const [key, castingAbility] of unplaced) {
-		// The two lists can spell a name differently ("Hunter’s Mark").
-		const name = plainName(idName(out.get(key)!.contentId));
-		const fromFeats = [...out].filter(([, s]) => s.sourceName && plainName(idName(s.contentId)) === name);
-		if (fromFeats.length === 0) continue;
-		out.delete(key);
-		// The spell list can be the only place with the ability that was chosen. With two feats there's no telling whose it is.
-		const [[feat, entry]] = fromFeats;
-		if (fromFeats.length === 1 && castingAbility && !entry.castingAbility) out.set(feat, { ...entry, castingAbility });
+	for (const { spell, always, named } of unplaced) {
+		// The lists can spell a name differently ("Hunter’s Mark").
+		const name = plainName(plain(spell.title));
+		const same = [...out].filter(([, s]) => plainName(idName(s.contentId)) === name);
+		if (same.length === 1 && same[0][1].source === "racial") {
+			// One feat or the species gives it, so this is that spell. This row can be the only place with the ability that was chosen.
+			const [key, entry] = same[0];
+			const castingAbility = entry.castingAbility ?? abilityOf(spell.spellcastingAttribute);
+			if (castingAbility) out.set(key, { ...entry, castingAbility });
+		} else if (caster && !named) addToClass(spell, caster, always);
+		// With several givers there's no telling which one it is, and each already has the spell.
+		else if (same.length === 0) addToOther(spell);
 	}
 	return { knownSpells: [...out.values()], usedCounters };
 }
@@ -774,6 +772,16 @@ function readFeatures(
 }
 
 /**
+ * Whether a field says nothing: missing, or an empty text, list or object.
+ *
+ * @param v - The field.
+ * @returns True when there's nothing in it.
+ */
+function isBlank(v: unknown): boolean {
+	return v === undefined || v === null || v === "" || (typeof v === "object" && Object.keys(v).length === 0);
+}
+
+/**
  * Every feature the character has, each once.
  *
  * @param c - The character.
@@ -820,14 +828,16 @@ function findFeatures(c: Json, list: Json[], classes: CharacterClass[]): { found
 		.map((json): Found => ({ json, name: ownName(plain(json.name)), source: speciesName, ofSpecies: true }))
 		// "Dwarf Traits" repeats every trait's text in one. It's only kept for what it does on the sheet.
 		.filter(({ json, name }) => !/^.+ traits$/i.test(name) || [json.bonusHitPoints, json.bonusInitiative, json.bonusSpeed].some((b) => str(b)) || [json.customFields, json.attachedSpells, json.resistances].some((x) => Object.keys(x ?? {}).length > 0));
-	const speciesNames = new Set([...speciesFeatures, ...traits].map((f) => plainName(f.name)));
+	// Features before traits, so that a name in both is the feature's.
+	const ofSpecies = new Map([...traits, ...speciesFeatures].map((f) => [plainName(f.name), f.json]));
 	const all = [
 		...objs(c.feats).map((json): Found => ({ json, name: plain(json.name), source: "Feat" })),
 		...objs(c.featuresAndTraits).map((json): Found => {
 			const classIndex = classOf(json);
-			// The species' own features can be listed here too, with their spent uses, so this copy is the one that stays.
+			// The species' own features can be listed here too. This copy has the spent uses, but can lack the spells and counters.
 			const name = ownName(plain(json.name));
-			if (classIndex === undefined && speciesNames.has(plainName(name))) return { json, name, source: speciesName, ofSpecies: true };
+			const same = classIndex === undefined ? ofSpecies.get(plainName(name)) : undefined;
+			if (same) return { json: { ...same, ...Object.fromEntries(Object.entries(json).filter(([, v]) => !isBlank(v))) }, name, source: speciesName, ofSpecies: true };
 			return { json, name: plain(json.name), source: classIndex === undefined ? "Feature" : classNames[classIndex], ...(classIndex === undefined ? {} : { classIndex }) };
 		}),
 		...speciesFeatures,

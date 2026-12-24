@@ -372,6 +372,15 @@ describe("feat spells", () => {
 		await waitFor(() => expect(known().map((k) => k.freeCasts![0].used)).toEqual([0, 1]));
 	});
 
+	it("names each set of pips when a row has several, and spends the one tapped", async () => {
+		seed({ knownSpells: [{ ...rebuke, freeCasts: [{ name: "Lineage", used: 0, max: 1 }, { name: "Legacy", used: 0, max: 1 }] }] });
+		await renderPane();
+		expect(screen.getByText("Lineage")).toBeTruthy();
+		expect(screen.getByText("Legacy")).toBeTruthy();
+		fireEvent.press(screen.getByTestId("spell-species-hellish-rebuke-free-1-0"));
+		await waitFor(() => expect(known()[0].freeCasts!.map((c) => c.used)).toEqual([0, 1]));
+	});
+
 	it("only notes free casts the spells have", async () => {
 		const feat = { ...rebuke, sourceName: "Fey Touched" };
 		seed({ knownSpells: [feat] });

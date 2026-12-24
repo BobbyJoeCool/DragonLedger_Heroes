@@ -138,18 +138,28 @@ export function SpellRowView({
 				{spell.concentration ? <SpellTag label="C" round /> : null}
 				{spell.ritual ? <SpellTag label="R" round /> : null}
 				{badge ? <SpellTag label={badge} filled /> : null}
-				{free.map((casts, i) => (
-					<Pips
-						key={i}
-						current={casts.max - casts.used}
-						max={casts.max}
-						onChange={onFreeCasts && ((left) => onFreeCasts(i, left))}
-						size={16}
-						// Two sets of pips side by side need telling apart.
-						label={free.length > 1 && casts.name ? `${spell.name} free casts, ${casts.name}` : `${spell.name} free casts`}
-						testID={i === 0 ? `${id}-free` : `${id}-free-${i}`}
-					/>
-				))}
+				{free.length ? (
+					<View style={styles.freeCasts}>
+						{free.map((casts, i) => (
+							<View key={i} style={styles.freeCast}>
+								{/* Two sets of pips on one row need telling apart. */}
+								{free.length > 1 && casts.name ? (
+									<Text style={[styles.freeCastName, { color: t.muted }]} numberOfLines={1}>
+										{casts.name}
+									</Text>
+								) : null}
+								<Pips
+									current={casts.max - casts.used}
+									max={casts.max}
+									onChange={onFreeCasts && ((left) => onFreeCasts(i, left))}
+									size={16}
+									label={free.length > 1 && casts.name ? `${spell.name} free casts, ${casts.name}` : `${spell.name} free casts`}
+									testID={i === 0 ? `${id}-free` : `${id}-free-${i}`}
+								/>
+							</View>
+						))}
+					</View>
+				) : null}
 			</View>
 		</View>
 	);
@@ -193,6 +203,9 @@ const styles = StyleSheet.create({
 	name: { fontFamily: FONTS.bodySemiBold, fontSize: 18 },
 	sub: { fontFamily: FONTS.bodyItalic, fontSize: 14 },
 	tags: { flexDirection: "row", alignItems: "center", gap: 6 },
+	freeCasts: { alignItems: "flex-end", gap: 4 },
+	freeCast: { flexDirection: "row", alignItems: "center", gap: 6 },
+	freeCastName: { fontFamily: FONTS.body, fontSize: 13, maxWidth: 110 },
 	tag: { borderWidth: 1, borderRadius: radii.full, paddingHorizontal: 8, paddingVertical: 1 },
 	round: { borderWidth: 1, borderRadius: 6, width: 20, height: 20, alignItems: "center", justifyContent: "center" },
 	tagText: { fontFamily: FONTS.bodyBold, fontSize: 11 },
