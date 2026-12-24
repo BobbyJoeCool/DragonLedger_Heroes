@@ -9,7 +9,7 @@
 
 import React from "react";
 import { useSettingsStore } from "../../store/settingsStore";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { PopupProvider } from "../../components/ui/Popup";
 import { SpellsPane } from "../../screens/sheet/SpellsPane";
 import { useCharacterStore } from "../../store/characterStore";
@@ -159,6 +159,9 @@ async function renderPane() {
 		</PopupProvider>,
 	);
 	await screen.findByTestId("spells-pane");
+	// The pane shows before everything is in: the classes load first, then the features they point to.
+	// Each turn finishes one round of the mocked reads, so a slow computer can't change what a test sees.
+	for (let i = 0; i < 3; i++) await act(async () => void (await new Promise((done) => setTimeout(done, 0))));
 }
 
 /** The known spells in the store. */

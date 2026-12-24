@@ -14,7 +14,7 @@ import { Touchable } from "../../../components/gestures";
 import { rollDie } from "../../../engine/dice";
 import { abilityModifier } from "../../../engine/abilities";
 import { hpRollKey, hpTotal, startingHp, withBonuses } from "../../../engine/builder";
-import { draftChoices, pickedElsewhere, pickedSkills, skillChoice, unavailableIds } from "../../../data/builder";
+import { draftChoices, draftFeatureHp, pickedElsewhere, pickedSkills, skillChoice, unavailableIds } from "../../../data/builder";
 import { ChoiceEditor, CHOICE_TITLES } from "../ChoiceEditor";
 import { choiceDone, finalScores, scoresWithBackground, type ChoiceValue } from "../WizardState";
 import { Hint, StepTitle, type StepProps } from "../builderUi";
@@ -90,6 +90,7 @@ export function DetailsStep({ state, update, content }: StepProps) {
 	const conMod = abilityModifier(finalScores(state).CON);
 	const levels = startingHp(hpClasses, state.hpRolls);
 	const totalLevel = levels.length;
+	const featuresHp = draftFeatureHp(state, content);
 
 	/**
 	 * A class's hit die size.
@@ -158,7 +159,7 @@ export function DetailsStep({ state, update, content }: StepProps) {
 			})}
 
 			{totalLevel > 1 ? (
-				<Section title={`Hit points · ${hpTotal(levels, conMod)}`} done open={firstOpen === "hp"} onToggle={() => toggle("hp")} testID="builder-hp">
+				<Section title={`Hit points · ${hpTotal(levels, conMod) + featuresHp}`} done open={firstOpen === "hp"} onToggle={() => toggle("hp")} testID="builder-hp">
 					<SegmentedControl
 						grow
 						options={[
@@ -173,7 +174,7 @@ export function DetailsStep({ state, update, content }: StepProps) {
 						Level 1 takes the die's maximum.{" "}
 						{state.hpRolls
 							? `Rolled: ${rolledLevels.map((l) => l.rollValue).join(", ") || "none"}.${unrolled > 0 ? " Levels added since take the fixed value until you roll again." : ""}`
-							: "Later levels take half the die plus 1."} Each level adds Constitution ({conMod >= 0 ? `+${conMod}` : conMod}).
+							: "Later levels take half the die plus 1."} Each level adds Constitution ({conMod >= 0 ? `+${conMod}` : conMod}).{featuresHp ? ` Features add ${featuresHp}.` : ""}
 					</Hint>
 					{state.hpRolls ? <Button label="Roll again" variant="secondary" size="sm" onPress={rollHp} testID="builder-hp-reroll" /> : null}
 				</Section>

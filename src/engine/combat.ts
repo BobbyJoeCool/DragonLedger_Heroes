@@ -132,15 +132,3 @@ export function resetDeathSaves(): Pick<
 > {
 	return { deathSaveSuccesses: 0, deathSaveFailures: 0 };
 }
-
-export function computeAC(
-	scores: AbilityScores,
-	resolved: ResolvedEffects,
-	isWearingArmor: boolean,
-): number {
-	if (resolved.ac.baseFormula && (!resolved.ac.requiresUnarmored || !isWearingArmor)) {
-		return resolved.ac.baseAmount + resolved.ac.bonuses;
-	}
-	const baseAc = 10 + abilityModifier(scores.DEX);
-	return baseAc + resolved.ac.bonuses;
-}

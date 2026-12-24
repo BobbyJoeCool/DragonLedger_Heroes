@@ -496,7 +496,7 @@ describe("features", () => {
 		const names = ["Becoming A Monk As A Multiclass Character", "Level 3: Monk Subclass", "Level 4: Ability Score Improvement", "Level 5: Extra Attack"];
 		const b = read({ class: [cls("Monk", 5)], maxHP: 30, featuresAndTraits: names.map((name) => ({ name, type: "Monk Class Feature" })), feats: [{ name: "Origin: Alert", bonusInitiative: "pb" }], background: { name: "Criminal", features: [{ name: "Alert", bonusInitiative: "pb" }] } });
 		expect(b.features.map((f) => f.name)).toEqual(["Alert", "Extra Attack"]);
-		expect(b.features[0].mechanicalEffectsOverride).toEqual([{ type: "FlatBonus", id: "initiative", target: "initiative", amount: 3 }]);
+		expect(b.features[0].mechanicalEffectsOverride).toEqual([{ type: "FlatBonus", id: "initiative", target: "initiative", amount: 0, proficiency: true }]);
 	});
 
 	it("keeps a chosen option in brackets and drops a list of traits that does nothing", () => {
@@ -508,9 +508,9 @@ describe("features", () => {
 it("keeps Unarmored Defense as an armor class for when no armor is worn", () => {
 	const scores = { ...SCORES, Dexterity: 13, Constitution: 17 };
 	const feature = (marks: Json) => read({ attributes: scores, featuresAndTraits: [{ name: "Level 1: Unarmored Defense", attributesToAc: marks }] }).features[0].mechanicalEffectsOverride;
-	expect(feature({ Constitution: true, Dexterity: false })).toEqual([{ type: "AC", id: "ac", mode: "formula", formula: "Unarmored Defense", amount: 14, requiresUnarmored: true }]);
+	expect(feature({ Constitution: true, Dexterity: false })).toEqual([{ type: "AC", id: "ac", mode: "formula", formula: "Unarmored Defense", amount: 10, abilities: ["DEX", "CON"], requiresUnarmored: true }]);
 	// The Monk's doesn't work with a shield.
-	expect(feature({ Wisdom: true })).toMatchObject([{ amount: 11, requiresNoShield: true }]);
+	expect(feature({ Wisdom: true })).toMatchObject([{ amount: 10, abilities: ["DEX", "WIS"], requiresNoShield: true }]);
 	// Dexterity alone is what everyone has.
 	expect(feature({ Constitution: false, Dexterity: true })).toBeNull();
 });

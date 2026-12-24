@@ -122,3 +122,7 @@ describe("clampHitDiceUsed", () => {
 		expect(clampHitDiceUsed({ d10: 6 }, [{ hitDie: 10, level: 3 }, { hitDie: 10, level: 2 }])).toEqual({ d10: 5 });
 	});
 });
+
+it("adds what features give to a level's hit points", () => {
+	expect(levelUpHpGain([10, 6], 6, 2, 2, 1)).toBe(9);
+});

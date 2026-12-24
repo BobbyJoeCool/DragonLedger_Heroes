@@ -10,6 +10,8 @@ import * as charDb from "../db/characterDb";
 import { getAll, getByIds, getFeats } from "../db/contentDb";
 import { shownRows } from "./shownContent";
 import { featText } from "./addToCharacter";
+import { ruleFeaturesFrom, type FeatureOwner } from "./ruleFeatures";
+import { featureHp } from "../engine/featureText";
 import { grantedSpells } from "../engine/spellbook";
 import { isWeaponProficient, weaponProperties } from "../engine/sheetStats";
 import { abilityModifier, SKILLS } from "../engine/abilities";
@@ -34,7 +36,7 @@ import {
 	type ChoiceSlot,
 } from "../engine/builder";
 import { abilitiesDone, baseScores, choiceDone, finalScores, parseDraft, scoresWithBackground, type ChoiceValue, type WizardState } from "../screens/wizard/WizardState";
-import type { AbilityKey, CharacterFeature, CharacterState, InventoryEntry, KnownSpellEntry, SkillEntry } from "../types/character";
+import type { AbilityKey, CharacterClass, CharacterFeature, CharacterState, InventoryEntry, KnownSpellEntry, SkillEntry } from "../types/character";
 import type { ResolvedEffects } from "../engine/mechanicalEffects";
 import type { AbilityScoreBonusEffect } from "../types/mechanicalEffects";
 import type { ContentBackground, ContentClass, ContentFeature, ContentItem, ContentRace, ContentSpell, ContentSubclass } from "../types/content";
@@ -48,6 +50,8 @@ export interface BuilderContent {
 	backgrounds: ContentBackground[];
 	/** Every feat (contentFeatures rows typed FEAT…). */
 	feats: ContentFeature[];
+	/** The feats those backgrounds name, also from a source that is switched off; for their effects, not for picking. */
+	backgroundFeats?: ContentFeature[];
 	/** Class, subclass, species and background feature rows by id (progressions, tables, core traits). */
 	features: Record<string, ContentFeature>;
 	spells: ContentSpell[];
@@ -138,7 +142,9 @@ export async function loadBuilderContent(ownedIds: readonly string[] = []): Prom
 	for (const b of shownBackgrounds) for (const id of jsonList(b.featureIds)) ids.add(id);
 	const features: Record<string, ContentFeature> = {};
 	for (const f of await featuresByIds([...ids])) features[f.id] = f;
+	const named = new Set(shownBackgrounds.flatMap((b) => jsonList(b.featureIds)).map((id) => features[id]?.description?.trim().toLowerCase()));
 	return {
+		backgroundFeats: feats.filter((f) => named.has(f.name.trim().toLowerCase())),
 		classes: shownClasses,
 		subclasses: shownSubclasses,
 		races: shownRaces,
@@ -564,6 +570,54 @@ export function choiceFeatureRows(
 }
 
 /**
+ * What a draft's species, classes and feats add to its maximum HP (Dwarven
+ * Toughness), which the hit dice don't include.
+ *
+ * @param draft - The draft.
+ * @param content - The builder content.
+ * @returns The hit points.
+ */
+export function draftFeatureHp(draft: WizardState, content: BuilderContent): number {
+	const choices = activeChoices(draft, content);
+	const state = { ...draft, choices };
+	const rows = draftChoices(state, content).flatMap((slot) => {
+		const value = choices[slot.key];
+		return value ? choiceFeatureRows("", slot, value, content, slotCharacterLevel(state, slot)) : [];
+	});
+	const rules = ruleFeaturesFrom({ raceId: state.raceId, subraceId: null, backgroundId: state.backgroundId }, state.classes, content);
+	return featureHp(rows.map((r) => ({ ...r, id: "" })), rules, state.classes);
+}
+
+/**
+ * What features add to maximum HP because of one level-up: more from the ones
+ * the character has, and all of what the new level brings.
+ *
+ * @param owner - The character's species, lineage and background.
+ * @param features - Their feature rows before it.
+ * @param classes - Their classes before it.
+ * @param classId - The class gaining the level.
+ * @param choices - What was picked for the level.
+ * @param content - The builder content.
+ * @returns The hit points gained.
+ */
+export function levelUpFeatureHp(
+	owner: FeatureOwner,
+	features: CharacterFeature[],
+	classes: Pick<CharacterClass, "classId" | "subclassId" | "level">[],
+	classId: string,
+	choices: { slot: ChoiceSlot; value: ChoiceValue }[],
+	content: BuilderContent,
+): number {
+	const subclass = choices.find((c) => c.slot.kind === "subclass")?.value.subclassId;
+	const after = classes.some((c) => c.classId === classId)
+		? classes.map((c) => (c.classId === classId ? { ...c, level: c.level + 1, subclassId: subclass ?? c.subclassId } : c))
+		: [...classes, { classId, subclassId: subclass ?? null, level: 1 }];
+	const level = after.reduce((sum, c) => sum + c.level, 0);
+	const added = choices.flatMap(({ slot, value }) => choiceFeatureRows("", slot, value, content, level)).map((r) => ({ ...r, id: "" }));
+	return featureHp([...features, ...added], ruleFeaturesFrom(owner, after, content), after) - featureHp(features, ruleFeaturesFrom(owner, classes, content), classes);
+}
+
+/**
  * A weapon's mastery property name ("Sap"), from its properties.
  *
  * @param item - The item.
@@ -826,7 +880,7 @@ export async function finishDraft(id: string, draft: WizardState, content: Build
 		.map((name) => Object.entries(SKILL_NAMES).find(([, n]) => n === name)?.[0])
 		.filter((key): key is string => !!key)
 		.map((key) => ({ id: key, kind: "skill", baseKey: key, name: null, ability: SKILLS[key] ?? "STR", proficiency: "full", description: null }));
-	const maxHp = hpTotal(hp, conMod);
+	const maxHp = hpTotal(hp, conMod) + draftFeatureHp(state, content);
 	const charState: CharacterState = {
 		currentHp: maxHp,
 		tempHp: 0,

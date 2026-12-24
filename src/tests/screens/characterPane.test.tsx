@@ -139,7 +139,7 @@ function seed(change: Partial<CharacterState> = {}, settings: Partial<AppSetting
 	resolved.damageResistances = { fire: "resistance" };
 	useCharacterStore.setState({
 		activeCharacterId: "c1",
-		activeCharacter: { id: "c1", name: "Drake", raceId: "srd-2024_human" } as never,
+		activeCharacter: { id: "c1", name: "Drake", raceId: "srd-2024_human", baseAbilityScores: { STR: 18, DEX: 10, CON: 14, INT: 8, WIS: 12, CHA: 16 } } as never,
 		activeState: makeState(change),
 		activeClasses: [{ id: "k1", characterId: "c1", classId: "srd-2024_paladin", subclassId: null, level: 5, order: 0 }],
 		activeHpRolls: [

@@ -133,7 +133,8 @@ function seed(notes: CharacterNote[] = [], features: CharacterFeature[] = []) {
 		activeState: makeState(),
 		activeClasses: [{ id: "k1", characterId: "c1", classId: "paladin", subclassId: "devotion", level: 6, order: 0 }],
 		activeFeatures: features,
-		activeHpRolls: [],
+		// With +2 Constitution a level, the 52 below.
+		activeHpRolls: [10, 6, 6, 6, 6, 6].map((rollValue, i) => ({ id: `h${i}`, characterId: "c1", classId: "paladin", characterLevel: i + 1, method: "average", rollValue, conModifierSnapshot: 2 })),
 		activeNotes: notes,
 		resolvedEffects: resolveMechanicalEffects([], 6),
 		effectiveScores: { STR: 16, DEX: 10, CON: 14, INT: 8, WIS: 10, CHA: 16 },

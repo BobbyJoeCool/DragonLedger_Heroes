@@ -58,6 +58,10 @@ const PALADIN = { id: "pal", name: "Paladin", hitDie: 10, casterType: "HALF" } a
 const WIZARD = { id: "wiz", name: "Wizard", hitDie: 6, casterType: "FULL" } as ContentClass;
 const CONTENT = {
 	classes: [PALADIN, WIZARD],
+	subclasses: [],
+	races: [],
+	backgrounds: [],
+	features: {},
 	feats: [{ id: "grappler", name: "Grappler", featureType: "FEAT", description: "Grab.", mechanicalEffects: "[]" } as unknown as ContentFeature],
 	items: [],
 	spells: [{ id: "bless", name: "Bless", level: 1 } as ContentSpell, { id: "light", name: "Light", level: 0 } as ContentSpell],

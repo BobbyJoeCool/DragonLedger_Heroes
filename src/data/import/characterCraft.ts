@@ -254,16 +254,18 @@ function effectsOf(feature: Json, numbers: Numbers): MechanicalEffect[] | null {
 	const perLevel = str(feature.bonusHitPoints).toLowerCase() === "level";
 	const hp = perLevel ? 1 : formulaValue(feature.bonusHitPoints, numbers);
 	if (hp) out.push({ type: "FlatBonus", id: "hp", target: "maxHp", amount: hp, ...(perLevel ? { perLevel } : {}) });
-	const initiative = formulaValue(feature.bonusInitiative, numbers);
+	// "pb" is the proficiency bonus, as from the Alert feat: it grows with the level.
+	const byProficiency = str(feature.bonusInitiative).trim().toLowerCase() === "pb";
+	const initiative = byProficiency ? 0 : formulaValue(feature.bonusInitiative, numbers);
+	if (byProficiency) out.push({ type: "FlatBonus", id: "initiative", target: "initiative", amount: 0, proficiency: true });
 	if (initiative) out.push({ type: "FlatBonus", id: "initiative", target: "initiative", amount: initiative });
 	const speed = formulaValue(feature.bonusSpeed, numbers);
 	if (speed) out.push({ type: "SpeedModifier", id: "speed", mode: "walk", amount: speed, operation: "add" });
-	// Unarmored Defense: Dexterity (always counted) and the marked abilities. Only the total is kept, because effects can't
-	// follow the scores; the sheet uses it only without body armor. The Monk's, the one with Wisdom, doesn't allow a shield either.
+	// Unarmored Defense: 10, Dexterity (always counted) and the marked abilities, so it follows the scores. The sheet uses it
+	// only without body armor. The Monk's, the one with Wisdom, doesn't allow a shield either.
 	const toAc = ABILITY_KEYS.filter((_, i) => obj(feature.attributesToAc)[ABILITY_NAMES[i]] === true && ABILITY_NAMES[i] !== "Dexterity");
 	if (toAc.length) {
-		const amount = ["DEX" as const, ...toAc].reduce((sum, key) => sum + abilityModifier(numbers.scores[key]), 10);
-		out.push({ type: "AC", id: "ac", mode: "formula", formula: plain(feature.name) || "Unarmored Defense", amount, requiresUnarmored: true, ...(toAc.includes("WIS") ? { requiresNoShield: true } : {}) });
+		out.push({ type: "AC", id: "ac", mode: "formula", formula: plain(feature.name) || "Unarmored Defense", amount: 10, abilities: ["DEX", ...toAc], requiresUnarmored: true, ...(toAc.includes("WIS") ? { requiresNoShield: true } : {}) });
 	}
 	const damageTypes = Array.isArray(feature.resistances) ? feature.resistances.map((r) => str(r).toLowerCase()).filter(Boolean) : [];
 	if (damageTypes.length) out.push({ type: "DamageResistance", id: "resistance", damageTypes, level: "resistance" });

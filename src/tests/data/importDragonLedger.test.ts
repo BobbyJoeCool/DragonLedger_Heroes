@@ -173,3 +173,11 @@ it("drops an effect whose type isn't text, without stopping the backup", () => {
 	});
 	expect(read.features[0].mechanicalEffectsOverride).toEqual([]);
 });
+
+it("keeps a speed whose condition an older file wrote in its own words, without the condition", () => {
+	const speed = { type: "SpeedModifier", id: "s", mode: "walk", amount: 10, operation: "add" };
+	const read = readChanged((r) => {
+		r.features = [{ name: "Fast", mechanicalEffectsOverride: [{ ...speed, condition: "while raging" }, { ...speed, condition: "noArmor" }] }];
+	});
+	expect(read.features[0].mechanicalEffectsOverride).toEqual([speed, { ...speed, condition: "noArmor" }]);
+});

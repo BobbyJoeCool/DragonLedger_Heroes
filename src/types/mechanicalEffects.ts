@@ -40,7 +40,8 @@ export interface SpeedModifierEffect extends BaseEffect {
 	mode: "walk" | "fly" | "swim" | "climb" | "burrow";
 	amount: number;
 	operation: "set" | "add";
-	condition?: string;
+	/** What the character can't wear for it to count. A Monk's speed needs no armor and no shield. */
+	condition?: "noArmor" | "noArmorOrShield" | "noHeavyArmor";
 }
 
 export interface FlatBonusEffect extends BaseEffect {
@@ -56,6 +57,8 @@ export interface FlatBonusEffect extends BaseEffect {
 		| "attunementSlots";
 	amount: number;
 	perLevel?: boolean;
+	/** Adds the proficiency bonus on top of the amount, like the Alert feat, so it grows with the level. */
+	proficiency?: boolean;
 	skillKey?: string;
 }
 
@@ -70,9 +73,13 @@ export interface ACEffect extends BaseEffect {
 	mode: "formula" | "bonus";
 	formula?: string;
 	amount?: number;
+	/** Abilities whose modifiers a formula adds to its amount (Unarmored Defense: 10 with DEX and CON), so it follows the scores. */
+	abilities?: AbilityKey[];
 	requiresUnarmored?: boolean;
 	/** The formula doesn't work with a shield, like a Monk's Unarmored Defense. */
 	requiresNoShield?: boolean;
+	/** The bonus only counts in armor, like the Defense fighting style. */
+	requiresArmor?: boolean;
 }
 
 export interface SenseGrantEffect extends BaseEffect {
