@@ -35,7 +35,7 @@ import type { AbilityKey, MechanicalEffect } from "../../types/mechanicalEffects
 import type { CharacterBundle } from "../characterExport";
 import { plainName } from "./match";
 import { BACKPACK_POUNDS, NOT_FEATURES, linkSite, readHpRolls, withoutEdition } from "./shared";
-import { ImportError, SUBCLASS_FEATURE, nameId, type ImportedCharacter, type ReadFile } from "./types";
+import { ImportError, SUBCLASS_FEATURE, idName, nameId, type FreeCastRow, type ImportedCharacter, type ReadFile } from "./types";
 
 /** A JSON object. Nothing in it can be trusted to have the right type. */
 type Json = Record<string, unknown>;
@@ -199,9 +199,10 @@ interface Counter {
  * @param feature - The feature.
  * @param level - The level that decides the maximum: the class's, or the character's for anything else.
  * @param numbers - For maximums written as a formula.
+ * @param allSpent - What was spent on every counter, which older exports keep on the character instead of on the feature.
  * @returns The counters that come back on a rest. Others are notes, or the uses of an item.
  */
-function countersOf(feature: Json, level: number, numbers: Numbers): Counter[] {
+function countersOf(feature: Json, level: number, numbers: Numbers, allSpent: Json): Counter[] {
 	return Object.entries(obj(feature.customFields)).flatMap(([name, value]): Counter[] => {
 		const field = obj(value);
 		const key = Object.keys(field)
@@ -222,7 +223,10 @@ function countersOf(feature: Json, level: number, numbers: Numbers): Counter[] {
 		const resetOn = str(recovery.shortRest) === "all" || !gives(recovery.longRest) ? "shortRest" : "longRest";
 		// A maximum from an ability modifier is never less than 1.
 		const most = Math.max(1, max);
-		return [{ name, max: most, spent: Math.min(most, count(obj(obj(feature.spentCustomFields)[name])[key])), resetOn }];
+		// The feature's own number wins, even when it's 0.
+		const own = obj(obj(feature.spentCustomFields)[name]);
+		const spent = key in own ? own[key] : obj(allSpent[name])[key];
+		return [{ name, max: most, spent: Math.min(most, count(spent)), resetOn }];
 	});
 }
 
@@ -424,7 +428,7 @@ function readConditions(c: Json): Pick<CharacterBundle["state"], "conditions" | 
 function readSkills(c: Json, features: Json[]): SkillEntry[] {
 	const levels = new Map<string, ProficiencyChoice>();
 	// Lowest first, so a better one replaces it.
-	for (const name of features.flatMap((f) => marked(f.halfSkillProficiency))) levels.set(plainName(name), "half");
+	for (const name of [c, ...features].flatMap((f) => marked(f.halfSkillProficiency))) levels.set(plainName(name), "half");
 	for (const name of [c, ...features].flatMap((f) => marked(f.skillProficiencies))) levels.set(plainName(name), "full");
 	for (const name of [c, ...features].flatMap((f) => marked(f.skillExpertise))) levels.set(plainName(name), "expertise");
 	return Object.entries(SKILLS).flatMap(([key, ability]): SkillEntry[] => {
@@ -443,11 +447,21 @@ function abilityOf(value: unknown): AbilityKey | undefined {
 	return ABILITY_KEYS[ABILITY_NAMES.indexOf(str(value))];
 }
 
+/**
+ * Whether a spell on a feature is really a Metamagic option: the app keeps those as spells.
+ *
+ * @param spell - The spell.
+ * @returns True for an option.
+ */
+function isMetamagic(spell: Json): boolean {
+	return str(spell.school) === "Metamagic";
+}
+
 /** The spellbook, and the counters that became free casts. */
 interface Spells {
 	knownSpells: KnownSpellEntry[];
-	/** By feature. */
-	usedCounters: Map<Json, Set<string>>;
+	/** By feature: the content id of the spell each counter pays for, by the counter's name. */
+	usedCounters: Map<Json, Map<string, string>>;
 }
 
 /**
@@ -515,17 +529,33 @@ function readSpells(c: Json, list: Json[], classes: CharacterClass[], found: Fou
 	};
 	// The first class that casts, for spells that don't say which class they belong to.
 	const caster = classes[list.findIndex((k) => str(k.spellAbility))]?.classId;
+	/**
+	 * What gives an always prepared spell: "Always Prepared (Elf, High)" names a class, subclass, species or feature.
+	 *
+	 * @param by - The text.
+	 * @returns The class's id, "species" for a species or a feature that isn't from a class, or undefined when it doesn't say.
+	 */
+	const giverOf = (by: string): string | undefined => {
+		const name = plainName(plain(/\((.+)\)/.exec(by)?.[1]));
+		if (!name) return undefined;
+		const own = classes.find((k) => [k.classId, k.subclassId].some((id) => id && plainName(idName(id)) === name));
+		if (own) return own.classId;
+		if (plainName(plain(obj(c.species).name)) === name) return "species";
+		const feature = found.find((f) => plainName(f.name) === name);
+		return feature && (feature.classIndex === undefined ? "species" : classes[feature.classIndex].classId);
+	};
 	for (const spell of objs(c.spells).filter((s) => plain(s.title))) {
 		const by = plain(spell.preparingClass);
 		const classId = classes.find((k) => k.classId.toLowerCase() === nameId(by).toLowerCase())?.classId;
 		const always = /^always prepared/i.test(by);
+		const giver = always ? giverOf(by) : undefined;
 		if (classId) addToClass(spell, classId, false);
-		else if (caster && (always || !by)) addToClass(spell, caster, always);
+		else if (giver && giver !== "species") addToClass(spell, giver, true);
+		else if (caster && giver !== "species" && (always || !by)) addToClass(spell, caster, always);
 		else addToSpecies(spell);
 	}
 	for (const f of found) {
-		// Metamagic options are kept as spells too. The app has those as choices of the feature.
-		const spells = objs(f.json.attachedSpells).filter((s) => plain(s.title) && str(s.school) !== "Metamagic");
+		const spells = objs(f.json.attachedSpells).filter((s) => plain(s.title) && !isMetamagic(s));
 		/**
 		 * The name of the counter that casting a spell takes from.
 		 *
@@ -536,7 +566,7 @@ function readSpells(c: Json, list: Json[], classes: CharacterClass[], found: Fou
 		for (const spell of spells) {
 			// Free casts come back on a long rest, belong to one spell and cost 1 each. Any other counter stays on the feature.
 			const counter = countersIn(f).find((x) => x.name === paidBy(spell) && x.resetOn === "longRest" && num(obj(spell.chargeCost).cost) === 1 && count(spell.level) > 0 && spells.filter((s) => paidBy(s) === x.name).length === 1);
-			if (counter) usedCounters.set(f.json, (usedCounters.get(f.json) ?? new Set()).add(counter.name));
+			if (counter) usedCounters.set(f.json, (usedCounters.get(f.json) ?? new Map<string, string>()).set(counter.name, nameId(plain(spell.title))));
 			if (f.classIndex === undefined) addToSpecies(spell, counter);
 			else addToClass(spell, classes[f.classIndex].classId, true, counter);
 		}
@@ -596,7 +626,8 @@ function readInventory(c: Json): InventoryEntry[] {
 	 */
 	const add = (items: Json[], containerId?: string) => {
 		for (const item of items) {
-			const name = plain(item.title);
+			// Starting equipment can keep the start of its sentence: "Choose A or B: (A) Calligrapher's Supplies".
+			const name = plain(item.title).replace(/^choose .*?\(a\)\s*/i, "");
 			if (!name) continue;
 			const damage = objs(item.damagesList).map((d) => [str(item.originalDamageFormula) || str(d.formula), str(d.type).toLowerCase()].filter(Boolean).join(" "));
 			const lines = [str(item.properties), damage.length ? `Damage: ${damage.join(", ")}` : "", num(item.ac) ? `Armor Class: ${num(item.ac)}` : "", str(item.description)];
@@ -638,7 +669,7 @@ function readInventory(c: Json): InventoryEntry[] {
  *
  * @param found - The features, best source first.
  * @param countersIn - The counters of one of them.
- * @param usedCounters - The counters that are on a spell already.
+ * @param usedCounters - The counters that are on a spell too. applyFixes in match.ts takes them off the feature once that spell has a match.
  * @param numbers - For bonuses written as a formula.
  * @returns The custom feature rows, the settings that track their uses, and the uses left.
  */
@@ -659,8 +690,9 @@ function readFeatures(
 	 * @param description - Its text.
 	 * @param effects - What it changes on the sheet.
 	 * @param counter - Its uses, if any.
+	 * @param options - What else to keep on the row.
 	 */
-	const add = (name: string, source: string, description: string, effects: MechanicalEffect[] | null, counter?: Counter) => {
+	const add = (name: string, source: string, description: string, effects: MechanicalEffect[] | null, counter?: Counter, options: FreeCastRow = {}) => {
 		const id = `cc-feature-${features.length}`;
 		features.push({
 			id,
@@ -671,7 +703,7 @@ function readFeatures(
 			grantedById: null,
 			grantedAtLevel: null,
 			isAutomatic: false,
-			chosenOptions: { customSource: source },
+			chosenOptions: { customSource: source, ...options },
 			mechanicalEffectsOverride: effects,
 			snapshot: null,
 			name,
@@ -683,10 +715,23 @@ function readFeatures(
 		classResources[featureResourceKey(key)] = { max: counter.max, current: counter.max - counter.spent };
 	};
 	for (const f of found) {
-		const [first, ...more] = countersIn(f).filter((x) => !usedCounters.get(f.json)?.has(x.name));
-		add(f.name, f.source, str(f.json.description), effectsOf(f.json, numbers), first);
+		/**
+		 * The spell a counter pays for.
+		 *
+		 * @param counter - The counter.
+		 * @returns What to keep on its row.
+		 */
+		const pays = (counter?: Counter): FreeCastRow => {
+			const freeCastOf = counter && usedCounters.get(f.json)?.get(counter.name);
+			return freeCastOf ? { freeCastOf } : {};
+		};
+		// The ones that pay for a spell go last: the feature itself keeps a counter that stays.
+		const [first, ...more] = countersIn(f).sort((a, b) => Number(!!pays(a).freeCastOf) - Number(!!pays(b).freeCastOf));
+		add(f.name, f.source, str(f.json.description), effectsOf(f.json, numbers), first, pays(first));
 		// A feature on the sheet tracks one thing, so each other counter gets a row of its own.
-		for (const counter of more) add(counterName(counter), f.name, "", null, counter);
+		for (const counter of more) add(counterName(counter), f.name, "", null, counter, pays(counter).freeCastOf ? { ...pays(counter), onlyCounts: true } : {});
+		// The chosen Metamagic options, each on a row: the class gives Metamagic itself, but not what was picked.
+		for (const option of objs(f.json.attachedSpells).filter((s) => plain(s.title) && isMetamagic(s))) add(plain(option.title), f.name, str(option.description), null);
 	}
 	return { features, featureOverrides, classResources };
 }
@@ -781,7 +826,7 @@ function readCharacter(c: Json): CharacterBundle {
 	 * @param f - The feature.
 	 * @returns The counters.
 	 */
-	const countersIn = (f: Found) => countersOf(f.json, f.classIndex === undefined ? level : classes[f.classIndex].level, numbers);
+	const countersIn = (f: Found) => countersOf(f.json, f.classIndex === undefined ? level : classes[f.classIndex].level, numbers, obj(c.spentCustomFields));
 	const { knownSpells, usedCounters } = readSpells(c, list, classes, found, countersIn);
 	const { features, featureOverrides, classResources } = readFeatures(
 		// The bare "Monk Subclass" only says that a subclass is chosen here.

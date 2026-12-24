@@ -371,3 +371,9 @@ it("counts single pieces from another app in stacks, rounded up", () => {
 	expect(after("name:Arrows (20)", 2)).toBe(2);
 	expect(after("x_arrows", 20)).toBe(20);
 });
+
+it("recognizes a feature Open5e misspells", () => {
+	const catalog = { ...CATALOG, class: [{ id: "srd_paladin", name: "Paladin", features: [{ id: "f_magic", name: "Magic Cunning", level: 1 }] }] };
+	const row = { id: "m", characterId: "", grantSource: "manual" as const, sourceContentId: null, grantedById: null, grantedAtLevel: null, isAutomatic: false, chosenOptions: null, mechanicalEffectsOverride: null, snapshot: null, name: "Magical Cunning", description: null };
+	expect(dropCovered(bundle({ features: [row] }), catalog).features).toEqual([]);
+});

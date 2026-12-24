@@ -5,7 +5,7 @@ import { getAll, getContentNames, isMagicItemCached, type ContentTableName } fro
 import { inTransaction } from "../../db/transaction";
 import { newId } from "../../utils/uuid";
 import type { CharacterBundle } from "../characterExport";
-import { deletePortrait, savePortrait } from "../portraits";
+import { deletePortrait, portraitOpens, savePortrait } from "../portraits";
 import { downloadPortrait } from "./portraitLink";
 import { containerInfo } from "../../engine/inventory";
 import { contentProficiencies, isTool } from "../../engine/skills";
@@ -175,12 +175,16 @@ export interface ImportToSave {
  *
  * @param id - The character's new id.
  * @param item - The character.
- * @returns What to store as its portrait, or null when it has none or it couldn't be had or written.
+ * @returns What to store as its portrait, or null when it has none or it couldn't be had, written or opened.
  */
 async function storePicture(id: string, { portrait, portraitLink }: ImportToSave): Promise<string | null> {
 	try {
 		const picture = portrait ?? (portraitLink ? await downloadPortrait(portraitLink) : null);
-		return picture && savePortrait(id, picture);
+		if (!picture) return null;
+		const stored = savePortrait(id, picture);
+		if (await portraitOpens(stored)) return stored;
+		deletePortrait(stored);
+		return null;
 	} catch {
 		// For example when storage is nearly full.
 		return null;

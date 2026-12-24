@@ -9,7 +9,7 @@ import { MAX_LEVEL, fixedHp, itemStackSize } from "../../engine/builder";
 import type { CharacterClass, CharacterFeature, CharacterHpRoll, InventoryEntry, SkillEntry } from "../../types/character";
 import { SKILLS } from "../../engine/abilities";
 import { featureResourceKey } from "../../engine/features";
-import { SUBCLASS_FEATURE, idName, nameId, type Catalog, type CatalogEntry, type RefKind } from "./types";
+import { SUBCLASS_FEATURE, idName, nameId, type Catalog, type CatalogEntry, type FreeCastRow, type RefKind } from "./types";
 
 /** One id that isn't in the compendium. */
 export interface Unmatched {
@@ -247,6 +247,10 @@ export function matchNames(bundle: CharacterBundle, catalog: Catalog): Character
 			}),
 		},
 		hpRolls: bundle.hpRolls.map((h) => ({ ...h, classId: find("class", h.classId) })),
+		features: bundle.features.map((f) => {
+			const { freeCastOf } = (f.chosenOptions ?? {}) as FreeCastRow;
+			return freeCastOf ? { ...f, chosenOptions: { ...(f.chosenOptions as object), freeCastOf: find("spell", freeCastOf) } } : f;
+		}),
 		state: {
 			...state,
 			// Another app's file has spent hit dice by class (see applyFixes).
@@ -267,6 +271,9 @@ const NOT_A_CHOICE = /\d|\buses?\b|\breplaces\b/i;
 
 /** How alike two feature names must be to be the same one; allows for a typo or an apostrophe, not for another feature. */
 const SAME_FEATURE_AT = 0.85;
+
+/** Features Open5e spells differently from the rules, with the right name. */
+const MISSPELLED: Record<string, string> = { "Magic Cunning": "Magical Cunning" };
 
 /**
  * Leaves out the custom features that the matched class, subclass, species
@@ -290,7 +297,7 @@ export function dropCovered(bundle: CharacterBundle, catalog: Catalog): Characte
 	 * @returns The features, with their names ready to compare.
 	 */
 	const given = (kind: RefKind, grantSource: CharacterFeature["grantSource"], id: string | null, level = MAX_LEVEL) =>
-		(catalog[kind].find((e) => e.id === id)?.features ?? []).filter((f) => f.level <= level).map((f) => ({ ...f, plain: plainName(f.name), grantSource }));
+		(catalog[kind].find((e) => e.id === id)?.features ?? []).filter((f) => f.level <= level).map((f) => ({ ...f, plain: plainName(MISSPELLED[f.name] ?? f.name), grantSource }));
 	const content = [
 		...character.classes.flatMap((c) => [...given("class", "class", c.classId, c.level), ...given("subclass", "class", c.subclassId, c.level)]),
 		...given("species", "race", character.raceId),
@@ -443,6 +450,33 @@ export function fixProblem(bundles: CharacterBundle[], items: Unmatched[], fixes
 }
 
 /**
+ * Takes the counters that became a spell's free casts off their features. A counter whose spell was left out stays.
+ *
+ * @param bundle - The character, with ids as in the file.
+ * @param listed - The spells that stay in the spellbook, by their id in the file.
+ * @returns The features, uses left and settings.
+ */
+function settleFreeCasts({ features, state, settings }: CharacterBundle, listed: ReadonlySet<string>): Pick<CharacterBundle, "features" | "settings"> & Pick<CharacterBundle["state"], "classResources"> {
+	const gone = new Set<string>();
+	const rows = features.flatMap((f): CharacterFeature[] => {
+		const { freeCastOf, onlyCounts, ...chosenOptions } = (f.chosenOptions ?? {}) as FreeCastRow;
+		if (!freeCastOf) return [f];
+		const onSpell = listed.has(freeCastOf);
+		if (onSpell) gone.add(`custom:${f.id}`);
+		return onSpell && onlyCounts ? [] : [{ ...f, chosenOptions }];
+	});
+	if (!gone.size) return { features: rows, classResources: state.classResources, settings };
+	const resources = new Set([...gone].map(featureResourceKey));
+	const { featureOverrides, ...rest } = settings;
+	const left = Object.entries(featureOverrides ?? {}).filter(([key]) => !gone.has(key));
+	return {
+		features: rows,
+		classResources: Object.fromEntries(Object.entries(state.classResources).filter(([key]) => !resources.has(key))),
+		settings: left.length ? { ...rest, featureOverrides: Object.fromEntries(left) } : rest,
+	};
+}
+
+/**
  * Rewrites a character's content ids with the player's answers. Without a
  * match, an item becomes a custom item and a tool a custom skill row; a
  * species, subclass or background is left blank; a spell, condition or
@@ -513,6 +547,8 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 	 */
 	const spellKey = (contentId: string | null, classId: string | undefined, source: string) => `${contentId}|${classId ?? ""}|${source}`;
 	const spells = new Set<string>();
+	// The spells that stay, by their id in the file.
+	const listed = new Set<string>();
 	// Entries that keep their own spell. They win over one matched to the same spell, whose prepared mark was meant for another.
 	const kept = new Set(
 		state.knownSpells.filter((s) => fix("spell", s.contentId) === s.contentId).map((s) => spellKey(s.contentId, s.sourceClassId && (classIds.get(s.sourceClassId) ?? s.sourceClassId), s.source)),
@@ -524,6 +560,7 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 		const key = spellKey(contentId, sourceClassId, s.source);
 		if (!contentId || spells.has(key) || (contentId !== s.contentId && kept.has(key))) return [];
 		spells.add(key);
+		listed.add(s.contentId);
 		return [{ ...s, contentId, ...(sourceClassId === undefined ? {} : { sourceClassId }) }];
 	});
 	const itemNames = new Map(catalog.item.map((i) => [i.id, i.name]));
@@ -570,7 +607,8 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 		// A class matched to another one can't keep the old class's subclass.
 		return { ...c, classId, subclassId: subclassId && subclassClass.get(subclassId) === classId ? subclassId : null };
 	});
-	const features = bundle.features.map((f) => {
+	const { features: rows, classResources, settings } = settleFreeCasts(bundle, listed);
+	const features = rows.map((f) => {
 		const weaponIds = (f.chosenOptions as { weaponIds?: unknown } | null)?.weaponIds;
 		// Weapon Mastery picks follow a weapon matched to another one; without a match they stay as they were.
 		return Array.isArray(weaponIds) ? { ...f, chosenOptions: { ...(f.chosenOptions as object), weaponIds: weaponIds.map((w) => (typeof w === "string" ? (fix("item", w) ?? w) : w)) } } : f;
@@ -602,8 +640,10 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 		companions: creatures(bundle.companions).map((c) => ({ ...c, conditions: conditions(c.conditions) })),
 		transforms,
 		features,
+		settings,
 		state: {
 			...state,
+			classResources,
 			hitDiceUsed,
 			knownSpells,
 			inventory,

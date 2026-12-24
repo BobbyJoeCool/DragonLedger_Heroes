@@ -16,8 +16,8 @@ import { OLD, bundle, fileText, state } from "../helpers/importFixtures";
 const mockDownload = jest.fn();
 jest.mock("../../data/import/portraitLink", () => ({ downloadPortrait: (link: string) => mockDownload(link) }));
 
-const mockFiles = { save: jest.fn((id: string) => `portraits/${id}.png`), remove: jest.fn() };
-jest.mock("../../data/portraits", () => ({ savePortrait: (id: string) => mockFiles.save(id), deletePortrait: (stored: string | null) => mockFiles.remove(stored) }));
+const mockFiles = { save: jest.fn((id: string) => `portraits/${id}.png`), remove: jest.fn(), opens: jest.fn(async () => true) };
+jest.mock("../../data/portraits", () => ({ savePortrait: (id: string) => mockFiles.save(id), portraitOpens: () => mockFiles.opens(), deletePortrait: (stored: string | null) => mockFiles.remove(stored) }));
 
 let mockDb: Database.Database;
 let mockNextId = 0;
@@ -201,6 +201,15 @@ it("saves the picture and points the character at it", async () => {
 	expect((await charDb.getCharacter(id)).portraitUri).toBe(`portraits/${id}.png`);
 	expect((await charDb.getCharacter(plain.id)).portraitUri).toBeNull();
 	expect([pictureLost, plain.pictureLost]).toEqual([false, false]);
+});
+
+it("deletes a picture that doesn't open and says it's missing", async () => {
+	mockFiles.opens.mockResolvedValueOnce(false);
+	mockFiles.remove.mockClear();
+	const [{ id, pictureLost }] = await saveImports([WITH_PICTURE]);
+	expect(pictureLost).toBe(true);
+	expect((await charDb.getCharacter(id)).portraitUri).toBeNull();
+	expect(mockFiles.remove).toHaveBeenCalledWith(`portraits/${id}.png`);
 });
 
 it("downloads linked pictures a few at a time, and says which ones couldn't be had", async () => {

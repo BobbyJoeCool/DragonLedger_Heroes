@@ -63,6 +63,17 @@ export function idName(id: string): string {
 export const SUBCLASS_FEATURE =
 	/^(?:Primal Path|Bard College|Divine Domain|Druid Circle|Martial Archetype|Monastic Tradition|Sacred Oath|Ranger (?:Archetype|Conclave)|Roguish Archetype|Sorcerous Origin|Otherworldly Patron|Arcane Tradition|\w+ Subclass)(?:: (.+))?$/i;
 
+/**
+ * On a feature row until its spell is matched: the feature's counter pays for casting that spell, so it becomes the
+ * spell's free casts and leaves the feature. Without the spell it stays, so the uses aren't lost.
+ */
+export interface FreeCastRow {
+	/** The spell's content id. */
+	freeCastOf?: string;
+	/** The row is only there for the counter, so it goes when the counter does. */
+	onlyCounts?: boolean;
+}
+
 /** A picture from a file. */
 export interface Portrait {
 	/** The picture's bytes in base64. */

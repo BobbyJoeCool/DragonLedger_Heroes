@@ -1,6 +1,7 @@
 /** Unit tests for character pictures: where they're written, how they're found again, and that deleting never fails or leaves the folder. */
 
-import { deletePortrait, portraitAddress, savePortrait } from "../../data/portraits";
+import { Image } from "react-native";
+import { deletePortrait, portraitAddress, portraitOpens, savePortrait } from "../../data/portraits";
 
 const mockWrite = jest.fn();
 const mockDelete = jest.fn();
@@ -46,4 +47,27 @@ it("deletes only the app's own pictures, and never fails", () => {
 		throw new Error("busy");
 	});
 	expect(() => deletePortrait("portraits/c1.jpg")).not.toThrow();
+});
+
+describe("portraitOpens", () => {
+	const size = jest.spyOn(Image, "getSize") as unknown as jest.Mock;
+	afterEach(() => jest.useRealTimers());
+
+	it("is true only for a picture with a size", async () => {
+		size.mockResolvedValueOnce({ width: 40, height: 30 });
+		expect(await portraitOpens("portraits/c1.jpg")).toBe(true);
+		expect(size).toHaveBeenCalledWith("file:///docs/portraits/c1.jpg");
+		size.mockResolvedValueOnce({ width: 0, height: 0 });
+		expect(await portraitOpens("portraits/c1.jpg")).toBe(false);
+	});
+
+	it("is false when the file can't be opened, or takes too long", async () => {
+		size.mockRejectedValueOnce(new Error("broken"));
+		expect(await portraitOpens("portraits/c1.jpg")).toBe(false);
+		jest.useFakeTimers();
+		size.mockReturnValueOnce(new Promise(() => {}));
+		const waiting = portraitOpens("portraits/c1.jpg");
+		jest.advanceTimersByTime(10_000);
+		expect(await waiting).toBe(false);
+	});
 });

@@ -1,11 +1,13 @@
 /** Unit tests for the Character Craft reader. The files are made up here, in the shape of the app's own exports. */
 
 import { readCharacterCraft } from "../../data/import/characterCraft";
+import { applyFixes, findUnmatched, matchNames } from "../../data/import/match";
 import { characterCraftSampleText } from "../../data/import/sampleFile";
 import { ImportError } from "../../data/import/types";
 import { maxHp } from "../../engine/hp";
 import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
 import { UNCONSCIOUS_ID, ZERO_HP_SOURCE } from "../../engine/vitals";
+import { CATALOG } from "../helpers/importFixtures";
 
 /** A JSON object. */
 type Json = Record<string, unknown>;
@@ -42,6 +44,19 @@ function file(fields: Json = {}): string {
  */
 function read(fields: Json = {}) {
 	return readCharacterCraft(file(fields)).characters[0].bundle;
+}
+
+/**
+ * A character after matching, with every answer given.
+ *
+ * @param b - The character as read.
+ * @param spells - The names of the spells the compendium has; the others are left out.
+ * @returns The character as it would be saved.
+ */
+function settled(b: ReturnType<typeof read>, spells: string[]) {
+	const catalog = { ...CATALOG, spell: spells.map((name) => ({ id: `srd_${name}`, name })) };
+	const named = matchNames(b, catalog);
+	return applyFixes(named, Object.fromEntries(findUnmatched([named], catalog).map((u) => [u.key, null])), catalog);
 }
 
 /**
@@ -298,8 +313,39 @@ describe("spells", () => {
 			{ contentId: "name:Misty Step", isPrepared: true, source: "racial", usesSlot: true, freeCasts: { used: 1, max: 1 }, castingAbility: "CHA" },
 			{ contentId: "name:Prestidigitation", isPrepared: true, source: "racial", usesSlot: false },
 		]);
-		// It would be tracked twice otherwise.
-		expect(b.state.classResources).toEqual({});
+		// The feature's uses go once the spell has a match: it would be tracked twice otherwise.
+		expect(settled(b, ["Misty Step"])).toMatchObject({ state: { classResources: {} }, settings: {} });
+		expect(settled(b, ["Misty Step"]).features).toMatchObject([{ name: "High Elf Lineage", chosenOptions: { customSource: "Elf, High" } }]);
+		// Without the spell they stay, spent use included.
+		const kept = settled(b, []);
+		expect(kept.state.knownSpells).toEqual([]);
+		expect(Object.values(kept.state.classResources)).toEqual([{ max: 1, current: 0 }]);
+		expect(kept.features[0].chosenOptions).toEqual({ customSource: "Elf, High" });
+	});
+
+	it("keeps a feature's other counter on it, and drops the free cast's own row once matched", () => {
+		const recovery = { longRest: "all" };
+		const feat = { name: "Gift", customFields: { "Bane Uses": { "1": 1, recovery }, Luck: { "1": 3, recovery } }, attachedSpells: [{ title: "Bane", level: 1, chargeCost: { resourceName: "Bane Uses", cost: 1 } }] };
+		const b = read({ feats: [feat] });
+		const uses = (from: typeof b) => Object.values(from.settings.featureOverrides ?? {}).map((o) => o.uses?.name);
+		expect(settled(b, ["Bane"]).features.map((f) => f.name)).toEqual(["Gift"]);
+		expect(uses(settled(b, ["Bane"]))).toEqual(["Luck"]);
+		expect(settled(b, []).features.map((f) => f.name)).toEqual(["Gift", "Bane"]);
+		expect(uses(settled(b, []))).toEqual(["Luck", "Bane"]);
+	});
+
+	it("files an always prepared spell under what gives it", () => {
+		const from = (by: string) => ({ title: `Spell ${by}`, level: 1, preparingClass: `Always Prepared (${by})` });
+		const b = read({
+			class: [cls("Paladin", 3, { spellAbility: "Charisma", subClasses: { "3": [{ subClassId: "d", name: "Oath of Devotion" }] }, selectedSubclassId: "d" }), cls("Wizard", 1, { spellAbility: "Intelligence" })],
+			maxHP: 30,
+			species: { name: "Elf, High [2024]", spellAbility: "Wisdom" },
+			feats: [{ name: "Fey Touched" }],
+			spells: ["Elf, High", "Fey Touched", "Wizard", "Oath of Devotion", "Someone"].map(from),
+		});
+		expect(b.state.knownSpells.map((k) => k.sourceClassId ?? k.source)).toEqual(["racial", "racial", "name:Wizard", "name:Paladin", "name:Paladin"]);
+		expect(b.state.knownSpells.map((k) => !!k.alwaysPrepared)).toEqual([false, false, true, true, true]);
+		expect(b.state.knownSpells[0].castingAbility).toBe("WIS");
 	});
 
 	it("adds up the free casts two features give of the same spell", () => {
@@ -336,7 +382,7 @@ describe("spells", () => {
 		};
 		const b = read({ class: [cls("Paladin", 2)], featuresAndTraits: [smite] });
 		expect(b.state.knownSpells).toMatchObject([{ source: "class", alwaysPrepared: true, freeCasts: { used: 1, max: 1 } }]);
-		expect(b.state.classResources).toEqual({});
+		expect(settled(b, ["Divine Smite"]).state.classResources).toEqual({});
 	});
 
 	it("marks a class feature's spell always prepared, and leaves Metamagic options out", () => {
@@ -345,6 +391,26 @@ describe("spells", () => {
 			{ contentId: "name:Divine Smite", isPrepared: true, source: "class", sourceClassId: "name:Paladin", usesSlot: true, alwaysPrepared: true },
 		]);
 	});
+});
+
+it("lists each chosen Metamagic option as a feature", () => {
+	const b = read({ class: [cls("Sorcerer", 2)], featuresAndTraits: [{ name: "Level 2: Metamagic", type: "Sorcerer Class Feature", attachedSpells: [{ title: "Metamagic: Heightened Spell [2024]", school: "Metamagic", description: "Harder to resist." }] }] });
+	expect(b.features.map((f) => [f.name, f.description, (f.chosenOptions as Json).customSource])).toEqual([["Metamagic", null, "Sorcerer"], ["Metamagic: Heightened Spell", "Harder to resist.", "Metamagic"]]);
+});
+
+it("reads spent uses kept on the character, unless the feature has its own", () => {
+	const field = { "1": 3, recovery: { longRest: "all" } };
+	const b = read({ feats: [{ name: "A", customFields: { Alpha: field } }, { name: "B", customFields: { Beta: field }, spentCustomFields: { Beta: { "1": 0 } } }], spentCustomFields: { Alpha: { "1": 2 }, Beta: { "1": 2 } } });
+	expect(Object.values(b.state.classResources).map((r) => r.current)).toEqual([1, 3]);
+});
+
+it("reads half proficiency from the character, with full proficiency going first", () => {
+	const b = read({ halfSkillProficiency: { Stealth: true, Arcana: true }, skillProficiencies: { Arcana: true } });
+	expect(b.state.skillEntries.map((e) => [e.id, e.proficiency]).sort()).toEqual([["arcana", "full"], ["stealth", "half"]]);
+});
+
+it("names starting equipment without the choice it came from", () => {
+	expect(read({ equipment: [{ title: "Choose A or B: (A) Calligrapher's Supplies" }, { title: "Rope (A)" }] }).state.inventory.map((e) => e.customName)).toEqual(["Calligrapher's Supplies", "Rope (A)"]);
 });
 
 describe("features", () => {
