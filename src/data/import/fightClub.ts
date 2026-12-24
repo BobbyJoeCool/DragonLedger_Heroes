@@ -16,7 +16,7 @@ import { abilityModifier, proficiencyBonus } from "../../engine/abilities";
 import { MAX_LEVEL } from "../../engine/builder";
 import { featureResourceKey } from "../../engine/features";
 import { EMPTY_PURSE } from "../../engine/money";
-import { effectiveCasterLevel, maxSpellSlots } from "../../engine/spells";
+import { maxSpellSlots } from "../../engine/spells";
 import { EMPTY_COMBAT, normalizeVitals } from "../../engine/vitals";
 import {
 	ABILITY_KEYS,
@@ -31,10 +31,9 @@ import {
 	type KnownSpellEntry,
 	type SkillEntry,
 } from "../../types/character";
-import type { CasterType } from "../../types/content";
 import type { AbilityKey, MechanicalEffect } from "../../types/mechanicalEffects";
 import type { CharacterBundle } from "../characterExport";
-import { ImportError, idName, nameId, type ImportedCharacter, type Portrait, type ReadFile } from "./types";
+import { ImportError, SUBCLASS_FEATURE, idName, nameId, type ImportedCharacter, type Portrait, type ReadFile } from "./types";
 
 /** A parsed tag: its child tags by name, each a list. A tag with only text is a string. */
 type Tag = Record<string, unknown>;
@@ -85,15 +84,17 @@ const KNOWN_CASTERS = /^(bard|ranger|sorcerer|warlock)$/i;
 /** The most spells a subclass or feature adds to the ones a known caster picks (2014's largest is 10). */
 const MOST_BONUS_SPELLS = 10;
 
-/** The classes whose levels count toward shared spell slots. A Warlock's don't. */
-const CASTER_TYPES: Record<string, CasterType> = { bard: "FULL", cleric: "FULL", druid: "FULL", sorcerer: "FULL", wizard: "FULL", artificer: "HALF", paladin: "HALF", ranger: "HALF" };
+/** Classes whose every level counts toward the spell slots that classes share. */
+const FULL_CASTERS = /^(bard|cleric|druid|sorcerer|wizard)$/i;
+
+/** Classes that count half their levels. */
+const HALF_CASTERS = /^(artificer|paladin|ranger)$/i;
+
+/** How names say that something is from the 2024 rules. */
+const RULES_2024 = /One D&D|5\.5|2024/i;
 
 /** Entries that describe the species or background, or that the app already covers, rather than being features. */
 const NOT_FEATURES = /^(description|age|size|speed|life ?span|creature type|suggested characteristics|ability score (increases?|improvement)|starting .+)$/i;
-
-/** Features that name the subclass: "Sacred Oath: Oath of the Ancients", "Monk Subclass: Warrior of the Open Hand". */
-const SUBCLASS_FEATURE =
-	/^(?:Primal Path|Bard College|Divine Domain|Druid Circle|Martial Archetype|Monastic Tradition|Sacred Oath|Ranger (?:Archetype|Conclave)|Roguish Archetype|Sorcerous Origin|Otherworldly Patron|Arcane Tradition|\w+ Subclass)(?:: (.+))?$/i;
 
 /** Coins kept as items: "Gold (gp)". */
 const COIN_ITEM = /\((pp|gp|ep|sp|cp)\)$/i;
@@ -244,10 +245,13 @@ function effectsOf(feat: FoundFeat): MechanicalEffect[] | null {
  */
 function readClasses(tags: Tag[], name: string): CharacterClass[] {
 	if (!tags.length) throw new ImportError(`${name} has no class in this file, so it can't be imported.`);
+	// Added up as written: each row's own level is capped below, which would hide a single class above 20.
+	let levels = 0;
 	const rows = tags.map((tag, order): CharacterClass => {
 		const subclass = kids(tag, "feat")
 			.map((f) => SUBCLASS_FEATURE.exec(withoutEdition(text(f, "name")))?.[1])
 			.find(Boolean);
+		levels += Math.max(1, Math.trunc(num(tag, "level", 1)));
 		return {
 			id: "",
 			characterId: "",
@@ -259,7 +263,7 @@ function readClasses(tags: Tag[], name: string): CharacterClass[] {
 		};
 	});
 	if (new Set(rows.map((r) => r.classId)).size !== rows.length) throw new ImportError(`${name} has the same class twice in this file.`);
-	if (rows.reduce((sum, r) => sum + r.level, 0) > MAX_LEVEL) throw new ImportError(`${name} is above level ${MAX_LEVEL} in this file.`);
+	if (levels > MAX_LEVEL) throw new ImportError(`${name} is above level ${MAX_LEVEL} in this file.`);
 	return rows;
 }
 
@@ -298,13 +302,20 @@ function readScores(c: Tag, givers: Tag[], name: string): AbilityScores {
 function readHpRolls(total: number, classes: CharacterClass[], dice: number[], conMod: number): CharacterHpRoll[] {
 	const levels = classes.flatMap((c, i) => Array.from({ length: c.level }, () => ({ classId: c.classId, die: dice[i] })));
 	let left = Math.max(levels.length, total - conMod * levels.length);
-	return levels.map(({ classId, die }, i) => {
-		const after = levels.length - i - 1;
+	// A total the dice can't reach (a bonus the file doesn't explain) has to go over them somewhere.
+	const reachable = left <= levels.reduce((sum, l) => sum + l.die, 0);
+	const rolls: number[] = [];
+	// Level 1 first, then the smallest dice: what doesn't fit on those is left for the bigger ones.
+	const order = levels.map((_, i) => i).sort((a, b) => (a === 0 ? -1 : b === 0 ? 1 : levels[a].die - levels[b].die));
+	order.forEach((i, done) => {
+		const after = levels.length - done - 1;
+		const { die } = levels[i];
+		const share = Math.ceil(left / (after + 1));
 		// Level 1 is the die's maximum when that leaves at least 1 for every later level; the rest is spread evenly.
-		const rollValue = i === 0 && after > 0 ? Math.min(die, left - after) : Math.ceil(left / (after + 1));
-		left -= rollValue;
-		return { id: "", characterId: "", classId, characterLevel: i + 1, method: i === 0 ? "max" : "rolled", rollValue, conModifierSnapshot: conMod };
+		rolls[i] = i === 0 && after > 0 ? Math.min(die, left - after) : reachable ? Math.min(die, share) : share;
+		left -= rolls[i];
 	});
+	return levels.map(({ classId }, i) => ({ id: "", characterId: "", classId, characterLevel: i + 1, method: i === 0 ? "max" : "rolled", rollValue: rolls[i], conModifierSnapshot: conMod }));
 }
 
 /**
@@ -389,7 +400,13 @@ function readSlots(c: Tag, classTags: Tag[], classes: CharacterClass[]): Charact
 		const [most, now] = [numbers(text(tag, "slots")), numbers(text(tag, "slotsCurrent"))];
 		return most.flatMap((max, l) => (l > 0 && l <= 9 && max > 0 ? [[String(l), { max, current: Math.min(max, now[l] ?? 0) }] as const] : []));
 	};
-	const own = classTags.map((tag, i) => ({ name: idName(classes[i].classId).toLowerCase(), classLevel: classes[i].level, slots: slotsOf(tag) }));
+	const own = classTags.map((tag, i) => {
+		const [name, { level }] = [idName(classes[i].classId).toLowerCase(), classes[i]];
+		// How many levels count toward shared slots. 2014 rounds a Paladin's or Ranger's half down; 2024 (and the Artificer) round up.
+		const half = RULES_2024.test(text(tag, "name")) || name === "artificer" ? Math.ceil(level / 2) : Math.floor(level / 2);
+		// Any other class with slots has them from a subclass such as Eldritch Knight, which counts a third.
+		return { name, slots: slotsOf(tag), counts: FULL_CASTERS.test(name) ? level : HALF_CASTERS.test(name) ? half : Math.floor(level / 3) };
+	});
 	const pact = own.filter((k) => k.name === "warlock").flatMap((k) => k.slots);
 	const others = own.filter((k) => k.name !== "warlock" && k.slots.length);
 	const together = slotsOf(c);
@@ -399,8 +416,17 @@ function readSlots(c: Tag, classTags: Tag[], classes: CharacterClass[]): Charact
 	const [pactLevel, pactSlots] = pool.length ? pool[pool.length - 1] : [];
 	// The slots without Pact Magic: a single caster's own, or the shared table for several.
 	const usual: CharacterBundle["state"]["spellSlots"] =
-		others.length === 1 ? Object.fromEntries(others[0].slots) : maxSpellSlots(effectiveCasterLevel(others.map((k) => ({ classLevel: k.classLevel, casterType: CASTER_TYPES[k.name] ?? "NONE" }))));
-	const shared = (together.length ? together : others.flatMap((k) => k.slots)).flatMap(([level, slot]) => {
+		others.length === 1 ? Object.fromEntries(others[0].slots) : maxSpellSlots(others.reduce((sum, k) => sum + k.counts, 0));
+	/**
+	 * The slots of one level spent, over every class but the Warlock.
+	 *
+	 * @param level - The slot level.
+	 * @returns How many.
+	 */
+	const spent = (level: string) => others.flatMap((k) => k.slots).reduce((sum, [l, s]) => sum + (l === level ? s.max - s.current : 0), 0);
+	// Without a total for the whole character, it's the usual slots minus what each class spent.
+	const all = together.length ? together : Object.entries(usual).map(([level, { max }]) => [level, { max, current: Math.max(0, max - spent(level)) }] as const);
+	const shared = all.flatMap(([level, slot]) => {
 		// The whole character's total can have the pact slots added in. They're taken out, or they'd count twice.
 		if (!pactSlots || level !== pactLevel || slot.max !== (usual[level]?.max ?? 0) + pactSlots.max) return [[level, slot] as const];
 		const max = slot.max - pactSlots.max;
@@ -567,6 +593,16 @@ function readFeatures(
 }
 
 /**
+ * The id in a tag's `<imageData>`, which links a character to its picture.
+ *
+ * @param tag - The tag around it.
+ * @returns The id, or "" when there is none.
+ */
+function imageId(tag: Tag): string {
+	return text(kids(tag, "imageData")[0], "uid");
+}
+
+/**
  * The character's picture.
  *
  * @param root - The `<pc>` tag, which holds the pictures.
@@ -574,7 +610,7 @@ function readFeatures(
  * @returns The picture, or undefined when there is none or it isn't a JPEG or PNG.
  */
 function readPortrait(root: Tag, c: Tag): Portrait | undefined {
-	const uid = text(kids(c, "imageData")[0], "uid");
+	const uid = imageId(c);
 	const image = uid ? kids(root, "imageData").find((d) => text(d, "uid") === uid) : undefined;
 	const base64 = text(image, "encoded").replace(/\s+/g, "");
 	// What the first bytes of a JPEG and a PNG look like in base64.
@@ -695,10 +731,11 @@ function readCharacter(c: Tag): CharacterBundle {
  * Each character's own part of the file, so importing one again doesn't bring the others.
  *
  * @param fileText - The file's text.
- * @param count - How many characters were read from it.
+ * @param tags - The `<character>` tags read from it.
  * @returns One text per character, readable by {@link readFightClub}. The whole file for each when it can't be split.
  */
-function splitFile(fileText: string, count: number): string[] {
+function splitFile(fileText: string, tags: Tag[]): string[] {
+	const count = tags.length;
 	/**
 	 * Blanks out parts of a text without moving the rest.
 	 *
@@ -720,10 +757,10 @@ function splitFile(fileText: string, count: number): string[] {
 	const whole = /<character(?:\s[^>]*)?>[\s\S]*?<\/character\s*>/g;
 	const parts = count > 1 ? cut(tagsOnly, whole) : [];
 	if (parts.length !== count) return Array.from({ length: count }, () => fileText);
-	const images = cut(blank(tagsOnly, whole), /<imageData>[\s\S]*?<\/imageData>/g).map((xml) => ({ xml, uid: /<uid>([^<]*)<\/uid>/.exec(xml)?.[1] }));
-	return parts.map((part) => {
-		const uid = /<imageData>\s*<uid>([^<]*)<\/uid>/.exec(part)?.[1];
-		return `<pc version="5">${part}${images.find((i) => uid && i.uid === uid)?.xml ?? ""}</pc>`;
+	const images = cut(blank(tagsOnly, whole), /<imageData(?:\s[^>]*)?>[\s\S]*?<\/imageData\s*>/g).map((xml) => ({ xml, uid: imageId(parser.parse(xml) as Tag) }));
+	return parts.map((part, i) => {
+		const uid = imageId(tags[i]);
+		return `<pc version="5">${part}${images.find((image) => uid && image.uid === uid)?.xml ?? ""}</pc>`;
 	});
 }
 
@@ -746,7 +783,7 @@ export function readFightClub(fileText: string): ReadFile {
 	const root = kids(file, "pc")[0];
 	const tags = kids(root, "character");
 	if (!root || !tags.length) throw new ImportError("This file isn't a Fight Club 5e character export.");
-	const originals = splitFile(fileText, tags.length);
+	const originals = splitFile(fileText, tags);
 	const characters: ImportedCharacter[] = [];
 	const problems: string[] = [];
 	tags.forEach((tag, i) => {

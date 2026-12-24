@@ -46,7 +46,8 @@ export async function loadCatalog(): Promise<Catalog> {
 			rows[i].map(({ description, type, ...entry }) => {
 				if (k !== "item") return entry;
 				const item = { weight: 0, type, description } as ContentItem;
-				return { ...entry, container: containerInfo({ itemContentId: entry.id } as InventoryEntry, item) !== null, tool: isTool(item) };
+				const info = containerInfo({ itemContentId: entry.id } as InventoryEntry, item);
+			return { ...entry, container: info !== null, weightless: !!info?.contentsWeightless, tool: isTool(item) };
 			}),
 		]),
 	) as Catalog;

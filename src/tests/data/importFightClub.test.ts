@@ -115,6 +115,15 @@ it.each([
 	expect(sheetHp(b)).toBe(hp);
 });
 
+it("keeps every level's hit points within its die when the total allows it", () => {
+	const cls = (name: string, level: number, hd: number) => `<class><name>${name}</name><level>${level}</level><hd>${hd}</hd><hdCurrent>${level}</hdCurrent></class>`;
+	const rolls = (hp: number) => readFightClub(`<pc>${xml({ classes: cls("Fighter", 1, 3) + cls("Barbarian", 3, 4) + cls("Wizard", 1, 1) }).replace("<hpMax>8<", `<hpMax>${hp}<`)}</pc>`).characters[0].bundle.hpRolls.map((r) => r.rollValue);
+	expect(rolls(52)).toEqual([10, 12, 12, 12, 6]);
+	expect(rolls(30)).toEqual([10, 5, 5, 5, 5]);
+	// More than the dice can give still adds up.
+	expect(rolls(60).reduce((a, b) => a + b)).toBe(60);
+});
+
 it("keeps initiative and speed bonuses on the features that give them", () => {
 	const b = read({ rest: feat("Alert", "<mod><type>12</type><value>5</value></mod>") + feat("Mobile", "<mod><type>13</type><value>10</value></mod>"), cls: feat("Fast Movement", "<mod><type>13</type><value>10</value></mod>") });
 	expect(b.features.map((f) => [f.name, f.mechanicalEffectsOverride])).toEqual([
@@ -196,6 +205,13 @@ it("keeps a Warlock's Pact Magic apart from other slots", () => {
 	// Two other casters share slots, so theirs come from the table (level 3 together), not from adding their own.
 	const three = `<class><name>Cleric</name><level>2</level>${slots("3,3,", "3,3,")}</class>` + both;
 	expect(read({ classes: three, rest: slots("5,4,4,", "5,4,3,") }).state.spellSlots).toEqual({ "1": { max: 4, current: 4 }, "2": { max: 2, current: 2 }, ...pactOnly });
+	// 2014 rounds a Ranger's half down (level 3 together), 2024 rounds it up (level 4).
+	const ranger = (name: string) => `<class><name>${name}</name><level>5</level>${slots("0,4,2,", "0,4,2,")}</class><class><name>Cleric</name><level>1</level>${slots("3,2,", "3,2,")}</class><class><name>Warlock</name><level>3</level>${slots("2,0,2,", "2,0,1,")}</class>`;
+	expect(read({ classes: ranger("Ranger"), rest: slots("5,4,4,", "5,4,3,") }).state.spellSlots).toEqual({ "1": { max: 4, current: 4 }, "2": { max: 2, current: 2 }, ...pactOnly });
+	expect(read({ classes: ranger("Ranger (One D&amp;D)"), rest: slots("5,4,5,", "5,4,4,") }).state.spellSlots).toEqual({ "1": { max: 4, current: 4 }, "2": { max: 3, current: 3 }, ...pactOnly });
+	// Without a total, two casters share the slots of their levels together, minus what each spent.
+	const wizard = `<class><name>Wizard</name><level>3</level>${slots("3,4,2,", "3,3,2,")}</class><class><name>Cleric</name><level>1</level>${slots("3,2,", "3,1,")}</class>`;
+	expect(read({ classes: wizard }).state.spellSlots).toEqual({ "1": { max: 4, current: 2 }, "2": { max: 3, current: 3 } });
 	// Slots written only on the class still count.
 	expect(read({ cls: slots("2,2,", "2,2,") }).state.spellSlots).toEqual({ "1": { max: 2, current: 2 } });
 });
@@ -301,13 +317,14 @@ it("reads several classes, with hit dice and hit points for each", () => {
 	expect(b.character.classes.map((c) => [c.classId, c.level, c.order])).toEqual([["name:Fighter", 2, 0], ["name:Wizard", 1, 1]]);
 	expect(b.hpRolls.map((r) => r.classId)).toEqual(["name:Fighter", "name:Fighter", "name:Wizard"]);
 	expect(b.state.hitDiceUsed).toEqual({ d10: 1, d6: 1 });
+	expect(() => read({ level: 21 })).toThrow("above level 20");
 	expect(() => read({ classes: cls("Bard", 1, 2, "1") + cls("Bard (Heavy Metal)", 1, 2, "1") })).toThrow("same class twice");
 	expect(() => read({ classes: cls("Bard", 15, 2, "1") + cls("Monk", 15, 2, "1") })).toThrow("above level 20");
 });
 
 it("keeps a separate original, with its own picture, for each character", () => {
 	const image = (uid: number) => `<imageData><uid>${uid}</uid><encoded>/9j/${uid}000</encoded></imageData>`;
-	const text = `<?xml version="1.0"?><pc version="5">${xml({ rest: "<imageData><uid>7</uid></imageData>" })}${xml({ name: "Bea", rest: "<imageData><uid>8</uid></imageData>" }).replace("<character>", '<character id="b" >')}${xml({ name: "" })}${image(7)}${image(8)}</pc>`;
+	const text = `<?xml version="1.0"?><pc version="5">${xml({ rest: "<imageData><uid>7</uid></imageData>" })}${xml({ name: "Bea", rest: "<imageData><uid> 8 </uid></imageData>" }).replace("<character>", '<character id="b" >')}${xml({ name: "" })}${image(7)}${image(8)}</pc>`;
 	const out = readFightClub(text);
 	expect(out.problems).toEqual(["A character in this file has no name."]);
 	expect(out.characters.map((c) => [c.bundle.character.name, c.portrait?.base64])).toEqual([["Vigo", "/9j/7000"], ["Bea", "/9j/8000"]]);

@@ -150,9 +150,9 @@ it("reads the names on this device for matching", async () => {
 	const catalog = await loadCatalog();
 	expect(catalog.subclass).toEqual([{ id: "srd_devotion", name: "Oath of Devotion", classId: "srd_paladin" }]);
 	expect(catalog.item).toEqual([
-		{ id: "srd_backpack", name: "Backpack", container: true, tool: false },
-		{ id: "srd_lyre", name: "Lyre", container: false, tool: true },
-		{ id: "srd_rope", name: "Rope", container: false, tool: false },
+		{ id: "srd_backpack", name: "Backpack", container: true, weightless: false, tool: false },
+		{ id: "srd_lyre", name: "Lyre", container: false, weightless: false, tool: true },
+		{ id: "srd_rope", name: "Rope", container: false, weightless: false, tool: false },
 	]);
 	expect(catalog.class[0]).toHaveProperty("hitDie");
 	expect(findUnmatched([FULL], catalog)).toEqual([]);

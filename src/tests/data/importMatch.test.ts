@@ -290,7 +290,7 @@ it("leaves out features the matched content gives, up to the character's level, 
 });
 
 it("keeps a feature whose brackets hold the player's choice, and leaves out one where they're only a note", () => {
-	const names = ["Fighting Style", "Extra Attack", "Bardic Inspiration", "Deft Explorer", "Multiattack", "Prey"];
+	const names = ["Fighting Style", "Extra Attack", "Bardic Inspiration", "Deft Explorer", "Multiattack", "Prey", "Draconic Ancestry"];
 	const gives: Catalog = { ...CATALOG, class: [{ id: "srd_paladin", name: "Paladin", features: names.map((name) => ({ id: name, name, level: 1 })) }] };
 	/**
 	 * A custom feature of the class.
@@ -300,9 +300,9 @@ it("keeps a feature whose brackets hold the player's choice, and leaves out one 
 	 */
 	const feature = (name: string) => ({ id: name, characterId: "", grantSource: "manual" as const, sourceContentId: null, grantedById: null, grantedAtLevel: null, isAutomatic: false, chosenOptions: { customSource: "Paladin" }, mechanicalEffectsOverride: null, snapshot: null, name, description: null });
 	const b = bundle({
-		features: ["Fighting Style (Dueling)", "Extra Attack (Paladin)", "Bardic Inspiration (d8)", "Deft Explorer (replaces the Natural Explorer feature)", "Ranger Conclave: Hunter", "Prey (Hunter Conclave)", "Multiattack (Brute (UA))"].map(feature),
+		features: ["Fighting Style (Dueling)", "Extra Attack (Paladin)", "Bardic Inspiration (d8)", "Deft Explorer (replaces the Natural Explorer feature)", "Ranger Conclave: Hunter", "Prey (Hunter Conclave)", "Multiattack (Brute (UA))", "Draconic Ancestry (Red)", "Draconic Ancestry: Red", "Draconic Ancestory"].map(feature),
 	});
-	expect(dropCovered(b, gives).features.map((f) => f.name)).toEqual(["Fighting Style (Dueling)", "Ranger Conclave: Hunter", "Multiattack (Brute (UA))"]);
+	expect(dropCovered(b, gives).features.map((f) => f.name)).toEqual(["Fighting Style (Dueling)", "Ranger Conclave: Hunter", "Multiattack (Brute (UA))", "Draconic Ancestry (Red)", "Draconic Ancestry: Red"]);
 });
 
 it("sets the skills a matched background would add to not proficient", () => {
@@ -325,6 +325,16 @@ it("matches an item with things in it only to a container", () => {
 	const fixed = applyFixes(out, suggestFixes([out], CATALOG), CATALOG).state.inventory;
 	expect(fixed[0]).toMatchObject({ itemContentId: "custom", customName: "Rope", custom });
 	expect(fixed[1].containerId).toBe("i1");
+});
+
+it("keeps a container whose contents weigh nothing, unless the match is like that too", () => {
+	const items: Catalog = { ...CATALOG, item: [...CATALOG.item, { id: "srd_holding", name: "Bag of Holding", container: true, weightless: true }] };
+	const custom = { type: "Container", weight: 5, costCp: 0, description: null, capacity: 30, contentsWeightless: true };
+	const b = bundle({ state: state({ inventory: ["Backpack", "Bag of Holding"].map((name, i) => ({ ...pack, id: `i${i}`, itemContentId: nameId(name), customName: name, custom })) }) });
+	const out = matchNames(b, items);
+	expect(out.state.inventory.map((e) => e.itemContentId)).toEqual([nameId("Backpack"), "srd_holding"]);
+	expect(candidates(findUnmatched([out], items)[0], items, {}).map((c) => c.id)).toEqual(["srd_holding"]);
+	expect(applyFixes(out, suggestFixes([out], items), items).state.inventory[0]).toMatchObject({ itemContentId: "custom", customName: "Backpack", custom });
 });
 
 it("only suggests a spell or item with a close name", () => {

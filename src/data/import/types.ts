@@ -21,6 +21,8 @@ export interface CatalogEntry {
 	classId?: string;
 	/** Items only: other items can be put in it. */
 	container?: boolean;
+	/** Items only: a container whose contents don't add to the load, like a Bag of Holding. */
+	weightless?: boolean;
 	/** Items only: it's a tool, so it can have a row on the Stats pane. */
 	tool?: boolean;
 	/** Classes only: the size of its hit die. */
@@ -56,6 +58,10 @@ export function nameId(name: string): string {
 export function idName(id: string): string {
 	return id.startsWith(NAME_PREFIX) ? id.slice(NAME_PREFIX.length) : fallbackName(id);
 }
+
+/** Features that name the subclass: "Sacred Oath: Oath of the Ancients", "Monk Subclass: Warrior of the Open Hand". */
+export const SUBCLASS_FEATURE =
+	/^(?:Primal Path|Bard College|Divine Domain|Druid Circle|Martial Archetype|Monastic Tradition|Sacred Oath|Ranger (?:Archetype|Conclave)|Roguish Archetype|Sorcerous Origin|Otherworldly Patron|Arcane Tradition|\w+ Subclass)(?:: (.+))?$/i;
 
 /** A picture from a file. */
 export interface Portrait {
