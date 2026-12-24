@@ -10,7 +10,10 @@
 appId: host.exp.Exponent
 name: Character Builder
 onFlowComplete:
-  - runFlow: subflows/builder-cleanup.yaml
+  - runFlow:
+      file: subflows/builder-cleanup.yaml
+      env:
+        CHARACTER: "Maestro Fighter"
 ---
 - runFlow: subflows/open-app.yaml
 - runFlow:

@@ -15,6 +15,7 @@ import { choiceFeatureRows, levelUpFeatureHp, type BuilderContent } from "./buil
 import { spellSlotsFor, type ChoiceSlot } from "../engine/builder";
 import { LEVEL_UP_ROLL_TYPE, clampHitDiceUsed, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, savedHpAfterUndo, slotsAfterUndo, undoableLevelUp, type LevelUpRecord } from "../engine/levelUp";
 import { effectiveMaxHp } from "../engine/hp";
+import type { SpellLists } from "../engine/spellLists";
 import type { UndoPatch } from "../engine/undo";
 import type { CharacterClass, RollComponent, RollHistoryEntry } from "../types/character";
 import type { ChoiceValue } from "../screens/wizard/WizardState";
@@ -32,6 +33,8 @@ export interface LevelUpPlan {
 	conAfter: number;
 	/** Each choice and what was picked. */
 	choices: { slot: ChoiceSlot; value: ChoiceValue }[];
+	/** Spell lists the player switched to, by class id, remembered for the next time. */
+	spellLists?: SpellLists;
 }
 
 /** How far back undo looks for the level-up. */
@@ -146,7 +149,11 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 				knownSpells: known,
 				spellSlots: slotsFor(after, content, state.spellSlots),
 			}, tx);
-			await charDb.saveCharacterSettings(characterId, { ...settings, levelUpHp: plan.hp.method === "rolled" ? "roll" : "fixed" }, tx);
+			await charDb.saveCharacterSettings(characterId, {
+				...settings,
+				levelUpHp: plan.hp.method === "rolled" ? "roll" : "fixed",
+				...(Object.keys(plan.spellLists ?? {}).length ? { spellLists: { ...settings.spellLists, ...plan.spellLists } } : {}),
+			}, tx);
 			out = { classId: plan.classId, fromLevel, order, subclassBefore, characterLevel, hpRollId, hpGain, currentGain: currentHp - state.currentHp, featureIds, addedSpells, slotsBefore: state.spellSlots };
 			// The record is the only way back, so it commits with the level-up or not at all.
 			await charDb.addRollHistoryEntry({

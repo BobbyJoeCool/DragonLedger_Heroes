@@ -27,7 +27,7 @@ it("reads back everything an export holds", () => {
 				money: { pp: 0, gp: 7, ep: 0, sp: 0, cp: 3 },
 			}),
 			notes: [{ id: OLD.note, characterId: OLD.character, title: "Phandalin", body: "Met Gundren", sortOrder: 0, updatedAt: 5, tags: ["Session"], pinned: true, noteDate: 9, sessionNumber: 1 }],
-			settings: { levelUpHp: "roll" },
+			settings: { levelUpHp: "roll", spellLists: { wizard: "all", bard: 3 as never } },
 		},
 		{ details: { alignment: "Lawful Good", cardMarble: false } },
 	);
@@ -36,7 +36,7 @@ it("reads back everything an export holds", () => {
 	expect(read.character).toMatchObject({ name: "Drake", raceId: "srd_dwarf", baseAbilityScores: full.character.baseAbilityScores, details: { alignment: "Lawful Good", cardMarble: false } });
 	expect(read.notes[0]).toMatchObject({ title: "Phandalin", tags: ["Session"], pinned: true, noteDate: 9, sessionNumber: 1 });
 	expect(read.hpRolls).toHaveLength(1);
-	expect(read.settings).toEqual({ levelUpHp: "roll" });
+	expect(read.settings).toEqual({ levelUpHp: "roll", spellLists: { wizard: "all" } });
 });
 
 it("reads the development sample, and a file that starts with a byte-order mark", () => {

@@ -422,14 +422,14 @@ All three are step-by-step flows with Back / Next and a draft saved automaticall
 3. **Species:** card grid + detail (traits, size, speed).
 4. **Abilities:** tabs Standard array / Point buy / Roll 4d6 / Manual. Six colorable ability frames show final score and modifier, with base + bonus underneath; array values are dragged onto abilities. Background bonus: +2 / +1 or +1 / +1 / +1.
 5. **Equipment:** starting package or gold.
-6. **Details:** level-based choices (ASI or feat, Fighting Style, Weapon Mastery, spells), name, alignment, appearance.
+6. **Details:** level-based choices (ASI or feat, Fighting Style, Weapon Mastery, spells), name, alignment, appearance. Cantrips and spells have a search box and a **Spell list** button, which opens a popup with every class’s list and All spells. A class starts on its own list; without one, on the class with the closest name (“Warlock” for “Warlock 2024”), else on All spells. The pick is remembered per class for that character. Spell levels stay limited to what the class can cast.
 7. **Review:** live Home card preview with card color swatches and Add art; summary rows with Edit links; missing choices flagged ⚠; Create character.
 
 **Level up** (☰ → Level up)
 
 1. Class: this class or another (multiclass checks the 13+ requirement). Hit points: fixed value or roll; preview of the new max.
 2. What’s new: features, slots and prepared-spell count at the new level.
-3. Choices, only when the level has any (subclass, ASI or feat, Fighting Style, new spells).
+3. Choices, only when the level has any (subclass, ASI or feat, Fighting Style, new spells). Spells work as in the builder, starting on the list picked last time.
 4. Summary before → after, then Level up. Undoable until the next long rest.
 
 **Import** (Create New → Import character)

@@ -1,0 +1,130 @@
+# The spell list picker in the Character Builder (#57): start a Wizard, switch the cantrips to
+# all spells, name and save the draft, reopen it after a restart and find the same list. The
+# draft is deleted at the end, by its name. The builder opens only below the free tier's 3
+# characters, which the 4 samples fill, so the flow lifts the limit first, as builder.yaml does.
+# Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
+appId: host.exp.Exponent
+name: Spell list in the builder
+onFlowComplete:
+  - runFlow:
+      file: subflows/builder-cleanup.yaml
+      env:
+        CHARACTER: "Maestro Wizard"
+---
+- runFlow: subflows/open-app.yaml
+- runFlow:
+    file: subflows/character-limit.yaml
+    env:
+      NO_LIMIT: "true"
+- tapOn:
+    id: "home-create-new"
+- tapOn:
+    id: "create-new-builder"
+
+# Class, background and species.
+- scrollUntilVisible:
+    element:
+      id: "builder-class-srd-2024_wizard"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "builder-class-srd-2024_wizard"
+- tapOn:
+    id: "builder-next"
+- tapOn:
+    id: "builder-background-srd-2024_soldier"
+- tapOn:
+    id: "builder-next"
+- tapOn:
+    id: "builder-species-srd-2024_dwarf"
+- tapOn:
+    id: "builder-next"
+
+# Abilities: place the standard array by tapping a value, then an ability.
+- tapOn:
+    id: "builder-value-0"
+- tapOn:
+    id: "builder-ability-INT"
+- tapOn:
+    id: "builder-value-1"
+- tapOn:
+    id: "builder-ability-CON"
+- tapOn:
+    id: "builder-value-2"
+- tapOn:
+    id: "builder-ability-DEX"
+- tapOn:
+    id: "builder-value-3"
+- tapOn:
+    id: "builder-ability-WIS"
+- tapOn:
+    id: "builder-value-4"
+- tapOn:
+    id: "builder-ability-STR"
+- tapOn:
+    id: "builder-value-5"
+- tapOn:
+    id: "builder-ability-CHA"
+- tapOn:
+    id: "builder-next"
+- assertVisible:
+    id: "builder-step-equipment"
+- tapOn:
+    id: "builder-next"
+
+# Details: open the cantrips, which start on the Wizard list, and switch to all spells.
+- scrollUntilVisible:
+    element:
+      id: "builder-choice-srd-2024-wizard-cantrips-1-header"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "builder-choice-srd-2024-wizard-cantrips-1-header"
+- assertVisible: "Spell list: Wizard"
+# The skills above close as the cantrips open, which moves the button up behind the top bar.
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-wizard-cantrips-1-spell-list"
+    direction: UP
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "choice-srd-2024-wizard-cantrips-1-spell-list"
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-wizard-cantrips-1-spell-list-all"
+    visibilityPercentage: 100
+    timeout: 60000
+- tapOn:
+    id: "choice-srd-2024-wizard-cantrips-1-spell-list-all"
+- assertVisible: "Spell list: All spells"
+
+# Name it on Review, so it can't be mixed up with another draft, and save it.
+- tapOn:
+    id: "builder-next"
+- tapOn:
+    id: "builder-name"
+- inputText: "Maestro Wizard"
+# Return closes the keyboard.
+- pressKey: Enter
+- tapOn:
+    id: "builder-save-draft"
+
+# The draft reopens with the list remembered. (The restart is a workaround; see builder.yaml.)
+- assertVisible: "Maestro Wizard, .*draft.*"
+- runFlow: subflows/open-app.yaml
+- scrollUntilVisible:
+    element: "Maestro Wizard, .*draft.*"
+    centerElement: true
+    timeout: 60000
+- tapOn: "Maestro Wizard, .*draft.*"
+- tapOn:
+    id: "builder-progress-5"
+- scrollUntilVisible:
+    element:
+      id: "builder-choice-srd-2024-wizard-cantrips-1-header"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "builder-choice-srd-2024-wizard-cantrips-1-header"
+- assertVisible: "Spell list: All spells"

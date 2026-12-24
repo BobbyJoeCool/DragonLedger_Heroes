@@ -134,6 +134,21 @@ async function savedHp(id: string): Promise<(number | undefined)[]> {
 	return (await charDb.getRollHistory(id)).map((e) => (e.context as { undoPatch: UndoPatch }).undoPatch.currentHp);
 }
 
+it("remembers the spell lists picked in the builder and in Level up, class by class", async () => {
+	// "gone" was removed from the draft after its list was switched.
+	const draft: WizardState = { ...DRAFT, spellLists: { fig: "wiz", gone: "bard" } };
+	const id = await createDraft(draft);
+	expect((await loadDraft(id)).spellLists).toEqual({ fig: "wiz", gone: "bard" });
+	await finishDraft(id, draft, CONTENT);
+	expect(await charDb.getCharacterSettings(id)).toEqual({ spellLists: { fig: "wiz" } });
+
+	const plan = { classId: "fig", hp: { method: "average" as const, rollValue: 6, die: 10 }, conBefore: 2, conAfter: 2, choices: [] };
+	await applyLevelUp(id, plan, CONTENT);
+	expect((await charDb.getCharacterSettings(id)).spellLists).toEqual({ fig: "wiz" });
+	await applyLevelUp(id, { ...plan, spellLists: { fig: "all" } }, CONTENT);
+	expect((await charDb.getCharacterSettings(id)).spellLists).toEqual({ fig: "all" });
+});
+
 it("undoes a level-up, then damage taken after it, back to the HP from before both", async () => {
 	const id = await fighter();
 	await charDb.saveCharacterState(id, { ...(await charDb.getCharacterState(id)), currentHp: 10 });
