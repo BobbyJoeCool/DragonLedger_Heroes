@@ -400,6 +400,9 @@ describe("spells", () => {
 			read({ class: [cls("Paladin", 2, { spellAbility: "Charisma" })], species: { name: "Elf, High" }, feats, spells }).state.knownSpells.map((k) => [k.sourceClassId ?? k.sourceName ?? k.source, k.castingAbility]);
 		expect(from([row])).toEqual([["Fey Touched", "WIS"]]);
 		expect(from([row, { ...row, preparingClass: "Always Prepared (Elf, High)" }])).toEqual([["racial", "WIS"], ["Fey Touched", undefined], ["name:Paladin", undefined]]);
+		// With the class's ability, or none, it can be the class's own.
+		expect(from([{ ...row, spellcastingAttribute: "Charisma" }])).toEqual([["Fey Touched", undefined], ["name:Paladin", undefined]]);
+		expect(from([{ title: "Bless", level: 1 }])).toEqual([["Fey Touched", undefined], ["name:Paladin", undefined]]);
 		expect(from([{ ...row, preparingClass: "Paladin" }])).toEqual([["name:Paladin", undefined], ["Fey Touched", undefined]]);
 	});
 

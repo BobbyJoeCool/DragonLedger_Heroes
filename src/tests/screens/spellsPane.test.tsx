@@ -372,6 +372,32 @@ describe("feat spells", () => {
 		await waitFor(() => expect(known().map((k) => k.freeCasts![0].used)).toEqual([0, 1]));
 	});
 
+	it("says to prepare a class's copy once the feat's free casts are spent", async () => {
+		const feat = { ...rebuke, contentId: "bless", sourceName: "Fey Touched" };
+		seed({ knownSpells: [paladinSpell("bless", false), { ...feat, freeCasts: [{ used: 0, max: 1 }] }] });
+		await renderPane();
+		/** Opens the Cast window from the Paladin's copy. */
+		const open = () => {
+			fireEvent.press(screen.getByTestId(`spell-${PALADIN}-bless-name`));
+			fireEvent.press(screen.getByText("Cast"));
+		};
+		open();
+		expect(screen.queryByTestId("spell-cast-none")).toBeNull();
+		fireEvent.press(screen.getByText("Free cast · Fey Touched (1 left)"));
+		await waitFor(() => expect(known()[1].freeCasts![0].used).toBe(1));
+		open();
+		expect(screen.getByText("Free cast · Fey Touched (0 left)")).toBeTruthy();
+		expect(screen.getByText("Prepare this spell to cast it.")).toBeTruthy();
+	});
+
+	it("keeps several named free casts out of the row's tags, under the spell's name", async () => {
+		seed({ knownSpells: [{ ...rebuke, freeCasts: [{ name: "Lineage", used: 0, max: 5 }, { name: "Legacy", used: 0, max: 1 }] }] });
+		await renderPane();
+		expect(screen.getByText("Lineage")).toBeTruthy();
+		// Not beside the name, and not part of it either: the name stays a separate thing to tap.
+		for (const part of ["tags", "name"]) expect(within(screen.getByTestId(`spell-species-hellish-rebuke-${part}`)).queryByText("Lineage")).toBeNull();
+	});
+
 	it("names each set of pips when a row has several, and spends the one tapped", async () => {
 		seed({ knownSpells: [{ ...rebuke, freeCasts: [{ name: "Lineage", used: 0, max: 1 }, { name: "Legacy", used: 0, max: 1 }] }] });
 		await renderPane();

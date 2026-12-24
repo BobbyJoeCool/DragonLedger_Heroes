@@ -540,7 +540,9 @@ function readSpells(c: Json, list: Json[], classes: CharacterClass[], found: Fou
 		});
 	};
 	// The first class that casts, for spells that don't say which class they belong to.
-	const caster = classes[list.findIndex((k) => str(k.spellAbility))]?.classId;
+	const casts = list.findIndex((k) => str(k.spellAbility));
+	const caster = classes[casts]?.classId;
+	const casterAbility = abilityOf(list[casts]?.spellAbility);
 	/**
 	 * The feat a feature that isn't from a class is.
 	 *
@@ -597,10 +599,13 @@ function readSpells(c: Json, list: Json[], classes: CharacterClass[], found: Fou
 		// The lists can spell a name differently ("Hunter’s Mark").
 		const name = plainName(plain(spell.title));
 		const same = [...out].filter(([, s]) => plainName(idName(s.contentId)) === name);
-		if (same.length === 1 && same[0][1].source === "racial") {
+		const own = abilityOf(spell.spellcastingAttribute);
+		// Without an ability, or with the class's, it can be the class's own copy. Listing it twice is better than losing it.
+		const canBeClass = caster && !named && (!own || own === casterAbility);
+		if (!canBeClass && same.length === 1 && same[0][1].source === "racial") {
 			// One feat or the species gives it, so this is that spell. This row can be the only place with the ability that was chosen.
 			const [key, entry] = same[0];
-			const castingAbility = entry.castingAbility ?? abilityOf(spell.spellcastingAttribute);
+			const castingAbility = entry.castingAbility ?? own;
 			if (castingAbility) out.set(key, { ...entry, castingAbility });
 		} else if (caster && !named) addToClass(spell, caster, always);
 		// With several givers there's no telling which one it is, and each already has the spell.

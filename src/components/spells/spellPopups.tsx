@@ -150,7 +150,8 @@ export function openCastSpell(popup: PopupController, spell: ContentSpell, sourc
 				{spell.concentration && held && held.spellId !== spell.id ? (
 					<PopupText testID="spell-cast-replaces">Casting this ends your concentration on {held.name}.</PopupText>
 				) : null}
-				{options.length === 0 ? (
+				{/* Spent free casts are still listed, but don't say how to cast an unprepared spell. */}
+				{options.length === 0 || (source.prepared === false && !options.some((o) => o.available)) ? (
 					<PopupText testID="spell-cast-none">
 						{source.prepared === false ? "Prepare this spell to cast it." : "No slots of this level or higher."}
 					</PopupText>

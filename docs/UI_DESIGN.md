@@ -244,7 +244,7 @@ The Spellbook groups spells by where they come from, each source with its own st
 
 **Inside a source:** spell levels with slot pips on the level line (“Paladin slots” for subclass spells; “1 free cast per long rest” for species and feat spells, when every spell on the line has the same number). A spell cast with another ability than its header says shows its own numbers on its row (“CHA DC 13, +5”); that only happens on characters imported before feats had their own source. Unprepared spells beyond the first few collapse into “+ 12 more 1st-level Paladin spells”.
 
-**Spell row:** state icon · name + school and components · C (concentration) / R (ritual) tags · source badge (All together view) · use pips for limited casts (with each feature’s name when a row has several).
+**Spell row:** state icon · name + school and components · C (concentration) / R (ritual) tags · source badge (All together view) · use pips for limited casts (under the spell’s name, each with its feature’s, when a row has several).
 
 | State icon | Meaning | Tap | Long press |
 | --- | --- | --- | --- |
