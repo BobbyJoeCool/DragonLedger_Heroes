@@ -6,7 +6,7 @@
 
 import type { CharacterBundle } from "../characterExport";
 import { MAX_LEVEL, fixedHp } from "../../engine/builder";
-import type { CharacterClass, CharacterHpRoll, InventoryEntry, SkillEntry } from "../../types/character";
+import type { CharacterClass, CharacterFeature, CharacterHpRoll, InventoryEntry, SkillEntry } from "../../types/character";
 import { featureResourceKey } from "../../engine/features";
 import { idName, type Catalog, type CatalogEntry, type RefKind } from "./types";
 
@@ -244,48 +244,71 @@ const SAME_FEATURE_AT = 0.85;
 
 /**
  * Leaves out the custom features that the matched class, subclass, species
- * and background already give, so a feature isn't on the sheet twice. Feats
- * with bonuses of their own always stay: the bonuses would go with them.
+ * and background already give, so a feature isn't on the sheet twice. What a
+ * left-out feature did moves to the one that replaces it: the uses tracked on
+ * it, and its bonuses, which the app only applies from the character's own rows.
  *
  * @param bundle - The character, with every answer applied.
  * @param catalog - What's on this device.
- * @returns A new bundle without those features and the uses tracked on them.
+ * @returns A new bundle.
  */
 export function dropCovered(bundle: CharacterBundle, catalog: Catalog): CharacterBundle {
 	const { character, state, settings } = bundle;
 	/**
-	 * The names of the features one entry gives.
+	 * The features one entry gives.
 	 *
 	 * @param kind - Its kind.
+	 * @param grantSource - How a feature row says it came from this kind.
 	 * @param id - Its id, or null.
 	 * @param level - The class level, which decides how many it gives so far.
-	 * @returns The names.
+	 * @returns The features, with their names ready to compare.
 	 */
-	const given = (kind: RefKind, id: string | null, level = MAX_LEVEL) => (catalog[kind].find((e) => e.id === id)?.features ?? []).filter((f) => f.level <= level).map((f) => f.name);
+	const given = (kind: RefKind, grantSource: CharacterFeature["grantSource"], id: string | null, level = MAX_LEVEL) =>
+		(catalog[kind].find((e) => e.id === id)?.features ?? []).filter((f) => f.level <= level).map((f) => ({ ...f, plain: plainName(f.name), grantSource }));
+	const content = [
+		...character.classes.flatMap((c) => [...given("class", "class", c.classId, c.level), ...given("subclass", "class", c.subclassId, c.level)]),
+		...given("species", "race", character.raceId),
+		...given("background", "background", character.backgroundId),
+	];
 	const subclasses = character.classes.flatMap((c) => catalog.subclass.filter((s) => s.id === c.subclassId).map((s) => comparedName("subclass", s.name)));
-	const names = [
-		...character.classes.flatMap((c) => [...given("class", c.classId, c.level), ...given("subclass", c.subclassId, c.level)]),
-		...given("species", character.raceId),
-		...given("background", character.backgroundId),
-	].map(plainName);
-	const dropped = new Set(
-		bundle.features
-			.filter((f) => {
-				if (f.mechanicalEffectsOverride?.length) return false;
-				// "Drunken Technique (Way of the Drunken Master)": the part in brackets says where it's from.
-				const name = plainName(f.name.replace(/\s*\([^)]*\)$/, "") || f.name);
-				// "Ranger Conclave: Hunter" only names the subclass.
-				const [, chosen] = /^[^:]+: (.+)$/.exec(f.name) ?? [];
-				return names.some((n) => likeness(name, n) >= SAME_FEATURE_AT) || (!!chosen && subclasses.includes(comparedName("subclass", chosen)));
-			})
-			.map((f) => `custom:${f.id}`),
-	);
-	const pools = new Set([...dropped].map(featureResourceKey));
+	// The key of a left-out feature, and the key of the one that replaces it (null when it only named the subclass).
+	const moved = new Map<string, string | null>();
+	const features = bundle.features.flatMap((f): CharacterFeature[] => {
+		// "Drunken Technique (Way of the Drunken Master)": the part in brackets says where it's from.
+		const name = plainName(f.name.replace(/\s*\([^)]*\)$/, "") || f.name);
+		const same = content.find((c) => likeness(name, c.plain) >= SAME_FEATURE_AT);
+		if (same) {
+			moved.set(`custom:${f.id}`, same.id);
+			// A row that points at a feature the content lists isn't shown again, but its bonuses count.
+			return f.mechanicalEffectsOverride?.length ? [{ ...f, grantSource: same.grantSource, sourceContentId: same.id, isAutomatic: true, chosenOptions: null }] : [];
+		}
+		// "Ranger Conclave: Hunter" only names the subclass.
+		const [, chosen] = /^[^:]+: (.+)$/.exec(f.name) ?? [];
+		if (!chosen || !subclasses.includes(comparedName("subclass", chosen))) return [f];
+		moved.set(`custom:${f.id}`, null);
+		return [];
+	});
+	/**
+	 * Moves what's kept under left-out features' keys.
+	 *
+	 * @param entries - The values by key.
+	 * @param keyOf - Turns a feature's key into the one used here.
+	 * @returns The values under their new keys.
+	 */
+	const move = <T>(entries: Record<string, T>, keyOf: (key: string) => string): Record<string, T> => {
+		const to = new Map([...moved].map(([from, key]) => [keyOf(from), key && keyOf(key)]));
+		return Object.fromEntries(
+			Object.entries(entries).flatMap(([key, value]) => {
+				const next = to.has(key) ? to.get(key) : key;
+				return next ? [[next, value]] : [];
+			}),
+		);
+	};
 	return {
 		...bundle,
-		features: bundle.features.filter((f) => !dropped.has(`custom:${f.id}`)),
-		state: { ...state, classResources: Object.fromEntries(Object.entries(state.classResources).filter(([key]) => !pools.has(key))) },
-		settings: settings.featureOverrides ? { ...settings, featureOverrides: Object.fromEntries(Object.entries(settings.featureOverrides).filter(([key]) => !dropped.has(key))) } : settings,
+		features,
+		state: { ...state, classResources: move(state.classResources, featureResourceKey) },
+		settings: settings.featureOverrides ? { ...settings, featureOverrides: move(settings.featureOverrides, (key) => key) } : settings,
 	};
 }
 

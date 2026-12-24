@@ -83,7 +83,7 @@ export async function withFeatures(catalog: Catalog): Promise<Catalog> {
 	 * @returns New entries.
 	 */
 	const fill = (rows: CatalogEntry[]) =>
-		rows.map((r) => ({ ...r, features: [...(gives.get(r.id) ?? [])].flatMap(([id, level]) => (nameOf.has(id) ? [{ name: nameOf.get(id)!, level }] : [])) }));
+		rows.map((r) => ({ ...r, features: [...(gives.get(r.id) ?? [])].flatMap(([id, level]) => (nameOf.has(id) ? [{ id, name: nameOf.get(id)!, level }] : [])) }));
 	return { ...catalog, class: fill(catalog.class), subclass: fill(catalog.subclass), species: fill(catalog.species), background: fill(catalog.background) };
 }
 

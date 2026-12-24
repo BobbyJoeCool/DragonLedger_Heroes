@@ -11,7 +11,7 @@
  * after matching (`dropCovered` in match.ts).
  */
 
-import { XMLParser } from "fast-xml-parser";
+import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { abilityModifier, proficiencyBonus } from "../../engine/abilities";
 import { MAX_LEVEL } from "../../engine/builder";
 import { featureResourceKey } from "../../engine/features";
@@ -89,6 +89,9 @@ const SUBCLASS_FEATURE =
 
 /** Coins kept as items: "Gold (gp)". */
 const COIN_ITEM = /\((pp|gp|ep|sp|cp)\)$/i;
+
+/** What a backpack holds, in pounds. */
+const BACKPACK_POUNDS = 30;
 
 const parser = new XMLParser({
 	ignoreAttributes: true,
@@ -204,15 +207,15 @@ interface FoundFeat {
 }
 
 /**
- * The parts of the sheet a feature changes by itself: hit points, initiative and speed. Only for
- * feats: a class's or species' numbers come with the 2024 content it's matched to.
+ * The parts of the sheet a feature changes by itself: hit points, initiative and speed. The app
+ * only applies what's saved on the character, so nothing here is added twice by the 2024 content.
  *
  * @param feat - The feature.
  * @returns The effects, or null when there are none.
  */
 function effectsOf(feat: FoundFeat): MechanicalEffect[] | null {
 	const out: MechanicalEffect[] = [];
-	for (const [i, mod] of (feat.taken ? kids(feat.tag, "mod") : []).entries()) {
+	for (const [i, mod] of kids(feat.tag, "mod").entries()) {
 		const amount = num(mod, "value");
 		if (text(mod, "category") || !amount) continue;
 		const type = num(mod, "type");
@@ -358,6 +361,39 @@ function readSpells(classTags: Tag[], classes: CharacterClass[], race: Tag | und
 }
 
 /**
+ * The spell slots. A Warlock's are a pool of their own (Pact Magic), which the file mixes in with the rest.
+ *
+ * @param c - The `<character>` tag, which has the slots of all classes together.
+ * @param classTags - The `<class>` tags, which have each class's own.
+ * @param classes - Their rows, in the same order.
+ * @returns The slots by level, and `pact`.
+ */
+function readSlots(c: Tag, classTags: Tag[], classes: CharacterClass[]): CharacterBundle["state"]["spellSlots"] {
+	/**
+	 * One tag's slots.
+	 *
+	 * @param tag - The tag.
+	 * @returns The levels it has slots for. Place 0 in the file is the number of cantrips known.
+	 */
+	const slotsOf = (tag: Tag) => {
+		const [most, now] = [numbers(text(tag, "slots")), numbers(text(tag, "slotsCurrent"))];
+		return most.flatMap((max, l) => (l > 0 && l <= 9 && max > 0 ? [[String(l), { max, current: Math.min(max, now[l] ?? 0) }] as const] : []));
+	};
+	const pact = classTags.filter((_, i) => /^warlock$/i.test(idName(classes[i].classId))).flatMap(slotsOf);
+	const others = classTags.filter((_, i) => !/^warlock$/i.test(idName(classes[i].classId))).flatMap(slotsOf);
+	const together = slotsOf(c);
+	const isWarlock = classes.some((k) => /^warlock$/i.test(idName(k.classId)));
+	const only = isWarlock && !others.length;
+	const pool = pact.length ? pact : only ? together : [];
+	return {
+		// With no other caster, the slots of the whole character are the Warlock's.
+		...(only ? {} : Object.fromEntries(together.length ? together : others)),
+		// All pact slots are of one level; the sheet works out which.
+		...(pool.length ? { pact: pool[pool.length - 1][1] } : {}),
+	};
+}
+
+/**
  * One inventory entry. It carries its own details, used if nothing in the compendium matches.
  *
  * @param tag - An `<item>` or `<container>` tag.
@@ -422,6 +458,9 @@ function readInventory(c: Tag): { inventory: InventoryEntry[]; money: CharacterB
 		const entry = { ...readItem(box, `fc-${inventory.length}`), ...(text(box, "name") ? {} : { itemContentId: nameId(text(box, "label") || "Container"), customName: text(box, "label") || "Container" }) };
 		inventory.push(entry);
 		add(kids(box, "item"), entry.id);
+		const inside = inventory.filter((e) => e.containerId === entry.id).reduce((sum, e) => sum + e.quantity * (e.custom?.weight ?? 0), 0);
+		// Only something with a capacity can hold things. The file has none, so it's a backpack's, or more when more is in it.
+		Object.assign(entry.custom!, { type: "Container", capacity: Math.max(BACKPACK_POUNDS, Math.ceil(inside)), ...(num(box, "ignore") === 1 ? { contentsWeightless: true } : {}) });
 	}
 	// <money> is the gold rolled when the character was made; a coin item is the purse kept since.
 	if (!coins) {
@@ -526,12 +565,20 @@ function readCharacter(c: Tag): CharacterBundle {
 		kids(tag, "feat")
 			.map((f) => ({ tag: f, name: withoutEdition(text(f, "name")), source, taken }))
 			.filter((f) => f.name);
-	const feats = [
-		...featsIn(c, "Feat", true),
+	const taken = featsIn(c, "Feat", true);
+	/**
+	 * Whether a feature is another copy of a feat the player took (some files list one in both places), so its bonuses count once.
+	 *
+	 * @param f - A feature from a class, species or background.
+	 * @returns True when the name and the bonuses are the same.
+	 */
+	const isCopy = (f: FoundFeat) => taken.some((x) => x.name.toLowerCase() === f.name.toLowerCase() && JSON.stringify(x.tag.mod) === JSON.stringify(f.tag.mod));
+	const given = [
 		...classTags.flatMap((k) => featsIn(k, text(k, "name"))),
 		...featsIn(race, text(race, "name") || "Species"),
 		...featsIn(background, text(background, "name") || "Background"),
 	];
+	const feats = [...taken, ...given.filter((f) => !isCopy(f))];
 	const givers = [...[race, background].filter((t): t is Tag => !!t), ...classTags, ...feats.map((f) => f.tag)];
 	const scores = readScores(c, givers, name);
 	const dice = classTags.map((k) => HIT_DICE[num(k, "hd")] ?? 8);
@@ -540,9 +587,6 @@ function readCharacter(c: Tag): CharacterBundle {
 		const used = classes[i].level - Math.min(classes[i].level, Math.max(0, Math.trunc(num(k, "hdCurrent"))));
 		if (used) hitDiceUsed[`d${dice[i]}`] = (hitDiceUsed[`d${dice[i]}`] ?? 0) + used;
 	});
-	const [most, now] = [numbers(text(c, "slots")), numbers(text(c, "slotsCurrent"))];
-	// Place 0 is the number of cantrips known.
-	const spellSlots = Object.fromEntries(most.flatMap((max, l) => (l > 0 && l <= 9 && max > 0 ? [[String(l), { max, current: Math.min(max, now[l] ?? 0) }]] : [])));
 	const { features, featureOverrides, classResources } = readFeatures(
 		// The bare "Sacred Oath" only says that a subclass is chosen here.
 		feats.filter((f) => f.taken || !(NOT_FEATURES.test(f.name) || (SUBCLASS_FEATURE.test(f.name) && !f.name.includes(":")))),
@@ -574,7 +618,7 @@ function readCharacter(c: Tag): CharacterBundle {
 			tempHp: 0,
 			exhaustionLevel: 0,
 			inventory,
-			spellSlots,
+			spellSlots: readSlots(c, classTags, classes),
 			knownSpells: readSpells(classTags, classes, race),
 			classResources,
 			conditions: [],
@@ -609,9 +653,10 @@ function readCharacter(c: Tag): CharacterBundle {
  * @returns One text per character, readable by {@link readFightClub}. The whole file for each when it can't be split.
  */
 function splitFile(fileText: string, count: number): string[] {
-	const parts = count > 1 ? (fileText.match(/<character>[\s\S]*?<\/character>/g) ?? []) : [];
+	const whole = /<character(?:\s[^>]*)?>[\s\S]*?<\/character\s*>/g;
+	const parts = count > 1 ? (fileText.match(whole) ?? []) : [];
 	if (parts.length !== count) return Array.from({ length: count }, () => fileText);
-	const images = (fileText.replace(/<character>[\s\S]*?<\/character>/g, "").match(/<imageData>[\s\S]*?<\/imageData>/g) ?? []).map((xml) => ({ xml, uid: /<uid>([^<]*)<\/uid>/.exec(xml)?.[1] }));
+	const images = (fileText.replace(whole, "").match(/<imageData>[\s\S]*?<\/imageData>/g) ?? []).map((xml) => ({ xml, uid: /<uid>([^<]*)<\/uid>/.exec(xml)?.[1] }));
 	return parts.map((part) => {
 		const uid = /<imageData>\s*<uid>([^<]*)<\/uid>/.exec(part)?.[1];
 		return `<pc version="5">${part}${images.find((i) => uid && i.uid === uid)?.xml ?? ""}</pc>`;
@@ -629,12 +674,9 @@ export function readFightClub(fileText: string): ReadFile {
 	const xml = fileText.replace(/^\uFEFF/, "").trim();
 	// Real exports never have a DOCTYPE; one can define entities that blow up to fill the memory.
 	if (!xml.startsWith("<") || /<!DOCTYPE/i.test(xml)) throw new ImportError("This file isn't a Fight Club 5e character export.");
-	let file: Tag;
-	try {
-		file = parser.parse(xml) as Tag;
-	} catch {
-		throw new ImportError("This file couldn't be read. It may have been cut short: export the character again.");
-	}
+	// The parser takes a file that stops halfway and gives what it had until then, so that's checked first.
+	if (XMLValidator.validate(xml) !== true) throw new ImportError("This file couldn't be read. It may have been cut short: export the character again.");
+	const file = parser.parse(xml) as Tag;
 	if (file.compendium) throw new ImportError("This is a Fight Club compendium, not a character. In Fight Club, open the character and export it.");
 	if (file.characters) throw new ImportError("This file was made for Game Master 5e, which leaves most of the character out. Export the character from Fight Club 5e instead.");
 	const root = kids(file, "pc")[0];

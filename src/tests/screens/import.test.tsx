@@ -320,8 +320,8 @@ it("keeps the Done buttons off until Home's list is refreshed", async () => {
 it("imports a Fight Club file: names are matched, covered features left out, the picture passed on", async () => {
 	mockCatalog = {
 		...CATALOG,
-		class: [...CATALOG.class, { id: "srd_monk", name: "Monk", hitDie: 8, features: [{ name: "Martial Arts", level: 1 }] }],
-		species: [{ id: "srd_dwarf", name: "Dwarf", features: [{ name: "Darkvision", level: 1 }] }],
+		class: [...CATALOG.class, { id: "srd_monk", name: "Monk", hitDie: 8, features: [{ id: "f_arts", name: "Martial Arts", level: 1 }] }],
+		species: [{ id: "srd_dwarf", name: "Dwarf", features: [{ id: "f_dark", name: "Darkvision", level: 1 }] }],
 		item: [...CATALOG.item, { id: "srd_quarterstaff", name: "Quarterstaff" }],
 	};
 	mockPick.mockResolvedValue({ name: "Brawler.xml", text: fightClubSampleText() });

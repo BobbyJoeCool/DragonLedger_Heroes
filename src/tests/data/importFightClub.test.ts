@@ -2,7 +2,9 @@
 
 import { readFightClub } from "../../data/import/fightClub";
 import { fightClubSampleText } from "../../data/import/sampleFile";
+import { applyFixes } from "../../data/import/match";
 import { ImportError, nameId } from "../../data/import/types";
+import { CATALOG } from "../helpers/importFixtures";
 import { maxHp } from "../../engine/hp";
 import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
 import type { CharacterBundle } from "../../data/characterExport";
@@ -113,12 +115,12 @@ it.each([
 	expect(sheetHp(b)).toBe(hp);
 });
 
-it("keeps initiative and speed bonuses on the feats that give them, not on class features", () => {
+it("keeps initiative and speed bonuses on the features that give them", () => {
 	const b = read({ rest: feat("Alert", "<mod><type>12</type><value>5</value></mod>") + feat("Mobile", "<mod><type>13</type><value>10</value></mod>"), cls: feat("Fast Movement", "<mod><type>13</type><value>10</value></mod>") });
 	expect(b.features.map((f) => [f.name, f.mechanicalEffectsOverride])).toEqual([
 		["Alert", [{ type: "FlatBonus", id: "mod-0", target: "initiative", amount: 5 }]],
 		["Mobile", [{ type: "SpeedModifier", id: "mod-0", mode: "walk", amount: 10, operation: "add" }]],
-		["Fast Movement", null],
+		["Fast Movement", [{ type: "SpeedModifier", id: "mod-0", mode: "walk", amount: 10, operation: "add" }]],
 	]);
 });
 
@@ -169,6 +171,39 @@ it("has a 2014 Bard's known spells ready, but not a Paladin's or a whole class l
 it("reads spell slots and what's left of them", () => {
 	const rest = "<slots>3,4,2,0,0,0,0,0,0,0,</slots><slotsCurrent>3,1,9,0,0,0,0,0,0,0,</slotsCurrent>";
 	expect(read({ rest }).state.spellSlots).toEqual({ "1": { max: 4, current: 1 }, "2": { max: 2, current: 2 } });
+});
+
+it("keeps a Warlock's Pact Magic apart from other slots", () => {
+	/**
+	 * Slot tags.
+	 *
+	 * @param most - The slots by level.
+	 * @param now - What's left of them.
+	 * @returns The XML.
+	 */
+	const slots = (most: string, now: string) => `<slots>${most}</slots><slotsCurrent>${now}</slotsCurrent>`;
+	const pactOnly = { pact: { max: 2, current: 1 } };
+	expect(read({ className: "Warlock", rest: slots("2,0,2,0,", "2,0,1,0,") }).state.spellSlots).toEqual(pactOnly);
+	expect(read({ className: "Warlock", cls: slots("2,0,2,0,", "2,0,1,0,") }).state.spellSlots).toEqual(pactOnly);
+	const both = `<class><name>Bard</name><level>1</level>${slots("2,2,", "2,2,")}</class><class><name>Warlock</name><level>3</level>${slots("2,0,2,", "2,0,1,")}</class>`;
+	expect(read({ classes: both, rest: slots("2,2,", "2,1,") }).state.spellSlots).toEqual({ "1": { max: 2, current: 1 }, ...pactOnly });
+	// Slots written only on the class still count.
+	expect(read({ cls: slots("2,2,", "2,2,") }).state.spellSlots).toEqual({ "1": { max: 2, current: 2 } });
+});
+
+it("counts a feat listed twice once, but different increases together", () => {
+	const twice = feat("Resilient", "<mod><category>1</category><type>4</type><value>1</value></mod>");
+	expect(read({ rest: twice, cls: twice }).character.baseAbilityScores.WIS).toBe(11);
+	const asi = feat("Ability Score Improvement", "<mod><category>1</category><type>4</type><value>1</value></mod>");
+	expect(read({ cls: asi + asi }).character.baseAbilityScores.WIS).toBe(12);
+});
+
+it("lets a container nothing matches hold its contents", () => {
+	const { inventory } = read({ rest: "<container><name>Odd Sack</name><ignore>1</ignore><item><name>Anvil</name><weight>50.5</weight></item></container><container><name>Pouch</name></container>" }).state;
+	expect(inventory[0].custom).toMatchObject({ type: "Container", capacity: 51, contentsWeightless: true });
+	expect(inventory[2].custom).toMatchObject({ capacity: 30 });
+	const out = applyFixes(read({ rest: "<container><name>Odd Sack</name><item><name>Anvil</name></item></container>" }), { "item:name:Odd Sack": null, "item:name:Anvil": null }, CATALOG).state.inventory;
+	expect(out[1].containerId).toBe(out[0].id);
 });
 
 it("reads items with their own details, and what's inside a container", () => {
@@ -248,7 +283,7 @@ it("reads several classes, with hit dice and hit points for each", () => {
 
 it("keeps a separate original, with its own picture, for each character", () => {
 	const image = (uid: number) => `<imageData><uid>${uid}</uid><encoded>/9j/${uid}000</encoded></imageData>`;
-	const text = `<?xml version="1.0"?><pc version="5">${xml({ rest: "<imageData><uid>7</uid></imageData>" })}${xml({ name: "Bea", rest: "<imageData><uid>8</uid></imageData>" })}${xml({ name: "" })}${image(7)}${image(8)}</pc>`;
+	const text = `<?xml version="1.0"?><pc version="5">${xml({ rest: "<imageData><uid>7</uid></imageData>" })}${xml({ name: "Bea", rest: "<imageData><uid>8</uid></imageData>" }).replace("<character>", '<character id="b" >')}${xml({ name: "" })}${image(7)}${image(8)}</pc>`;
 	const out = readFightClub(text);
 	expect(out.problems).toEqual(["A character in this file has no name."]);
 	expect(out.characters.map((c) => [c.bundle.character.name, c.portrait?.base64])).toEqual([["Vigo", "/9j/7000"], ["Bea", "/9j/8000"]]);
@@ -270,7 +305,8 @@ it.each([
 	["an empty file", "", "isn't a Fight Club 5e character export"],
 	["other XML", "<html><body>Hi</body></html>", "isn't a Fight Club 5e character export"],
 	["a file with a DOCTYPE", `<!DOCTYPE pc [<!ENTITY a "b">]><pc>${xml()}</pc>`, "isn't a Fight Club 5e character export"],
-	["a cut-short file", fightClubSampleText().slice(0, 900) + "</na", "cut short"],
+	["a file cut short in a tag", fightClubSampleText().slice(0, 900) + "</na", "cut short"],
+	["a file cut short after everything required", fightClubSampleText().split("</abilities>")[0] + "</abilities>", "cut short"],
 	["a compendium", "<compendium><item><name>Rope</name></item></compendium>", "compendium"],
 	["a Game Master export", "<characters><pc><name>Drake</name></pc></characters>", "Game Master"],
 	["no characters", "<pc></pc>", "isn't a Fight Club 5e character export"],

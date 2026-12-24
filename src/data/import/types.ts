@@ -26,7 +26,7 @@ export interface CatalogEntry {
 	/** Classes only: the size of its hit die. */
 	hitDie?: number;
 	/** Classes, subclasses, species and backgrounds: the features it gives and the class level each comes at. */
-	features?: { name: string; level: number }[];
+	features?: { id: string; name: string; level: number }[];
 }
 
 /** Everything on this device a character can be matched to. */

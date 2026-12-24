@@ -252,12 +252,12 @@ it("gives entries known only by name the ids of the ones with exactly that name"
 	expect(applyFixes(out, { [`item:${nameId("Bone/Dice")}`]: "srd_rope" }, CATALOG).state.inventory[1].custom).toBeUndefined();
 });
 
-it("leaves out features the matched content gives, up to the character's level", () => {
+it("leaves out features the matched content gives, up to the character's level, and moves their uses and bonuses", () => {
 	const gives: Catalog = {
 		...CATALOG,
-		class: [{ id: "srd_paladin", name: "Paladin", features: [{ name: "Lay On Hands", level: 1 }, { name: "Extra Attack", level: 5 }] }],
-		subclass: [{ id: "srd_devotion", name: "Oath of Devotion", classId: "srd_paladin", features: [{ name: "Sacred Weapon", level: 1 }] }],
-		species: [{ id: "srd_dwarf", name: "Dwarf", features: [{ name: "Darkvision", level: 1 }] }],
+		class: [{ id: "srd_paladin", name: "Paladin", features: [{ id: "f_lay", name: "Lay On Hands", level: 1 }, { id: "f_extra", name: "Extra Attack", level: 5 }] }],
+		subclass: [{ id: "srd_devotion", name: "Oath of Devotion", classId: "srd_paladin", features: [{ id: "f_weapon", name: "Sacred Weapon", level: 1 }] }],
+		species: [{ id: "srd_dwarf", name: "Dwarf", features: [{ id: "f_dark", name: "Darkvision", level: 1 }] }],
 		background: [],
 	};
 	const effect = { type: "FlatBonus" as const, id: "e", target: "maxHp" as const, amount: 2 };
@@ -273,16 +273,18 @@ it("leaves out features the matched content gives, up to the character's level",
 	const uses = (name: string) => ({ uses: { name, max: 5, resetOn: "longRest" as const } });
 	const b = bundle(
 		{
-			features: [...names.map((n) => feature(n)), feature("Lay on Hands!", true)],
+			features: [...names.map((n) => feature(n)), feature("Sacred Weapon!", true)],
 			settings: { levelUpHp: "roll", featureOverrides: { "custom:Lay on Hands": uses("Lay on Hands"), "custom:Dwarven Armor": uses("Dwarven Armor") } },
 			state: state({ classResources: { "feature:custom:Lay on Hands": { current: 5, max: 5 }, "feature:custom:Dwarven Armor": { current: 1, max: 5 } } }),
 		},
 		{ classes: [cls("srd_paladin", "srd_devotion")] },
 	);
 	const out = dropCovered(b, gives);
-	expect(out.features.map((f) => f.name)).toEqual(["Extra Attack", "Superior Darkvision", "Dwarven Armor", "Lay on Hands!"]);
-	expect(out.settings).toEqual({ levelUpHp: "roll", featureOverrides: { "custom:Dwarven Armor": uses("Dwarven Armor") } });
-	expect(Object.keys(out.state.classResources)).toEqual(["feature:custom:Dwarven Armor"]);
+	expect(out.features.map((f) => f.name)).toEqual(["Extra Attack", "Superior Darkvision", "Dwarven Armor", "Sacred Weapon!"]);
+	// Points at the matched feature, so the list doesn't show it twice, but keeps its bonus.
+	expect(out.features[3]).toMatchObject({ grantSource: "class", sourceContentId: "f_weapon", mechanicalEffectsOverride: [effect] });
+	expect(out.settings).toEqual({ levelUpHp: "roll", featureOverrides: { f_lay: uses("Lay on Hands"), "custom:Dwarven Armor": uses("Dwarven Armor") } });
+	expect(out.state.classResources).toEqual({ "feature:f_lay": { current: 5, max: 5 }, "feature:custom:Dwarven Armor": { current: 1, max: 5 } });
 	// With nothing matched, everything stays.
 	expect(dropCovered(b, CATALOG).features).toHaveLength(names.length);
 });

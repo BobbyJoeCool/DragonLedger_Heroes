@@ -353,7 +353,7 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 					Rules content is still downloading for {waiting.map((b) => b.character.name).join(", ")}. Untick {waiting.length > 1 ? "them" : "this character"} to import the rest now, or open the file again in a minute.
 				</Text>
 			) : null}
-			{checkRows(bundles, unmatched, finished.reduce((n, b) => n + b.features.length, 0)).map((r) => (
+			{checkRows(bundles, unmatched, finished.reduce((n, b) => n + b.features.filter((f) => loaded!.source === "dragonLedger" || f.grantSource === "manual").length, 0)).map((r) => (
 				<Row key={r.key} mark="✓" color={t.success} label={r.label} value={r.value} testID={`import-check-${r.key}`} />
 			))}
 			{unmatched.length ? <Row mark="⚠" color={t.danger} label={`${things} not matched`} value="fix next" testID="import-check-unmatched" /> : null}

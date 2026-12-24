@@ -206,7 +206,7 @@ it("imports without the picture when it can't be written, and removes it when th
 	expect((await charDb.getCharacter(id)).portraitUri).toBeNull();
 	mockFiles.remove.mockClear();
 	const broken = { ...WITH_PICTURE, bundle: bundle({}, { raceId: "nowhere" }) };
-	await expect(saveImports([broken])).rejects.toThrow();
+	await expect(saveImports([broken])).rejects.toMatchObject({ code: "SQLITE_CONSTRAINT_FOREIGNKEY" });
 	expect(mockFiles.remove.mock.calls[0][0]).toMatch(/^portraits\/.+\.png$/);
 });
 
@@ -226,5 +226,5 @@ it("lists the features each class, subclass, species and background gives", asyn
 	set("contentRaces", "featureIds", ["f_Darkvision"]);
 	set("contentBackgrounds", "featureIds", ["f_Feat"]);
 	const c = await withFeatures(await loadCatalog());
-	expect([c.class, c.subclass, c.species, c.background].map((rows) => rows[0].features)).toEqual([[{ name: "Smite", level: 2 }], [{ name: "Aura", level: 7 }], [{ name: "Darkvision", level: 1 }], [{ name: "Feat", level: 1 }]]);
+	expect([c.class, c.subclass, c.species, c.background].map((rows) => rows[0].features)).toEqual([[{ id: "f_Smite", name: "Smite", level: 2 }], [{ id: "f_Aura", name: "Aura", level: 7 }], [{ id: "f_Darkvision", name: "Darkvision", level: 1 }], [{ id: "f_Feat", name: "Feat", level: 1 }]]);
 });
