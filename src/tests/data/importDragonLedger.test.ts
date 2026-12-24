@@ -1,5 +1,6 @@
 /** Unit tests for reading Dragon Ledger JSON: good files round-trip, broken ones give a clear message or lose only the broken part. */
 
+import { EXPORT_VERSION } from "../../data/characterExport";
 import { readDragonLedger } from "../../data/import/dragonLedger";
 import { sampleFileText } from "../../data/import/sampleFile";
 import { ImportError } from "../../data/import/types";
@@ -60,7 +61,7 @@ it.each([
 	["a cut-short file", fileText(bundle()).slice(0, 200), "cut short"],
 	["another app's JSON", '{"name":"Drake"}', "isn't a Dragon Ledger character export"],
 	["JSON null", "null", "isn't a Dragon Ledger character export"],
-	["a newer version", fileText(bundle()).replace('"version":1', '"version":2'), "newer version"],
+	["a newer version", fileText(bundle()).replace(`"version":${EXPORT_VERSION}`, `"version":${EXPORT_VERSION + 1}`), "newer version"],
 	["no characters", fileText(), "no finished characters"],
 ])("rejects %s with a message for the player", (_name, text, message) => {
 	expect(() => readDragonLedger(text)).toThrow(ImportError);
@@ -133,6 +134,11 @@ it("reads free casts with names, and from files made before they had them", () =
 		{ ...mark, source: "racial", sourceName: "Fey Touched", freeCasts: [{ name: "Fey Touched", used: 0, max: 1 }] },
 		{ ...mark, source: "class" },
 	]);
+});
+
+it("opens files of the version before this one", () => {
+	const file = JSON.parse(sampleFileText());
+	expect(readDragonLedger(JSON.stringify({ ...file, version: 1 })).characters).toHaveLength(1);
 });
 
 it("keeps nested containers, and frees items in a loop of containers or with a repeated id", () => {

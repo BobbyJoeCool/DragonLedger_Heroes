@@ -384,6 +384,27 @@ describe("spells", () => {
 		expect(b.state.knownSpells.map((k) => [k.contentId, k.sourceName])).toEqual([["name:Bane", undefined], ["name:Detect Magic", "Magic Initiate"]]);
 	});
 
+	it("moves a spell from the list to the feat that gives it, with the ability only the list has", () => {
+		const feat = (name: string) => ({ name, attachedSpells: [{ title: "Hunter's Mark", level: 1 }] });
+		const spells = [{ title: "Hunter’s Mark", level: 1, spellcastingAttribute: "Wisdom" }];
+		const from = (feats: Json[]) => read({ class: [cls("Fighter")], species: { name: "Elf", spellAbility: "Intelligence" }, spells, feats }).state.knownSpells.map((k) => [k.sourceName, k.castingAbility]);
+		expect(from([feat("Fey Touched")])).toEqual([["Fey Touched", "WIS"]]);
+		expect(from([feat("Fey Touched"), feat("Magic Initiate")])).toEqual([["Fey Touched", undefined], ["Magic Initiate", undefined]]);
+		expect(from([])).toEqual([[undefined, "WIS"]]);
+	});
+
+	it("knows a species feature that's also in the character's own list, and keeps that copy's spent uses", () => {
+		const lineage = (name: string, spent: number) => ({
+			name,
+			customFields: { Uses: { "1": 1, recovery: { longRest: "all" } } },
+			spentCustomFields: { Uses: { "1": spent } },
+			attachedSpells: [{ title: "Misty Step", level: 2, chargeCost: { resourceName: "Uses", cost: 1 } }],
+		});
+		const b = read({ species: { name: "Elf, High", spellAbility: "Wisdom", features: [lineage("Elf: Lineage", 0)] }, featuresAndTraits: [lineage("Elf: Lineage", 1)] });
+		expect(b.state.knownSpells).toEqual([{ contentId: "name:Misty Step", isPrepared: true, source: "racial", usesSlot: true, freeCasts: [{ name: "Lineage", used: 1, max: 1 }], castingAbility: "WIS" }]);
+		expect(b.features.map((f) => f.name).filter((n) => /lineage/i.test(n))).toHaveLength(1);
+	});
+
 	it("keeps a counter on the feature when a cast costs more than 1 of it", () => {
 		const feat = { name: "Star Map", customFields: { Stars: { "1": 5, recovery: { longRest: "all" } } }, spentCustomFields: { Stars: { "1": 1 } }, attachedSpells: [{ title: "Bane", level: 1, chargeCost: { resourceName: "Stars", cost: 2 } }] };
 		const b = read({ feats: [feat] });

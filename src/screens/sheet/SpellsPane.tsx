@@ -253,7 +253,11 @@ export function SpellsPane() {
 	 */
 	const levelRight = (source: SpellSource | null, group: SpellLevelGroup) => {
 		if (source && source.kind !== "class") {
-			const text = group.level === 0 ? "at will" : "1 free cast per long rest";
+			// How many free casts each spell of this level has; a note is only right when they all have the same.
+			const counts = new Set([...group.rows, ...group.hidden].map((r) => (r.entry?.freeCasts ?? []).reduce((sum, c) => sum + c.max, 0)));
+			const [each] = counts;
+			if (group.level > 0 && (counts.size !== 1 || each === 0)) return null;
+			const text = group.level === 0 ? "at will" : `${each} free cast${each === 1 ? "" : "s"} per long rest`;
 			return <Text style={[styles.levelNote, { color: t.muted }]}>{text}</Text>;
 		}
 		if (group.level === 0) return <Text style={[styles.levelNote, { color: t.muted }]}>at will</Text>;

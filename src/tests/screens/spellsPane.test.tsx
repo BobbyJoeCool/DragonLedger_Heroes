@@ -9,7 +9,7 @@
 
 import React from "react";
 import { useSettingsStore } from "../../store/settingsStore";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { PopupProvider } from "../../components/ui/Popup";
 import { SpellsPane } from "../../screens/sheet/SpellsPane";
 import { useCharacterStore } from "../../store/characterStore";
@@ -370,6 +370,16 @@ describe("feat spells", () => {
 		expect(screen.getByText("Free cast · Tiefling (2 left)")).toBeTruthy();
 		fireEvent.press(screen.getByText("Free cast · Fey Touched (Lost) (1 left)"));
 		await waitFor(() => expect(known().map((k) => k.freeCasts![0].used)).toEqual([0, 1]));
+	});
+
+	it("only notes free casts the spells have", async () => {
+		const feat = { ...rebuke, sourceName: "Fey Touched" };
+		seed({ knownSpells: [feat] });
+		await renderPane();
+		expect(screen.getByTestId("spell-feat:Fey Touched-hellish-rebuke")).toBeTruthy();
+		expect(screen.queryByText(/per long rest/)).toBeNull();
+		act(() => seed({ knownSpells: [{ ...feat, freeCasts: [{ used: 0, max: 2 }] }] }));
+		expect(await screen.findByText("2 free casts per long rest")).toBeTruthy();
 	});
 
 	it("shows a spell's own numbers when its source mixes abilities", async () => {

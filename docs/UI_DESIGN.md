@@ -242,7 +242,7 @@ The Spellbook groups spells by where they come from, each source with its own st
 
 **Sources:** class (subclass spells merge into their class with an **Oath**-style badge), species, then each feat on its own. Each source header shows name + kind (CLASS, SPECIES, FEAT) and chips: casting ability, Save DC, Attack bonus, and for prepared casters **Prepared n / max**. Headers are sticky; the next source’s header pushes the previous one off.
 
-**Inside a source:** spell levels with slot pips on the level line (“Paladin slots” for subclass spells; “1 free cast per long rest” for species and feat spells). A spell cast with another ability than its header says shows its own numbers on its row (“CHA DC 13, +5”); that only happens on characters imported before feats had their own source. Unprepared spells beyond the first few collapse into “+ 12 more 1st-level Paladin spells”.
+**Inside a source:** spell levels with slot pips on the level line (“Paladin slots” for subclass spells; “1 free cast per long rest” for species and feat spells, when every spell on the line has the same number). A spell cast with another ability than its header says shows its own numbers on its row (“CHA DC 13, +5”); that only happens on characters imported before feats had their own source. Unprepared spells beyond the first few collapse into “+ 12 more 1st-level Paladin spells”.
 
 **Spell row:** state icon · name + school and components · C (concentration) / R (ritual) tags · source badge (All together view) · use pips for limited casts.
 
