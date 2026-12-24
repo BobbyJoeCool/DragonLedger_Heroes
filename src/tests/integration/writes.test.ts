@@ -115,12 +115,13 @@ const WITH_WIZARD = { ...CONTENT, classes: [FIGHTER, { ...FIGHTER, id: "wiz", na
  *
  * @param id - The character.
  * @param currentHp - The new HP.
+ * @param computed - The computed maximum at the time.
  * @returns Resolves when saved.
  */
-async function changeHp(id: string, currentHp: number): Promise<void> {
+async function changeHp(id: string, currentHp: number, computed = 28): Promise<void> {
 	const before = await charDb.getCharacterState(id);
 	const after = { ...before, currentHp };
-	await charDb.addRollHistoryEntry({ characterId: id, rollType: "hp", label: `HP ${currentHp}`, components: [], grandTotal: null, advantageState: null, rawD20Rolls: null, modifiers: null, context: { undoPatch: undoPatch(before, after), maxHpOverride: after.maxHpOverride } });
+	await charDb.addRollHistoryEntry({ characterId: id, rollType: "hp", label: `HP ${currentHp}`, components: [], grandTotal: null, advantageState: null, rawD20Rolls: null, modifiers: null, context: { undoPatch: undoPatch(before, after), maxHp: { computed, byHand: after.maxHpOverride } } });
 	await charDb.saveCharacterState(id, after);
 }
 
@@ -220,6 +221,15 @@ it("goes by the maximum set by hand when the healing happened, not the one now",
 	};
 	expect(await undone(28, null)).toBe(18);
 	expect(await undone(null, 30)).toBe(10);
+});
+
+it("goes by the maximum when the healing happened, also when a feature that raised it is gone", async () => {
+	const id = await fighter();
+	await applyLevelUp(id, { ...LEVEL, classId: "fig" }, CONTENT);
+	// A feature gave 4 more: 24 without the level-up, 32 with it.
+	for (const hp of [0, 24, 18]) await changeHp(id, hp, 32);
+	await undoLevelUp(id, (await latestUndoableLevelUp(id))!, CONTENT);
+	expect((await charDb.getCharacterState(id)).currentHp).toBe(18);
 });
 
 it("orders changes saved in the same millisecond by when they were saved", async () => {

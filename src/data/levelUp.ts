@@ -13,7 +13,7 @@ import { loadRuleFeatures } from "./ruleFeatures";
 import { withEditedText } from "../engine/featureText";
 import { choiceFeatureRows, levelUpFeatureHp, type BuilderContent } from "./builder";
 import { spellSlotsFor, type ChoiceSlot } from "../engine/builder";
-import { LEVEL_UP_ROLL_TYPE, clampHitDiceUsed, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, savedHpAfterUndo, slotsAfterUndo, undoableLevelUp, type LevelUpRecord } from "../engine/levelUp";
+import { LEVEL_UP_ROLL_TYPE, clampHitDiceUsed, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, savedHpAfterUndo, slotsAfterUndo, undoableLevelUp, type HpLimit, type LevelUpRecord } from "../engine/levelUp";
 import { effectiveMaxHp } from "../engine/hp";
 import type { SpellLists } from "../engine/spellLists";
 import type { UndoPatch } from "../engine/undo";
@@ -227,16 +227,18 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 		]);
 		const after = record.fromLevel === 0 ? classes.filter((c) => c.classId !== record.classId) : classes.map((c) => (c.classId === record.classId ? { ...c, level: record.fromLevel, subclassId: record.subclassBefore } : c));
 		const removed = new Set(record.addedSpells.map((s) => `${s.sourceClassId}|${s.contentId}`));
-		const computedAfter = computedMaxHpFor(
-			character,
-			after,
-			features.filter((f) => !record.featureIds.includes(f.id)),
-			hpRolls.filter((h) => h.id !== record.hpRollId),
-			settings,
-			await loadRuleFeatures(character, after),
-		);
 		// HP healed since can be above the maximum the character goes back to.
-		const maxAfter = effectiveMaxHp(computedAfter, state.maxHpOverride);
+		const maxAfter = effectiveMaxHp(
+			computedMaxHpFor(
+				character,
+				after,
+				features.filter((f) => !record.featureIds.includes(f.id)),
+				hpRolls.filter((h) => h.id !== record.hpRollId),
+				settings,
+				await loadRuleFeatures(character, after),
+			),
+			state.maxHpOverride,
+		);
 		const currentGain = record.currentGain ?? record.hpGain;
 		const dice = after.map((c) => ({ hitDie: content.classes.find((x) => x.id === c.classId)?.hitDie, level: c.level }));
 		/**
@@ -259,11 +261,11 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 		 * The maximum without the level-up when a change was made.
 		 *
 		 * @param e - The change's entry.
-		 * @returns The maximum set by hand then, or the computed one. Infinity for entries logged before they said.
+		 * @returns The maximum set by hand then, or the computed one less the level-up's part. Infinity for entries that don't say.
 		 */
 		const maxWithout = (e: RollHistoryEntry) => {
-			const { maxHpOverride } = (e.context ?? {}) as { maxHpOverride?: number | null };
-			return maxHpOverride === undefined ? Infinity : effectiveMaxHp(computedAfter, maxHpOverride);
+			const { maxHp } = (e.context ?? {}) as { maxHp?: HpLimit };
+			return maxHp && maxHp.computed > 0 ? effectiveMaxHp(maxHp.computed - record.hpGain, maxHp.byHand) : Infinity;
 		};
 		// A change saves the HP from before it, so each HP comes from the change before that one (the first from the level-up).
 		const saved = savedHpAfterUndo(

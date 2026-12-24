@@ -324,8 +324,8 @@ function entry(id: string, rollType: string, label: string, extra: Partial<RollH
 }
 
 describe("roll history", () => {
-	it("logs the maximum set by hand with HP changes only", async () => {
-		useCharacterStore.setState({ activeCharacterId: "c1" });
+	it("logs the maximum with HP changes only", async () => {
+		useCharacterStore.setState({ activeCharacterId: "c1", computedMaxHp: 52 });
 		const entry = { rollType: "healing" as const, label: "Healed", components: [], grandTotal: null, advantageState: null, rawD20Rolls: null, modifiers: null };
 		const contexts = () => jest.mocked(charDb.addRollHistoryEntry).mock.calls.map(([e]) => e.context);
 		jest.mocked(charDb.addRollHistoryEntry).mockClear();
@@ -333,8 +333,8 @@ describe("roll history", () => {
 		await recordStateChange(entry, makeState({ maxHpOverride: 50 }), makeState({ maxHpOverride: 50, currentHp: 45 }));
 		await recordStateChange(entry, makeState(), makeState({ tempHp: 5 }));
 		expect(contexts()).toEqual([
-			{ undoPatch: { currentHp: 40 }, maxHpOverride: null },
-			{ undoPatch: { currentHp: 40 }, maxHpOverride: 50 },
+			{ undoPatch: { currentHp: 40 }, maxHp: { computed: 52, byHand: null } },
+			{ undoPatch: { currentHp: 40 }, maxHp: { computed: 52, byHand: 50 } },
 			{ undoPatch: { tempHp: 0 } },
 		]);
 	});

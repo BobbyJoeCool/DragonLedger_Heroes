@@ -10,7 +10,7 @@ import { normalizeVitals } from "../../engine/vitals";
 import { applyUndo, undoPatch, type UndoPatch } from "../../engine/undo";
 import type { CharacterState, RollHistoryEntry } from "../../types/character";
 import { effectiveMaxHp } from "../../engine/hp";
-import { levelUpGainsSince } from "../../engine/levelUp";
+import { levelUpGainsSince, type HpLimit } from "../../engine/levelUp";
 
 /** The Roll history types whose entries can be undone. */
 export const UNDOABLE_ROLL_TYPES = ["hp", "healing", "rest", "deathSave", "hitDie", "concentration", "cast"] as const;
@@ -20,8 +20,8 @@ const UNDO_LOOKBACK = 1000;
 
 /**
  * Adds a Roll history entry for a state change, keeping the fields it changed as they were.
- * An HP change also keeps the maximum set by hand at the time (null for none), so undoing
- * a level-up later can tell what limited the healing.
+ * An HP change also keeps the maximum at the time: the computed one and one set by hand
+ * (null for none), so undoing a level-up later can tell what limited the healing.
  *
  * Side effect: inserts a Roll history row (through the character store).
  *
@@ -36,8 +36,10 @@ export function recordStateChange(
 	after: CharacterState,
 ): Promise<void> {
 	const patch = undoPatch(before, normalizeVitals(after));
-	const context = { ...(entry.context ?? {}), ...(patch.currentHp !== undefined ? { maxHpOverride: after.maxHpOverride } : {}), ...(Object.keys(patch).length ? { undoPatch: patch } : {}) };
-	return useCharacterStore.getState().recordRoll({ ...entry, context });
+	const store = useCharacterStore.getState();
+	const maxHp: HpLimit = { computed: store.computedMaxHp, byHand: after.maxHpOverride };
+	const context = { ...(entry.context ?? {}), ...(patch.currentHp !== undefined ? { maxHp } : {}), ...(Object.keys(patch).length ? { undoPatch: patch } : {}) };
+	return store.recordRoll({ ...entry, context });
 }
 
 /**

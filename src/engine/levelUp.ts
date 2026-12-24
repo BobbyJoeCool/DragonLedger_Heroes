@@ -122,6 +122,14 @@ export function hpAfterUndo(current: number, gain: number, maxHp: number): numbe
 	return Math.max(1, Math.min(current - gain, maxHp));
 }
 
+/** What limited a character's HP when a change was logged (a Roll history entry's `context.maxHp`). */
+export interface HpLimit {
+	/** The maximum from levels and features. */
+	computed: number;
+	/** The maximum set by hand, or null. */
+	byHand: number | null;
+}
+
 /**
  * HP since a level-up, as it would be without that level-up.
  *
