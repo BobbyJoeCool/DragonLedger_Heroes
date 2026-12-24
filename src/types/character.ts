@@ -407,6 +407,8 @@ export interface CharacterSettings {
 	featureOverrides?: Record<string, FeatureOverride>;
 	/** Level up's hit point choice last time: the fixed value or a roll. */
 	levelUpHp?: "fixed" | "roll";
+	/** The spell list picked for each class, by class id: another class's id, or "all" (see engine/spellLists). */
+	spellLists?: Record<string, string>;
 }
 
 export interface RollHistoryEntry {

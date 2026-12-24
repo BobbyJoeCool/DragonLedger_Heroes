@@ -4,6 +4,7 @@
  * broken entries are dropped and missing fields get the app's defaults.
  */
 
+import { readSpellLists } from "../../engine/spellLists";
 import { EXPORT_FORMAT, EXPORT_VERSION, buildExportFile, type CharacterBundle } from "../characterExport";
 import { EMPTY_COMBAT, toCombatState } from "../../engine/vitals";
 import { EMPTY_PURSE, toPurse } from "../../engine/money";
@@ -220,6 +221,7 @@ function readSettings(v: unknown): CharacterSettings {
 			...(uses ? { uses: { name: uses.name as string, max: int(uses.max, 0), resetOn: uses.resetOn === "shortRest" ? "shortRest" : "longRest" } } : {}),
 		};
 	}
+	const spellLists = readSpellLists(s.spellLists);
 	return {
 		...(typeof s.cardTint === "string" ? { cardTint: s.cardTint } : {}),
 		...(Array.isArray(s.quickAccessItems) ? { quickAccessItems: s.quickAccessItems.filter((i): i is string => typeof i === "string") } : {}),
@@ -228,6 +230,7 @@ function readSettings(v: unknown): CharacterSettings {
 		...(Array.isArray(s.dicePresets) ? { dicePresets: s.dicePresets } : {}),
 		...(isObject(s.featureOverrides) ? { featureOverrides: overrides } : {}),
 		...(s.levelUpHp === "fixed" || s.levelUpHp === "roll" ? { levelUpHp: s.levelUpHp } : {}),
+		...(spellLists ? { spellLists } : {}),
 	};
 }
 

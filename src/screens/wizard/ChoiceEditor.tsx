@@ -2,17 +2,18 @@
  * One level-based choice, edited the same way in the Character Builder's
  * Details step and in Level up: an Ability Score Improvement (+2 / +1 to
  * scores, or a feat), Epic Boon, Fighting Style, Weapon Mastery, new cantrips
- * or spells, class skills, or a subclass.
+ * or spells (with a search box and a choice of spell list), class skills, or a
+ * subclass.
  */
 
-import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import React, { useState } from "react";
+import { Keyboard, StyleSheet, Text, TextInput, View } from "react-native";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS, radii, spacing } from "../../theme/tokens";
-import { SegmentedControl } from "../../components/ui";
+import { RadioCard, SegmentedControl, usePopup } from "../../components/ui";
 import { Touchable } from "../../components/gestures";
 import { isMagicItem } from "../../engine/compendium";
-import { onClassList } from "../../engine/spellbook";
+import { currentSpellList, onSpellList, spellListOptions, type SpellLists } from "../../engine/spellLists";
 import { firstSentence } from "../../engine/features";
 import { ABILITIES, ABILITY_FULL, ASI_CAP, maxSpellLevel, type ChoiceSlot } from "../../engine/builder";
 import { masteryOf, type BuilderContent } from "../../data/builder";
@@ -37,13 +38,13 @@ export const CHOICE_TITLES: Record<ChoiceSlot["kind"], string> = {
  *
  * @param slot - The choice.
  * @param content - The builder content.
- * @param extra - The class's caster type, the class level for spell levels, skill names, ids taken by other choices, and ids this choice already picked.
+ * @param extra - The class's caster type, the class level for spell levels, skill names, ids taken by other choices, ids this choice already picked, and the spell lists switched to.
  * @returns The options.
  */
 export function choiceOptions(
 	slot: ChoiceSlot,
 	content: BuilderContent,
-	extra: { casterType?: string | null; classLevel?: number; skills?: string[]; taken?: string[]; picked?: string[] },
+	extra: { casterType?: string | null; classLevel?: number; skills?: string[]; taken?: string[]; picked?: string[]; spellLists?: SpellLists },
 ): PickOption[] {
 	const taken = new Set(extra.taken ?? []);
 	const picked = new Set(extra.picked ?? []);
@@ -66,8 +67,10 @@ export function choiceOptions(
 		case "cantrips":
 		case "spells": {
 			const top = slot.kind === "cantrips" ? 0 : maxSpellLevel(extra.casterType ?? null, extra.classLevel ?? slot.level);
+			const listId = currentSpellList(slot.classId, content, extra.spellLists).id;
 			return content.spells
-				.filter((s) => onClassList(s, slot.classId) && !taken.has(s.id) && (slot.kind === "cantrips" ? s.level === 0 : s.level >= 1 && s.level <= top))
+				// A spell picked from another list stays, so it can still be unpicked.
+				.filter((s) => (onSpellList(s, listId) || picked.has(s.id)) && !taken.has(s.id) && (slot.kind === "cantrips" ? s.level === 0 : s.level >= 1 && s.level <= top))
 				.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
 				.map((s) => ({ id: s.id, label: s.name, sub: s.level === 0 ? "Cantrip" : `Level ${s.level}` }));
 		}
@@ -103,6 +106,8 @@ function feats(content: BuilderContent, types: string[], taken: Set<string>): Pi
  * @param props.classLevel - The class level the choice is made at.
  * @param props.skills - Skill names a skills choice picks from.
  * @param props.taken - Ids picked by other choices (left out of the lists).
+ * @param props.spellLists - The spell lists switched to, by class id.
+ * @param props.onSpellList - Called with the list picked for the slot's class; without it the list can't be switched.
  * @returns The editor.
  */
 export function ChoiceEditor({
@@ -115,6 +120,8 @@ export function ChoiceEditor({
 	classLevel,
 	skills,
 	taken,
+	spellLists,
+	onSpellList,
 }: {
 	slot: ChoiceSlot;
 	value: ChoiceValue | undefined;
@@ -125,10 +132,13 @@ export function ChoiceEditor({
 	classLevel?: number;
 	skills?: string[];
 	taken?: string[];
+	spellLists?: SpellLists;
+	onSpellList?: (listId: string) => void;
 }) {
 	const t = useTheme();
 	const testID = `choice-${slot.key.replace(/[^a-zA-Z0-9-]+/g, "-")}`;
-	const options = choiceOptions(slot, content, { casterType, classLevel, skills, taken, picked: value?.ids });
+	const options = choiceOptions(slot, content, { casterType, classLevel, skills, taken, picked: value?.ids, spellLists });
+	const [query, setQuery] = useState("");
 
 	if (slot.kind === "asi" || slot.kind === "epicBoon") {
 		const mode = value?.featId !== undefined ? "feat" : "scores";
@@ -201,19 +211,117 @@ export function ChoiceEditor({
 		else if (slot.kind === "fightingStyle") onChange({ featId: ids[0] });
 		else onChange({ ids });
 	};
+	const isSpells = slot.kind === "cantrips" || slot.kind === "spells";
+	const search = isSpells ? query.trim() : "";
+	const matches = search ? options.filter((o) => o.label.toLowerCase().includes(search.toLowerCase())) : options;
+	// What's picked stays in sight during a search, so it can be swapped for a match.
+	const shown = options.filter((o) => matches.includes(o) || picked.includes(o.id));
+	const emptyText = search
+		? `No match for “${search}”.`
+		: isSpells && onSpellList
+			? "This list has nothing to pick here. Try another spell list."
+			: "Nothing to pick from. The content sources that have them may be switched off.";
 	const max = slot.kind === "subclass" || slot.kind === "fightingStyle" ? 1 : slot.count;
+	// Everything on the list is picked and there are picks left, which Level up may be waiting for.
+	const usedUp = isSpells && !!onSpellList && !search && options.length > 0 && picked.length < max && options.every((o) => picked.includes(o.id));
 	return (
 		<View style={styles.box} testID={testID}>
 			<Hint>
 				{picked.length}/{max} picked
 			</Hint>
-			{options.length ? <PickList options={options} picked={picked} max={max} onChange={set} testID={`${testID}-list`} /> : <Hint>Nothing to pick from. The content sources that have them may be switched off.</Hint>}
+			{isSpells && onSpellList ? <SpellListButton classId={slot.classId} content={content} spellLists={spellLists} onPick={onSpellList} testID={`${testID}-spell-list`} /> : null}
+			{isSpells ? (
+				<TextInput
+					value={query}
+					onChangeText={setQuery}
+					placeholder="Search spells"
+					placeholderTextColor={t.muted}
+					autoCorrect={false}
+					returnKeyType="done"
+					style={[styles.search, { borderColor: t.border, backgroundColor: t.surface, color: t.ink }]}
+					accessibilityLabel="Search spells"
+					testID={`${testID}-search`}
+				/>
+			) : null}
+			{matches.length ? null : <Hint testID={`${testID}-empty`}>{emptyText}</Hint>}
+			{shown.length ? <PickList options={shown} picked={picked} max={max} onChange={set} testID={`${testID}-list`} /> : null}
+			{usedUp ? <Hint testID={`${testID}-used-up`}>This list has nothing more to pick. Try another spell list.</Hint> : null}
 		</View>
+	);
+}
+
+/**
+ * The button that shows which spell list a class picks from, and opens a popup to switch it.
+ *
+ * Side effects: closes the keyboard and opens a popup.
+ *
+ * @param props.classId - The class picking spells.
+ * @param props.content - The builder content.
+ * @param props.spellLists - The spell lists switched to, by class id.
+ * @param props.onPick - Called with the list picked (a class id or "all").
+ * @param props.testID - The button's test id; the popup's rows are `<testID>-<list id>`.
+ * @returns The button.
+ */
+function SpellListButton({
+	classId,
+	content,
+	spellLists,
+	onPick,
+	testID,
+}: {
+	classId: string;
+	content: BuilderContent;
+	spellLists: SpellLists | undefined;
+	onPick: (listId: string) => void;
+	testID: string;
+}) {
+	const t = useTheme();
+	const popup = usePopup();
+	const current = currentSpellList(classId, content, spellLists);
+	/** Opens the popup with every list; picking one closes it. */
+	const open = () => {
+		// With the keyboard still up from a search, the first tap in the popup would only close the keyboard.
+		Keyboard.dismiss();
+		const close = popup.open({
+			title: "Spell list",
+			subtitle: content.classes.find((c) => c.id === classId)?.name,
+			testID: "spell-list",
+			children: spellListOptions(classId, content).map((o) => (
+				<RadioCard
+					key={o.id}
+					label={o.label}
+					description={o.note}
+					selected={o.id === current.id}
+					onPress={() => {
+						onPick(o.id);
+						close();
+					}}
+					testID={`${testID}-${o.id}`}
+				/>
+			)),
+		});
+	};
+	return (
+		<Touchable
+			onPress={open}
+			accessibilityRole="button"
+			accessibilityLabel={`Spell list: ${current.label}`}
+			accessibilityHint="Picks spells from another list"
+			style={[styles.listButton, { borderColor: t.accent, backgroundColor: t.surface }]}
+			testID={testID}
+		>
+			<Text style={[styles.listLabel, { color: t.ink }]}>Spell list: {current.label}</Text>
+			<Text style={[styles.listArrow, { color: t.accent }]}>▾</Text>
+		</Touchable>
 	);
 }
 
 const styles = StyleSheet.create({
 	box: { gap: 8 },
+	search: { borderWidth: 1, borderRadius: radii.sm, paddingHorizontal: 12, paddingVertical: 8, fontFamily: FONTS.body, fontSize: 17 },
+	listButton: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm, borderWidth: 1, borderRadius: radii.sm, paddingHorizontal: 12, paddingVertical: 10 },
+	listLabel: { flexShrink: 1, fontFamily: FONTS.bodySemiBold, fontSize: 17 },
+	listArrow: { fontSize: 17 },
 	scoreGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
 	scoreCell: { width: "31%", alignItems: "center", paddingVertical: 8, borderRadius: radii.sm },
 	scoreKey: { fontSize: 15 },

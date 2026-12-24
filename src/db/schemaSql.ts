@@ -142,7 +142,7 @@ CREATE TABLE IF NOT EXISTS characterState (
 -- Per-character preferences (pane layout, quick access, card tint).
 CREATE TABLE IF NOT EXISTS characterSettings (
   characterId TEXT PRIMARY KEY,
-  preferences TEXT NOT NULL,  -- JSON: {cardTint?,quickAccessItems?,paneLayout?}
+  preferences TEXT NOT NULL,  -- JSON: CharacterSettings (types/character.ts)
   FOREIGN KEY (characterId) REFERENCES characters(id)
 );
 
