@@ -12,6 +12,7 @@
 
 import { SKILLS, abilityModifier, proficiencyBonus } from "../../engine/abilities";
 import { MAX_LEVEL } from "../../engine/builder";
+import { addFreeCasts } from "../../engine/freeCasts";
 import { featureResourceKey } from "../../engine/features";
 import { levelHp } from "../../engine/hp";
 import { maxSpellSlots, pactMagicSlots } from "../../engine/spells";
@@ -182,6 +183,8 @@ interface Found {
 	source: string;
 	/** The place of its class in the list; undefined when it isn't from a class. */
 	classIndex?: number;
+	/** The species gives it. */
+	ofSpecies?: true;
 }
 
 /** A counter on a feature, such as Rage or Sorcery Points. */
@@ -464,15 +467,21 @@ interface Spells {
 	usedCounters: Map<Json, Map<string, string>>;
 }
 
+/** A feature that brings a spell, and the counter that pays for casting it without a slot, if any. */
+interface Giver {
+	feature: Found;
+	counter?: Counter;
+}
+
 /**
- * Free casts from one more counter. Two features can each give a free cast of the same spell.
+ * A spell's free casts with one more feature's added.
  *
  * @param had - The free casts the spell has already.
- * @param counter - The counter, if any.
- * @returns All of them together, or undefined when there are none.
+ * @param giver - The feature, if any.
+ * @returns All of them, each under its feature's name, or undefined when there are none.
  */
-function addCasts(had: KnownSpellEntry["freeCasts"], counter: Counter | undefined): KnownSpellEntry["freeCasts"] {
-	return counter ? { used: (had?.used ?? 0) + counter.spent, max: (had?.max ?? 0) + counter.max } : had;
+function addCasts(had: KnownSpellEntry["freeCasts"], giver: Giver | undefined): KnownSpellEntry["freeCasts"] {
+	return giver?.counter ? addFreeCasts(had, [{ name: giver.feature.name, used: giver.counter.spent, max: giver.counter.max }]) : had;
 }
 
 /**
@@ -483,7 +492,7 @@ function addCasts(had: KnownSpellEntry["freeCasts"], counter: Counter | undefine
  * @param classes - Their rows, in the same order.
  * @param found - The features.
  * @param countersIn - The counters of one of them.
- * @returns The spells, each listed once per class. Ones from a species or feat are in the species' group.
+ * @returns The spells, each listed once per class, species and feat.
  */
 function readSpells(c: Json, list: Json[], classes: CharacterClass[], found: Found[], countersIn: (f: Found) => Counter[]): Spells {
 	const out = new Map<string, KnownSpellEntry>();
@@ -494,65 +503,80 @@ function readSpells(c: Json, list: Json[], classes: CharacterClass[], found: Fou
 	 * @param spell - The spell.
 	 * @param classId - The class.
 	 * @param always - It's always prepared.
-	 * @param counter - The counter that pays for casting it without a slot, if any.
+	 * @param giver - The feature that brings it, if any.
 	 */
-	const addToClass = (spell: Json, classId: string, always: boolean, counter?: Counter) => {
+	const addToClass = (spell: Json, classId: string, always: boolean, giver?: Giver) => {
 		const contentId = nameId(plain(spell.title));
 		const cantrip = count(spell.level) === 0;
 		const key = `${classId}|${contentId}`.toLowerCase();
 		const had = out.get(key);
 		const alwaysPrepared = always || !!had?.alwaysPrepared;
-		const freeCasts = addCasts(had?.freeCasts, counter);
+		const freeCasts = addCasts(had?.freeCasts, giver);
 		out.set(key, { contentId, isPrepared: cantrip || alwaysPrepared || spell.prepared === true || !!had?.isPrepared, source: "class", sourceClassId: classId, usesSlot: !cantrip, ...(alwaysPrepared && !cantrip ? { alwaysPrepared } : {}), ...(freeCasts ? { freeCasts } : {}) });
 	};
 	/**
 	 * Adds a spell of the species or a feat.
 	 *
 	 * @param spell - The spell.
-	 * @param counter - The counter that pays for casting it without a slot, if any.
+	 * @param feat - The feat's name; omit for the species' own spells.
+	 * @param giver - The feature that brings it, if any.
+	 * @returns The spell's key in the list.
 	 */
-	const addToSpecies = (spell: Json, counter?: Counter) => {
+	const addToOther = (spell: Json, feat?: string, giver?: Giver): string => {
 		const contentId = nameId(plain(spell.title));
-		const castingAbility = abilityOf(spell.spellcastingAttribute) ?? abilityOf(obj(c.species).spellAbility);
-		const key = `species|${contentId}`.toLowerCase();
+		// The species' ability is only for its own spells: a feat has one of its own.
+		const castingAbility = abilityOf(spell.spellcastingAttribute) ?? (feat ? undefined : abilityOf(obj(c.species).spellAbility));
+		const key = `${feat ? `feat:${feat}` : "species"}|${contentId}`.toLowerCase();
 		const had = out.get(key);
-		const freeCasts = addCasts(had?.freeCasts, counter);
+		const freeCasts = addCasts(had?.freeCasts, giver);
 		out.set(key, {
 			...had,
 			contentId,
 			isPrepared: true,
 			source: "racial",
+			...(feat ? { sourceName: feat } : {}),
 			usesSlot: count(spell.level) > 0,
 			...(freeCasts ? { freeCasts } : {}),
 			...(castingAbility ? { castingAbility } : {}),
 		});
+		return key;
 	};
 	// The first class that casts, for spells that don't say which class they belong to.
 	const caster = classes[list.findIndex((k) => str(k.spellAbility))]?.classId;
 	/**
+	 * The feat a feature that isn't from a class is.
+	 *
+	 * @param f - The feature.
+	 * @returns Its name, or undefined for a species feature.
+	 */
+	const featOf = (f: Found): string | undefined => (f.ofSpecies ? undefined : f.name);
+	/**
 	 * What gives an always prepared spell: "Always Prepared (Elf, High)" names a class, subclass, species or feature.
 	 *
 	 * @param by - The text.
-	 * @returns The class's id, "species" for a species or a feature that isn't from a class, or undefined when it doesn't say.
+	 * @returns The class's id, or the feat's name (none for the species), or undefined when it doesn't say.
 	 */
-	const giverOf = (by: string): string | undefined => {
+	const giverOf = (by: string): { classId?: string; feat?: string } | undefined => {
 		const name = plainName(plain(/\((.+)\)/.exec(by)?.[1]));
 		if (!name) return undefined;
 		const own = classes.find((k) => [k.classId, k.subclassId].some((id) => id && plainName(idName(id)) === name));
-		if (own) return own.classId;
-		if (plainName(plain(obj(c.species).name)) === name) return "species";
+		if (own) return { classId: own.classId };
+		if (plainName(plain(obj(c.species).name)) === name) return {};
 		const feature = found.find((f) => plainName(f.name) === name);
-		return feature && (feature.classIndex === undefined ? "species" : classes[feature.classIndex].classId);
+		return feature && (feature.classIndex === undefined ? { feat: featOf(feature) } : { classId: classes[feature.classIndex].classId });
 	};
+	// Spells the list doesn't say the source of. They're with the species unless a feat turns out to give them.
+	const unplaced = new Set<string>();
 	for (const spell of objs(c.spells).filter((s) => plain(s.title))) {
 		const by = plain(spell.preparingClass);
 		const classId = classes.find((k) => k.classId.toLowerCase() === nameId(by).toLowerCase())?.classId;
 		const always = /^always prepared/i.test(by);
 		const giver = always ? giverOf(by) : undefined;
 		if (classId) addToClass(spell, classId, false);
-		else if (giver && giver !== "species") addToClass(spell, giver, true);
-		else if (caster && giver !== "species" && (always || !by)) addToClass(spell, caster, always);
-		else addToSpecies(spell);
+		else if (giver?.classId) addToClass(spell, giver.classId, true);
+		else if (giver) addToOther(spell, giver.feat);
+		else if (caster && (always || !by)) addToClass(spell, caster, always);
+		else unplaced.add(addToOther(spell));
 	}
 	for (const f of found) {
 		const spells = objs(f.json.attachedSpells).filter((s) => plain(s.title) && !isMetamagic(s));
@@ -567,9 +591,15 @@ function readSpells(c: Json, list: Json[], classes: CharacterClass[], found: Fou
 			// Free casts come back on a long rest, belong to one spell and cost 1 each. Any other counter stays on the feature.
 			const counter = countersIn(f).find((x) => x.name === paidBy(spell) && x.resetOn === "longRest" && num(obj(spell.chargeCost).cost) === 1 && count(spell.level) > 0 && spells.filter((s) => paidBy(s) === x.name).length === 1);
 			if (counter) usedCounters.set(f.json, (usedCounters.get(f.json) ?? new Map<string, string>()).set(counter.name, nameId(plain(spell.title))));
-			if (f.classIndex === undefined) addToSpecies(spell, counter);
-			else addToClass(spell, classes[f.classIndex].classId, true, counter);
+			const giver = { feature: f, counter };
+			// A species feature that gives it settles where it goes.
+			if (f.classIndex === undefined) unplaced.delete(addToOther(spell, featOf(f), giver));
+			else addToClass(spell, classes[f.classIndex].classId, true, giver);
 		}
+	}
+	for (const key of unplaced) {
+		const { contentId } = out.get(key)!;
+		if ([...out.values()].some((s) => s.sourceName && s.contentId === contentId)) out.delete(key);
 	}
 	return { knownSpells: [...out.values()], usedCounters };
 }
@@ -778,9 +808,9 @@ function findFeatures(c: Json, list: Json[], classes: CharacterClass[]): { found
 		const prefix = `${speciesName.split(",")[0]}: `;
 		return name.toLowerCase().startsWith(prefix.toLowerCase()) ? name.slice(prefix.length) : name;
 	};
-	const traits = objs(species.traits).map((json): Found => ({ json, name: plain(json.name), source: speciesName }));
+	const traits = objs(species.traits).map((json): Found => ({ json, name: plain(json.name), source: speciesName, ofSpecies: true }));
 	const speciesFeatures = objs(species.features)
-		.map((json): Found => ({ json, name: ownName(plain(json.name)), source: speciesName }))
+		.map((json): Found => ({ json, name: ownName(plain(json.name)), source: speciesName, ofSpecies: true }))
 		// "Dwarf Traits" repeats every trait's text in one. It's only kept for what it does on the sheet.
 		.filter(({ json, name }) => !/^.+ traits$/i.test(name) || [json.bonusHitPoints, json.bonusInitiative, json.bonusSpeed].some((b) => str(b)) || [json.customFields, json.attachedSpells, json.resistances].some((x) => Object.keys(x ?? {}).length > 0));
 	const all = [

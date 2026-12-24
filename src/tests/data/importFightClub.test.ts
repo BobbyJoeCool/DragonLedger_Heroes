@@ -183,7 +183,7 @@ it("reads spells: cantrips always ready, the marked ones prepared, species spell
 		["name:Faerie Fire", true, true, "racial"],
 		["name:Thaumaturgy", true, false, "racial"],
 	]);
-	expect(known[3]).toMatchObject({ freeCasts: { used: 0, max: 1 }, castingAbility: "CHA" });
+	expect(known[3]).toMatchObject({ freeCasts: [{ used: 0, max: 1 }], castingAbility: "CHA" });
 	expect(known[4].freeCasts).toBeUndefined();
 });
 

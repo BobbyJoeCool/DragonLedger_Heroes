@@ -8,6 +8,7 @@
  */
 
 import type { CharacterState, CombatState, KnownSpellEntry } from "../types/character";
+import { sameEntry, toFreeCasts } from "./freeCasts";
 import { hpAfterLevelUp } from "./levelUp";
 
 /** The fields a change touched, as they were before it. */
@@ -58,8 +59,9 @@ export function undoPatch(before: CharacterState, after: CharacterState): UndoPa
  */
 function restoreFreeCasts(now: KnownSpellEntry[], was: KnownSpellEntry[]): KnownSpellEntry[] {
 	return now.map((k) => {
-		const old = was.find((o) => o.contentId === k.contentId && o.source === k.source && (o.sourceClassId ?? null) === (k.sourceClassId ?? null));
-		return old?.freeCasts ? { ...k, freeCasts: old.freeCasts } : k;
+		// An entry logged before free casts had names keeps them in the older form.
+		const freeCasts = toFreeCasts(was.find((o) => sameEntry(o, k))?.freeCasts);
+		return freeCasts ? { ...k, freeCasts } : k;
 	});
 }
 

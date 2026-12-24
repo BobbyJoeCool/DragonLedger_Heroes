@@ -383,10 +383,13 @@ it("recognizes a feature Open5e misspells", () => {
 });
 
 it("adds up the free casts of one spell that's spelled two ways", () => {
-	const spell = (name: string, used: number) => ({ contentId: nameId(name), isPrepared: true, source: "racial" as const, usesSlot: true, freeCasts: { used, max: 1 } });
+	const spell = (name: string, used: number) => ({ contentId: nameId(name), isPrepared: true, source: "racial" as const, usesSlot: true, freeCasts: [{ used, max: 1 }] });
 	const catalog = { ...CATALOG, spell: [{ id: "srd_mark", name: "Hunter's Mark" }] };
 	const named = matchNames(bundle({ state: state({ knownSpells: [spell("Hunter's Mark", 1), spell("Hunter’s Mark", 0)] }) }), catalog);
-	expect(applyFixes(named, {}, catalog).state.knownSpells).toEqual([{ ...spell("x", 1), contentId: "srd_mark", freeCasts: { used: 1, max: 2 } }]);
+	expect(applyFixes(named, {}, catalog).state.knownSpells).toEqual([{ ...spell("x", 1), contentId: "srd_mark", freeCasts: [{ used: 1, max: 2 }] }]);
+	// From a feat it's another entry, with its own free cast.
+	const twice = matchNames(bundle({ state: state({ knownSpells: [spell("Hunter's Mark", 1), { ...spell("Hunter’s Mark", 0), sourceName: "Fey Touched" }] }) }), catalog);
+	expect(applyFixes(twice, {}, catalog).state.knownSpells.map((k) => [k.sourceName, k.freeCasts])).toEqual([[undefined, [{ used: 1, max: 1 }]], ["Fey Touched", [{ used: 0, max: 1 }]]]);
 	// The character that was given isn't changed.
-	expect(named.state.knownSpells[0].freeCasts).toEqual({ used: 1, max: 1 });
+	expect(named.state.knownSpells[0].freeCasts).toEqual([{ used: 1, max: 1 }]);
 });

@@ -78,12 +78,19 @@ describe("applyUndo past a level-up still in effect", () => {
 		expect(applyUndo(state({ currentHp: 18 }), { tempHp: 5 }, 40, [8]).currentHp).toBe(18);
 	});
 
+	it("reads free casts logged before they had names, and tells a feat's from the species'", () => {
+		const misty = { contentId: "misty", isPrepared: true, source: "racial" as const, usesSlot: false };
+		const now = state({ knownSpells: [{ ...misty, freeCasts: [{ used: 1, max: 1 }] }, { ...misty, sourceName: "Fey Touched", freeCasts: [{ used: 1, max: 1 }] }] });
+		const out = applyUndo(now, { knownSpells: [{ ...misty, freeCasts: { used: 0, max: 1 } as never }] });
+		expect(out.knownSpells.map((k) => k.freeCasts)).toEqual([[{ used: 0, max: 1 }], [{ used: 1, max: 1 }]]);
+	});
+
 	it("puts free casts back without losing spells learned since", () => {
 		const misty = { contentId: "misty", isPrepared: true, source: "racial" as const, usesSlot: false };
 		const learned = { contentId: "web", isPrepared: true, source: "class" as const, sourceClassId: "wiz", usesSlot: true };
-		const now = state({ knownSpells: [{ ...misty, freeCasts: { used: 1, max: 1 } }, learned] });
-		const out = applyUndo(now, { knownSpells: [{ ...misty, freeCasts: { used: 0, max: 1 } }] });
-		expect(out.knownSpells).toEqual([{ ...misty, freeCasts: { used: 0, max: 1 } }, learned]);
+		const now = state({ knownSpells: [{ ...misty, freeCasts: [{ used: 1, max: 1 }] }, learned] });
+		const out = applyUndo(now, { knownSpells: [{ ...misty, freeCasts: [{ used: 0, max: 1 }] }] });
+		expect(out.knownSpells).toEqual([{ ...misty, freeCasts: [{ used: 0, max: 1 }] }, learned]);
 	});
 });
 

@@ -111,17 +111,28 @@ export interface MoneyLogEntry {
 	note: string | null;
 }
 
+/** Casts of a spell without a slot, from one feature. They come back on a long rest. */
+export interface FreeCasts {
+	/** What gives them ("Favored Enemy", "Fey Touched"); unset on older characters and spells added by hand. */
+	name?: string;
+	used: number;
+	max: number;
+}
+
 export interface KnownSpellEntry {
 	contentId: string;
 	isPrepared: boolean;
+	/** "racial" is every source that isn't a class: the species, or the feat in `sourceName`. */
 	source: "class" | "racial";
 	sourceClassId?: string;
+	/** The feat that gives the spell ("Fey Touched"). Unset for a class's spells and the species' own. */
+	sourceName?: string;
 	usesSlot: boolean;
 	/** Starred by hand (long press): always prepared, not counted toward the limit. */
 	alwaysPrepared?: boolean;
-	/** Free casts without a slot (species spells): used so far and the most; all come back on a long rest. */
-	freeCasts?: { used: number; max: number };
-	/** Casting ability for species spells (chosen with the species); unset uses the best of INT, WIS and CHA. */
+	/** Free casts, each feature's counted on its own. Saved data can have an older form: see engine/freeCasts. */
+	freeCasts?: FreeCasts[];
+	/** Casting ability for a species' or feat's spell (chosen with it); unset uses the best of INT, WIS and CHA. */
 	castingAbility?: AbilityKey;
 }
 

@@ -327,7 +327,7 @@ function readSpells(classTags: Tag[], classes: CharacterClass[], race: Tag | und
 			isPrepared: true,
 			source: "racial",
 			usesSlot: !cantrip,
-			...(cantrip ? {} : { freeCasts: { used: 0, max: 1 } }),
+			...(cantrip ? {} : { freeCasts: [{ used: 0, max: 1 }] }),
 			...(castingAbility ? { castingAbility } : {}),
 		});
 	}

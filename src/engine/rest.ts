@@ -16,7 +16,7 @@ import type { ContentItem } from "../types/content";
 import type { ResolvedEffects } from "./mechanicalEffects";
 import { clearConditionsOnRest, recoverExhaustion } from "./conditions";
 import { recoverSpellSlots } from "./spells";
-import { recoverFreeCasts } from "./spellbook";
+import { recoverFreeCasts } from "./freeCasts";
 import { itemName, rechargeItems } from "./inventory";
 
 /** One thing a rest changes, shown before → after. */

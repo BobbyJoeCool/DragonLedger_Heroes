@@ -1,7 +1,8 @@
 # Import a Character Craft file (Phase 9.9d): the development sample (Maestro Tinker, a level 2 Bard)
 # is matched by name, its custom item is kept, and the sheet has the file's hit points, gold and
 # feature. The sample has no picture, so this doesn't need the internet; downloading one is covered
-# by unit tests. The system file picker isn't driven here either.
+# by unit tests. A class feature and a feat both give free casts of Detect Magic: the feat has a
+# spell source of its own, and the Cast window lists and spends each one separately. The system file picker isn't driven here either.
 appId: host.exp.Exponent
 name: Import Character Craft
 onFlowComplete:
@@ -25,7 +26,7 @@ onFlowComplete:
 - tapOn:
     id: "import-sample"
 - assertVisible: "Maestro Tinker, .*Bard.*level 2"
-- assertVisible: "Spells: 2 / 2"
+- assertVisible: "Spells: 6 / 6"
 # The dagger matches by name, the frog doesn't.
 - assertVisible: "Items: 1 / 2"
 - tapOn:
@@ -40,6 +41,35 @@ onFlowComplete:
     id: "import-open"
 
 - assertVisible: "Maestro Tinker, level 2"
+
+# The species casts with Intelligence, the feat with Charisma.
+- tapOn:
+    id: "sheet-tab-spells"
+- scrollUntilVisible:
+    element:
+      id: "spell-species-srd-2024_mending-name"
+    centerElement: true
+    timeout: 60000
+- assertVisible: "INT"
+- assertVisible: "Save DC 11"
+- scrollUntilVisible:
+    element:
+      id: "spell-feat:Fey Touched-srd-2024_detect-magic-name"
+    centerElement: true
+    timeout: 60000
+- assertVisible: "FEAT"
+- tapOn:
+    id: "spell-feat:Fey Touched-srd-2024_detect-magic-name"
+- tapOn: "Cast"
+- assertVisible: "Free cast · Song of Seeking \\(2 left\\)"
+- tapOn: "Free cast · Fey Touched \\(1 left\\)"
+- tapOn:
+    id: "spell-feat:Fey Touched-srd-2024_detect-magic-name"
+- tapOn: "Cast"
+- assertVisible: "Free cast · Song of Seeking \\(2 left\\)"
+- assertVisible: "Free cast · Fey Touched \\(0 left\\)"
+- tapOn: "Cancel"
+
 - tapOn:
     id: "sheet-tab-inventory"
 - assertVisible:

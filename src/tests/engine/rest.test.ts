@@ -78,7 +78,7 @@ describe("restPlan", () => {
 				spellSlots: { "1": { current: 0, max: 3 }, "2": { current: 2, max: 2 } },
 				exhaustionLevel: 2,
 				conditions: [{ conditionContentId: "poisoned", duration: { amount: 1, unit: "hours" } }],
-				knownSpells: [{ contentId: "hellish-rebuke", isPrepared: false, source: "racial", usesSlot: false, freeCasts: { used: 1, max: 1 } }],
+				knownSpells: [{ contentId: "hellish-rebuke", isPrepared: false, source: "racial", usesSlot: false, freeCasts: [{ used: 1, max: 1 }] }],
 			}),
 			RestType.Long,
 			ctx,
@@ -166,10 +166,10 @@ describe("applyRest", () => {
 
 	it("brings back species free casts on a long rest only", () => {
 		const knownSpells = [
-			{ contentId: "hellish-rebuke", isPrepared: false, source: "racial" as const, usesSlot: false, freeCasts: { used: 1, max: 1 } },
+			{ contentId: "hellish-rebuke", isPrepared: false, source: "racial" as const, usesSlot: false, freeCasts: [{ used: 1, max: 1 }] },
 		];
 		expect(applyRest(state({ knownSpells }), RestType.Short, ctx).knownSpells).toEqual(knownSpells);
-		expect(applyRest(state({ knownSpells }), RestType.Long, ctx).knownSpells[0].freeCasts).toEqual({ used: 0, max: 1 });
+		expect(applyRest(state({ knownSpells }), RestType.Long, ctx).knownSpells[0].freeCasts).toEqual([{ used: 0, max: 1 }]);
 	});
 
 	it("keeps HP above the maximum (from an override change) rather than lowering it", () => {

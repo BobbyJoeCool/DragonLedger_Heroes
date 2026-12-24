@@ -92,15 +92,28 @@ describe("the sample character", () => {
 		expect(shownMax(bundle)).toBe(17);
 		expect(bundle.state).toMatchObject({ currentHp: 12, tempHp: 4, hitDiceUsed: { "name:Bard": 1 }, inspiration: true, exhaustionLevel: 2, conditions: [{ conditionContentId: "name:Poisoned" }] });
 		expect(bundle.state.spellSlots).toEqual({ "1": { max: 3, current: 2 } });
-		expect(Object.values(bundle.settings.featureOverrides!)).toEqual([{ uses: { name: "Bardic Inspiration", max: 3, resetOn: "longRest" } }]);
-		expect(Object.values(bundle.state.classResources)).toEqual([{ max: 3, current: 2 }]);
+		expect(Object.values(bundle.settings.featureOverrides!)).toEqual(expect.arrayContaining([{ uses: { name: "Bardic Inspiration", max: 3, resetOn: "longRest" } }]));
+		expect(Object.values(bundle.state.classResources)).toContainEqual({ max: 3, current: 2 });
 	});
 
 	it("lists features without the class level, species prefix or plain facts", () => {
 		expect(bundle.features.map((f) => [f.name, (f.chosenOptions as Json).customSource])).toEqual([
+			["Fey Touched", "Feat"],
+			// The feat's second counter has a row until the spell it pays for is matched.
+			["Misty Step", "Fey Touched"],
 			["Bardic Inspiration", "Bard"],
+			["Song of Seeking", "Bard"],
 			["Clockwork Tinkering", "Gnome, Rock"],
 			["Darkvision", "Gnome, Rock"],
+		]);
+	});
+
+	it("keeps the class's, species' and feat's spells apart, each with its free casts and ability", () => {
+		expect(bundle.state.knownSpells.filter((k) => k.source === "racial" || k.freeCasts).map((k) => [k.contentId, k.sourceName, k.castingAbility, k.freeCasts])).toEqual([
+			["name:Detect Magic", "Fey Touched", "CHA", [{ name: "Fey Touched", used: 0, max: 1 }]],
+			["name:Misty Step", "Fey Touched", "CHA", [{ name: "Fey Touched", used: 0, max: 1 }]],
+			["name:Detect Magic", undefined, undefined, [{ name: "Song of Seeking", used: 0, max: 2 }]],
+			["name:Mending", undefined, "INT", undefined],
 		]);
 	});
 });
@@ -310,7 +323,7 @@ describe("spells", () => {
 		};
 		const b = read({ species: { name: "Elf, High", features: [feature] } });
 		expect(b.state.knownSpells).toEqual([
-			{ contentId: "name:Misty Step", isPrepared: true, source: "racial", usesSlot: true, freeCasts: { used: 1, max: 1 }, castingAbility: "CHA" },
+			{ contentId: "name:Misty Step", isPrepared: true, source: "racial", usesSlot: true, freeCasts: [{ name: "High Elf Lineage", used: 1, max: 1 }], castingAbility: "CHA" },
 			{ contentId: "name:Prestidigitation", isPrepared: true, source: "racial", usesSlot: false },
 		]);
 		// The feature's uses go once the spell has a match: it would be tracked twice otherwise.
@@ -346,16 +359,29 @@ describe("spells", () => {
 		expect(b.state.knownSpells.map((k) => k.sourceClassId ?? k.source)).toEqual(["racial", "racial", "name:Wizard", "name:Paladin", "name:Paladin"]);
 		expect(b.state.knownSpells.map((k) => !!k.alwaysPrepared)).toEqual([false, false, true, true, true]);
 		expect(b.state.knownSpells[0].castingAbility).toBe("WIS");
+		// The species' ability isn't the feat's.
+		expect(b.state.knownSpells[1]).toMatchObject({ sourceName: "Fey Touched" });
+		expect(b.state.knownSpells[1].castingAbility).toBeUndefined();
 	});
 
-	it("adds up the free casts two features give of the same spell", () => {
+	it("keeps the free casts two features give of the same spell apart", () => {
 		const gives = (name: string, spent: number) => ({
 			name,
 			customFields: { Uses: { "1": 1, recovery: { longRest: "all" } } },
 			spentCustomFields: { Uses: { "1": spent } },
 			attachedSpells: [{ title: "Detect Magic", level: 1, chargeCost: { resourceName: "Uses", cost: 1 } }],
 		});
-		expect(read({ feats: [gives("Magic Initiate", 1), gives("Lineage", 0)] }).state.knownSpells).toMatchObject([{ freeCasts: { used: 1, max: 2 } }]);
+		const casts = (over: Json) => read(over).state.knownSpells.map((k) => [k.sourceName, k.freeCasts]);
+		const free = (name: string, used: number) => ({ name, used, max: 1 });
+		expect(casts({ feats: [gives("Magic Initiate", 1)], species: { name: "Elf", features: [gives("Lineage", 0)] } })).toEqual([["Magic Initiate", [free("Magic Initiate", 1)]], [undefined, [free("Lineage", 0)]]]);
+		const ofClass = (name: string, spent: number) => ({ ...gives(name, spent), type: "Ranger Class Feature" });
+		expect(casts({ class: [cls("Ranger")], featuresAndTraits: [ofClass("Favored Enemy", 1), ofClass("Hunter's Gift", 0)] })).toEqual([[undefined, [free("Favored Enemy", 1), free("Hunter's Gift", 0)]]]);
+	});
+
+	it("doesn't list a feat's spell a second time when the spell list doesn't say where it's from", () => {
+		const spell = { title: "Detect Magic", level: 1, spellcastingAttribute: "Wisdom" };
+		const b = read({ class: [cls("Fighter")], spells: [{ title: "Detect Magic", level: 1 }, { title: "Bane", level: 1 }], feats: [{ name: "Magic Initiate", attachedSpells: [spell] }] });
+		expect(b.state.knownSpells.map((k) => [k.contentId, k.sourceName])).toEqual([["name:Bane", undefined], ["name:Detect Magic", "Magic Initiate"]]);
 	});
 
 	it("keeps a counter on the feature when a cast costs more than 1 of it", () => {
@@ -381,7 +407,7 @@ describe("spells", () => {
 			attachedSpells: [{ title: "Divine Smite", level: 1, chargeCost: { resourceName: "Divine Smite Uses", cost: 1 }, ...mark }],
 		};
 		const b = read({ class: [cls("Paladin", 2)], featuresAndTraits: [smite] });
-		expect(b.state.knownSpells).toMatchObject([{ source: "class", alwaysPrepared: true, freeCasts: { used: 1, max: 1 } }]);
+		expect(b.state.knownSpells).toMatchObject([{ source: "class", alwaysPrepared: true, freeCasts: [{ name: "Paladin's Smite", used: 1, max: 1 }] }]);
 		expect(settled(b, ["Divine Smite"]).state.classResources).toEqual({});
 	});
 

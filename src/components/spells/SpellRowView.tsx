@@ -14,6 +14,7 @@ import { Touchable } from "../gestures";
 import { Pips } from "../ui";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS, radii } from "../../theme/tokens";
+import { signed } from "../../engine/rolls";
 import { componentsOf, schoolName, type SpellRow, type SpellState } from "../../engine/spellbook";
 
 /** Screen-reader words for each state. */
@@ -76,7 +77,7 @@ export function SpellTag({ label, filled = false, round = false }: { label: stri
  * @param props.onToggle - Tap the state icon.
  * @param props.onLongToggle - Long press the state icon.
  * @param props.onDetail - Tap the name.
- * @param props.onFreeCasts - Called with uses left when a free-cast pip is tapped; omit for none.
+ * @param props.onFreeCasts - Called when a free-cast pip is tapped, with which of the spell's free casts and its uses left; omit for none.
  * @returns The row.
  */
 export function SpellRowView({
@@ -92,13 +93,21 @@ export function SpellRowView({
 	onToggle: () => void;
 	onLongToggle: () => void;
 	onDetail: () => void;
-	onFreeCasts?: (left: number) => void;
+	onFreeCasts?: (index: number, left: number) => void;
 }) {
 	const t = useTheme();
 	const { spell } = row;
 	const comps = componentsOf(spell.components);
-	const sub = [schoolName(spell.school), comps.short, row.grantedBy && !row.fromSubclass ? row.grantedBy : null].filter(Boolean).join(" · ");
-	const free = row.entry?.freeCasts;
+	const sub = [
+		schoolName(spell.school),
+		comps.short,
+		row.grantedBy && !row.fromSubclass ? row.grantedBy : null,
+		// Only when they aren't the ones in the source's header.
+		row.casting ? `${row.casting.ability} DC ${row.casting.saveDc}, ${signed(row.casting.attackBonus)}` : null,
+	]
+		.filter(Boolean)
+		.join(" · ");
+	const free = row.entry?.freeCasts ?? [];
 	const id = `spell-${row.sourceId}-${spell.id}`;
 	return (
 		<View style={[styles.row, { borderBottomColor: t.border }]} testID={id}>
@@ -129,16 +138,18 @@ export function SpellRowView({
 				{spell.concentration ? <SpellTag label="C" round /> : null}
 				{spell.ritual ? <SpellTag label="R" round /> : null}
 				{badge ? <SpellTag label={badge} filled /> : null}
-				{free ? (
+				{free.map((casts, i) => (
 					<Pips
-						current={free.max - free.used}
-						max={free.max}
-						onChange={onFreeCasts}
+						key={i}
+						current={casts.max - casts.used}
+						max={casts.max}
+						onChange={onFreeCasts && ((left) => onFreeCasts(i, left))}
 						size={16}
-						label={`${spell.name} free casts`}
-						testID={`${id}-free`}
+						// Two sets of pips side by side need telling apart.
+						label={free.length > 1 && casts.name ? `${spell.name} free casts, ${casts.name}` : `${spell.name} free casts`}
+						testID={i === 0 ? `${id}-free` : `${id}-free-${i}`}
 					/>
-				) : null}
+				))}
 			</View>
 		</View>
 	);
