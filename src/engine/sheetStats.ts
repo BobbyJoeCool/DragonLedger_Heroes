@@ -45,6 +45,7 @@ export function isBodyArmor(item: ContentItem): boolean {
  * Works out Armor Class from equipped armor, shield and features.
  *
  * - No armor: 10 + Dexterity, or a feature's unarmored formula (e.g. Unarmored Defense) when higher.
+ *   With a shield, only a formula that allows one.
  * - Light armor: base + Dexterity. Medium: base + Dexterity up to the armor's cap (2). Heavy: base.
  * - A shield adds its AC (+2). Feature AC bonuses add on top.
  *
@@ -58,6 +59,9 @@ export function armorClass(scores: AbilityScores, resolved: ResolvedEffects, equ
 	const armor = equipped.find(isBodyArmor);
 	const shield = equipped.find(isShield);
 	const parts: BonusPart[] = [];
+	// A Monk's Unarmored Defense stops working with a shield, so another formula may have to take over.
+	const own = resolved.ac.baseFormula ? { formula: resolved.ac.baseFormula, amount: resolved.ac.baseAmount } : null;
+	const formula = shield && resolved.ac.withShield !== undefined ? resolved.ac.withShield : own;
 	if (armor) {
 		parts.push({ label: armor.name, amount: armor.baseAc ?? 10 });
 		const type = (armor.armorType ?? "").toLowerCase();
@@ -66,8 +70,8 @@ export function armorClass(scores: AbilityScores, resolved: ResolvedEffects, equ
 			const cap = armor.maxDexBonus ?? 2;
 			parts.push({ label: `Dexterity modifier (max ${cap})`, amount: Math.min(dex, cap) });
 		}
-	} else if (resolved.ac.baseFormula && resolved.ac.baseAmount > 10 + dex) {
-		parts.push({ label: resolved.ac.baseFormula, amount: resolved.ac.baseAmount });
+	} else if (formula && formula.amount > 10 + dex) {
+		parts.push({ label: formula.formula, amount: formula.amount });
 	} else {
 		parts.push({ label: "Base", amount: 10 }, { label: "Dexterity modifier", amount: dex });
 	}

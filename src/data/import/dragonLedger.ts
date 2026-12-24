@@ -304,7 +304,7 @@ const EFFECT_FIELDS: Record<MechanicalEffect["type"], Record<string, FieldRule>>
 		"skillKey?": "string",
 	},
 	DamageResistance: { damageTypes: "strings", level: ["resistance", "immunity", "vulnerability"] },
-	AC: { mode: ["formula", "bonus"], "formula?": "string", "amount?": "number", "requiresUnarmored?": "boolean" },
+	AC: { mode: ["formula", "bonus"], "formula?": "string", "amount?": "number", "requiresUnarmored?": "boolean", "requiresNoShield?": "boolean" },
 	SenseGrant: { sense: ["darkvision", "blindsight", "tremorsense", "truesight"], range: "number", operation: ["set", "add", "max"] },
 	ResourceGrant: { resourceKey: "string", displayName: "string", maxFormula: "string", resetOn: ["shortRest", "longRest", "dawn", "never"] },
 	Custom: { description: "string" },

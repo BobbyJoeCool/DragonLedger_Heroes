@@ -10,12 +10,12 @@ import { useCharacterStore } from "../../store/characterStore";
 import { ImportError, type Catalog, type RefKind } from "../../data/import/types";
 import type { CharacterBundle } from "../../data/characterExport";
 import type { Character } from "../../types/character";
-import { fightClubSampleText } from "../../data/import/sampleFile";
+import { characterCraftSampleText, fightClubSampleText } from "../../data/import/sampleFile";
 import { CATALOG, bundle, fileText, state } from "../helpers/importFixtures";
 
 let mockCatalog: Catalog;
 let mockPending: RefKind[] = [];
-const mockSave = jest.fn(async (list: { bundle: CharacterBundle }[]) => list.map((_, i) => `new-${i}`));
+const mockSave = jest.fn(async (list: { bundle: CharacterBundle }[]) => list.map((_, i) => ({ id: `new-${i}`, pictureLost: false })));
 jest.mock("../../data/import/save", () => ({
 	loadCatalog: jest.fn(async () => mockCatalog),
 	withFeatures: jest.fn(async (c: Catalog) => c),
@@ -245,21 +245,24 @@ it("says so when the kept file is gone", async () => {
 	expect(screen.getByTestId("import-error").props.children).toContain("isn't here any more");
 });
 
-it("offers Fight Club 5e, and Character Craft as coming soon", async () => {
+it("offers all three apps, one ticked at a time", async () => {
 	await renderImport();
-	expect(screen.getByLabelText("Fight Club 5e").props.accessibilityState).toMatchObject({ disabled: false });
-	expect(screen.getByLabelText("Character Craft, coming soon").props.accessibilityState).toMatchObject({ disabled: true });
+	await tap("import-source-characterCraft");
+	expect(screen.getByLabelText("Character Craft").props.accessibilityState).toMatchObject({ checked: true });
+	expect(screen.getByLabelText("Fight Club 5e").props.accessibilityState).toMatchObject({ checked: false });
+	expect(screen.getByText(/tap the share icon on the character.s card, then Share\. Save the \.json file/)).toBeTruthy();
+	expect(screen.getByText("More apps coming soon")).toBeTruthy();
 });
 
 it("locks the pick list while saving, so Done shows exactly who was saved", async () => {
-	let finish: (ids: string[]) => void = () => {};
+	let finish: (saved: { id: string; pictureLost: boolean }[]) => void = () => {};
 	mockSave.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
 	await pick(fileText(bundle(), bundle({}, { name: "Vigo" })));
 	await tap("import-confirm");
 	await tap("import-character-0");
 	expect(screen.getByTestId("import-character-0").props.accessibilityState).toMatchObject({ checked: true, disabled: true });
 	expect(leaveBlocked()).toBe(true);
-	await act(async () => finish(["new-0", "new-1"]));
+	await act(async () => finish(["new-0", "new-1"].map((id) => ({ id, pictureLost: false }))));
 	expect(leaveBlocked()).toBe(false);
 	expect(screen.getByText("2 characters are ready")).toBeTruthy();
 });
@@ -338,4 +341,48 @@ it("imports a Fight Club file: names are matched, covered features left out, the
 	expect(saved[0].bundle.character).toMatchObject({ name: "Maestro Brawler", raceId: "srd_dwarf", backgroundId: null, classes: [{ classId: "srd_monk", subclassId: null }] });
 	expect(saved[0].bundle.features.map((f) => f.name)).not.toContain("Martial Arts");
 	expect(saved[0]).toMatchObject({ origin: { source: "fightClub", fileName: "Brawler.xml" }, portrait: { type: "png" } });
+});
+
+describe("a Character Craft file with a linked picture", () => {
+	/** Picks the sample character, with a picture link, and goes to the step before Import. */
+	const pickLinked = async () => {
+		mockCatalog = { ...CATALOG, class: [...CATALOG.class, { id: "srd_bard", name: "Bard", hitDie: 8 }] };
+		mockPick.mockResolvedValue({ name: "Tinker.json", text: JSON.stringify({ ...JSON.parse(characterCraftSampleText()), image: "https://i.example.com/a.png" }) });
+		await renderImport();
+		await tap("import-source-characterCraft");
+		await tap("import-choose");
+	};
+
+	it("names the website first, and passes the link on only when Import is tapped", async () => {
+		await pickLinked();
+		expect(screen.getByTestId("import-picture-site")).toHaveTextContent("The picture will be downloaded from i.example.com.");
+		await tap("import-next");
+		expect(mockSave).not.toHaveBeenCalled();
+		await tap("import-confirm");
+		expect(mockSave.mock.calls[0][0][0]).toMatchObject({ bundle: { character: { name: "Maestro Tinker" } }, origin: { source: "characterCraft" }, portraitLink: "https://i.example.com/a.png" });
+		expect(screen.queryByTestId("import-no-picture")).toBeNull();
+	});
+
+	it("says so when the picture couldn't be had", async () => {
+		mockSave.mockResolvedValueOnce([{ id: "new-0", pictureLost: true }]);
+		await pickLinked();
+		await tap("import-next");
+		await tap("import-confirm");
+		expect(screen.getByText("Maestro Tinker is ready")).toBeTruthy();
+		expect(screen.getByTestId("import-no-picture")).toHaveTextContent("The picture for Maestro Tinker couldn’t be added, so the card has none.");
+	});
+});
+
+it("warns about features of subclasses the character doesn't have", async () => {
+	const tinker = JSON.parse(characterCraftSampleText());
+	const type = "Bard Class Feature";
+	tinker.class[0].subClasses = { "3": [{ subClassId: "lore", name: "College of Lore" }, { subClassId: "swords", name: "College of Swords" }] };
+	tinker.class[0].selectedSubclassId = "lore";
+	tinker.featuresAndTraits.push({ name: "Blade Flourish (College of Swords)", type });
+	mockCatalog = { ...CATALOG, class: [...CATALOG.class, { id: "srd_bard", name: "Bard", hitDie: 8 }] };
+	mockPick.mockResolvedValue({ name: "Tinker.json", text: JSON.stringify(tinker) });
+	await renderImport();
+	await tap("import-source-characterCraft");
+	await tap("import-choose");
+	expect(screen.getByTestId("import-left-out-0")).toHaveTextContent("Left out 1 feature from subclasses Maestro Tinker doesn’t have: Blade Flourish (College of Swords).");
 });

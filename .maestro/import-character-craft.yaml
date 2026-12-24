@@ -1,0 +1,59 @@
+# Import a Character Craft file (Phase 9.9d): the development sample (Maestro Tinker, a level 2 Bard)
+# is matched by name, its custom item is kept, and the sheet has the file's hit points, gold and
+# feature. The sample has no picture, so this doesn't need the internet; downloading one is covered
+# by unit tests. The system file picker isn't driven here either.
+appId: host.exp.Exponent
+name: Import Character Craft
+onFlowComplete:
+  - runFlow:
+      file: subflows/import-cleanup.yaml
+      env:
+        NAME: "Maestro Tinker"
+---
+- runFlow: subflows/open-app.yaml
+- runFlow:
+    file: subflows/character-limit.yaml
+    env:
+      NO_LIMIT: "true"
+
+- tapOn:
+    id: "home-create-new"
+- tapOn:
+    id: "create-new-import"
+- tapOn:
+    id: "import-source-characterCraft"
+- tapOn:
+    id: "import-sample"
+- assertVisible: "Maestro Tinker, .*Bard.*level 2"
+- assertVisible: "Spells: 2 / 2"
+# The dagger matches by name, the frog doesn't.
+- assertVisible: "Items: 1 / 2"
+- tapOn:
+    id: "import-next"
+
+- assertVisible: "Gnome, Rock: Gnome.*"
+- assertVisible: "Clockwork Frog: Keep as custom item.*"
+- tapOn:
+    id: "import-confirm"
+- assertVisible: "Maestro Tinker is ready"
+- tapOn:
+    id: "import-open"
+
+- assertVisible: "Maestro Tinker, level 2"
+- tapOn:
+    id: "sheet-tab-inventory"
+- assertVisible:
+    id: "money-count-gp"
+    text: "33"
+- assertVisible:
+    id: "money-count-sp"
+    text: "7"
+- scrollUntilVisible:
+    element: "Clockwork Frog.*"
+    timeout: 60000
+# A feature the SRD's Gnome doesn't have.
+- tapOn:
+    id: "sheet-tab-notes"
+- scrollUntilVisible:
+    element: "Clockwork Tinkering.*"
+    timeout: 60000

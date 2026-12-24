@@ -349,3 +349,40 @@ it("only suggests a spell or item with a close name", () => {
 	const b = bundle({ state: state({ knownSpells: ["Blade Ward", "Tasha's Hideous Laughter"].map((n) => ({ ...spell, contentId: nameId(n) })) }) });
 	expect(suggestFixes([b], barrier)).toEqual({ "spell:name:Blade Ward": null, "spell:name:Tasha's Hideous Laughter": "srd_laughter" });
 });
+
+it("counts single pieces from another app in stacks, rounded up", () => {
+	const catalog = { ...CATALOG, item: [{ id: "srd_arrows-20", name: "Arrows (20)" }] };
+	/**
+	 * The entry after matching to the stack.
+	 *
+	 * @param itemContentId - The id in the file.
+	 * @param quantity - The quantity in the file.
+	 * @returns The new entry.
+	 */
+	const entry = (itemContentId: string, quantity: number) =>
+		applyFixes(bundle({ state: state({ inventory: [{ id: "i", itemContentId, quantity, equipped: false, attuned: false, customName: "Arrow" }] }) }), { [`item:${itemContentId}`]: "srd_arrows-20" }, catalog).state.inventory[0];
+	const after = (itemContentId: string, quantity: number) => entry(itemContentId, quantity).quantity;
+	expect(after("name:Arrow", 20)).toBe(1);
+	// Named after the stack, not the single arrow.
+	expect(entry("name:Arrow", 20)).not.toHaveProperty("customName");
+	expect(after("name:Arrow", 21)).toBe(2);
+	expect(after("name:Arrow", 0)).toBe(0);
+	// Already a stack, or an id from Dragon Ledger, which counts stacks itself.
+	expect(after("name:Arrows (20)", 2)).toBe(2);
+	expect(after("x_arrows", 20)).toBe(20);
+});
+
+it("recognizes a feature Open5e misspells", () => {
+	const catalog = { ...CATALOG, class: [{ id: "srd_paladin", name: "Paladin", features: [{ id: "f_magic", name: "Magic Cunning", level: 1 }] }] };
+	const row = { id: "m", characterId: "", grantSource: "manual" as const, sourceContentId: null, grantedById: null, grantedAtLevel: null, isAutomatic: false, chosenOptions: null, mechanicalEffectsOverride: null, snapshot: null, name: "Magical Cunning", description: null };
+	expect(dropCovered(bundle({ features: [row] }), catalog).features).toEqual([]);
+});
+
+it("adds up the free casts of one spell that's spelled two ways", () => {
+	const spell = (name: string, used: number) => ({ contentId: nameId(name), isPrepared: true, source: "racial" as const, usesSlot: true, freeCasts: { used, max: 1 } });
+	const catalog = { ...CATALOG, spell: [{ id: "srd_mark", name: "Hunter's Mark" }] };
+	const named = matchNames(bundle({ state: state({ knownSpells: [spell("Hunter's Mark", 1), spell("Hunter’s Mark", 0)] }) }), catalog);
+	expect(applyFixes(named, {}, catalog).state.knownSpells).toEqual([{ ...spell("x", 1), contentId: "srd_mark", freeCasts: { used: 1, max: 2 } }]);
+	// The character that was given isn't changed.
+	expect(named.state.knownSpells[0].freeCasts).toEqual({ used: 1, max: 1 });
+});

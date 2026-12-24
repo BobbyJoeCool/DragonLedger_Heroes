@@ -99,8 +99,57 @@ export function fightClubSampleText(): string {
 </pc>`;
 }
 
+/**
+ * Builds a Character Craft export: Maestro Tinker, a level 2 Bard with a
+ * species feature and an item that aren't in the SRD, and a spent slot,
+ * hit die and use, and two conditions. It has no picture, so the flows don't need the internet.
+ *
+ * @returns The JSON text.
+ */
+export function characterCraftSampleText(): string {
+	const inspiration = { id: "Level 1: Bardic Inspiration_Bard", name: "Level 1: Bardic Inspiration", type: "Bard Class Feature", description: "You can inspire others.", customFields: { "Bardic Inspiration": { "1": "cha", recovery: { longRest: "all" } } } };
+	return JSON.stringify({
+		id: "maestro",
+		name: "Maestro Tinker",
+		species: {
+			name: "Gnome, Rock [2024]",
+			spellAbility: "Intelligence",
+			traits: [{ name: "Creature Type", description: "Humanoid" }, { name: "Darkvision", description: "You see in the dark." }],
+			features: [{ id: "tinkering", name: "Gnome: Clockwork Tinkering", description: "You build a tiny clockwork frog." }],
+		},
+		class: [{ name: "Bard [2024]", hitPointDie: "1d8", level: 2, spellAbility: "Charisma", hpGainedPerLevel: { "1": 10, "2": 7 }, classFeatures: { "1": [inspiration] }, subClasses: {} }],
+		attributes: { Strength: 8, Dexterity: 14, Constitution: 14, Intelligence: 12, Wisdom: 10, Charisma: 16 },
+		background: { name: "Criminal", features: [] },
+		maxHP: 17,
+		currentHP: 12,
+		temporaryHP: 4,
+		hitDice: "2d8",
+		hitDiceSpent: "1d8",
+		conditions: [{ name: "Poisoned" }, { name: "Exhaustion 1" }, { name: "Exhaustion 2" }],
+		inspirationCount: 1,
+		equipment: [
+			{ title: "Dagger", type: "Melee Weapon", quantity: 2, weight: 1, price: { GP: 2 }, equipped: true },
+			{ title: "Clockwork Frog", type: "Others", quantity: 1, weight: 0.5, price: { SP: 5 }, description: "It ribbits." },
+		],
+		featuresAndTraits: [{ ...inspiration, spentCustomFields: { "Bardic Inspiration": { "1": 1 } } }],
+		feats: [],
+		spells: [
+			{ title: "Vicious Mockery [2024]", level: 0, school: "Enchantment", prepared: true, preparingClass: "Bard [2024]" },
+			{ title: "Healing Word", level: 1, school: "Abjuration", prepared: true, preparingClass: "Bard [2024]" },
+		],
+		skillProficiencies: { Performance: true, Stealth: true, "Sleight of Hand": true, Dexterity: true, Charisma: true },
+		spellSlotsUsed: [1, 0, 0, 0, 0, 0, 0, 0, 0],
+		pactMagicSlotsUsed: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+		silverPieces: 7,
+		goldPieces: 33,
+		alignment: "Chaotic Good",
+		bio: "Raised by clocks.",
+	});
+}
+
 /** The sample file of each app that has one. */
-export const SAMPLES: Partial<Record<ImportSource, { fileName: string; text: () => string }>> = {
+export const SAMPLES: Record<ImportSource, { fileName: string; text: () => string }> = {
 	dragonLedger: { fileName: SAMPLE_FILE_NAME, text: sampleFileText },
 	fightClub: { fileName: "Maestro Brawler.xml", text: fightClubSampleText },
+	characterCraft: { fileName: "Maestro Tinker.json", text: characterCraftSampleText },
 };

@@ -71,6 +71,8 @@ export interface ACEffect extends BaseEffect {
 	formula?: string;
 	amount?: number;
 	requiresUnarmored?: boolean;
+	/** The formula doesn't work with a shield, like a Monk's Unarmored Defense. */
+	requiresNoShield?: boolean;
 }
 
 export interface SenseGrantEffect extends BaseEffect {

@@ -7,6 +7,7 @@
  */
 
 import { Directory, File, Paths } from "expo-file-system";
+import { Image } from "react-native";
 import type { Portrait } from "./import/types";
 
 /** The folder inside the documents folder. */
@@ -38,6 +39,34 @@ export function savePortrait(characterId: string, { base64, type }: Portrait): s
 export function portraitAddress(stored: string | null | undefined): string | null {
 	if (!stored) return null;
 	return stored.startsWith(`${FOLDER}/`) ? new File(Paths.document, stored).uri : stored;
+}
+
+/** How long opening a picture may take (ms) before it counts as broken. */
+const OPEN_LIMIT = 10_000;
+
+/**
+ * Whether a stored picture can really be shown: a file can start and end like a picture with nothing usable in between.
+ *
+ * Side effect: reads the file.
+ *
+ * @param stored - `characters.portraitUri`.
+ * @returns True when it opens and isn't empty.
+ */
+export async function portraitOpens(stored: string): Promise<boolean> {
+	const address = portraitAddress(stored);
+	if (!address) return false;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const tooLate = new Promise<null>((resolve) => {
+		timer = setTimeout(() => resolve(null), OPEN_LIMIT);
+	});
+	try {
+		const size = await Promise.race([Image.getSize(address), tooLate]);
+		return !!size && size.width > 0 && size.height > 0;
+	} catch {
+		return false;
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 /**

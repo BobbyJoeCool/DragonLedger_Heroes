@@ -25,7 +25,6 @@ import {
 	type CharacterClass,
 	type CharacterDetails,
 	type CharacterFeature,
-	type CharacterHpRoll,
 	type CharacterSettings,
 	type CoinKey,
 	type InventoryEntry,
@@ -34,6 +33,7 @@ import {
 } from "../../types/character";
 import type { AbilityKey, MechanicalEffect } from "../../types/mechanicalEffects";
 import type { CharacterBundle } from "../characterExport";
+import { BACKPACK_POUNDS, NOT_FEATURES, pictureType, readHpRolls, withoutEdition } from "./shared";
 import { ImportError, SUBCLASS_FEATURE, idName, nameId, type ImportedCharacter, type Portrait, type ReadFile } from "./types";
 
 /** A parsed tag: its child tags by name, each a list. A tag with only text is a string. */
@@ -94,14 +94,8 @@ const HALF_CASTERS = /^(artificer|paladin|ranger)$/i;
 /** How names say that something is from the 2024 rules. */
 const RULES_2024 = /One D&D|5\.5|2024/i;
 
-/** Entries that describe the species or background, or that the app already covers, rather than being features. */
-const NOT_FEATURES = /^(description|age|size|speed|life ?span|creature type|suggested characteristics|ability score (increases?|improvement)|starting .+)$/i;
-
 /** Coins kept as items: "Gold (gp)". */
 const COIN_ITEM = /\((pp|gp|ep|sp|cp)\)$/i;
-
-/** What a backpack holds, in pounds. */
-const BACKPACK_POUNDS = 30;
 
 const parser = new XMLParser({
 	ignoreAttributes: true,
@@ -170,19 +164,6 @@ function num(tag: Tag | undefined, name: string, fallback = 0): number {
  */
 function numbers(value: string): number[] {
 	return value.replace(/,\s*$/, "").split(",").map((x) => Math.max(0, Math.trunc(Number(x)) || 0));
-}
-
-/**
- * A name without the rules version compendiums add: "Monk (One D&D)", "Monk 2024", "Level 3: Deflect Attacks".
- *
- * @param name - The name in the file.
- * @returns The plain name.
- */
-function withoutEdition(name: string): string {
-	return name
-		.replace(/^Level \d+: /i, "")
-		.replace(/\s*(\((One D&D|(5\.5e?|2014|2024))[^)]*\)|\b(2014|2024))$/i, "")
-		.trim();
 }
 
 /**
@@ -288,39 +269,6 @@ function readScores(c: Tag, givers: Tag[], name: string): AbilityScores {
 		if (num(mod, "category") === CATEGORY.ability && ability in base) base[ability] += Math.trunc(num(mod, "value"));
 	}
 	return Object.fromEntries(ABILITY_KEYS.map((k, i) => [k, Math.min(30, Math.max(1, base[i]))])) as AbilityScores;
-}
-
-/**
- * Hit point records that add up to the file's maximum. The file only has the total; keeping
- * records (instead of a fixed maximum) lets levelling up and Constitution changes work as usual.
- * What's shared out is what each level adds, Constitution included, because the sheet never
- * counts a level as less than 1.
- *
- * @param total - The maximum in the file, Constitution included.
- * @param classes - The class rows.
- * @param dice - Each class's hit die, in the same order.
- * @param conMod - The Constitution modifier.
- * @returns One record per level.
- */
-function readHpRolls(total: number, classes: CharacterClass[], dice: number[], conMod: number): CharacterHpRoll[] {
-	const levels = classes.flatMap((c, i) => Array.from({ length: c.level }, () => ({ classId: c.classId, die: dice[i] })));
-	const least = levelHp(1, conMod);
-	// A total below the least possible can't be written as rolls; readCharacter sets it as a fixed maximum.
-	let left = Math.max(levels.length * least, total);
-	// A total the dice can't reach (a bonus the file doesn't explain) has to go over them somewhere.
-	const reachable = left <= levels.reduce((sum, l) => sum + levelHp(l.die, conMod), 0);
-	const adds: number[] = [];
-	// Level 1 first, then the smallest dice: what doesn't fit on those is left for the bigger ones.
-	const order = levels.map((_, i) => i).sort((a, b) => (a === 0 ? -1 : b === 0 ? 1 : levels[a].die - levels[b].die));
-	order.forEach((i, done) => {
-		const after = levels.length - done - 1;
-		const most = levelHp(levels[i].die, conMod);
-		const share = Math.ceil(left / (after + 1));
-		// Level 1 is the die's maximum when that leaves the least for every later level; the rest is spread evenly.
-		adds[i] = i === 0 && after > 0 ? Math.min(most, left - after * least) : reachable ? Math.min(most, share) : share;
-		left -= adds[i];
-	});
-	return levels.map(({ classId }, i) => ({ id: "", characterId: "", classId, characterLevel: i + 1, method: i === 0 ? "max" : "rolled", rollValue: adds[i] - conMod, conModifierSnapshot: conMod }));
 }
 
 /**
@@ -634,8 +582,7 @@ function readPortrait(root: Tag, c: Tag): Portrait | undefined {
 	const uid = imageId(c);
 	const image = uid ? kids(root, "imageData").find((d) => text(d, "uid") === uid) : undefined;
 	const base64 = text(image, "encoded").replace(/\s+/g, "");
-	// What the first bytes of a JPEG and a PNG look like in base64.
-	const type = base64.startsWith("/9j/") ? "jpg" : base64.startsWith("iVBORw0KGgo") ? "png" : null;
+	const type = pictureType(base64);
 	return type && /^[A-Za-z0-9+/]+={0,2}$/.test(base64) ? { base64, type } : undefined;
 }
 
