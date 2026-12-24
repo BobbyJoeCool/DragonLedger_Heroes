@@ -751,7 +751,7 @@ export class DraftContentMissing extends Error {
  * class skills, and the spell lists switched to; then clears the draft flag. Missing choices are left for later.
  *
  * Side effects: writes the characters row, characterClasses, characterHpRolls,
- * characterFeatures and characterState, in one transaction.
+ * characterFeatures, characterState and characterSettings, in one transaction.
  *
  * Picks for choices the draft no longer has (a lowered level) are left out.
  *

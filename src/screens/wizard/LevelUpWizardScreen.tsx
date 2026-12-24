@@ -35,7 +35,7 @@ import { choiceClass, isRepeatableFeat, loadBuilderContent, traitsOf, unavailabl
 import { applyLevelUp } from "../../data/levelUp";
 import { levelUpHpGain } from "../../engine/levelUp";
 import { effectiveMaxHp } from "../../engine/hp";
-import type { SpellLists } from "../../engine/spellLists";
+import { ALL_SPELLS, type SpellLists } from "../../engine/spellLists";
 import { ChoiceEditor, CHOICE_TITLES, choiceOptions } from "./ChoiceEditor";
 import { choiceDone, type ChoiceValue } from "./WizardState";
 import { Hint, PickList } from "./builderUi";
@@ -271,7 +271,10 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 
 	const spellLists = { ...settings.spellLists, ...switchedLists };
 	const choicesReady = slots.every((s, i) => {
-		const options = content ? choiceOptions(s, content, { casterType: cls?.casterType, classLevel: toLevel, taken: [...taken, ...blocked[s.key]], picked: picks[s.key]?.ids, spellLists }) : [];
+		// Counted over every spell list: a spell can't be skipped by switching to a list that has none.
+		const options = content
+			? choiceOptions(s, content, { casterType: cls?.casterType, classLevel: toLevel, taken: [...taken, ...blocked[s.key]], spellLists: { [s.classId]: ALL_SPELLS } })
+			: [];
 		return choiceDone(s, picks[s.key], scoresBefore(i), options.length) || (options.length === 0 && s.kind !== "asi" && s.kind !== "epicBoon");
 	});
 	const ready = stepName === "Class" ? !!cls && hpGain !== null && !multiBlock && !atMax : stepName === "Choose" ? choicesReady : true;

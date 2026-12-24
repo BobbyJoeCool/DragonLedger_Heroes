@@ -64,6 +64,8 @@ it("moves everything tied to a class to its match, and drops a subclass of the o
 		{
 			hpRolls: [{ id: "h", characterId: "", classId: "x_knight", characterLevel: 1, method: "max", rollValue: 10, conModifierSnapshot: 2 }],
 			state: state({ knownSpells: [{ contentId: "srd_bless", isPrepared: true, source: "class", sourceClassId: "x_knight", usesSlot: true }] }),
+			// The Knight picks from every spell; another class of theirs picks from the Knight's list.
+			settings: { spellLists: { x_knight: "all", srd_wizard: "x_knight" } },
 		},
 		{ classes: [cls("x_knight", "srd_evoker")] },
 	);
@@ -71,6 +73,7 @@ it("moves everything tied to a class to its match, and drops a subclass of the o
 	expect(out.character.classes[0]).toMatchObject({ classId: "srd_paladin", subclassId: null });
 	expect(out.hpRolls[0].classId).toBe("srd_paladin");
 	expect(out.state.knownSpells[0].sourceClassId).toBe("srd_paladin");
+	expect(out.settings.spellLists).toEqual({ srd_paladin: "all", srd_wizard: "srd_paladin" });
 	// The bundle given is left alone, so going back a step starts from the file again.
 	expect(b.character.classes[0].classId).toBe("x_knight");
 });

@@ -615,7 +615,11 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 		// A class matched to another one can't keep the old class's subclass.
 		return { ...c, classId, subclassId: subclassId && subclassClass.get(subclassId) === classId ? subclassId : null };
 	});
-	const { features: rows, classResources, settings } = settleFreeCasts(bundle, listed);
+	const { features: rows, classResources, settings: settled } = settleFreeCasts(bundle, listed);
+	// The spell list picked for a class follows it to its match, as does a list that is a matched class's.
+	const settings = settled.spellLists
+		? { ...settled, spellLists: Object.fromEntries(Object.entries(settled.spellLists).map(([id, listId]) => [classIds.get(id) ?? id, classIds.get(listId) ?? listId])) }
+		: settled;
 	const features = rows.map((f) => {
 		const weaponIds = (f.chosenOptions as { weaponIds?: unknown } | null)?.weaponIds;
 		// Weapon Mastery picks follow a weapon matched to another one; without a match they stay as they were.
