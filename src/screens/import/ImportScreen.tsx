@@ -24,11 +24,14 @@ import { useCharacterStore } from "../../store/characterStore";
 import { useEntitlementStore } from "../../store/entitlementStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { getCharacterImport } from "../../db/characterDb";
+import { readCharacterCraft } from "../../data/import/characterCraft";
 import { readDragonLedger } from "../../data/import/dragonLedger";
 import { readFightClub } from "../../data/import/fightClub";
 import { portraitAddress } from "../../data/portraits";
 import type { CharacterBundle } from "../../data/characterExport";
 import { pickFile } from "../../data/import/file";
+import { downloadPortrait } from "../../data/import/portraitLink";
+import { linkSite } from "../../data/import/shared";
 import { applyFixes, candidates, changeFix, checkRows, dropCovered, findUnmatched, fixProblem, keepSkills, matchNames, suggestFixes, type Fixes, type Unmatched } from "../../data/import/match";
 import { SAMPLES } from "../../data/import/sampleFile";
 import { loadCatalog, pendingKinds, saveImports, withFeatures } from "../../data/import/save";
@@ -37,8 +40,8 @@ import type { RootStackProps } from "../../navigation/types";
 import type { Character } from "../../types/character";
 import { openMatchPicker } from "./MatchPicker";
 
-/** The apps a file can come from. A source without a reader is coming soon. */
-const SOURCES: { key: ImportSource; label: string; help: string; read?: (text: string) => ReadFile }[] = [
+/** The apps a file can come from. */
+const SOURCES: { key: ImportSource; label: string; help: string; read: (text: string) => ReadFile }[] = [
 	{
 		key: "dragonLedger",
 		label: "Dragon Ledger JSON",
@@ -51,7 +54,12 @@ const SOURCES: { key: ImportSource; label: string; help: string; read?: (text: s
 		help: "In Fight Club 5e, open the character, export it as an .xml file, save the file, then pick it here. Its scores, hit points and spell slots stay as they are; classes and spells use the 2024 rules here.",
 		read: readFightClub,
 	},
-	{ key: "characterCraft", label: "Character Craft", help: "" },
+	{
+		key: "characterCraft",
+		label: "Character Craft",
+		help: "In Character Craft 5.5e, share the character as a file, save the .json file, then pick it here. Its picture is only a link in the file, so it's downloaded when you import.",
+		read: readCharacterCraft,
+	},
 ];
 
 /** What going without a match is called; null when a match is required. */
@@ -125,7 +133,7 @@ export function ImportScreen(props: RootStackProps<"Import">) {
  * Import's card and its steps.
  *
  * Side effects: opens the file picker; reads the compendium's names; Import
- * saves the characters and refreshes Home's list.
+ * downloads linked pictures, saves the characters and refreshes Home's list.
  *
  * @param props.navigation - Stack navigation (closes, or opens the new sheet).
  * @param props.route - Route params; `redoCharacterId` reads that character's kept file again.
@@ -148,6 +156,8 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 	const [picked, setPicked] = useState<number[]>([]);
 	const [fixes, setFixes] = useState<Fixes>({});
 	const [saved, setSaved] = useState<{ id: string; character: Character }[]>([]);
+	/** The names of the saved characters whose picture couldn't be downloaded. */
+	const [noPicture, setNoPicture] = useState<string[]>([]);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
@@ -155,6 +165,8 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 	const bundles = useMemo(() => chosen.map((c) => c.bundle), [chosen]);
 	const unmatched = useMemo(() => (loaded ? findUnmatched(bundles, loaded.catalog, fixes) : []), [bundles, fixes, loaded]);
 	const waiting = useMemo(() => (loaded ? bundles.filter((b) => mustWait(b, loaded.catalog, loaded.pending)) : []), [bundles, loaded]);
+	// The websites the pictures will come from, so the player knows before anything is contacted.
+	const sites = [...new Set(chosen.flatMap((c) => (c.portraitLink ? [linkSite(c.portraitLink)] : [])))].filter(Boolean);
 	const problem = fixProblem(bundles, unmatched, fixes);
 	// What will be saved. Answers with a problem can't be applied, so until it's solved these are the characters as read.
 	// Another app's features are left out where the matched content gives them already.
@@ -238,13 +250,16 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [redoId]);
 
-	/** Saves the characters and shows step 4. */
+	/** Downloads the pictures that are only links, saves the characters and shows step 4. */
 	const save = () =>
 		run(async () => {
+			// Before saving, so the picture is on the card from the start. A failed download is null, never an error.
+			const pictures = await Promise.all(chosen.map((c) => c.portrait ?? (c.portraitLink ? downloadPortrait(c.portraitLink) : null)));
 			// The buttons are off while there's a problem, so the finished characters can be saved.
 			const ids = await saveImports(
-				finished.map((bundle, i) => ({ bundle, origin: { source: loaded!.source, fileName: loaded!.fileName, original: chosen[i].original }, portrait: chosen[i].portrait })),
+				finished.map((bundle, i) => ({ bundle, origin: { source: loaded!.source, fileName: loaded!.fileName, original: chosen[i].original }, portrait: pictures[i] ?? undefined })),
 			);
+			setNoPicture(chosen.flatMap((c, i) => (c.portraitLink && !pictures[i] ? [c.bundle.character.name] : [])));
 			setSaved(ids.map((id, i) => ({ id, character: finished[i].character })));
 			setStep("done");
 			// They are saved already, so a failed refresh mustn't look like a failed import: Home reloads when it's next shown.
@@ -285,15 +300,13 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 					<Touchable
 						key={s.key}
 						onPress={() => setSource(s.key)}
-						disabled={!s.read}
 						accessibilityRole="radio"
-						accessibilityState={{ checked: s.key === source, disabled: !s.read }}
-						accessibilityLabel={s.read ? s.label : `${s.label}, coming soon`}
-						style={[styles.tile, { backgroundColor: t.surface, borderColor: s.key === source ? t.accent : t.border, opacity: s.read ? 1 : 0.6 }]}
+						accessibilityState={{ checked: s.key === source }}
+						accessibilityLabel={s.label}
+						style={[styles.tile, { backgroundColor: t.surface, borderColor: s.key === source ? t.accent : t.border }]}
 						testID={`import-source-${s.key}`}
 					>
 						<Text style={[styles.tileText, { color: t.ink }]}>{s.label}</Text>
-						{s.read ? null : <Text style={[styles.small, { color: t.muted }]}>Coming soon</Text>}
 					</Touchable>
 				))}
 				<Text style={[styles.tile, styles.moreApps, { color: t.muted }]}>More apps coming soon</Text>
@@ -301,13 +314,13 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 			<View style={[styles.note, { borderColor: t.border, backgroundColor: t.surface }]}>
 				<Text style={[styles.text, { color: t.ink }]}>{SOURCES.find((s) => s.key === source)?.help}</Text>
 			</View>
-			{__DEV__ && SAMPLES[source] ? (
+			{__DEV__ ? (
 				<Button
 					label="Use the sample file (development)"
 					variant="secondary"
 					size="sm"
 					disabled={busy}
-					onPress={() => void run(() => readText(source, SAMPLES[source]!.fileName, SAMPLES[source]!.text()), "The sample file couldn't be read.")}
+					onPress={() => void run(() => readText(source, SAMPLES[source].fileName, SAMPLES[source].text()), "The sample file couldn't be read.")}
 					testID="import-sample"
 				/>
 			) : null}
@@ -357,6 +370,11 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 				<Row key={r.key} mark="✓" color={t.success} label={r.label} value={r.value} testID={`import-check-${r.key}`} />
 			))}
 			{unmatched.length ? <Row mark="⚠" color={t.danger} label={`${things} not matched`} value="fix next" testID="import-check-unmatched" /> : null}
+			{sites.length ? (
+				<Text style={[styles.text, { color: t.muted }]} testID="import-picture-site">
+					{sites.length > 1 || chosen.length > 1 ? "Pictures" : "The picture"} will be downloaded from {sites.join(", ")}.
+				</Text>
+			) : null}
 			{chosen.length > 0 && !fits ? (
 				<Text style={[styles.warn, { color: t.danger }]} testID="import-limit">
 					The free version holds 3 characters. Upgrade to Adventurer, {chosen.length > 1 ? "import fewer, " : ""}or delete one first.
@@ -437,6 +455,11 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 					);
 				})}
 			</View>
+			{noPicture.length ? (
+				<Text style={[styles.text, { color: t.muted }]} testID="import-no-picture">
+					The picture for {noPicture.join(", ")} couldn’t be downloaded, so the card has none.
+				</Text>
+			) : null}
 			<View style={[styles.note, { borderColor: t.border, backgroundColor: t.surface }]}>
 				<Text style={[styles.text, { color: t.ink }]}>Original file kept, so the import can be redone: card ⋮ menu → Import again.</Text>
 			</View>

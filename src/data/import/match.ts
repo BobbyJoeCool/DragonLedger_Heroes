@@ -5,11 +5,11 @@
  */
 
 import type { CharacterBundle } from "../characterExport";
-import { MAX_LEVEL, fixedHp } from "../../engine/builder";
+import { MAX_LEVEL, fixedHp, itemStackSize } from "../../engine/builder";
 import type { CharacterClass, CharacterFeature, CharacterHpRoll, InventoryEntry, SkillEntry } from "../../types/character";
 import { SKILLS } from "../../engine/abilities";
 import { featureResourceKey } from "../../engine/features";
-import { SUBCLASS_FEATURE, idName, type Catalog, type CatalogEntry, type RefKind } from "./types";
+import { SUBCLASS_FEATURE, idName, nameId, type Catalog, type CatalogEntry, type RefKind } from "./types";
 
 /** One id that isn't in the compendium. */
 export interface Unmatched {
@@ -447,7 +447,8 @@ export function fixProblem(bundles: CharacterBundle[], items: Unmatched[], fixes
  * match, an item becomes a custom item and a tool a custom skill row; a
  * species, subclass or background is left blank; a spell, condition or
  * creature is left out. Things inside an item that is no longer a container
- * become loose, and missing hit point records are filled in.
+ * become loose, single pieces matched to a stack are counted in stacks, and
+ * missing hit point records are filled in.
  *
  * @param bundle - The character.
  * @param fixes - The answers (every class must have one; see {@link fixProblem}).
@@ -525,13 +526,17 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 		spells.add(key);
 		return [{ ...s, contentId, ...(sourceClassId === undefined ? {} : { sourceClassId }) }];
 	});
+	const itemNames = new Map(catalog.item.map((i) => [i.id, i.name]));
 	const converted = state.inventory.map((e): InventoryEntry => {
 		if (e.itemContentId === CUSTOM_ITEM) return e;
 		const id = fix("item", e.itemContentId);
 		if (id) {
 			// A compendium item has its own details; the ones it carried were for going without a match.
 			const { custom: _details, ...matched } = e;
-			return { ...matched, itemContentId: id };
+			// Another app's file counts single arrows; "Arrows (20)" is a stack, so 20 of them are 1.
+			const name = idName(e.itemContentId);
+			const stack = id !== e.itemContentId && e.itemContentId === nameId(name) && itemStackSize(name) === 1 ? itemStackSize(itemNames.get(id) ?? "") : 1;
+			return { ...matched, itemContentId: id, quantity: Math.ceil(e.quantity / stack) };
 		}
 		return {
 			...e,

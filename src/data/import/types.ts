@@ -1,6 +1,6 @@
 /**
  * Shapes shared by every import format. Each format has its own converter
- * (dragonLedger.ts, fightClub.ts) that turns a file's text into {@link ImportedCharacter}s;
+ * (dragonLedger.ts, fightClub.ts, characterCraft.ts) that turns a file's text into {@link ImportedCharacter}s;
  * matching (match.ts) and saving (save.ts) work the same for all of them.
  */
 
@@ -78,6 +78,8 @@ export interface ImportedCharacter {
 	original: string;
 	/** Its picture, when the file has one. */
 	portrait?: Portrait;
+	/** Where its picture is on the web, when the file only links to one. Downloaded when the character is saved. */
+	portraitLink?: string;
 }
 
 /** What a converter found in a file. */

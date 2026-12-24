@@ -420,12 +420,14 @@ All three are step-by-step flows with Back / Next and a draft saved automaticall
 
 **Import** (Create New → Import character)
 
-1. Source: Dragon Ledger JSON, Fight Club 5e, Character Craft, with one line of “where to find the export” help; Choose file. Apps without a converter yet show as coming soon.
+1. Source: Dragon Ledger JSON, Fight Club 5e, Character Craft, with one line of “where to find the export” help; Choose file. “More apps coming soon” is plain text.
 2. What was read: name, species, class, and a ✓ / ⚠ checklist (abilities, skills, spells, items, features). A file with several characters lists them all, ticked; untick the ones to leave out. A character that needs rules content still downloading has to be unticked, or the file opened again later.
 3. Fix what didn’t match: a best-guess match for each item to confirm, or keep as custom; offer to update 2014 options to 2024. A class must be matched. Species, background and subclass can be left blank; a spell, condition or creature without a match is left out. Skipped when everything matched.
 4. Done: card preview, Back to Home / Open sheet. The original file is kept in the database so the import can be redone: card ⋮ menu → Import again, which adds a new character.
 
 Fight Club 5e files (2014 rules, everything by name): exact names match by themselves, close ones are suggested. Ability scores, hit points, spell slots and coins stay as they are in the file. Its own features are added as custom features, except the ones the matched 2024 class, subclass, species or background already gives. Its picture becomes the card portrait; Dragon Ledger JSON exports leave it out.
+
+Character Craft files (JSON, matched by name the same way): scores, hit points, skills, spent spell slots, spent uses and gold stay as they are, the biography becomes the backstory, and only features the matched content doesn't give are added. The file only links to its picture: step 2 names the website, and Import downloads the picture once (secure links, JPEG or PNG, at most 8 MB and 15 seconds). Without it the character is imported anyway, and step 4 says so. Single arrows and other ammunition matched to a stack such as “Arrows (20)” are counted in stacks, rounded up.
 
 ## Empty states
 

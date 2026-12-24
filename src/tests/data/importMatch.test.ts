@@ -349,3 +349,22 @@ it("only suggests a spell or item with a close name", () => {
 	const b = bundle({ state: state({ knownSpells: ["Blade Ward", "Tasha's Hideous Laughter"].map((n) => ({ ...spell, contentId: nameId(n) })) }) });
 	expect(suggestFixes([b], barrier)).toEqual({ "spell:name:Blade Ward": null, "spell:name:Tasha's Hideous Laughter": "srd_laughter" });
 });
+
+it("counts single pieces from another app in stacks, rounded up", () => {
+	const catalog = { ...CATALOG, item: [{ id: "srd_arrows-20", name: "Arrows (20)" }] };
+	/**
+	 * The quantity after matching to the stack.
+	 *
+	 * @param itemContentId - The id in the file.
+	 * @param quantity - The quantity in the file.
+	 * @returns The new quantity.
+	 */
+	const after = (itemContentId: string, quantity: number) =>
+		applyFixes(bundle({ state: state({ inventory: [{ id: "i", itemContentId, quantity, equipped: false, attuned: false }] }) }), { [`item:${itemContentId}`]: "srd_arrows-20" }, catalog).state.inventory[0].quantity;
+	expect(after("name:Arrow", 20)).toBe(1);
+	expect(after("name:Arrow", 21)).toBe(2);
+	expect(after("name:Arrow", 0)).toBe(0);
+	// Already a stack, or an id from Dragon Ledger, which counts stacks itself.
+	expect(after("name:Arrows (20)", 2)).toBe(2);
+	expect(after("x_arrows", 20)).toBe(20);
+});

@@ -10,7 +10,7 @@ import { useCharacterStore } from "../../store/characterStore";
 import { ImportError, type Catalog, type RefKind } from "../../data/import/types";
 import type { CharacterBundle } from "../../data/characterExport";
 import type { Character } from "../../types/character";
-import { fightClubSampleText } from "../../data/import/sampleFile";
+import { characterCraftSampleText, fightClubSampleText } from "../../data/import/sampleFile";
 import { CATALOG, bundle, fileText, state } from "../helpers/importFixtures";
 
 let mockCatalog: Catalog;
@@ -22,6 +22,9 @@ jest.mock("../../data/import/save", () => ({
 	pendingKinds: jest.fn(async () => mockPending),
 	saveImports: (list: { bundle: CharacterBundle }[]) => mockSave(list),
 }));
+
+const mockDownload = jest.fn();
+jest.mock("../../data/import/portraitLink", () => ({ downloadPortrait: (link: string) => mockDownload(link) }));
 
 const mockPick = jest.fn();
 jest.mock("../../data/import/file", () => ({ pickFile: () => mockPick() }));
@@ -245,10 +248,13 @@ it("says so when the kept file is gone", async () => {
 	expect(screen.getByTestId("import-error").props.children).toContain("isn't here any more");
 });
 
-it("offers Fight Club 5e, and Character Craft as coming soon", async () => {
+it("offers all three apps, one ticked at a time", async () => {
 	await renderImport();
-	expect(screen.getByLabelText("Fight Club 5e").props.accessibilityState).toMatchObject({ disabled: false });
-	expect(screen.getByLabelText("Character Craft, coming soon").props.accessibilityState).toMatchObject({ disabled: true });
+	await tap("import-source-characterCraft");
+	expect(screen.getByLabelText("Character Craft").props.accessibilityState).toMatchObject({ checked: true });
+	expect(screen.getByLabelText("Fight Club 5e").props.accessibilityState).toMatchObject({ checked: false });
+	expect(screen.getByText(/save the \.json file/)).toBeTruthy();
+	expect(screen.getByText("More apps coming soon")).toBeTruthy();
 });
 
 it("locks the pick list while saving, so Done shows exactly who was saved", async () => {
@@ -338,4 +344,36 @@ it("imports a Fight Club file: names are matched, covered features left out, the
 	expect(saved[0].bundle.character).toMatchObject({ name: "Maestro Brawler", raceId: "srd_dwarf", backgroundId: null, classes: [{ classId: "srd_monk", subclassId: null }] });
 	expect(saved[0].bundle.features.map((f) => f.name)).not.toContain("Martial Arts");
 	expect(saved[0]).toMatchObject({ origin: { source: "fightClub", fileName: "Brawler.xml" }, portrait: { type: "png" } });
+});
+
+describe("a Character Craft file with a linked picture", () => {
+	/** Picks the sample character, with a picture link, and goes to the step before Import. */
+	const pickLinked = async () => {
+		mockCatalog = { ...CATALOG, class: [...CATALOG.class, { id: "srd_bard", name: "Bard", hitDie: 8 }] };
+		mockPick.mockResolvedValue({ name: "Tinker.json", text: JSON.stringify({ ...JSON.parse(characterCraftSampleText()), image: "https://i.example.com/a.png" }) });
+		await renderImport();
+		await tap("import-source-characterCraft");
+		await tap("import-choose");
+	};
+
+	it("names the website first, and downloads only when Import is tapped", async () => {
+		mockDownload.mockResolvedValue({ base64: "abcd", type: "png" });
+		await pickLinked();
+		expect(screen.getByTestId("import-picture-site")).toHaveTextContent("The picture will be downloaded from i.example.com.");
+		await tap("import-next");
+		expect(mockDownload).not.toHaveBeenCalled();
+		await tap("import-confirm");
+		expect(mockDownload).toHaveBeenCalledWith("https://i.example.com/a.png");
+		expect(mockSave.mock.calls[0][0][0]).toMatchObject({ bundle: { character: { name: "Maestro Tinker" } }, origin: { source: "characterCraft" }, portrait: { base64: "abcd", type: "png" } });
+		expect(screen.queryByTestId("import-no-picture")).toBeNull();
+	});
+
+	it("imports without the picture when it can't be downloaded, and says so", async () => {
+		mockDownload.mockResolvedValue(null);
+		await pickLinked();
+		await tap("import-next");
+		await tap("import-confirm");
+		expect(screen.getByText("Maestro Tinker is ready")).toBeTruthy();
+		expect(screen.getByTestId("import-no-picture")).toHaveTextContent("The picture for Maestro Tinker couldn’t be downloaded, so the card has none.");
+	});
 });
