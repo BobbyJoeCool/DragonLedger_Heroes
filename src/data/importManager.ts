@@ -279,7 +279,9 @@ export async function fetchPageWithRetry(
  */
 async function fetchAllPages(endpoint: string): Promise<unknown[]> {
 	const all: unknown[] = [];
-	let next: string | null = API_ROOT + endpoint + "/";
+	// Open5e sends browsers a web page from the same address without format=json,
+	// and its cache can hand that page to the app. Its next links keep the setting.
+	let next: string | null = API_ROOT + endpoint + "/?format=json";
 	while (next) {
 		const data = await fetchPageWithRetry(next);
 		all.push(...(data.results ?? []));
