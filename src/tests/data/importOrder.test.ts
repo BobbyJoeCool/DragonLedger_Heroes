@@ -141,7 +141,7 @@ describe("fetchPageWithRetry", () => {
 	});
 });
 
-describe("items import", () => {
+describe("content downloads", () => {
 	const realFetch = global.fetch;
 	afterEach(() => {
 		global.fetch = realFetch;
@@ -168,6 +168,17 @@ describe("items import", () => {
 		await expect(fetchAndCache("items")).rejects.toThrow("offline");
 		const calls = (upsertMany as jest.Mock).mock.calls.filter((c) => c[0] === "contentItems");
 		expect(calls).toHaveLength(1);
+	});
+
+	it("asks for JSON by address, and follows the next link as Open5e gives it", async () => {
+		const next = "https://api.open5e.com/v2/skills/?format=json&page=2";
+		(isCached as jest.Mock).mockResolvedValue(false);
+		global.fetch = jest
+			.fn()
+			.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ results: [], next }) })
+			.mockResolvedValueOnce(page([])) as never;
+		await fetchAndCache("skills");
+		expect((global.fetch as jest.Mock).mock.calls.map((c) => c[0])).toEqual(["https://api.open5e.com/v2/skills/?format=json", next]);
 	});
 
 	it("skips the import when both kinds are cached", async () => {
