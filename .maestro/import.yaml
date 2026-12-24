@@ -71,11 +71,13 @@ onFlowComplete:
     element: "Lucky Coin.*"
     timeout: 60000
 
-# Import again starts from the kept file.
-- tapOn:
-    id: "sheet-home"
+# Import again starts from the kept file. The app restarts first: when a page opens repeatedly in one
+# run of the app, Maestro can read it as an empty screen (the app itself is fine).
+- runFlow: subflows/open-app.yaml
 - scrollUntilVisible:
     element: "Maestro Import card menu"
+    # Out from behind the bottom bar, where Maestro calls it visible but can't tap it.
+    centerElement: true
     timeout: 60000
 - tapOn: "Maestro Import card menu"
 - tapOn:
