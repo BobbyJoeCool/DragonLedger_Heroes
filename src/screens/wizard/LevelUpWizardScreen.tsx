@@ -35,6 +35,7 @@ import { choiceClass, isRepeatableFeat, loadBuilderContent, traitsOf, unavailabl
 import { applyLevelUp } from "../../data/levelUp";
 import { levelUpHpGain } from "../../engine/levelUp";
 import { effectiveMaxHp } from "../../engine/hp";
+import type { SpellLists } from "../../engine/spellLists";
 import { ChoiceEditor, CHOICE_TITLES, choiceOptions } from "./ChoiceEditor";
 import { choiceDone, type ChoiceValue } from "./WizardState";
 import { Hint, PickList } from "./builderUi";
@@ -139,6 +140,8 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 	// One roll per class looked at: switching classes and back keeps it (no rerolls).
 	const [rolls, setRolls] = useState<Record<string, number>>({});
 	const [choices, setChoices] = useState<Record<string, ChoiceValue>>({});
+	// Spell lists switched to in this level-up; saved with it, so closing without leveling changes nothing.
+	const [switchedLists, setSwitchedLists] = useState<SpellLists>({});
 
 	useEffect(() => {
 		if (character) return;
@@ -266,8 +269,9 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 		if (classId && rolled === null) setRolls({ ...rolls, [classId]: rollDie(die) });
 	};
 
+	const spellLists = { ...settings.spellLists, ...switchedLists };
 	const choicesReady = slots.every((s, i) => {
-		const options = content ? choiceOptions(s, content, { casterType: cls?.casterType, classLevel: toLevel, taken: [...taken, ...blocked[s.key]] }) : [];
+		const options = content ? choiceOptions(s, content, { casterType: cls?.casterType, classLevel: toLevel, taken: [...taken, ...blocked[s.key]], picked: picks[s.key]?.ids, spellLists }) : [];
 		return choiceDone(s, picks[s.key], scoresBefore(i), options.length) || (options.length === 0 && s.kind !== "asi" && s.kind !== "epicBoon");
 	});
 	const ready = stepName === "Class" ? !!cls && hpGain !== null && !multiBlock && !atMax : stepName === "Choose" ? choicesReady : true;
@@ -285,6 +289,8 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 					conBefore: conMod,
 					conAfter,
 					choices: slots.filter((s) => picks[s.key]).map((s) => ({ slot: s, value: picks[s.key] })),
+					// Only this class's: another one looked at and left again wasn't leveled.
+					spellLists: switchedLists[cls.id] ? { [cls.id]: switchedLists[cls.id] } : {},
 				},
 				content,
 			);
@@ -454,6 +460,8 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 								casterType={cls?.casterType}
 								classLevel={toLevel}
 								taken={[...taken, ...blocked[s.key]]}
+								spellLists={spellLists}
+								onSpellList={(listId) => setSwitchedLists({ ...switchedLists, [s.classId]: listId })}
 							/>
 						</View>
 					))}

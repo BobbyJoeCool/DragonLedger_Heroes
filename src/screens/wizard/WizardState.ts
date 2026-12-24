@@ -19,6 +19,7 @@ import {
 	type HpRolls,
 	hpRollKey,
 } from "../../engine/builder";
+import { readSpellLists, type SpellLists } from "../../engine/spellLists";
 
 /** The builder's steps, in order (2024 order: class, then background, then species). */
 export const WIZARD_STEPS = ["Class", "Background", "Species", "Abilities", "Equipment", "Details", "Review"] as const;
@@ -83,6 +84,8 @@ export interface WizardState {
 	backgroundEquipment: string | null;
 	/** Level-based choices by slot key. */
 	choices: Record<string, ChoiceValue>;
+	/** The spell list picked for each class, by class id (see engine/spellLists); a class not in it uses its default. */
+	spellLists: SpellLists;
 	/** Class skill names picked. */
 	skills: string[];
 	/** Rolled hit dice by class level, or null for the fixed value. */
@@ -122,6 +125,7 @@ export function initialWizardState(): WizardState {
 		classEquipment: null,
 		backgroundEquipment: null,
 		choices: {},
+		spellLists: {},
 		skills: [],
 		hpRolls: null,
 		name: "",
@@ -162,7 +166,7 @@ export function parseDraft(raw: string | null | undefined): WizardState {
 	try {
 		const parsed = JSON.parse(raw) as Partial<WizardState> | null;
 		if (!parsed || typeof parsed !== "object") return empty;
-		return { ...empty, ...parsed, version: 1, hpRolls: readHpRolls(parsed), details: { ...(parsed.details ?? {}) } };
+		return { ...empty, ...parsed, version: 1, hpRolls: readHpRolls(parsed), spellLists: readSpellLists(parsed.spellLists) ?? {}, details: { ...(parsed.details ?? {}) } };
 	} catch {
 		return empty;
 	}

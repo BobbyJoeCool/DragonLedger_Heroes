@@ -1,0 +1,57 @@
+# The spell list picker in Level up (#57): Elara (Wizard 2) starts on the Wizard list, switches
+# to the Cleric list and then to all spells, and searches. Closes without leveling up, so she
+# stays as the other flows expect her.
+appId: host.exp.Exponent
+name: Spell list picker
+---
+- runFlow: subflows/open-app.yaml
+
+- tapOn: "Elara Brightleaf.*"
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-level-up"
+- assertVisible: "Level up to 3"
+- tapOn:
+    id: "level-up-next"
+- tapOn:
+    id: "level-up-next"
+
+# She starts on her own class's list.
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-wizard-spells-3-spell-list"
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "Spell list: Wizard"
+
+# The Cleric list has Cure Wounds, which Wizards can't normally pick.
+- tapOn:
+    id: "choice-srd-2024-wizard-spells-3-spell-list"
+- assertVisible: "Wizard, This class's list"
+- tapOn:
+    id: "choice-srd-2024-wizard-spells-3-spell-list-srd-2024_cleric"
+- assertVisible: "Spell list: Cleric"
+- tapOn:
+    id: "choice-srd-2024-wizard-spells-3-search"
+- inputText: "Cure"
+# Return closes the keyboard.
+- pressKey: Enter
+- tapOn: "Cure Wounds"
+- assertVisible: "1/1 picked"
+
+# All spells is last in the popup. The pick stays.
+- tapOn:
+    id: "choice-srd-2024-wizard-spells-3-spell-list"
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-wizard-spells-3-spell-list-all"
+    visibilityPercentage: 100
+- tapOn:
+    id: "choice-srd-2024-wizard-spells-3-spell-list-all"
+- assertVisible: "Spell list: All spells"
+- assertVisible: "1/1 picked"
+
+- tapOn:
+    id: "level-up-close"
+- assertVisible: "Elara Brightleaf, level 2"

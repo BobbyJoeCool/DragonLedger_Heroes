@@ -258,3 +258,37 @@ it("offers to try again when its content can't load", async () => {
 	fireEvent.press(screen.getByTestId("level-up-load-retry"));
 	expect(await screen.findByText("Paladin 3 → 4")).toBeTruthy();
 });
+
+it("starts on the spell list remembered for the class, and hands over the one switched to", async () => {
+	const wizard = { id: "wiz", name: "Wizard", hitDie: 6, casterType: "FULL", progression: "[]" } as ContentClass;
+	mockLoad.mockResolvedValueOnce({
+		...mockContent,
+		classes: [wizard, { ...wizard, id: "bard", name: "Bard" }],
+		features: {
+			"wiz_prepared-spells": feature("wiz_prepared-spells", "Prepared Spells", {
+				extraData: JSON.stringify({ classTableData: [{ level: 1, column_value: "4" }, { level: 2, column_value: "5" }] }),
+			}),
+		},
+		spells: [
+			{ id: "shield", name: "Shield", level: 1, classes: '["wiz"]' },
+			{ id: "bane", name: "Bane", level: 1, classes: '["bard"]' },
+			{ id: "bless", name: "Bless", level: 1, classes: "[]" },
+		],
+	} as unknown as BuilderContent);
+	renderLevelUp([{ id: "k1", characterId: "c1", classId: "wiz", subclassId: null, level: 1, order: 0 }], { activeSettings: { spellLists: { wiz: "bard" } } });
+	await screen.findByText("Wizard 1 → 2");
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	expect(screen.getByText("Spell list: Bard")).toBeTruthy();
+	expect(screen.getByText("Bane")).toBeTruthy();
+	expect(screen.queryByText("Bless")).toBeNull();
+
+	fireEvent.press(screen.getByTestId("choice-wiz-spells-2-spell-list"));
+	fireEvent.press(screen.getByTestId("choice-wiz-spells-2-spell-list-all"));
+	fireEvent.press(screen.getByText("Bless"));
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	await act(async () => {
+		fireEvent.press(screen.getByTestId("level-up-confirm"));
+	});
+	expect(mockApply.mock.calls[0][1]).toMatchObject({ classId: "wiz", spellLists: { wiz: "all" }, choices: [{ value: { ids: ["bless"] } }] });
+});

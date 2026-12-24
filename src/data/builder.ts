@@ -748,7 +748,7 @@ export class DraftContentMissing extends Error {
  * Turns a finished draft into a character: classes and subclasses, hit
  * points for every level, a feature row for the background bonus and each
  * choice, starting equipment and gold, cantrips and spells, spell slots and
- * class skills; then clears the draft flag. Missing choices are left for later.
+ * class skills, and the spell lists switched to; then clears the draft flag. Missing choices are left for later.
  *
  * Side effects: writes the characters row, characterClasses, characterHpRolls,
  * characterFeatures and characterState, in one transaction.
@@ -850,6 +850,9 @@ export async function finishDraft(id: string, draft: WizardState, content: Build
 		money: { ...EMPTY_PURSE, gp },
 		combat: EMPTY_COMBAT,
 	};
+	// Level up starts on the spell lists picked here. Classes since removed from the draft are left out.
+	const spellLists = Object.fromEntries(Object.entries(state.spellLists).filter(([classId]) => state.classes.some((c) => c.classId === classId)));
+	const settings = Object.keys(spellLists).length ? { ...(await charDb.getCharacterSettings(id)), spellLists } : null;
 	await inTransaction(async (tx) => {
 		for (const [order, { bc, cls }] of classRows.entries()) await charDb.upsertCharacterClass(id, cls.id, bc.level, order, bc.subclassId, tx);
 		for (const h of hp) {
@@ -857,6 +860,7 @@ export async function finishDraft(id: string, draft: WizardState, content: Build
 		}
 		for (const row of rows) await charDb.addCharacterFeature(row, tx);
 		await charDb.saveCharacterState(id, charState, tx);
+		if (settings) await charDb.saveCharacterSettings(id, settings, tx);
 		await charDb.updateCharacterIdentity(id, {
 			name: state.name.trim(),
 			raceId: state.raceId,

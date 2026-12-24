@@ -150,6 +150,8 @@ export function DetailsStep({ state, update, content }: StepProps) {
 							casterType={cls?.casterType}
 							classLevel={slot.level}
 							taken={taken}
+							spellLists={state.spellLists}
+							onSpellList={(listId) => update({ spellLists: { ...state.spellLists, [slot.classId]: listId } })}
 						/>
 					</Section>
 				);
