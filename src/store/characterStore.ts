@@ -23,7 +23,7 @@ import type {
 } from "../types/character";
 import { deletePortrait } from "../data/portraits";
 import * as charDb from "../db/characterDb";
-import { inTransaction } from "../db/transaction";
+import { inTransaction, type Writer } from "../db/transaction";
 import {
 	resolveMechanicalEffects,
 	type ResolvedEffects,
@@ -31,7 +31,7 @@ import {
 import { abilityModifier, effectiveAbilityScores } from "../engine/abilities";
 import { effectiveMaxHp, maxHp } from "../engine/hp";
 import { trackedUseEffects } from "../engine/features";
-import { characterEffects, type RuleFeature } from "../engine/featureText";
+import { characterEffects, withEditedText, type RuleFeature } from "../engine/featureText";
 import { loadRuleFeatures } from "../data/ruleFeatures";
 import { useContentStore } from "./contentStore";
 import { normalizeVitals } from "../engine/vitals";
@@ -196,7 +196,7 @@ function resolveAllEffects(
 	classes: CharacterClass[],
 	settings: CharacterSettings,
 ): ResolvedEffects {
-	const effects = [...characterEffects(features, rules, classes), ...trackedUseEffects(settings.featureOverrides)];
+	const effects = [...characterEffects(withEditedText(features, settings.featureOverrides), rules, classes), ...trackedUseEffects(settings.featureOverrides)];
 	return resolveMechanicalEffects(effects, computeLevel(classes));
 }
 
@@ -243,6 +243,25 @@ export function computedMaxHpFor(
 ): number {
 	const resolved = resolveAllEffects(features, rules, classes, settings);
 	return maxHp(hpRolls, abilityModifier(effectiveAbilityScores(character.baseAbilityScores, resolved).CON), resolved);
+}
+
+/**
+ * Lowers a character's saved current HP to a new, lower maximum. It reads the
+ * saved state inside the transaction, so damage that was still being saved
+ * when the maximum changed isn't lost.
+ *
+ * Side effects: reads characterState and may write it.
+ *
+ * @param id - The character.
+ * @param computedMax - The maximum worked out from their rows.
+ * @param tx - The transaction's writer.
+ * @returns Resolves when written.
+ * @throws When the read or write fails.
+ */
+async function capCurrentHp(id: string, computedMax: number, tx: Writer): Promise<void> {
+	const state = await charDb.getCharacterState(id);
+	const max = effectiveMaxHp(computedMax, state.maxHpOverride);
+	if (state.currentHp > max) await charDb.saveCharacterState(id, { ...state, currentHp: max }, tx);
 }
 
 export const useCharacterStore = create<CharacterStore>((set, get) => ({
@@ -490,16 +509,15 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	},
 
 	removeFeature: async (featureId) => {
-		const { activeCharacterId: id, activeCharacter, activeState: state, activeClasses, activeFeatures, activeHpRolls, activeSettings, activeRules, computedMaxHp } = get();
+		const { activeCharacterId: id, activeCharacter, activeClasses, activeFeatures, activeHpRolls, activeSettings, activeRules, computedMaxHp } = get();
 		const left = activeFeatures.filter((f) => f.id !== featureId);
 		// Without a feat like Tough the maximum is lower, and current HP can't stay above it.
 		const newMax = activeCharacter ? computedMaxHpFor(activeCharacter, activeClasses, left, activeHpRolls, activeSettings, activeRules) : computedMaxHp;
-		const max = effectiveMaxHp(newMax, state?.maxHpOverride ?? null);
-		if (id && state && newMax < computedMaxHp && state.currentHp > max) {
+		if (id && newMax < computedMaxHp) {
 			// Both or neither: a failed write must not leave HP above the maximum, or say the feat is still there when it isn't.
 			await inTransaction(async (tx) => {
 				await charDb.removeCharacterFeature(featureId, tx);
-				await charDb.saveCharacterState(id, { ...state, currentHp: max }, tx);
+				await capCurrentHp(id, newMax, tx);
 			});
 		} else await charDb.removeCharacterFeature(featureId);
 		if (id) await get().loadCharacter(id);
@@ -542,12 +560,24 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 			const { activeFeatures, activeRules, activeClasses, activeCharacter, activeHpRolls } = get();
 			const resolved = resolveAllEffects(activeFeatures, activeRules, activeClasses, settings);
 			const scores = activeCharacter ? effectiveAbilityScores(activeCharacter.baseAbilityScores, resolved) : get().effectiveScores;
+			const maxBefore = get().computedMaxHp;
+			const max = maxHp(activeHpRolls, scores ? abilityModifier(scores.CON) : 0, resolved);
 			set({
 				activeSettings: settings,
 				resolvedEffects: resolved,
 				effectiveScores: scores,
-				computedMaxHp: maxHp(activeHpRolls, scores ? abilityModifier(scores.CON) : 0, resolved),
+				computedMaxHp: max,
 			});
+			if (max < maxBefore) {
+				// An edited custom feature gives fewer hit points now, so current HP may have to come down with it.
+				await inTransaction(async (tx) => {
+					await charDb.saveCharacterSettings(id, settings, tx);
+					await capCurrentHp(id, max, tx);
+				});
+				const state = get().activeState;
+				if (get().activeCharacterId === id && state) set({ activeState: { ...state, currentHp: Math.min(state.currentHp, effectiveMaxHp(max, state.maxHpOverride)) } });
+				return;
+			}
 		}
 		await charDb.saveCharacterSettings(id, settings);
 	},

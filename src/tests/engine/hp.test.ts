@@ -165,6 +165,12 @@ describe("shiftHpRolls", () => {
 		expect(shiftHpRolls([], 2, -4)).toEqual([]);
 	});
 
+	it("handles any size of number at once", () => {
+		expect(shiftHpRolls([{ rollValue: 10 }, { rollValue: 6 }], 0, 1e15).map((r) => r.rollValue)).toEqual([1, 1]);
+		expect(shiftHpRolls([{ rollValue: 10 }, { rollValue: 6 }], 0, -1_000_001).map((r) => r.rollValue)).toEqual([500_010, 500_007]);
+		for (const n of [1e300, Infinity, NaN]) expect(shiftHpRolls([{ rollValue: 10 }], 0, n)).toEqual([{ rollValue: 10 }]);
+	});
+
 	it("stops where a level can't count for less", () => {
 		expect(shiftHpRolls([{ rollValue: 3 }], 2, 9)).toEqual([{ rollValue: 1 }]);
 		// With -2 Constitution a roll of 3 already gives the least, 1.

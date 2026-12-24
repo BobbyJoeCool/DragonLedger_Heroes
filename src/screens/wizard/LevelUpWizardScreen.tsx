@@ -31,6 +31,7 @@ import {
 	withBonuses,
 	type ChoiceSlot,
 } from "../../engine/builder";
+import { withEditedText } from "../../engine/featureText";
 import { choiceClass, isRepeatableFeat, levelUpFeatureHp, loadBuilderContent, traitsOf, unavailableIds, withoutIds, type BuilderContent, type Chooser } from "../../data/builder";
 import { applyLevelUp } from "../../data/levelUp";
 import { levelUpHpGain } from "../../engine/levelUp";
@@ -233,7 +234,7 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 	const conAfter = abilityModifier(scoresBefore(slots.length).CON);
 	const chosen = slots.filter((s) => picks[s.key]).map((s) => ({ slot: s, value: picks[s.key] }));
 	// Dwarven Toughness and the like add to the level's hit points too.
-	const featureGain = character && cls && content ? levelUpFeatureHp(character, features, classes, cls.id, chosen, content) : 0;
+	const featureGain = character && cls && content ? levelUpFeatureHp(character, withEditedText(features, settings.featureOverrides), classes, cls.id, chosen, content) : 0;
 	const hpGain = dieValue === null ? null : levelUpHpGain(hpRolls.map((r) => r.rollValue), dieValue, conMod, conAfter, featureGain);
 	const maxGain = maxOverride === null ? hpGain : 0;
 	const atZero = (state?.currentHp ?? 0) <= 0;

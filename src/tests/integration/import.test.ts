@@ -292,4 +292,6 @@ it("keeps another app's hit point maximum when the matched species adds to it to
 	// These files keep the rolls themselves and leave features out.
 	expect(await maximum("dragonLedger")).toBe(13);
 	expect(await maximum("characterCraft")).toBe(13);
+	// Except when the rules give less than the file's own bonus did: 12 and 3 stay 15.
+	expect(await maximum("characterCraft", 10, 3)).toBe(15);
 });

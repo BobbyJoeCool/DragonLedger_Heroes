@@ -50,25 +50,26 @@ export function maxHp(
  */
 export function shiftHpRolls<T extends Pick<CharacterHpRoll, "rollValue">>(hpRolls: T[], conMod: number, amount: number): T[] {
 	const out = hpRolls.map((r) => ({ ...r }));
+	// A damaged file can hold a number too big to count with; the caller sees that the total doesn't fit.
+	if (!Number.isSafeInteger(amount)) return out;
 	/**
-	 * Whether a level still counts for less after losing 1.
+	 * How much a level can lose and still count for less each time.
 	 *
 	 * @param r - The level's record.
-	 * @returns True when it can.
+	 * @returns The hit points.
 	 */
-	const canDrop = (r: T) => r.rollValue > 1 && r.rollValue + conMod > 1;
-	let left = amount;
-	// Each pass takes 1 off every level that has it to give.
-	while (left > 0 && out.some(canDrop)) {
-		for (let i = out.length - 1; i >= 0 && left > 0; i--) {
-			if (!canDrop(out[i])) continue;
-			out[i].rollValue -= 1;
-			left -= 1;
+	const room = (r: T) => Math.max(0, Math.min(r.rollValue, r.rollValue + conMod) - 1);
+	let left = Math.abs(amount);
+	while (left > 0) {
+		const open = amount < 0 ? out : out.filter((r) => room(r) > 0);
+		if (!open.length) break;
+		// An even share for every level at once, then the rest 1 at a time from the last level.
+		const share = Math.floor(left / open.length);
+		for (const r of [...open].reverse()) {
+			const change = Math.min(share || 1, left, amount < 0 ? left : room(r));
+			r.rollValue += amount < 0 ? change : -change;
+			left -= change;
 		}
-	}
-	for (let i = out.length - 1; left < 0 && out.length; i = (i || out.length) - 1) {
-		out[i].rollValue += 1;
-		left += 1;
 	}
 	return out;
 }

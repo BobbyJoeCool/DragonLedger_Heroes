@@ -26,7 +26,7 @@
  * a minute, is left as text. Pure functions, no side effects.
  */
 
-import type { CharacterClass, CharacterFeature } from "../types/character";
+import type { CharacterClass, CharacterFeature, FeatureOverride } from "../types/character";
 import type { ContentFeature } from "../types/content";
 import type { AbilityKey, MechanicalEffect, SpeedModifierEffect } from "../types/mechanicalEffects";
 import { jsonList } from "./compendium";
@@ -44,6 +44,22 @@ export function featText(feat: Pick<ContentFeature, "description"> & { mechanica
 	const benefits = typeof feat.mechanicalEffects === "string" ? jsonList(feat.mechanicalEffects) : [];
 	const text = [feat.description?.trim(), ...benefits.map((b) => b.trim())].filter(Boolean).join("\n\n");
 	return text || null;
+}
+
+/**
+ * The character's rows with the player's own edits: a custom feature's text
+ * can be changed in Notes, which keeps the new text in the settings. Edits to
+ * rules features are the player's notes, so those keep counting by the rules.
+ *
+ * @param features - The character's feature rows.
+ * @param overrides - The character's feature overrides.
+ * @returns The rows, with the text the player sees on custom ones.
+ */
+export function withEditedText(features: CharacterFeature[], overrides: Record<string, FeatureOverride> | undefined): CharacterFeature[] {
+	return features.map((f) => {
+		const text = f.grantSource === "manual" ? overrides?.[`custom:${f.id}`]?.text : undefined;
+		return typeof text === "string" ? { ...f, description: text } : f;
+	});
 }
 
 /** What decides the numbers in a feature's text. */
@@ -105,13 +121,34 @@ const TEMPORARY = /\b(?:(?:bonus|magic) action|as an action|reaction|until|durat
 const OFFERS_OPTIONS = /^#{1,6} |\b(?:choose|pick|select|gain) (?:one|two|three|four) (?:of the following|options?\b)/im;
 
 /**
+ * Puts a sentence that was wrapped over two lines back on one, so its second
+ * half ("while you are transformed") isn't lost.
+ *
+ * @param text - The rules text.
+ * @returns The text with one line per paragraph, list item or table row.
+ */
+function joinWrapped(text: string): string {
+	const out: string[] = [];
+	for (const line of text.split(/\r?\n/)) {
+		const before = out.at(-1)?.trimEnd() ?? "";
+		const next = line.trim();
+		const unfinished = before !== "" && !/[.!?:|]$/.test(before) && !/^#/.test(before.trim());
+		// A capital can start a new line of its own after a short title, but not after most of a sentence.
+		const goesOn = next !== "" && !/^(?:[-*•#|]|\d+\.)/.test(next) && (!/^[A-Z]/.test(next) || before.length >= 40);
+		if (unfinished && goesOn) out[out.length - 1] = `${before} ${next}`;
+		else out.push(line);
+	}
+	return out.join("\n");
+}
+
+/**
  * Splits rules text into plain sentences, without Markdown, tables or the final period.
  *
  * @param text - The rules text.
  * @returns The sentences in lower case, in order.
  */
 function sentencesOf(text: string): string[] {
-	return text
+	return joinWrapped(text)
 		.split("\n")
 		.filter((line) => !/^\s*\|/.test(line))
 		.flatMap((line) =>
@@ -351,8 +388,10 @@ export function characterEffects(own: CharacterFeature[], rules: RuleFeature[], 
 		for (const k of keys) taken.set(`${k}|${id}`, source);
 		if (!better) {
 			// The saved number stays, but the armor the text names still stops it.
-			if (effect.type === "SpeedModifier" && effect.condition) {
-				for (const s of same) if (s.effect.type === "SpeedModifier" && !replaced.has(s.effect)) replaced.set(s.effect, { ...s.effect, condition: effect.condition });
+			for (const { effect: kept } of same) {
+				if (replaced.has(kept)) continue;
+				if (kept.type === "SpeedModifier" && effect.type === "SpeedModifier" && effect.condition) replaced.set(kept, { ...kept, condition: effect.condition });
+				if (kept.type === "AC" && effect.type === "AC" && effect.requiresArmor) replaced.set(kept, { ...kept, requiresArmor: true });
 			}
 			continue;
 		}

@@ -329,4 +329,22 @@ describe("hit points from a species trait", () => {
 		await store.removeFeature(tough);
 		expect((await charDb.getCharacterState(id)).currentHp).toBe(20);
 	});
+
+	it("keeps damage that was still being saved when the feat was removed, and follows edited text", async () => {
+		const id = await createDraft(DRAFT);
+		await finishDraft(id, DRAFT, CONTENT);
+		const store = useCharacterStore.getState();
+		await store.loadCharacter(id);
+		const row = { characterId: id, sourceContentId: null, grantedById: null, grantedAtLevel: null, isAutomatic: false, chosenOptions: null, mechanicalEffectsOverride: null, snapshot: null, description: "Your Hit Point maximum increases by an amount equal to twice your character level." };
+		const tough = await store.addFeature({ ...row, grantSource: "feat", name: "Tough" });
+		await store.updateHp(24);
+		await Promise.all([store.updateHp(5), store.removeFeature(tough)]);
+		expect((await charDb.getCharacterState(id)).currentHp).toBe(5);
+
+		const mine = await store.addFeature({ ...row, grantSource: "manual", name: "Mine" });
+		await store.updateHp(24);
+		await store.saveSettings({ featureOverrides: { [`custom:${mine}`]: { text: "Nothing now." } } });
+		expect(useCharacterStore.getState()).toMatchObject({ computedMaxHp: 20, activeState: { currentHp: 20 } });
+		expect((await charDb.getCharacterState(id)).currentHp).toBe(20);
+	});
 });

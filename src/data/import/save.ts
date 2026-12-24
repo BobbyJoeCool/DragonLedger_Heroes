@@ -160,11 +160,11 @@ export interface ImportOrigin {
 }
 
 /**
- * A Fight Club character's hit points, without what the sheet adds from the
- * rules text. That file only has a total, which already has everything the
+ * Another app's hit points, without what the sheet adds from the
+ * rules text. A Fight Club file only has a total, which already has everything the
  * player counted, so a Dwarf's Dwarven Toughness would be in it twice. When
  * the rolls can't make up the difference, the file's maximum is set by hand instead.
- * The other files keep the rolls themselves, so nothing is taken off those.
+ * A DragonLedger file already has what the sheet works with.
  *
  * Side effect: reads the content tables.
  *
@@ -174,11 +174,14 @@ export interface ImportOrigin {
 async function settledHp({ bundle, origin }: ImportToSave): Promise<{ hpRolls: CharacterBundle["hpRolls"]; maxHpOverride: number | null }> {
 	const { character, features, hpRolls, state } = bundle;
 	const { maxHpOverride } = state;
-	if (origin.source !== "fightClub" || maxHpOverride !== null) return { hpRolls, maxHpOverride };
+	if (origin.source === "dragonLedger" || maxHpOverride !== null) return { hpRolls, maxHpOverride };
 	const level = character.classes.reduce((sum, c) => sum + c.level, 0);
 	const saved = resolveMechanicalEffects(features.flatMap((f) => f.mechanicalEffectsOverride ?? []), level);
 	const conMod = abilityModifier(effectiveAbilityScores(character.baseAbilityScores, saved).CON);
 	const added = featureHp(features, await loadRuleFeatures(character, character.classes), character.classes) - saved.flatBonuses.maxHp;
+	// Character Craft's rolls are the real ones and leave features out. They only change when the rules give less than
+	// the bonus the file had, which would leave current HP above the maximum.
+	if (origin.source === "characterCraft" && added >= 0) return { hpRolls, maxHpOverride };
 	const fileMax = maxHp(hpRolls, conMod, saved);
 	const shifted = shiftHpRolls(hpRolls, conMod, added);
 	const fits = maxHp(shifted, conMod, saved) + added === fileMax;

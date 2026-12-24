@@ -10,6 +10,7 @@ import * as charDb from "../db/characterDb";
 import { oneAtATime } from "./characterQueue";
 import { computedMaxHpFor, useCharacterStore } from "../store/characterStore";
 import { loadRuleFeatures } from "./ruleFeatures";
+import { withEditedText } from "../engine/featureText";
 import { choiceFeatureRows, levelUpFeatureHp, type BuilderContent } from "./builder";
 import { spellSlotsFor, type ChoiceSlot } from "../engine/builder";
 import { LEVEL_UP_ROLL_TYPE, clampHitDiceUsed, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, savedHpAfterUndo, slotsAfterUndo, undoableLevelUp, type LevelUpRecord } from "../engine/levelUp";
@@ -106,7 +107,7 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 			plan.hp.rollValue,
 			plan.conBefore,
 			plan.conAfter,
-			levelUpFeatureHp(character, features, classes, plan.classId, plan.choices, content),
+			levelUpFeatureHp(character, withEditedText(features, settings.featureOverrides), classes, plan.classId, plan.choices, content),
 		);
 		const currentHp = (state.maxHpOverride ?? null) === null ? hpAfterLevelUp(state.currentHp, hpGain) : state.currentHp;
 		const className = content.classes.find((c) => c.id === plan.classId)?.name ?? "class";

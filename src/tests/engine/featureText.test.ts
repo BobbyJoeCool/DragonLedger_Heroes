@@ -5,7 +5,7 @@
  */
 
 import { armorClass, initiativeBreakdown, speed } from "../../engine/sheetStats";
-import { characterEffects, featText, readFeatureText, ruleFeaturesOf, type RuleFeature, type TextContext } from "../../engine/featureText";
+import { characterEffects, featText, readFeatureText, ruleFeaturesOf, withEditedText, type RuleFeature, type TextContext } from "../../engine/featureText";
 import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
 import type { CharacterFeature } from "../../types/character";
 import type { ContentFeature, ContentItem } from "../../types/content";
@@ -175,6 +175,19 @@ describe("initiative and speed", () => {
 	});
 });
 
+it("reads a sentence wrapped over lines", () => {
+	expect(read("While you aren't wearing any armor, your base\nArmor Class equals 10 plus your Dexterity\nand Constitution modifiers.")).toMatchObject([{ abilities: ["DEX", "CON"] }]);
+	// A title on its own line isn't part of it.
+	expect(read("Swift\nYour speed increases by 10 feet while you aren't wearing armor.")).toMatchObject([{ amount: 10 }]);
+});
+
+it("uses the player's edited text for a custom feature, not for a rules one", () => {
+	const text = (n: number) => `Your speed increases by ${n} feet.`;
+	const rows = [{ ...own("Mine", text(10)), id: "a" }, { ...own("Theirs", text(10)), id: "b", grantSource: "feat" as const }];
+	const edited = withEditedText(rows, { "custom:a": { text: text(20) }, "custom:b": { text: text(30) }, "saved:b": { text: text(30) } });
+	expect(edited.map((f) => f.description)).toEqual([text(20), text(10)]);
+});
+
 it("leaves alone what isn't always on", () => {
 	for (const text of [
 		"For that duration, you have Advantage on Strength checks, and your Speed increases by 10 feet.",
@@ -185,6 +198,7 @@ it("leaves alone what isn't always on", () => {
 		"Choose one of the following options.\n\n**Swift.** Your speed increases by 10 feet while you aren't wearing armor.",
 		"You have practiced climbing. You can add your Proficiency Bonus to the roll.",
 		"As a Bonus Action, you can enter a stance for 1 minute. While you're wearing armor, you gain a +2 bonus to Armor Class.",
+		"Your speed increases by 10 feet\nwhile you are transformed.",
 		"### Mobile\n\nYour speed increases by 10 feet while you aren't wearing armor.",
 		"| 3 | Your speed increases by 10 feet while you aren't wearing armor. |",
 		"At 6th level, your hit point maximum increases by 1, and it increases by 1 again whenever you gain a level.",
@@ -254,6 +268,12 @@ describe("a feature the character has twice", () => {
 		expect(resolve([own("Quick", text)], []).flatBonuses.initiative).toBe(4);
 		expect(resolve([own("Quick", text)], [rule("Quick", text)]).flatBonuses.initiative).toBe(4);
 		expect(resolve([own("Quick", text, [{ type: "FlatBonus", id: "i", target: "initiative", amount: 9 }])], []).flatBonuses.initiative).toBe(4);
+	});
+
+	it("keeps the armor condition of a saved Defense bonus", () => {
+		const r = resolve([own("Defense", DEFENSE, [{ type: "AC", id: "ac", mode: "bonus", amount: 2 }])], []);
+		expect(armorClass(SCORES, r, []).total).toBe(12);
+		expect(armorClass(SCORES, r, [CHAIN_MAIL]).total).toBe(18);
 	});
 
 	it("adds up different features", () => {
