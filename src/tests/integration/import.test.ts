@@ -271,10 +271,12 @@ it("keeps another app's hit point maximum when the matched species adds to it to
 	 *
 	 * @param source - The app.
 	 * @param rollValue - The level 1 hit points before Constitution.
+	 * @param savedHp - Hit points saved on the character's own Dwarven Toughness, or 0 for none.
 	 * @returns The maximum on the sheet.
 	 */
-	const maximum = async (source: "fightClub" | "dragonLedger" | "characterCraft", rollValue = 10) => {
+	const maximum = async (source: "fightClub" | "dragonLedger" | "characterCraft", rollValue = 10, savedHp = 0) => {
 		const file = bundle();
+		if (savedHp) file.features = [{ ...FULL.features[0], name: "Dwarven Toughness", mechanicalEffectsOverride: [{ type: "FlatBonus", id: "hp", target: "maxHp", amount: savedHp }] }];
 		file.hpRolls[0].rollValue = rollValue;
 		const [{ id }] = await saveImports([{ bundle: file, origin: { source, fileName: null, original: "" } }]);
 		await useCharacterStore.getState().loadCharacter(id);
@@ -285,6 +287,8 @@ it("keeps another app's hit point maximum when the matched species adds to it to
 	expect(await maximum("fightClub")).toBe(12);
 	// A roll of 1 can't go lower, so the file's 3 is set by hand.
 	expect(await maximum("fightClub", 1)).toBe(3);
+	// The file's own +3 becomes the rules' +1, and the total stays 15.
+	expect(await maximum("fightClub", 10, 3)).toBe(15);
 	// These files keep the rolls themselves and leave features out.
 	expect(await maximum("dragonLedger")).toBe(13);
 	expect(await maximum("characterCraft")).toBe(13);

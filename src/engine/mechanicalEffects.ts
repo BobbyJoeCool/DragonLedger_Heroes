@@ -118,6 +118,9 @@ export interface ResolvedEffects {
 	customDescriptions: string[];
 }
 
+/** The conditions the sheet can check. Older imports could save any text here, which never stopped the bonus. */
+const SPEED_CONDITIONS = new Set<string | undefined>(["noArmor", "noArmorOrShield", "noHeavyArmor"]);
+
 // ─── Resolution ─────────────────────────────────────────────────────────────
 
 export function resolveMechanicalEffects(
@@ -169,8 +172,8 @@ export function resolveMechanicalEffects(
 				resolveProficiency(profMap, effect);
 				break;
 			case "SpeedModifier":
-				if (effect.condition && effect.mode === "walk" && effect.operation === "add") {
-					result.conditionalSpeeds.push({ amount: effect.amount, condition: effect.condition });
+				if (SPEED_CONDITIONS.has(effect.condition) && effect.mode === "walk" && effect.operation === "add") {
+					result.conditionalSpeeds.push({ amount: effect.amount, condition: effect.condition! });
 				} else resolveSpeed(speedSets, speedAdds, effect);
 				break;
 			case "FlatBonus":

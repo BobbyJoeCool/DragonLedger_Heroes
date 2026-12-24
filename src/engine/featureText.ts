@@ -54,6 +54,8 @@ export interface TextContext {
 	classLevel: number | null;
 	/** The level it was gained at (class level for a class feature), or null when unknown. */
 	gainedAt: number | null;
+	/** The player wrote it in, maybe long after the character got it. */
+	addedByHand?: boolean;
 	/** The class table's number for this feature at the class level (a Monk's speed bonus), or null. */
 	tableValue: number | null;
 	/** Class levels by class name in lower case, for "whenever you gain a Sorcerer level". */
@@ -97,6 +99,8 @@ const HP_TWICE_LEVEL = /^your hit point maximum increases by an amount equal to 
 const INITIATIVE_PROFICIENCY = /^(?:when you roll initiative, you can add your proficiency bonus to (?:the roll|it)|you can add your proficiency bonus to (?:your )?initiative(?: rolls?)?)$/;
 const INITIATIVE_BONUS = /^you (?:gain|have) a \+(\d+) bonus to initiative(?: rolls?)?$/;
 const SPEED = /^your (?:walking )?speed increases by (\d+) feet( while you aren't wearing (heavy )?armor( or (?:wielding|using) a shield)?)?$/;
+/** After one of these, the rest of a text describes something that ends or has to be turned on. */
+const TEMPORARY = /\b(?:(?:bonus|magic) action|as an action|reaction|until|duration|(?:for|lasts?) (?:up to )?(?:\d+|one|an?) (?:rounds?|turns?|minutes?|hours?|days?))\b/;
 /** Text that lists options describes ones the player didn't take as well, so none of it can be counted. */
 const OFFERS_OPTIONS = /^#{1,6} |\b(?:choose|pick|select|gain) (?:one|two|three|four) (?:of the following|options?\b)/im;
 
@@ -176,7 +180,9 @@ function readSentence(sentence: string, first: boolean, name: string, ctx: TextC
 		// The level counted is in a class this character's levels aren't known for.
 		if (level === null) return null;
 		// Without a level gained, the rules' own pattern gives it: "3, and 1 for each level after" comes at level 3.
-		const gainedAt = ctx.gainedAt ?? Math.max(1, Math.round(start / Math.max(1, more)));
+		// "1, and 1 again whenever you gain a level" is 1 for every level, even when it was written in at a later one.
+		const known = ctx.addedByHand && start === more ? null : ctx.gainedAt;
+		const gainedAt = known ?? Math.max(1, Math.round(start / Math.max(1, more)));
 		return { effect: { type: "FlatBonus", id: "text-hp", target: "maxHp", amount: start + more * Math.max(0, level - gainedAt) }, follows: true };
 	}
 	if (HP_TWICE_LEVEL.test(s)) return { effect: { type: "FlatBonus", id: "text-hp", target: "maxHp", amount: 2, perLevel: true }, follows: true };
@@ -207,7 +213,15 @@ function readSentence(sentence: string, first: boolean, name: string, ctx: TextC
  */
 export function readFeatureText(name: string, text: string | null, ctx: TextContext): TextEffect[] {
 	if (!text || OFFERS_OPTIONS.test(text)) return [];
-	return sentencesOf(text).flatMap((s, i) => readSentence(s, i === 0, name, ctx) ?? []);
+	const sentences = sentencesOf(text);
+	const temporary = sentences.findIndex((s) => TEMPORARY.test(s));
+	const found = (temporary < 0 ? sentences : sentences.slice(0, temporary)).flatMap((s, i) => readSentence(s, i === 0, name, ctx) ?? []);
+	// Open5e can give the same sentence as the description and as a benefit.
+	const seen = new Set<string>();
+	return found.filter(({ effect }) => {
+		const key = JSON.stringify(effect);
+		return !seen.has(key) && !!seen.add(key);
+	});
 }
 
 /**
@@ -245,7 +259,20 @@ function changes(effect: MechanicalEffect): string | null {
  * @returns A key that's equal for the same effect.
  */
 function readKey(effect: MechanicalEffect): string {
-	return effect.type === "AC" && effect.mode === "formula" ? `ac:formula:${effect.abilities?.join("+")}:${!!effect.requiresNoShield}` : `${changes(effect)}`;
+	return effect.type === "AC" && effect.mode === "formula" ? `ac:formula:${[...(effect.abilities ?? [])].sort().join("+")}:${!!effect.requiresNoShield}` : `${changes(effect)}`;
+}
+
+/**
+ * Whether a saved armor class formula is the one the text gives: it adds the
+ * same abilities, or was saved as a total without them.
+ *
+ * @param saved - The saved effect.
+ * @param read - The effect from the text.
+ * @returns True when it is, and for every other kind of effect.
+ */
+function sameFormula(saved: MechanicalEffect, read: MechanicalEffect): boolean {
+	if (saved.type !== "AC" || read.type !== "AC" || !saved.abilities) return true;
+	return [...saved.abilities].sort().join() === [...(read.abilities ?? [])].sort().join();
 }
 
 /**
@@ -303,24 +330,25 @@ export function characterEffects(own: CharacterFeature[], rules: RuleFeature[], 
 		})),
 		...own.map((f) => ({
 			keys: ownKeys(f.name, rules),
-			effects: readFeatureText(f.name, f.description ?? f.snapshot?.text ?? null, { level, classLevel: null, gainedAt: f.grantedAtLevel, tableValue: null, classLevels }),
+			effects: readFeatureText(f.name, f.description ?? f.snapshot?.text ?? null, { level, classLevel: null, gainedAt: f.grantedAtLevel, addedByHand: f.grantSource === "manual", tableValue: null, classLevels }),
 		})),
-	].flatMap(({ keys, effects }) => effects.map((e) => ({ ...e, keys })));
+	].flatMap(({ keys, effects }, source) => effects.map((e) => ({ ...e, keys, source })));
 	// The ones that follow the character go first, so a fixed version of the same feature is the one left out.
 	read.sort((a, b) => Number(b.follows) - Number(a.follows));
 
 	/** Saved effects that the text replaces, with what counts instead (null when it's already in the list). */
 	const replaced = new Map<MechanicalEffect, MechanicalEffect | null>();
-	const taken = new Set<string>();
+	/** Which copy of a feature gave an effect. One copy can give two (+1 to Initiative, and the proficiency bonus). */
+	const taken = new Map<string, number>();
 	const out: MechanicalEffect[] = [];
-	for (const { effect, follows, keys } of read) {
+	for (const { effect, follows, keys, source } of read) {
 		const what = changes(effect);
 		const id = readKey(effect);
-		if (keys.some((k) => taken.has(`${k}|${id}`))) continue;
-		const same = saved.filter((s) => s.keys.some((k) => keys.includes(k)) && changes(s.effect) === what && !(s.effect.type === "AC" && s.effect.abilities));
+		if (keys.some((k) => (taken.get(`${k}|${id}`) ?? source) !== source)) continue;
+		const same = saved.filter((s) => s.keys.some((k) => keys.includes(k)) && changes(s.effect) === what && sameFormula(s.effect, effect));
 		// The same number with its armor condition is better than the number alone.
-		const better = follows || same.every((s) => "amount" in s.effect && "amount" in effect && s.effect.amount === effect.amount);
-		for (const k of keys) taken.add(`${k}|${id}`);
+		const better = follows || same.every((s) => replaced.get(s.effect) === null || "amount" in s.effect && "amount" in effect && s.effect.amount === effect.amount);
+		for (const k of keys) taken.set(`${k}|${id}`, source);
 		if (!better) {
 			// The saved number stays, but the armor the text names still stops it.
 			if (effect.type === "SpeedModifier" && effect.condition) {

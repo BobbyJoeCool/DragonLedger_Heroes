@@ -39,16 +39,16 @@ export function maxHp(
 }
 
 /**
- * Takes hit points off the HP rolls, spread over the levels from the last one
- * back, so the maximum stays the same when something else starts adding them.
+ * Takes hit points off the HP rolls (or adds them), spread over the levels from the last one
+ * back, so the maximum stays the same when something else starts adding more or fewer.
  * No level goes below a roll of 1, or below the 1 HP it always gives.
  *
  * @param hpRolls - One record per level, in order.
  * @param conMod - The Constitution modifier.
- * @param amount - Hit points to take off; 0 or less changes nothing.
- * @returns The records with lower rolls.
+ * @param amount - Hit points to take off; below 0, how many to add.
+ * @returns The records with the new rolls.
  */
-export function lowerHpRolls<T extends Pick<CharacterHpRoll, "rollValue">>(hpRolls: T[], conMod: number, amount: number): T[] {
+export function shiftHpRolls<T extends Pick<CharacterHpRoll, "rollValue">>(hpRolls: T[], conMod: number, amount: number): T[] {
 	const out = hpRolls.map((r) => ({ ...r }));
 	/**
 	 * Whether a level still counts for less after losing 1.
@@ -65,6 +65,10 @@ export function lowerHpRolls<T extends Pick<CharacterHpRoll, "rollValue">>(hpRol
 			out[i].rollValue -= 1;
 			left -= 1;
 		}
+	}
+	for (let i = out.length - 1; left < 0 && out.length; i = (i || out.length) - 1) {
+		out[i].rollValue += 1;
+		left += 1;
 	}
 	return out;
 }

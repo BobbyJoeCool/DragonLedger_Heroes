@@ -237,6 +237,13 @@ onFlowComplete:
     id: "builder-create"
 - assertVisible: "Maestro Fighter, level 3"
 
+# Numbers from features' rules text (#58): a Monk's Unarmored Defense (10 + 2 DEX + 1 WIS), and
+# Alert from the Criminal background (2 DEX + 2 proficiency). The Fighter's Defense style adds
+# nothing without armor. HP is 10 + 6 + 5, 2 CON a level, and 1 a level from Dwarven Toughness.
+- assertVisible: "Hit points 30 of 30.*"
+- assertVisible: "Armor Class 13"
+- assertVisible: "Initiative.*\\+4.*"
+
 # 4 gp from the Fighter's package and 16 from the Criminal's (Soldier's has 14).
 - tapOn:
     id: "sheet-tab-inventory"

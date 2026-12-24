@@ -6,7 +6,7 @@
 
 import {
 	levelHp,
-	lowerHpRolls,
+	shiftHpRolls,
 	maxHp,
 	applyDamage,
 	applyHealing,
@@ -155,17 +155,19 @@ describe("effectiveMaxHp", () => {
 	});
 });
 
-describe("lowerHpRolls", () => {
+describe("shiftHpRolls", () => {
 	it("spreads what comes off over the levels, last one first", () => {
 		const rolls = [{ rollValue: 10 }, { rollValue: 6 }, { rollValue: 6 }];
-		expect(lowerHpRolls(rolls, 2, 4).map((r) => r.rollValue)).toEqual([9, 5, 4]);
+		expect(shiftHpRolls(rolls, 2, 4).map((r) => r.rollValue)).toEqual([9, 5, 4]);
 		expect(rolls[2].rollValue).toBe(6);
-		expect(lowerHpRolls(rolls, 2, 0)).toEqual(rolls);
+		expect(shiftHpRolls(rolls, 2, 0)).toEqual(rolls);
+		expect(shiftHpRolls(rolls, 2, -4).map((r) => r.rollValue)).toEqual([11, 7, 8]);
+		expect(shiftHpRolls([], 2, -4)).toEqual([]);
 	});
 
 	it("stops where a level can't count for less", () => {
-		expect(lowerHpRolls([{ rollValue: 3 }], 2, 9)).toEqual([{ rollValue: 1 }]);
+		expect(shiftHpRolls([{ rollValue: 3 }], 2, 9)).toEqual([{ rollValue: 1 }]);
 		// With -2 Constitution a roll of 3 already gives the least, 1.
-		expect(lowerHpRolls([{ rollValue: 3 }], -2, 9)).toEqual([{ rollValue: 3 }]);
+		expect(shiftHpRolls([{ rollValue: 3 }], -2, 9)).toEqual([{ rollValue: 3 }]);
 	});
 });

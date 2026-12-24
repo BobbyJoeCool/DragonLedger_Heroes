@@ -23,6 +23,7 @@ import type {
 } from "../types/character";
 import { deletePortrait } from "../data/portraits";
 import * as charDb from "../db/characterDb";
+import { inTransaction } from "../db/transaction";
 import {
 	resolveMechanicalEffects,
 	type ResolvedEffects,
@@ -489,16 +490,19 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	},
 
 	removeFeature: async (featureId) => {
-		await charDb.removeCharacterFeature(featureId);
-		const id = get().activeCharacterId;
-		if (!id) return;
-		const before = get().computedMaxHp;
-		await get().loadCharacter(id);
-		const { activeCharacterId, activeState: state, computedMaxHp } = get();
-		if (activeCharacterId !== id || !state || computedMaxHp >= before) return;
+		const { activeCharacterId: id, activeCharacter, activeState: state, activeClasses, activeFeatures, activeHpRolls, activeSettings, activeRules, computedMaxHp } = get();
+		const left = activeFeatures.filter((f) => f.id !== featureId);
 		// Without a feat like Tough the maximum is lower, and current HP can't stay above it.
-		const max = effectiveMaxHp(computedMaxHp, state.maxHpOverride);
-		if (state.currentHp > max) await get().saveState({ ...state, currentHp: max });
+		const newMax = activeCharacter ? computedMaxHpFor(activeCharacter, activeClasses, left, activeHpRolls, activeSettings, activeRules) : computedMaxHp;
+		const max = effectiveMaxHp(newMax, state?.maxHpOverride ?? null);
+		if (id && state && newMax < computedMaxHp && state.currentHp > max) {
+			// Both or neither: a failed write must not leave HP above the maximum, or say the feat is still there when it isn't.
+			await inTransaction(async (tx) => {
+				await charDb.removeCharacterFeature(featureId, tx);
+				await charDb.saveCharacterState(id, { ...state, currentHp: max }, tx);
+			});
+		} else await charDb.removeCharacterFeature(featureId);
+		if (id) await get().loadCharacter(id);
 	},
 
 	addHpRoll: async (roll) => {

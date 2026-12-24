@@ -13,7 +13,7 @@ import { SRD_SOURCE_ID } from "../srdTransforms";
 import { MAX_LEVEL } from "../../engine/builder";
 import { effectiveAbilityScores, abilityModifier } from "../../engine/abilities";
 import { featureHp } from "../../engine/featureText";
-import { lowerHpRolls, maxHp } from "../../engine/hp";
+import { shiftHpRolls, maxHp } from "../../engine/hp";
 import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
 import { loadRuleFeatures } from "../ruleFeatures";
 import { featureResourceKey, featuresUpTo, speciesTraitIds } from "../../engine/features";
@@ -163,7 +163,7 @@ export interface ImportOrigin {
  * A Fight Club character's hit points, without what the sheet adds from the
  * rules text. That file only has a total, which already has everything the
  * player counted, so a Dwarf's Dwarven Toughness would be in it twice. When
- * the rolls can't go low enough, the file's maximum is set by hand instead.
+ * the rolls can't make up the difference, the file's maximum is set by hand instead.
  * The other files keep the rolls themselves, so nothing is taken off those.
  *
  * Side effect: reads the content tables.
@@ -180,9 +180,9 @@ async function settledHp({ bundle, origin }: ImportToSave): Promise<{ hpRolls: C
 	const conMod = abilityModifier(effectiveAbilityScores(character.baseAbilityScores, saved).CON);
 	const added = featureHp(features, await loadRuleFeatures(character, character.classes), character.classes) - saved.flatBonuses.maxHp;
 	const fileMax = maxHp(hpRolls, conMod, saved);
-	const lowered = lowerHpRolls(hpRolls, conMod, added);
-	const fits = maxHp(lowered, conMod, saved) + added <= fileMax;
-	return { hpRolls: lowered, maxHpOverride: fits ? null : fileMax };
+	const shifted = shiftHpRolls(hpRolls, conMod, added);
+	const fits = maxHp(shifted, conMod, saved) + added === fileMax;
+	return { hpRolls: shifted, maxHpOverride: fits ? null : fileMax };
 }
 
 /** How many pictures are fetched at once. Each can take up to 8 MB of memory until it's written to its file. */

@@ -64,13 +64,13 @@ export async function loadRuleFeatures(owner: FeatureOwner, classes: OwnedClass[
  * @param content - The builder content.
  * @returns The features.
  */
-export function ruleFeaturesFrom(owner: FeatureOwner, classes: OwnedClass[], content: Pick<BuilderContent, "classes" | "subclasses" | "races" | "backgrounds" | "features" | "feats">): RuleFeature[] {
+export function ruleFeaturesFrom(owner: FeatureOwner, classes: OwnedClass[], content: Pick<BuilderContent, "classes" | "subclasses" | "races" | "backgrounds" | "features" | "feats" | "backgroundFeats">): RuleFeature[] {
 	const others = [content.races.find((r) => r.id === owner.raceId), content.races.find((r) => r.id === owner.subraceId), content.backgrounds.find((b) => b.id === owner.backgroundId)];
 	return ruleFeaturesOf({
 		classes,
 		progressions: byId<{ id: string; progression: string | null }>([...content.classes, ...content.subclasses]),
 		otherIds: others.flatMap((r) => jsonList(r?.featureIds)),
 		features: content.features,
-		feats: content.feats,
+		feats: content.backgroundFeats ?? content.feats,
 	});
 }

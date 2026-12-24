@@ -133,6 +133,13 @@ describe("hit points", () => {
 		expect(resolve([own("Tough", text)], [], 7).flatBonuses.maxHp).toBe(14);
 	});
 
+	it("counts a feature written in by hand from the level it was added", () => {
+		const five = "Your Hit Point maximum increases by 5, and it increases by 1 again whenever you gain a level.";
+		expect(resolve([{ ...own("Hardy", five), grantedAtLevel: 3 }], [], 4).flatBonuses.maxHp).toBe(6);
+		// "1, and 1 again" is 1 for every level, whenever it was written in.
+		expect(resolve([{ ...own("Dwarf blood", DWARF), grantedAtLevel: 3 }], [], 4).flatBonuses.maxHp).toBe(4);
+	});
+
 	it("counts a class level written as \"in this class\"", () => {
 		const text = "At 1st level, your hit point maximum increases by 1 and increases by 1 again whenever you gain a level in this class.";
 		expect(read(text, { classLevel: 3, gainedAt: 1 })).toMatchObject([{ amount: 3 }]);
@@ -150,6 +157,11 @@ describe("initiative and speed", () => {
 	it("ends a sentence at \"ft.\" only before a new one", () => {
 		expect(read("Your speed increases by 10 ft. You can stand up using 5 feet of movement.")).toMatchObject([{ amount: 10 }]);
 		expect(read("Your speed increases by 10 ft. while you aren't wearing armor.")).toMatchObject([{ amount: 10, condition: "noArmor" }]);
+	});
+
+	it("still counts a saved speed with a condition it doesn't know", () => {
+		const old = { type: "SpeedModifier", id: "s", mode: "walk", amount: 10, operation: "add", condition: "while raging" } as unknown as MechanicalEffect;
+		expect(speed(30, resolve([own("Fast", null, [old])], []), 0, null, [CHAIN_MAIL]).walk).toBe(40);
 	});
 
 	it("stops a speed bonus in the armor its text names", () => {
@@ -172,6 +184,7 @@ it("leaves alone what isn't always on", () => {
 		"While you aren't wearing armor, your base Armor Class equals 10 plus your Dexterity and Constitution modifiers until the spell ends.",
 		"Choose one of the following options.\n\n**Swift.** Your speed increases by 10 feet while you aren't wearing armor.",
 		"You have practiced climbing. You can add your Proficiency Bonus to the roll.",
+		"As a Bonus Action, you can enter a stance for 1 minute. While you're wearing armor, you gain a +2 bonus to Armor Class.",
 		"### Mobile\n\nYour speed increases by 10 feet while you aren't wearing armor.",
 		"| 3 | Your speed increases by 10 feet while you aren't wearing armor. |",
 		"At 6th level, your hit point maximum increases by 1, and it increases by 1 again whenever you gain a level.",
@@ -226,6 +239,21 @@ describe("a feature the character has twice", () => {
 		const r = resolve([own("Unarmored Defense", MONK_AC, [{ type: "AC", id: "ac", mode: "formula", formula: "Unarmored Defense", amount: 18, requiresUnarmored: true }, HP])], []);
 		expect(armorClass(SCORES, r, []).total).toBe(14);
 		expect(r.flatBonuses.maxHp).toBe(3);
+	});
+
+	it("takes a missing shield rule from the text for a saved formula", () => {
+		const text = "While you aren't wearing armor or wielding a Shield, your base Armor Class equals 10 plus your Constitution and Dexterity modifiers.";
+		const saved: MechanicalEffect = { type: "AC", id: "ac", mode: "formula", formula: "Stone Skin", amount: 10, abilities: ["DEX", "CON"], requiresUnarmored: true };
+		const r = resolve([own("Stone Skin", text, [saved])], []);
+		expect(armorClass(SCORES, r, []).total).toBe(15);
+		expect(armorClass(SCORES, r, [SHIELD]).total).toBe(14);
+	});
+
+	it("keeps two bonuses that one feature gives", () => {
+		const text = "You gain a +1 bonus to Initiative. When you roll Initiative, you can add your Proficiency Bonus to the roll.";
+		expect(resolve([own("Quick", text)], []).flatBonuses.initiative).toBe(4);
+		expect(resolve([own("Quick", text)], [rule("Quick", text)]).flatBonuses.initiative).toBe(4);
+		expect(resolve([own("Quick", text, [{ type: "FlatBonus", id: "i", target: "initiative", amount: 9 }])], []).flatBonuses.initiative).toBe(4);
 	});
 
 	it("adds up different features", () => {

@@ -410,7 +410,8 @@ export async function addCustomFeature(feature: NewFeature): Promise<void> {
 		grantSource: "manual",
 		sourceContentId: null,
 		grantedById: null,
-		grantedAtLevel: null,
+		// Its text can count from here ("and it increases by 1 whenever you gain a level").
+		grantedAtLevel: store.characterLevel || null,
 		isAutomatic: false,
 		chosenOptions: options,
 		mechanicalEffectsOverride: null,

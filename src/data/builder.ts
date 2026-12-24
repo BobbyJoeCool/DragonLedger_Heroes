@@ -50,6 +50,8 @@ export interface BuilderContent {
 	backgrounds: ContentBackground[];
 	/** Every feat (contentFeatures rows typed FEAT…). */
 	feats: ContentFeature[];
+	/** The feats those backgrounds name, also from a source that is switched off; for their effects, not for picking. */
+	backgroundFeats?: ContentFeature[];
 	/** Class, subclass, species and background feature rows by id (progressions, tables, core traits). */
 	features: Record<string, ContentFeature>;
 	spells: ContentSpell[];
@@ -140,7 +142,9 @@ export async function loadBuilderContent(ownedIds: readonly string[] = []): Prom
 	for (const b of shownBackgrounds) for (const id of jsonList(b.featureIds)) ids.add(id);
 	const features: Record<string, ContentFeature> = {};
 	for (const f of await featuresByIds([...ids])) features[f.id] = f;
+	const named = new Set(shownBackgrounds.flatMap((b) => jsonList(b.featureIds)).map((id) => features[id]?.description?.trim().toLowerCase()));
 	return {
+		backgroundFeats: feats.filter((f) => named.has(f.name.trim().toLowerCase())),
 		classes: shownClasses,
 		subclasses: shownSubclasses,
 		races: shownRaces,
