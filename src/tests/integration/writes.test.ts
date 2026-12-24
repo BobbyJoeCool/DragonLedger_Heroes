@@ -184,6 +184,25 @@ it("keeps HP healed after dropping to 0 when the level-up is undone", async () =
 	expect((await charDb.getCharacterState(id)).currentHp).toBe(9);
 });
 
+it("takes off healing that only the level-up's maximum allowed, after a drop to 0", async () => {
+	const id = await fighter();
+	await applyLevelUp(id, { ...LEVEL, classId: "fig" }, CONTENT);
+	for (const hp of [0, 28, 18]) await changeHp(id, hp);
+	await undoLevelUp(id, (await latestUndoableLevelUp(id))!, CONTENT);
+	expect((await charDb.getCharacterState(id)).currentHp).toBe(10);
+	expect(await savedHp(id)).toEqual([20, 0, 20]);
+});
+
+it("leaves healing alone while a maximum is set by hand", async () => {
+	const id = await fighter();
+	await applyLevelUp(id, { ...LEVEL, classId: "fig" }, CONTENT);
+	for (const hp of [0, 28]) await changeHp(id, hp);
+	await charDb.saveCharacterState(id, { ...(await charDb.getCharacterState(id)), maxHpOverride: 30 });
+	await changeHp(id, 18);
+	await undoLevelUp(id, (await latestUndoableLevelUp(id))!, CONTENT);
+	expect((await charDb.getCharacterState(id)).currentHp).toBe(18);
+});
+
 it("orders changes saved in the same millisecond by when they were saved", async () => {
 	const id = await fighter();
 	const now = jest.spyOn(Date, "now").mockReturnValue(1_000_000);

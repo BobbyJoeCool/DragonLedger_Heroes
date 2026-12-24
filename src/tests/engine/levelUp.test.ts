@@ -81,13 +81,26 @@ describe("hpAfterUndo", () => {
 
 describe("savedHpAfterUndo", () => {
 	it("takes the gain off each saved HP without capping it", () => {
-		expect(savedHpAfterUndo([28, 13], 8)).toEqual({ saved: [20, 5], gainLeft: 8 });
-		expect(savedHpAfterUndo([20], 0)).toEqual({ saved: [20], gainLeft: 0 });
-		expect(savedHpAfterUndo([], 8)).toEqual({ saved: [], gainLeft: 8 });
+		expect(savedHpAfterUndo([28, 13], 8, 20)).toEqual({ saved: [20, 5], gainLeft: 8 });
+		expect(savedHpAfterUndo([20], 0, 20)).toEqual({ saved: [20], gainLeft: 0 });
+		expect(savedHpAfterUndo([], 8, 20)).toEqual({ saved: [], gainLeft: 8 });
 	});
 
 	it("leaves HP healed after a drop to 0 alone", () => {
-		expect(savedHpAfterUndo([18, 0, 12], 8)).toEqual({ saved: [10, 0, 12], gainLeft: 0 });
+		expect(savedHpAfterUndo([18, 0, 12], 8, 20)).toEqual({ saved: [10, 0, 12], gainLeft: 0 });
+		expect(savedHpAfterUndo([18, 0, 20, 12], 8, 20)).toEqual({ saved: [10, 0, 20, 12], gainLeft: 0 });
+	});
+
+	it("takes off healing past the maximum without the level-up, also after damage, until the next drop to 0", () => {
+		expect(savedHpAfterUndo([28, 0, 28, 18], 8, 20)).toEqual({ saved: [20, 0, 20, 10], gainLeft: 8 });
+		expect(savedHpAfterUndo([0, 23, 10, 22], 8, 20)).toEqual({ saved: [0, 20, 7, 19], gainLeft: 3 });
+		expect(savedHpAfterUndo([0, 28, 0, 12], 8, 20)).toEqual({ saved: [0, 20, 0, 12], gainLeft: 0 });
+	});
+
+	it("never takes off more than the level-up gave", () => {
+		// A maximum set by hand let it go this high.
+		expect(savedHpAfterUndo([0, 40, 35], 8, 20)).toEqual({ saved: [0, 32, 27], gainLeft: 8 });
+		expect(savedHpAfterUndo([0, 28], 0, 20)).toEqual({ saved: [0, 28], gainLeft: 0 });
 	});
 });
 

@@ -125,17 +125,21 @@ export function hpAfterUndo(current: number, gain: number, maxHp: number): numbe
 /**
  * HP saved by the changes made after a level-up, as it would be without that
  * level-up. Once a change starts from 0 HP the level-up's HP was already used
- * up, so later HP is all healing and stays. Nothing is capped at a maximum
- * here: undoing the change does that, with the maximum of that moment.
+ * up, so later healing stays. But healing above the maximum without the
+ * level-up was only possible because of it, so that part counts as its HP
+ * again, and still does after damage. Nothing is capped at a maximum here:
+ * undoing the change does that, with the maximum of that moment.
  *
  * @param saved - HP before each later change, oldest first.
  * @param gain - Current HP the level-up gained (LevelUpRecord.currentGain).
+ * @param maxWithout - Maximum HP without the level-up.
  * @returns The corrected HP in the same order, and how much of the gain the character still has.
  */
-export function savedHpAfterUndo(saved: readonly number[], gain: number): { saved: number[]; gainLeft: number } {
+export function savedHpAfterUndo(saved: readonly number[], gain: number, maxWithout: number): { saved: number[]; gainLeft: number } {
 	let gainLeft = gain;
 	const out = saved.map((hp) => {
 		if (hp <= 0) gainLeft = 0;
+		else gainLeft = Math.max(gainLeft, Math.min(gain, hp - maxWithout));
 		return hpAfterUndo(hp, gainLeft, Infinity);
 	});
 	return { saved: out, gainLeft };

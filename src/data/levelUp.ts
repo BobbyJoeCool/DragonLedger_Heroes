@@ -227,18 +227,18 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 		]);
 		const after = record.fromLevel === 0 ? classes.filter((c) => c.classId !== record.classId) : classes.map((c) => (c.classId === record.classId ? { ...c, level: record.fromLevel, subclassId: record.subclassBefore } : c));
 		const removed = new Set(record.addedSpells.map((s) => `${s.sourceClassId}|${s.contentId}`));
-		// HP healed since can be above the maximum the character goes back to.
-		const maxAfter = effectiveMaxHp(
-			computedMaxHpFor(
-				character,
-				after,
-				features.filter((f) => !record.featureIds.includes(f.id)),
-				hpRolls.filter((h) => h.id !== record.hpRollId),
-				settings,
-				await loadRuleFeatures(character, after),
-			),
-			state.maxHpOverride,
+		const computedAfter = computedMaxHpFor(
+			character,
+			after,
+			features.filter((f) => !record.featureIds.includes(f.id)),
+			hpRolls.filter((h) => h.id !== record.hpRollId),
+			settings,
+			await loadRuleFeatures(character, after),
 		);
+		// HP healed since can be above the maximum the character goes back to.
+		const maxAfter = effectiveMaxHp(computedAfter, state.maxHpOverride);
+		// Roll history doesn't have changes to a maximum set by hand, so with one there's no telling what limited the healing.
+		const healedTo = state.maxHpOverride === null ? computedAfter : Infinity;
 		const currentGain = record.currentGain ?? record.hpGain;
 		const dice = after.map((c) => ({ hitDie: content.classes.find((x) => x.id === c.classId)?.hitDie, level: c.level }));
 		/**
@@ -255,9 +255,9 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 			const patch = (e.context as { undoPatch?: UndoPatch } | null)?.undoPatch;
 			return patch && (patch.currentHp !== undefined || patch.hitDiceUsed) ? [{ entry: e, patch }] : [];
 		});
-		// Oldest first, because a drop to 0 HP uses the gain up for everything after it.
+		// Oldest first, because a drop to 0 HP uses the gain up, and healing past the old maximum gets it back.
 		const hpChanges = changes.filter((c) => c.patch.currentHp !== undefined).reverse();
-		const { saved, gainLeft } = savedHpAfterUndo(hpChanges.map((c) => c.patch.currentHp ?? 0), currentGain);
+		const { saved, gainLeft } = savedHpAfterUndo(hpChanges.map((c) => c.patch.currentHp ?? 0), currentGain, healedTo);
 		const savedHp = new Map(hpChanges.map((c, i) => [c.entry.id, saved[i]]));
 		const later = changes.map(({ entry: e, patch }) => {
 			const currentHp = savedHp.get(e.id);
