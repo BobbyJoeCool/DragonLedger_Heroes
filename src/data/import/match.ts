@@ -4,11 +4,11 @@
  * and applies the player's answers. Pure functions, no database.
  */
 
-import { fallbackName } from "../../engine/home";
 import type { CharacterBundle } from "../characterExport";
-import { fixedHp } from "../../engine/builder";
+import { MAX_LEVEL, fixedHp } from "../../engine/builder";
 import type { CharacterClass, CharacterHpRoll, InventoryEntry, SkillEntry } from "../../types/character";
-import type { Catalog, CatalogEntry, RefKind } from "./types";
+import { featureResourceKey } from "../../engine/features";
+import { idName, type Catalog, type CatalogEntry, type RefKind } from "./types";
 
 /** One id that isn't in the compendium. */
 export interface Unmatched {
@@ -33,6 +33,9 @@ const CUSTOM_ITEM = "custom";
 
 /** How alike two names must be (0 to 1) before one is suggested for the other. */
 const SUGGEST_AT = 0.5;
+
+/** The same for spells and items: there are hundreds, so a half-alike name is usually another thing ("Blade Ward", "Blade Barrier"). */
+const SUGGEST_CLOSE_AT = 0.7;
 
 /**
  * The key an id's answer is kept under. A subclass's includes its class: two
@@ -91,7 +94,7 @@ export function findUnmatched(bundles: CharacterBundle[], catalog: Catalog, fixe
 		const listed = out.get(key);
 		// The same item can be in the inventory and on the Stats pane.
 		if (listed) listed.tool ||= tool;
-		else out.set(key, { key, kind, id, name: name || entry?.name || fallbackName(id) || id, classId, tool });
+		else out.set(key, { key, kind, id, name: name || entry?.name || idName(id) || id, classId, tool });
 	}
 	const order: RefKind[] = ["class", "subclass", "species", "background", "spell", "item", "condition", "creature"];
 	return [...out.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
@@ -108,6 +111,20 @@ export function plainName(name: string): string {
 		.normalize("NFD")
 		.toLowerCase()
 		.replace(/[^a-z0-9]/g, "");
+}
+
+/** Words most subclass names share, which would make "College of Swords" look like "College of Lore". */
+const SUBCLASS_WORDS = /\b(arcane|bloodline|circle|college|domain|oath|of|path|patron|school|sorcery|the|warrior|way)\b/gi;
+
+/**
+ * A name as it's compared for suggestions.
+ *
+ * @param kind - The kind of content.
+ * @param name - The name.
+ * @returns The plain name; a subclass's without the words most of them share.
+ */
+function comparedName(kind: RefKind, name: string): string {
+	return (kind === "subclass" && plainName(name.replace(SUBCLASS_WORDS, " "))) || plainName(name);
 }
 
 /**
@@ -145,10 +162,10 @@ function likeness(a: string, b: string): number {
  */
 export function candidates(item: Unmatched, catalog: Catalog, fixes: Fixes): CatalogEntry[] {
 	const classId = item.classId ? (fixes[`class:${item.classId}`] ?? item.classId) : null;
-	const name = plainName(item.name);
+	const name = comparedName(item.kind, item.name);
 	return catalog[item.kind]
 		.filter((e) => (item.kind !== "subclass" || e.classId === classId) && (!item.tool || e.tool))
-		.map((entry) => ({ entry, score: likeness(name, plainName(entry.name)) }))
+		.map((entry) => ({ entry, score: likeness(name, comparedName(item.kind, entry.name)) }))
 		.sort((a, b) => b.score - a.score || a.entry.name.localeCompare(b.entry.name))
 		.map((x) => x.entry);
 }
@@ -168,10 +185,108 @@ export function suggestFixes(bundles: CharacterBundle[], catalog: Catalog, given
 		for (const item of findUnmatched(bundles, catalog, fixes)) {
 			if ((kinds && !kinds.includes(item.kind)) || item.key in fixes) continue;
 			const best = candidates(item, catalog, fixes)[0];
-			fixes[item.key] = best && likeness(plainName(item.name), plainName(best.name)) >= SUGGEST_AT ? best.id : null;
+			fixes[item.key] = best && likeness(comparedName(item.kind, item.name), comparedName(item.kind, best.name)) >= (item.kind === "spell" || item.kind === "item" ? SUGGEST_CLOSE_AT : SUGGEST_AT) ? best.id : null;
 		}
 	}
 	return fixes;
+}
+
+/**
+ * Gives a character whose file only has names the ids of the entries with
+ * exactly those names, so only real differences are left to answer. An item
+ * found this way drops the details it carried in case nothing matched.
+ *
+ * @param bundle - The character, with stand-in ids (`nameId` in types.ts).
+ * @param catalog - What's on this device.
+ * @returns A new bundle; names that aren't in the compendium keep their stand-in.
+ */
+export function matchNames(bundle: CharacterBundle, catalog: Catalog): CharacterBundle {
+	const byName = Object.fromEntries(
+		Object.entries(catalog).map(([kind, rows]) => [kind, new Map(rows.map((r) => [plainName(r.name) + (kind === "subclass" ? `@${r.classId}` : ""), r.id]))]),
+	) as Record<RefKind, Map<string, string>>;
+	/**
+	 * The entry with an id's name.
+	 *
+	 * @param kind - The kind.
+	 * @param id - The stand-in id.
+	 * @param classId - Subclasses only: the matched class's id.
+	 * @returns Its id, or the stand-in when there is none.
+	 */
+	const find = <T extends string | null>(kind: RefKind, id: T, classId?: string): T => ((id && byName[kind].get(plainName(idName(id)) + (classId ? `@${classId}` : ""))) || id) as T;
+	const { character, state } = bundle;
+	return {
+		...bundle,
+		character: {
+			...character,
+			raceId: find("species", character.raceId),
+			backgroundId: find("background", character.backgroundId),
+			classes: character.classes.map((c) => {
+				const classId = find("class", c.classId);
+				return { ...c, classId, subclassId: find("subclass", c.subclassId, classId) };
+			}),
+		},
+		hpRolls: bundle.hpRolls.map((h) => ({ ...h, classId: find("class", h.classId) })),
+		state: {
+			...state,
+			knownSpells: state.knownSpells.map((s) => ({ ...s, contentId: find("spell", s.contentId), ...(s.sourceClassId ? { sourceClassId: find("class", s.sourceClassId) } : {}) })),
+			inventory: state.inventory.map((e) => {
+				const id = find("item", e.itemContentId);
+				if (id === e.itemContentId) return e;
+				const { custom: _details, customName: _name, ...rest } = e;
+				return { ...rest, itemContentId: id };
+			}),
+		},
+	};
+}
+
+/** How alike two feature names must be to be the same one; allows for a typo or an apostrophe, not for another feature. */
+const SAME_FEATURE_AT = 0.85;
+
+/**
+ * Leaves out the custom features that the matched class, subclass, species
+ * and background already give, so a feature isn't on the sheet twice. Feats
+ * with bonuses of their own always stay: the bonuses would go with them.
+ *
+ * @param bundle - The character, with every answer applied.
+ * @param catalog - What's on this device.
+ * @returns A new bundle without those features and the uses tracked on them.
+ */
+export function dropCovered(bundle: CharacterBundle, catalog: Catalog): CharacterBundle {
+	const { character, state, settings } = bundle;
+	/**
+	 * The names of the features one entry gives.
+	 *
+	 * @param kind - Its kind.
+	 * @param id - Its id, or null.
+	 * @param level - The class level, which decides how many it gives so far.
+	 * @returns The names.
+	 */
+	const given = (kind: RefKind, id: string | null, level = MAX_LEVEL) => (catalog[kind].find((e) => e.id === id)?.features ?? []).filter((f) => f.level <= level).map((f) => f.name);
+	const subclasses = character.classes.flatMap((c) => catalog.subclass.filter((s) => s.id === c.subclassId).map((s) => comparedName("subclass", s.name)));
+	const names = [
+		...character.classes.flatMap((c) => [...given("class", c.classId, c.level), ...given("subclass", c.subclassId, c.level)]),
+		...given("species", character.raceId),
+		...given("background", character.backgroundId),
+	].map(plainName);
+	const dropped = new Set(
+		bundle.features
+			.filter((f) => {
+				if (f.mechanicalEffectsOverride?.length) return false;
+				// "Drunken Technique (Way of the Drunken Master)": the part in brackets says where it's from.
+				const name = plainName(f.name.replace(/\s*\([^)]*\)$/, "") || f.name);
+				// "Ranger Conclave: Hunter" only names the subclass.
+				const [, chosen] = /^[^:]+: (.+)$/.exec(f.name) ?? [];
+				return names.some((n) => likeness(name, n) >= SAME_FEATURE_AT) || (!!chosen && subclasses.includes(comparedName("subclass", chosen)));
+			})
+			.map((f) => `custom:${f.id}`),
+	);
+	const pools = new Set([...dropped].map(featureResourceKey));
+	return {
+		...bundle,
+		features: bundle.features.filter((f) => !dropped.has(`custom:${f.id}`)),
+		state: { ...state, classResources: Object.fromEntries(Object.entries(state.classResources).filter(([key]) => !pools.has(key))) },
+		settings: settings.featureOverrides ? { ...settings, featureOverrides: Object.fromEntries(Object.entries(settings.featureOverrides).filter(([key]) => !dropped.has(key))) } : settings,
+	};
 }
 
 /**
@@ -325,11 +440,15 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 	const converted = state.inventory.map((e): InventoryEntry => {
 		if (e.itemContentId === CUSTOM_ITEM) return e;
 		const id = fix("item", e.itemContentId);
-		if (id) return { ...e, itemContentId: id };
+		if (id) {
+			// A compendium item has its own details; the ones it carried were for going without a match.
+			const { custom: _details, ...matched } = e;
+			return { ...matched, itemContentId: id };
+		}
 		return {
 			...e,
 			itemContentId: CUSTOM_ITEM,
-			customName: e.customName || fallbackName(e.itemContentId),
+			customName: e.customName || idName(e.itemContentId),
 			custom: e.custom ?? { type: "Gear", weight: 0, costCp: 0, description: null },
 		};
 	});
@@ -345,7 +464,7 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 		const id = fix("item", s.baseKey);
 		// A tool row's own id is its item's id, unless it's a copy.
 		if (id) return { ...s, id: s.id === s.baseKey ? id : s.id, baseKey: id };
-		return { ...s, kind: "custom", baseKey: null, name: s.name ?? fallbackName(s.baseKey) };
+		return { ...s, kind: "custom", baseKey: null, name: s.name ?? idName(s.baseKey) };
 	});
 	const held = state.combat.concentration;
 	const heldId = held ? fix("spell", held.spellId) : null;
@@ -354,6 +473,11 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 		const subclassId = fix("subclass", c.subclassId, c.classId);
 		// A class matched to another one can't keep the old class's subclass.
 		return { ...c, classId, subclassId: subclassId && subclassClass.get(subclassId) === classId ? subclassId : null };
+	});
+	const features = bundle.features.map((f) => {
+		const weaponIds = (f.chosenOptions as { weaponIds?: unknown } | null)?.weaponIds;
+		// Weapon Mastery picks follow a weapon matched to another one; without a match they stay as they were.
+		return Array.isArray(weaponIds) ? { ...f, chosenOptions: { ...(f.chosenOptions as object), weaponIds: weaponIds.map((w) => (typeof w === "string" ? (fix("item", w) ?? w) : w)) } } : f;
 	});
 	const dice = new Map(catalog.class.map((c) => [c.id, c.hitDie]));
 	const transforms = creatures(bundle.transforms);
@@ -374,6 +498,7 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 		),
 		companions: creatures(bundle.companions).map((c) => ({ ...c, conditions: conditions(c.conditions) })),
 		transforms,
+		features,
 		state: {
 			...state,
 			knownSpells,
@@ -405,9 +530,10 @@ export interface CheckRow {
  *
  * @param bundles - The characters being imported.
  * @param items - Their unmatched ids.
+ * @param featureCount - How many features will be added; the ones the matched content gives aren't.
  * @returns One row per part of the sheet, totals over every character.
  */
-export function checkRows(bundles: CharacterBundle[], items: Unmatched[]): CheckRow[] {
+export function checkRows(bundles: CharacterBundle[], items: Unmatched[], featureCount: number): CheckRow[] {
 	const missing = new Set(items.map((i) => i.key));
 	/**
 	 * "matched / total" for one kind of content.
@@ -422,7 +548,7 @@ export function checkRows(bundles: CharacterBundle[], items: Unmatched[]): Check
 		{ key: "skills", label: "Skills changed or added", value: String(bundles.reduce((n, b) => n + b.state.skillEntries.length, 0)) },
 		{ key: "spells", label: "Spells", value: ratio("spell", bundles.flatMap((b) => b.state.knownSpells.map((s) => s.contentId))) },
 		{ key: "items", label: "Items", value: ratio("item", bundles.flatMap((b) => b.state.inventory.map((e) => e.itemContentId))) },
-		{ key: "features", label: "Features and choices", value: String(bundles.reduce((n, b) => n + b.features.length, 0)) },
+		{ key: "features", label: "Features and choices", value: String(featureCount) },
 		{ key: "notes", label: "Journal notes", value: String(bundles.reduce((n, b) => n + b.notes.length, 0)) },
 	];
 }

@@ -167,7 +167,7 @@ export async function getCharacter(id: string): Promise<Character> {
  */
 export async function insertCharacter(
 	id: string,
-	fields: Pick<Character, "name" | "raceId" | "subraceId" | "backgroundId" | "baseAbilityScores" | "isDraft" | "details">,
+	fields: Pick<Character, "name" | "raceId" | "subraceId" | "backgroundId" | "baseAbilityScores" | "isDraft" | "details"> & { portraitUri?: string | null },
 	tx: Writer,
 	draftState: string | null = null,
 ): Promise<void> {
@@ -176,7 +176,7 @@ export async function insertCharacter(
 		`INSERT INTO characters
        (id, name, raceId, subraceId, backgroundId, baseAbilityScores,
         portraitUri, isDraft, details, sortOrder, createdAt, updatedAt, draftState)
-     VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
              (SELECT COALESCE(MAX(sortOrder) + 1, 0) FROM characters), ?, ?, ?)`,
 		[
 			id,
@@ -185,6 +185,7 @@ export async function insertCharacter(
 			fields.subraceId,
 			fields.backgroundId,
 			JSON.stringify(fields.baseAbilityScores),
+			fields.portraitUri ?? null,
 			fields.isDraft ? 1 : 0,
 			JSON.stringify(fields.details),
 			now,

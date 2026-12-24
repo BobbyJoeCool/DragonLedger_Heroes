@@ -1,9 +1,10 @@
 /**
  * Shapes shared by every import format. Each format has its own converter
- * (dragonLedger.ts so far) that turns a file's text into {@link ImportedCharacter}s;
+ * (dragonLedger.ts, fightClub.ts) that turns a file's text into {@link ImportedCharacter}s;
  * matching (match.ts) and saving (save.ts) work the same for all of them.
  */
 
+import { fallbackName } from "../../engine/home";
 import type { CharacterBundle } from "../characterExport";
 
 /** An app Import can read a file from. */
@@ -24,10 +25,42 @@ export interface CatalogEntry {
 	tool?: boolean;
 	/** Classes only: the size of its hit die. */
 	hitDie?: number;
+	/** Classes, subclasses, species and backgrounds: the features it gives and the class level each comes at. */
+	features?: { name: string; level: number }[];
 }
 
 /** Everything on this device a character can be matched to. */
 export type Catalog = Record<RefKind, CatalogEntry[]>;
+
+/** Marks a content id that is only a name: some apps' files have no ids. */
+const NAME_PREFIX = "name:";
+
+/**
+ * The stand-in id for content a file only names.
+ *
+ * @param name - The name in the file.
+ * @returns The id; no compendium has one like it.
+ */
+export function nameId(name: string): string {
+	return NAME_PREFIX + name;
+}
+
+/**
+ * A readable name for a content id that isn't on this device.
+ *
+ * @param id - A content id, or a stand-in from {@link nameId}.
+ * @returns The name.
+ */
+export function idName(id: string): string {
+	return id.startsWith(NAME_PREFIX) ? id.slice(NAME_PREFIX.length) : fallbackName(id);
+}
+
+/** A picture from a file. */
+export interface Portrait {
+	/** The picture's bytes in base64. */
+	base64: string;
+	type: "jpg" | "png";
+}
 
 /** One character read from a file, not yet matched or saved. */
 export interface ImportedCharacter {
@@ -35,6 +68,8 @@ export interface ImportedCharacter {
 	bundle: CharacterBundle;
 	/** The text to keep so this one character can be imported again. */
 	original: string;
+	/** Its picture, when the file has one. */
+	portrait?: Portrait;
 }
 
 /** What a converter found in a file. */

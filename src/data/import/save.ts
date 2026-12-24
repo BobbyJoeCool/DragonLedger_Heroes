@@ -1,17 +1,19 @@
 /** Import's database side: the compendium's names for matching, and saving the finished character. */
 
 import * as charDb from "../../db/characterDb";
-import { getContentNames, isMagicItemCached, type ContentTableName } from "../../db/contentDb";
+import { getAll, getContentNames, isMagicItemCached, type ContentTableName } from "../../db/contentDb";
 import { inTransaction } from "../../db/transaction";
 import { newId } from "../../utils/uuid";
 import type { CharacterBundle } from "../characterExport";
+import { deletePortrait, savePortrait } from "../portraits";
 import { containerInfo } from "../../engine/inventory";
 import { isTool } from "../../engine/skills";
 import { SRD_SOURCE_ID } from "../srdTransforms";
-import { featureResourceKey } from "../../engine/features";
+import { MAX_LEVEL } from "../../engine/builder";
+import { featureResourceKey, featuresUpTo, speciesTraitIds } from "../../engine/features";
 import type { InventoryEntry } from "../../types/character";
-import type { ContentItem } from "../../types/content";
-import type { Catalog, ImportSource, RefKind } from "./types";
+import type { ContentBackground, ContentClass, ContentItem, ContentRace, ContentSubclass } from "../../types/content";
+import type { Catalog, CatalogEntry, ImportSource, Portrait, RefKind } from "./types";
 
 /** The content table each kind of reference lives in. */
 const TABLES: Record<RefKind, ContentTableName> = {
@@ -48,6 +50,41 @@ export async function loadCatalog(): Promise<Catalog> {
 			}),
 		]),
 	) as Catalog;
+}
+
+/**
+ * Adds which features each class, subclass, species and background gives.
+ * Only needed for files that carry features of their own, so it's read apart
+ * from the names.
+ *
+ * Side effect: reads the content tables.
+ *
+ * @param catalog - The names from {@link loadCatalog}.
+ * @returns A new catalog with `features` filled in.
+ * @throws When a read fails.
+ */
+export async function withFeatures(catalog: Catalog): Promise<Catalog> {
+	const [names, classes, subclasses, species, backgrounds] = await Promise.all([
+		getContentNames("contentFeatures"),
+		getAll<ContentClass>("contentClasses"),
+		getAll<ContentSubclass>("contentSubclasses"),
+		getAll<ContentRace>("contentRaces"),
+		getAll<ContentBackground>("contentBackgrounds"),
+	]);
+	const nameOf = new Map(names.map((f) => [f.id, f.name]));
+	const gives = new Map<string, Map<string, number>>([
+		...[...classes, ...subclasses].map((c): [string, Map<string, number>] => [c.id, featuresUpTo(c.progression, MAX_LEVEL)]),
+		...[...species, ...backgrounds].map((r): [string, Map<string, number>] => [r.id, new Map(speciesTraitIds(r.featureIds, {}).map((id) => [id, 1]))]),
+	]);
+	/**
+	 * Entries with their features.
+	 *
+	 * @param rows - The entries.
+	 * @returns New entries.
+	 */
+	const fill = (rows: CatalogEntry[]) =>
+		rows.map((r) => ({ ...r, features: [...(gives.get(r.id) ?? [])].flatMap(([id, level]) => (nameOf.has(id) ? [{ name: nameOf.get(id)!, level }] : [])) }));
+	return { ...catalog, class: fill(catalog.class), subclass: fill(catalog.subclass), species: fill(catalog.species), background: fill(catalog.background) };
 }
 
 /**
@@ -112,32 +149,46 @@ export interface ImportOrigin {
  * Saves imported characters as new ones at the end of Home, with their
  * original text. They never replace a character, even one with the same id.
  *
- * Side effect: writes every character's rows in one transaction.
+ * Side effects: writes every character's rows in one transaction, and its picture to the app's folder.
  *
- * @param imports - Characters whose content ids all exist here, and where each came from.
+ * @param imports - Characters whose content ids all exist here, where each came from, and its picture if it has one.
  * @returns The new characters' ids, in order.
  * @throws When a write fails (nothing is saved).
  */
-export async function saveImports(imports: { bundle: CharacterBundle; origin: ImportOrigin }[]): Promise<string[]> {
+export async function saveImports(imports: { bundle: CharacterBundle; origin: ImportOrigin; portrait?: Portrait }[]): Promise<string[]> {
 	const newIds = imports.map(() => newId());
-	await inTransaction(async (tx) => {
-		for (const [i, { bundle, origin }] of imports.entries()) {
-			const id = newIds[i];
-			const { character } = bundle;
-			const ids = new Map<string, string>();
-			await charDb.insertCharacter(id, character, tx);
-			for (const c of character.classes) await charDb.upsertCharacterClass(id, c.classId, c.level, c.order, c.subclassId, tx);
-			for (const h of bundle.hpRolls) await charDb.addHpRoll({ ...h, characterId: id }, tx);
-			for (const f of bundle.features) ids.set(f.id, await charDb.addCharacterFeature({ ...f, characterId: id }, tx));
-			for (const c of bundle.companions) await charDb.addCompanion({ ...c, characterId: id }, tx);
-			for (const x of bundle.transforms) ids.set(x.id, await charDb.addTransform({ ...x, characterId: id }, tx));
-			for (const n of bundle.notes) await charDb.upsertNote({ ...n, id: newId(), characterId: id }, tx, n.updatedAt || undefined);
-			// State and settings go last: they refer to the rows above, whose new ids are known only now.
-			const { state, settings } = moveReferences(bundle, ids);
-			await charDb.saveCharacterState(id, state, tx);
-			await charDb.saveCharacterSettings(id, settings, tx);
-			await charDb.saveCharacterImport(id, origin, tx);
+	const portraits = imports.map(({ portrait }, i) => {
+		try {
+			return portrait ? savePortrait(newIds[i], portrait) : null;
+		} catch {
+			// The character matters more than its picture, for example when storage is nearly full.
+			return null;
 		}
 	});
+	try {
+		await inTransaction(async (tx) => {
+			for (const [i, { bundle, origin }] of imports.entries()) {
+				const id = newIds[i];
+				const { character } = bundle;
+				const ids = new Map<string, string>();
+				await charDb.insertCharacter(id, { ...character, portraitUri: portraits[i] }, tx);
+				for (const c of character.classes) await charDb.upsertCharacterClass(id, c.classId, c.level, c.order, c.subclassId, tx);
+				for (const h of bundle.hpRolls) await charDb.addHpRoll({ ...h, characterId: id }, tx);
+				for (const f of bundle.features) ids.set(f.id, await charDb.addCharacterFeature({ ...f, characterId: id }, tx));
+				for (const c of bundle.companions) await charDb.addCompanion({ ...c, characterId: id }, tx);
+				for (const x of bundle.transforms) ids.set(x.id, await charDb.addTransform({ ...x, characterId: id }, tx));
+				for (const n of bundle.notes) await charDb.upsertNote({ ...n, id: newId(), characterId: id }, tx, n.updatedAt || undefined);
+				// State and settings go last: they refer to the rows above, whose new ids are known only now.
+				const { state, settings } = moveReferences(bundle, ids);
+				await charDb.saveCharacterState(id, state, tx);
+				await charDb.saveCharacterSettings(id, settings, tx);
+				await charDb.saveCharacterImport(id, origin, tx);
+			}
+		});
+	} catch (e) {
+		// Without the characters nothing would ever delete their pictures.
+		portraits.forEach(deletePortrait);
+		throw e;
+	}
 	return newIds;
 }

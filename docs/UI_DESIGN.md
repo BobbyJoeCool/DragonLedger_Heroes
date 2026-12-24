@@ -425,6 +425,8 @@ All three are step-by-step flows with Back / Next and a draft saved automaticall
 3. Fix what didn’t match: a best-guess match for each item to confirm, or keep as custom; offer to update 2014 options to 2024. A class must be matched. Species, background and subclass can be left blank; a spell, condition or creature without a match is left out. Skipped when everything matched.
 4. Done: card preview, Back to Home / Open sheet. The original file is kept in the database so the import can be redone: card ⋮ menu → Import again, which adds a new character.
 
+Fight Club 5e files (2014 rules, everything by name): exact names match by themselves, close ones are suggested. Ability scores, hit points, spell slots and coins stay as they are in the file. Its own features are added as custom features, except the ones the matched 2024 class, subclass, species or background already gives. Its picture becomes the card portrait; Dragon Ledger JSON exports leave it out.
+
 ## Empty states
 
 ![Card color empty states](designs/parchment/38-card-color-empty-states.webp)

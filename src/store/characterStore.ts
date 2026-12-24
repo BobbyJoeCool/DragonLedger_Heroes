@@ -22,6 +22,7 @@ import type {
 	RollHistoryEntry,
 } from "../types/character";
 import type { MechanicalEffect } from "../types/mechanicalEffects";
+import { deletePortrait } from "../data/portraits";
 import * as charDb from "../db/characterDb";
 import {
 	resolveMechanicalEffects,
@@ -315,7 +316,10 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	},
 
 	deleteCharacter: async (id, options) => {
+		const portrait = get().characters.find((c) => c.id === id)?.portraitUri;
 		await charDb.deleteCharacter(id, options);
+		// Only after the rows are gone: a failed delete must leave the character whole. A draft never has a picture.
+		if (!options?.onlyDraft) deletePortrait(portrait);
 		if (get().activeCharacterId === id) get().clearActiveCharacter();
 		await get().loadCharacterList();
 	},
