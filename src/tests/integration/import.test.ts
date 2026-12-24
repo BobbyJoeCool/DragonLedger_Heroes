@@ -10,6 +10,7 @@ import { CREATE_TABLES_SQL } from "../../db/schemaSql";
 import { buildExportFile, loadCharacterBundle } from "../../data/characterExport";
 import { readDragonLedger } from "../../data/import/dragonLedger";
 import { findUnmatched } from "../../data/import/match";
+import { useCharacterStore } from "../../store/characterStore";
 import { loadCatalog, pendingKinds, saveImports, withFeatures } from "../../data/import/save";
 import { OLD, bundle, fileText, state } from "../helpers/importFixtures";
 
@@ -259,4 +260,24 @@ it("lists the features each class, subclass, species and background gives", asyn
 	const c = await withFeatures(await loadCatalog());
 	expect(c.background[0].skills).toEqual(["sleightOfHand", "stealth"]);
 	expect([c.class, c.subclass, c.species, c.background].map((rows) => rows[0].features)).toEqual([[{ id: "f_Smite", name: "Smite", level: 2 }], [{ id: "f_Aura", name: "Aura", level: 7 }], [{ id: "f_Darkvision", name: "Darkvision", level: 1 }], [{ id: "f_Feat", name: "Feat", level: 1 }]]);
+});
+
+it("keeps another app's hit point maximum when the matched species adds to it too", async () => {
+	mockDb.pragma("foreign_keys = OFF");
+	insertContent("contentFeatures", "srd_dwarven-toughness", "Dwarven Toughness", { description: "Your Hit Point maximum increases by 1, and it increases by 1 again whenever you gain a level." });
+	mockDb.prepare("UPDATE contentRaces SET featureIds = ?").run('["srd_dwarven-toughness"]');
+	/**
+	 * Imports the fixture as if from an app, and opens it.
+	 *
+	 * @param source - The app.
+	 * @returns The maximum on the sheet.
+	 */
+	const maximum = async (source: "fightClub" | "dragonLedger") => {
+		const [{ id }] = await saveImports([{ bundle: bundle(), origin: { source, fileName: null, original: "" } }]);
+		await useCharacterStore.getState().loadCharacter(id);
+		return useCharacterStore.getState().computedMaxHp;
+	};
+	// 10 + 2 in the file.
+	expect(await maximum("fightClub")).toBe(12);
+	expect(await maximum("dragonLedger")).toBe(13);
 });

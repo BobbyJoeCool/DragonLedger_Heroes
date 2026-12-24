@@ -14,7 +14,7 @@ import { classIconKey } from "../../../components/sheet/SheetHeader";
 import { CARD_SWATCHES, DEFAULT_CARD_COLOR, cardText, normalizeHex, type CardText } from "../../../engine/home";
 import { abilityModifier } from "../../../engine/abilities";
 import { ABILITIES, SUBCLASS_LEVEL, backgroundAbilities, hpTotal, multiclassBlock, primaryAbilities, startingHp, withBonuses } from "../../../engine/builder";
-import { choiceSummary, draftChoices, pickedSkills, skillChoice, traitsOf, type BuilderContent } from "../../../data/builder";
+import { choiceSummary, draftChoices, draftFeatureHp, pickedSkills, skillChoice, traitsOf, type BuilderContent } from "../../../data/builder";
 import { backgroundFeatures, originFeat } from "./BackgroundStep";
 import { CHOICE_TITLES } from "../ChoiceEditor";
 import { abilitiesDone, choiceDone, countOf, finalScores, scoresWithBackground, type ReviewRow, type WizardState } from "../WizardState";
@@ -87,7 +87,7 @@ export function reviewRows(state: WizardState, content: BuilderContent): ReviewR
 		classes.map(({ bc, cls }) => ({ classId: cls!.id, hitDie: cls!.hitDie, level: bc.level })),
 		state.hpRolls,
 	);
-	if (hp.length) rows.push({ label: "Hit points", value: `${hpTotal(hp, abilityModifier(scores.CON))} (${state.hpRolls ? "rolled" : hp.length > 1 ? "fixed average" : "maximum at level 1"})`, step: 5, missing: null });
+	if (hp.length) rows.push({ label: "Hit points", value: `${hpTotal(hp, abilityModifier(scores.CON)) + draftFeatureHp(state, content)} (${state.hpRolls ? "rolled" : hp.length > 1 ? "fixed average" : "maximum at level 1"})`, step: 5, missing: null });
 
 	const skills = skillChoice(state, content);
 	if (skills) {

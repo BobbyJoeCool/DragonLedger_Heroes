@@ -75,7 +75,7 @@ export function CoreStatsBox({
 	// The over-capacity rule caps Speed when the load is over carrying capacity.
 	const load = carriedWeight(state.inventory, items, settings?.trackCoinWeight ? state.money : undefined);
 	const carrying = carryingStatus(load, carryingLimits(scores.STR, race?.size));
-	const spd = speed(race?.speed ?? 30, resolved, state.exhaustionLevel, carryingSpeedLimit(carrying, settings?.overCapacityRule ?? true));
+	const spd = speed(race?.speed ?? 30, resolved, state.exhaustionLevel, carryingSpeedLimit(carrying, settings?.overCapacityRule ?? true), equipped);
 	const perception = passiveBreakdown(skillBreakdown("perception", scores, level, resolved, state.skillEntries));
 	const insight = passiveBreakdown(skillBreakdown("insight", scores, level, resolved, state.skillEntries));
 

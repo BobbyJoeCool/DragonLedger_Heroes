@@ -38,6 +38,37 @@ export function maxHp(
 	return Math.max(1, base + resolved.flatBonuses.maxHp);
 }
 
+/**
+ * Takes hit points off the HP rolls, spread over the levels from the last one
+ * back, so the maximum stays the same when something else starts adding them.
+ * No level goes below a roll of 1, or below the 1 HP it always gives.
+ *
+ * @param hpRolls - One record per level, in order.
+ * @param conMod - The Constitution modifier.
+ * @param amount - Hit points to take off; 0 or less changes nothing.
+ * @returns The records with lower rolls.
+ */
+export function lowerHpRolls<T extends Pick<CharacterHpRoll, "rollValue">>(hpRolls: T[], conMod: number, amount: number): T[] {
+	const out = hpRolls.map((r) => ({ ...r }));
+	/**
+	 * Whether a level still counts for less after losing 1.
+	 *
+	 * @param r - The level's record.
+	 * @returns True when it can.
+	 */
+	const canDrop = (r: T) => r.rollValue > 1 && r.rollValue + conMod > 1;
+	let left = amount;
+	// Each pass takes 1 off every level that has it to give.
+	while (left > 0 && out.some(canDrop)) {
+		for (let i = out.length - 1; i >= 0 && left > 0; i--) {
+			if (!canDrop(out[i])) continue;
+			out[i].rollValue -= 1;
+			left -= 1;
+		}
+	}
+	return out;
+}
+
 /** HP after damage, and whether it knocked the character out or killed them outright. */
 export interface DamageResult {
 	currentHp: number;

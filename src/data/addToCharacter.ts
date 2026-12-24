@@ -17,10 +17,12 @@ import { useSettingsStore } from "../store/settingsStore";
 import { addSpell, isKnownIn, SPELLCASTING_ABILITY } from "../engine/spellbook";
 import { addItem, canCarry, carriedWeight, carryingLimits, isPack, unpackPack } from "../engine/inventory";
 import { jsonList } from "../engine/compendium";
+import { featText } from "../engine/featureText";
 import type { CharacterState, InventoryEntry } from "../types/character";
 import type { ContentBackground, ContentClass, ContentFeature, ContentItem, ContentRace, ContentSpell } from "../types/content";
 
 export { oneAtATime } from "./characterQueue";
+export { featText } from "../engine/featureText";
 
 /** Somewhere a spell can be added: a spellcasting class, or the species (free casts). */
 export interface SpellTarget {
@@ -224,18 +226,6 @@ export function addItemTo(characterId: string, characterName: string, item: Cont
 		await saveStateOf(characterId, { ...latest, inventory });
 		return `Added ${item.name} to ${characterName}'s inventory.${note}`;
 	});
-}
-
-/**
- * The text saved with a feat: its description, then each benefit.
- *
- * @param feat - The feat row.
- * @returns The text, or null when there is none.
- */
-export function featText(feat: Pick<ContentFeature, "description"> & { mechanicalEffects: unknown }): string | null {
-	const benefits = typeof feat.mechanicalEffects === "string" ? jsonList(feat.mechanicalEffects) : [];
-	const text = [feat.description?.trim(), ...benefits.map((b) => b.trim())].filter(Boolean).join("\n\n");
-	return text || null;
 }
 
 /**

@@ -21,7 +21,6 @@ import type {
 	AbilityScores,
 	RollHistoryEntry,
 } from "../types/character";
-import type { MechanicalEffect } from "../types/mechanicalEffects";
 import { deletePortrait } from "../data/portraits";
 import * as charDb from "../db/characterDb";
 import {
@@ -31,6 +30,9 @@ import {
 import { abilityModifier, effectiveAbilityScores } from "../engine/abilities";
 import { maxHp } from "../engine/hp";
 import { trackedUseEffects } from "../engine/features";
+import { characterEffects, type RuleFeature } from "../engine/featureText";
+import { loadRuleFeatures } from "../data/ruleFeatures";
+import { useContentStore } from "./contentStore";
 import { normalizeVitals } from "../engine/vitals";
 import { queueSettled } from "../data/characterQueue";
 
@@ -41,6 +43,8 @@ interface CharacterStore {
 	activeState: CharacterState | null;
 	activeClasses: CharacterClass[];
 	activeFeatures: CharacterFeature[];
+	/** The features the active character's class, subclass, species and background give, read for the numbers in their text. */
+	activeRules: RuleFeature[];
 	activeHpRolls: CharacterHpRoll[];
 	activeCompanions: CharacterCompanion[];
 	activeTransforms: CharacterTransform[];
@@ -53,6 +57,13 @@ interface CharacterStore {
 
 	loadCharacterList: () => Promise<void>;
 	loadCharacter: (id: string) => Promise<void>;
+	/**
+	 * Reads the active character's rules features again and works its numbers
+	 * out from them, after the rules content changed. Its state isn't touched.
+	 *
+	 * Side effect: reads the content tables.
+	 */
+	refreshRules: () => Promise<void>;
 	clearActiveCharacter: () => void;
 	createCharacter: (input: NewCharacterInput) => Promise<Character>;
 	/**
@@ -164,27 +175,24 @@ function computeLevel(classes: CharacterClass[]): number {
 }
 
 /**
- * Resolves the mechanical effects of a character's features (their saved
- * overrides) plus the uses tracked on features in the Notes pane, which become resources.
+ * Resolves the mechanical effects of a character's features (saved ones and
+ * the ones their rules text gives) plus the uses tracked on features in the
+ * Notes pane, which become resources.
  *
  * @param features - The character's features.
- * @param level - The character's total level (for scaling).
+ * @param rules - The features their class, subclass, species and background give.
+ * @param classes - The character's classes (for scaling).
  * @param settings - The character's settings (feature overrides).
  * @returns The resolved effects.
  */
 function resolveAllEffects(
 	features: CharacterFeature[],
-	level: number,
+	rules: RuleFeature[],
+	classes: CharacterClass[],
 	settings: CharacterSettings,
 ): ResolvedEffects {
-	const effects: MechanicalEffect[] = [];
-	for (const f of features) {
-		if (f.mechanicalEffectsOverride) {
-			effects.push(...f.mechanicalEffectsOverride);
-		}
-	}
-	effects.push(...trackedUseEffects(settings.featureOverrides));
-	return resolveMechanicalEffects(effects, level);
+	const effects = [...characterEffects(features, rules, classes), ...trackedUseEffects(settings.featureOverrides)];
+	return resolveMechanicalEffects(effects, computeLevel(classes));
 }
 
 /**
@@ -204,7 +212,8 @@ export function effectiveScoresFor(
 	features: CharacterFeature[],
 	settings: CharacterSettings,
 ): AbilityScores {
-	return effectiveAbilityScores(character.baseAbilityScores, resolveAllEffects(features, computeLevel(classes), settings));
+	// Rules text never changes a score, so it isn't needed here.
+	return effectiveAbilityScores(character.baseAbilityScores, resolveAllEffects(features, [], classes, settings));
 }
 
 /**
@@ -216,16 +225,18 @@ export function effectiveScoresFor(
  * @param features - Their features.
  * @param hpRolls - Their HP rolls.
  * @param settings - Their settings.
+ * @param rules - The features their class, subclass, species and background give.
  * @returns The maximum.
  */
 export function computedMaxHpFor(
 	character: Pick<Character, "baseAbilityScores">,
 	classes: CharacterClass[],
 	features: CharacterFeature[],
-	hpRolls: CharacterHpRoll[],
+	hpRolls: Pick<CharacterHpRoll, "rollValue">[],
 	settings: CharacterSettings,
+	rules: RuleFeature[],
 ): number {
-	const resolved = resolveAllEffects(features, computeLevel(classes), settings);
+	const resolved = resolveAllEffects(features, rules, classes, settings);
 	return maxHp(hpRolls, abilityModifier(effectiveAbilityScores(character.baseAbilityScores, resolved).CON), resolved);
 }
 
@@ -236,6 +247,7 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	activeState: null,
 	activeClasses: [],
 	activeFeatures: [],
+	activeRules: [],
 	activeHpRolls: [],
 	activeCompanions: [],
 	activeTransforms: [],
@@ -268,7 +280,8 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 			]);
 
 		const level = computeLevel(classes);
-		const resolved = resolveAllEffects(features, level, settings);
+		const rules = await loadRuleFeatures(character, classes);
+		const resolved = resolveAllEffects(features, rules, classes, settings);
 		const scores = effectiveAbilityScores(character.baseAbilityScores, resolved);
 		const hp = maxHp(hpRolls, abilityModifier(scores.CON), resolved);
 
@@ -278,6 +291,7 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 			activeState: state,
 			activeClasses: classes,
 			activeFeatures: features,
+			activeRules: rules,
 			activeHpRolls: hpRolls,
 			activeCompanions: companions,
 			activeTransforms: transforms,
@@ -290,6 +304,18 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 		});
 	},
 
+	refreshRules: async () => {
+		const { activeCharacterId: id, activeCharacter, activeClasses } = get();
+		if (!id || !activeCharacter) return;
+		const rules = await loadRuleFeatures(activeCharacter, activeClasses);
+		const now = get();
+		// Another character was opened, or this one was loaded again, while the content was read.
+		if (now.activeCharacterId !== id || now.activeCharacter !== activeCharacter || now.activeClasses !== activeClasses) return;
+		const resolved = resolveAllEffects(now.activeFeatures, rules, activeClasses, now.activeSettings);
+		const scores = effectiveAbilityScores(activeCharacter.baseAbilityScores, resolved);
+		set({ activeRules: rules, resolvedEffects: resolved, effectiveScores: scores, computedMaxHp: maxHp(now.activeHpRolls, abilityModifier(scores.CON), resolved) });
+	},
+
 	clearActiveCharacter: () => {
 		set({
 			activeCharacterId: null,
@@ -297,6 +323,7 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 			activeState: null,
 			activeClasses: [],
 			activeFeatures: [],
+			activeRules: [],
 			activeHpRolls: [],
 			activeCompanions: [],
 			activeTransforms: [],
@@ -497,8 +524,8 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 			set({ activeSettings: settings });
 		} else {
 			// Tracked feature uses live in settings, so the resources follow them.
-			const { activeFeatures, characterLevel, activeCharacter, activeHpRolls } = get();
-			const resolved = resolveAllEffects(activeFeatures, characterLevel, settings);
+			const { activeFeatures, activeRules, activeClasses, activeCharacter, activeHpRolls } = get();
+			const resolved = resolveAllEffects(activeFeatures, activeRules, activeClasses, settings);
 			const scores = activeCharacter ? effectiveAbilityScores(activeCharacter.baseAbilityScores, resolved) : get().effectiveScores;
 			set({
 				activeSettings: settings,
@@ -559,3 +586,8 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 		await charDb.addMoneyLogEntry({ ...log, characterId: id, after: state.money });
 	},
 }));
+
+// Rules downloaded or updated while a character is open can change its numbers.
+useContentStore.subscribe((now, before) => {
+	if (now.revision !== before.revision) void useCharacterStore.getState().refreshRules();
+});

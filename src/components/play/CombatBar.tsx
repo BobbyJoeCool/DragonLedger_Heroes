@@ -78,7 +78,8 @@ export function useCombatControls(): CombatControls {
 	if (state?.inCombat && scores && resolved) {
 		const load = carriedWeight(state.inventory, content.items, settings?.trackCoinWeight ? state.money : undefined);
 		const carrying = carryingStatus(load, carryingLimits(scores.STR, content.race?.size));
-		feet = speed(content.race?.speed ?? 30, resolved, state.exhaustionLevel, carryingSpeedLimit(carrying, settings?.overCapacityRule ?? true)).walk;
+		const equipped = state.inventory.flatMap((e) => (e.equipped && content.items[e.itemContentId]) || []);
+		feet = speed(content.race?.speed ?? 30, resolved, state.exhaustionLevel, carryingSpeedLimit(carrying, settings?.overCapacityRule ?? true), equipped).walk;
 	}
 
 	/**

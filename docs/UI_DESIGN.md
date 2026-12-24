@@ -193,6 +193,20 @@ The Character pane holds everything used turn to turn, in five boxes. Sketch: Pa
 
 Long press any stat: explanation and calculation. Frame, box and number colors are theme tokens.
 
+**Numbers from features.** Armor Class, maximum HP, Initiative and Speed include what the character's class, subclass, species, background and own features say in their rules text. A whole sentence has to match one of these, so custom content gets the same numbers by using them (N and M are numbers):
+
+| Changes | Wording |
+| --- | --- |
+| Armor Class | While you aren't wearing any armor, your base Armor Class equals N plus your Dexterity and Constitution modifiers. *("armor or wielding a Shield" stops it with a shield too; any abilities work)* |
+| Armor Class | While you're wearing armor, you gain a +N bonus to Armor Class. |
+| Maximum HP | Your Hit Point maximum increases by N, and it increases by M again whenever you gain a level. *("a Sorcerer level" counts that class only)* |
+| Maximum HP | Your Hit Point maximum increases by an amount equal to twice your character level. |
+| Initiative | When you roll Initiative, you can add your Proficiency Bonus to the roll. |
+| Initiative | You gain a +N bonus to Initiative. |
+| Speed | Your speed increases by N feet while you aren't wearing armor. *(or "armor or wielding a Shield", or "Heavy armor"; without a condition it has to be the first sentence)* |
+
+A feature the character has twice (imported, and from the matched class) counts once. The sentences are kept in `src/engine/featureText.ts`.
+
 **4. Resources:** class, species and custom pools. Up to 5 uses = pips (with Short rest / Long rest label). Bigger pools (Lay on Hands) = − value + and **Set** for manual entry.
 
 **5. Attacks:** each weapon set is its own card: set name, weapon, properties and mastery, a HIT tile and a DAMAGE tile. The equipped set is first; any number of other sets follow, dimmed. Tapping a dimmed set opens an “Equip \[set name\]?” popup. Sets are named and built in Inventory. Proficiency bonus is not on this pane (it is on Stats).

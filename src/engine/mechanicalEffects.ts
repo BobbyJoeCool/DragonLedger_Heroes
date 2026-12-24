@@ -10,6 +10,7 @@ import type {
 	SenseGrantEffect,
 	ResourceGrantEffect,
 } from "../types/mechanicalEffects";
+import { proficiencyBonus } from "./abilities";
 
 // ─── Resolved output types ──────────────────────────────────────────────────
 
@@ -63,20 +64,27 @@ export interface ResolvedFlatBonuses {
 export type ResistanceLevel = "resistance" | "immunity" | "vulnerability";
 
 /** One way a feature sets the armor class. */
-interface AcFormula {
+export interface AcFormula {
 	formula: string;
 	amount: number;
+	/** Abilities whose modifiers are added to the amount. */
+	abilities: AbilityKey[];
 	requiresUnarmored: boolean;
 	requiresNoShield: boolean;
 }
 
+/** Armor class from features. Which formula is best depends on the scores and what's worn, so the sheet picks it. */
 export interface ResolvedAC {
-	baseFormula: string | null;
-	baseAmount: number;
+	formulas: AcFormula[];
 	bonuses: number;
-	requiresUnarmored: boolean;
-	/** Set when the best formula doesn't work with a shield: the best one that does, or null when there is none. */
-	withShield?: { formula: string; amount: number } | null;
+	/** Bonuses that only count while wearing armor. */
+	armorBonuses: number;
+}
+
+/** A walking speed bonus that depends on what's worn. */
+export interface ConditionalSpeed {
+	amount: number;
+	condition: NonNullable<SpeedModifierEffect["condition"]>;
 }
 
 export interface ResolvedSenses {
@@ -100,6 +108,8 @@ export interface ResolvedEffects {
 	speeds: ResolvedSpeeds;
 	/** Set and added speed per movement mode, before combining with the species' speed. */
 	speedModifiers: Record<keyof ResolvedSpeeds, ResolvedSpeedModifier>;
+	/** Walking speed bonuses that some armor or a shield switches off; not in the two above. */
+	conditionalSpeeds: ConditionalSpeed[];
 	flatBonuses: ResolvedFlatBonuses;
 	damageResistances: Record<string, ResistanceLevel>;
 	ac: ResolvedAC;
@@ -125,6 +135,7 @@ export function resolveMechanicalEffects(
 			climb: { set: null, add: 0 },
 			burrow: { set: null, add: 0 },
 		},
+		conditionalSpeeds: [],
 		flatBonuses: {
 			maxHp: 0,
 			initiative: 0,
@@ -137,7 +148,7 @@ export function resolveMechanicalEffects(
 			perSkill: {},
 		},
 		damageResistances: {},
-		ac: { baseFormula: null, baseAmount: 0, bonuses: 0, requiresUnarmored: false },
+		ac: { formulas: [], bonuses: 0, armorBonuses: 0 },
 		senses: { darkvision: 0, blindsight: 0, tremorsense: 0, truesight: 0 },
 		resources: [],
 		customDescriptions: [],
@@ -147,8 +158,6 @@ export function resolveMechanicalEffects(
 	const speedAdds: Record<string, number[]> = {};
 	const senseSets: Record<string, number[]> = {};
 	const senseAdds: Record<string, number[]> = {};
-	const acFormulas: AcFormula[] = [];
-	const acBonuses: number[] = [];
 	const profMap = new Map<string, ProficiencyLevel>();
 
 	for (const effect of effects) {
@@ -160,7 +169,9 @@ export function resolveMechanicalEffects(
 				resolveProficiency(profMap, effect);
 				break;
 			case "SpeedModifier":
-				resolveSpeed(speedSets, speedAdds, effect);
+				if (effect.condition && effect.mode === "walk" && effect.operation === "add") {
+					result.conditionalSpeeds.push({ amount: effect.amount, condition: effect.condition });
+				} else resolveSpeed(speedSets, speedAdds, effect);
 				break;
 			case "FlatBonus":
 				resolveFlatBonus(result.flatBonuses, effect, characterLevel);
@@ -169,7 +180,7 @@ export function resolveMechanicalEffects(
 				resolveDamageResistance(result.damageResistances, effect);
 				break;
 			case "AC":
-				resolveAC(acFormulas, acBonuses, effect);
+				resolveAC(result.ac, effect);
 				break;
 			case "SenseGrant":
 				resolveSense(senseSets, senseAdds, effect);
@@ -207,21 +218,6 @@ export function resolveMechanicalEffects(
 		const base = sets.length > 0 ? Math.max(...sets) : 0;
 		result.senses[sense] = base + adds.reduce((a, b) => a + b, 0);
 	}
-
-	if (acFormulas.length > 0) {
-		let best = acFormulas[0];
-		for (const f of acFormulas) {
-			if (f.amount > best.amount) best = f;
-		}
-		result.ac.baseFormula = best.formula;
-		result.ac.baseAmount = best.amount;
-		result.ac.requiresUnarmored = best.requiresUnarmored;
-		if (best.requiresNoShield) {
-			const allowed = acFormulas.filter((f) => !f.requiresNoShield).sort((a, b) => b.amount - a.amount);
-			result.ac.withShield = allowed.length ? { formula: allowed[0].formula, amount: allowed[0].amount } : null;
-		}
-	}
-	result.ac.bonuses = acBonuses.reduce((a, b) => a + b, 0);
 
 	return result;
 }
@@ -269,12 +265,19 @@ function resolveSpeed(
 	}
 }
 
+/**
+ * Adds one flat bonus, worked out for the character's level.
+ *
+ * @param bonuses - The bonuses so far; changed in place.
+ * @param effect - The effect.
+ * @param characterLevel - The character's total level.
+ */
 function resolveFlatBonus(
 	bonuses: ResolvedFlatBonuses,
 	effect: FlatBonusEffect,
 	characterLevel: number,
 ): void {
-	const amount = effect.perLevel ? effect.amount * characterLevel : effect.amount;
+	const amount = (effect.perLevel ? effect.amount * characterLevel : effect.amount) + (effect.proficiency ? proficiencyBonus(characterLevel) : 0);
 	if (effect.skillKey) {
 		bonuses.perSkill[effect.skillKey] =
 			(bonuses.perSkill[effect.skillKey] ?? 0) + amount;
@@ -295,20 +298,27 @@ function resolveDamageResistance(
 	}
 }
 
+/**
+ * Adds one armor class effect: a formula to choose from, or a bonus.
+ *
+ * @param ac - The armor class so far; changed in place.
+ * @param effect - The effect.
+ */
 function resolveAC(
-	formulas: AcFormula[],
-	bonuses: number[],
+	ac: ResolvedAC,
 	effect: ACEffect,
 ): void {
 	if (effect.mode === "formula" && effect.formula) {
-		formulas.push({
+		ac.formulas.push({
 			formula: effect.formula,
 			amount: effect.amount ?? 0,
+			abilities: effect.abilities ?? [],
 			requiresUnarmored: effect.requiresUnarmored ?? false,
 			requiresNoShield: effect.requiresNoShield ?? false,
 		});
 	} else if (effect.mode === "bonus" && effect.amount) {
-		bonuses.push(effect.amount);
+		if (effect.requiresArmor) ac.armorBonuses += effect.amount;
+		else ac.bonuses += effect.amount;
 	}
 }
 

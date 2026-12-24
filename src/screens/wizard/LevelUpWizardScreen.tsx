@@ -31,7 +31,7 @@ import {
 	withBonuses,
 	type ChoiceSlot,
 } from "../../engine/builder";
-import { choiceClass, isRepeatableFeat, loadBuilderContent, traitsOf, unavailableIds, withoutIds, type BuilderContent, type Chooser } from "../../data/builder";
+import { choiceClass, isRepeatableFeat, levelUpFeatureHp, loadBuilderContent, traitsOf, unavailableIds, withoutIds, type BuilderContent, type Chooser } from "../../data/builder";
 import { applyLevelUp } from "../../data/levelUp";
 import { levelUpHpGain } from "../../engine/levelUp";
 import { effectiveMaxHp } from "../../engine/hp";
@@ -155,7 +155,8 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 	useEffect(() => {
 		if (!character) return;
 		const owned = [...classes.map((c) => c.classId), ...classes.map((c) => c.subclassId).filter((id): id is string => !!id)];
-		if (character.backgroundId) owned.push(character.backgroundId);
+		// Their features count toward the hit points, even from a source that is switched off now.
+		for (const id of [character.raceId, character.subraceId, character.backgroundId]) if (id) owned.push(id);
 		let live = true;
 		loadBuilderContent(owned)
 			.then((c) => live && setContent(c))
@@ -230,7 +231,10 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 		);
 
 	const conAfter = abilityModifier(scoresBefore(slots.length).CON);
-	const hpGain = dieValue === null ? null : levelUpHpGain(hpRolls.map((r) => r.rollValue), dieValue, conMod, conAfter);
+	const chosen = slots.filter((s) => picks[s.key]).map((s) => ({ slot: s, value: picks[s.key] }));
+	// Dwarven Toughness and the like add to the level's hit points too.
+	const featureGain = character && cls && content ? levelUpFeatureHp(character, features, classes, cls.id, chosen, content) : 0;
+	const hpGain = dieValue === null ? null : levelUpHpGain(hpRolls.map((r) => r.rollValue), dieValue, conMod, conAfter, featureGain);
 	const maxGain = maxOverride === null ? hpGain : 0;
 	const atZero = (state?.currentHp ?? 0) <= 0;
 
@@ -284,7 +288,7 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 					hp: { method: hpMethod === "fixed" ? "average" : "rolled", rollValue: dieValue, die },
 					conBefore: conMod,
 					conAfter,
-					choices: slots.filter((s) => picks[s.key]).map((s) => ({ slot: s, value: picks[s.key] })),
+					choices: chosen,
 				},
 				content,
 			);

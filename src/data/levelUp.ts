@@ -9,7 +9,8 @@
 import * as charDb from "../db/characterDb";
 import { oneAtATime } from "./characterQueue";
 import { computedMaxHpFor, useCharacterStore } from "../store/characterStore";
-import { choiceFeatureRows, type BuilderContent } from "./builder";
+import { loadRuleFeatures } from "./ruleFeatures";
+import { choiceFeatureRows, levelUpFeatureHp, type BuilderContent } from "./builder";
 import { spellSlotsFor, type ChoiceSlot } from "../engine/builder";
 import { LEVEL_UP_ROLL_TYPE, clampHitDiceUsed, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, savedHpAfterUndo, slotsAfterUndo, undoableLevelUp, type LevelUpRecord } from "../engine/levelUp";
 import { effectiveMaxHp } from "../engine/hp";
@@ -85,11 +86,13 @@ async function reload(characterId: string): Promise<void> {
  */
 export async function applyLevelUp(characterId: string, plan: LevelUpPlan, content: BuilderContent): Promise<LevelUpRecord> {
 	const record = await oneAtATime(characterId, async () => {
-		const [classes, state, settings, hpRolls] = await Promise.all([
+		const [classes, state, settings, hpRolls, character, features] = await Promise.all([
 			charDb.getCharacterClasses(characterId),
 			charDb.getCharacterState(characterId),
 			charDb.getCharacterSettings(characterId),
 			charDb.getCharacterHpRolls(characterId),
+			charDb.getCharacter(characterId),
+			charDb.getCharacterFeatures(characterId),
 		]);
 		const existing = classes.find((c) => c.classId === plan.classId);
 		const fromLevel = existing?.level ?? 0;
@@ -103,6 +106,7 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 			plan.hp.rollValue,
 			plan.conBefore,
 			plan.conAfter,
+			levelUpFeatureHp(character, features, classes, plan.classId, plan.choices, content),
 		);
 		const currentHp = (state.maxHpOverride ?? null) === null ? hpAfterLevelUp(state.currentHp, hpGain) : state.currentHp;
 		const className = content.classes.find((c) => c.id === plan.classId)?.name ?? "class";
@@ -213,7 +217,7 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 			charDb.getCharacterSettings(characterId),
 			charDb.getRollHistory(characterId, UNDO_LOOKBACK),
 		]);
-		const after = record.fromLevel === 0 ? classes.filter((c) => c.classId !== record.classId) : classes.map((c) => (c.classId === record.classId ? { ...c, level: record.fromLevel } : c));
+		const after = record.fromLevel === 0 ? classes.filter((c) => c.classId !== record.classId) : classes.map((c) => (c.classId === record.classId ? { ...c, level: record.fromLevel, subclassId: record.subclassBefore } : c));
 		const removed = new Set(record.addedSpells.map((s) => `${s.sourceClassId}|${s.contentId}`));
 		// HP healed since can be above the maximum the character goes back to.
 		const maxAfter = effectiveMaxHp(
@@ -223,6 +227,7 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 				features.filter((f) => !record.featureIds.includes(f.id)),
 				hpRolls.filter((h) => h.id !== record.hpRollId),
 				settings,
+				await loadRuleFeatures(character, after),
 			),
 			state.maxHpOverride,
 		);

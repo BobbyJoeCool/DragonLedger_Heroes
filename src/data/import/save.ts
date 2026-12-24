@@ -11,6 +11,11 @@ import { containerInfo } from "../../engine/inventory";
 import { contentProficiencies, isTool } from "../../engine/skills";
 import { SRD_SOURCE_ID } from "../srdTransforms";
 import { MAX_LEVEL } from "../../engine/builder";
+import { effectiveAbilityScores, abilityModifier } from "../../engine/abilities";
+import { featureHp } from "../../engine/featureText";
+import { lowerHpRolls } from "../../engine/hp";
+import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
+import { loadRuleFeatures } from "../ruleFeatures";
 import { featureResourceKey, featuresUpTo, speciesTraitIds } from "../../engine/features";
 import type { InventoryEntry } from "../../types/character";
 import type { ContentBackground, ContentClass, ContentItem, ContentRace, ContentSubclass } from "../../types/content";
@@ -154,6 +159,26 @@ export interface ImportOrigin {
 	original: string;
 }
 
+/**
+ * Another app's hit points, without what the sheet adds from the rules text.
+ * The file's maximum already has everything that app counted, so a Dwarf's
+ * Dwarven Toughness would be in it twice. A DragonLedger file keeps the rolls
+ * themselves, so nothing is taken off those.
+ *
+ * Side effect: reads the content tables.
+ *
+ * @param item - The character to save.
+ * @returns The hit point records to save.
+ */
+async function settledHpRolls({ bundle, origin }: ImportToSave): Promise<CharacterBundle["hpRolls"]> {
+	const { character, features, hpRolls, state } = bundle;
+	if (origin.source === "dragonLedger" || state.maxHpOverride !== null) return hpRolls;
+	const level = character.classes.reduce((sum, c) => sum + c.level, 0);
+	const saved = resolveMechanicalEffects(features.flatMap((f) => f.mechanicalEffectsOverride ?? []), level);
+	const all = featureHp(features, await loadRuleFeatures(character, character.classes), character.classes);
+	return lowerHpRolls(hpRolls, abilityModifier(effectiveAbilityScores(character.baseAbilityScores, saved).CON), all - saved.flatBonuses.maxHp);
+}
+
 /** How many pictures are fetched at once. Each can take up to 8 MB of memory until it's written to its file. */
 const PICTURES_AT_ONCE = 3;
 
@@ -203,6 +228,8 @@ async function storePicture(id: string, { portrait, portraitLink }: ImportToSave
  */
 export async function saveImports(imports: ImportToSave[]): Promise<{ id: string; pictureLost: boolean }[]> {
 	const newIds = imports.map(() => newId());
+	// Read before the transaction, which has to have the database to itself.
+	const hpRolls = await Promise.all(imports.map(settledHpRolls));
 	const portraits: (string | null)[] = [];
 	for (let i = 0; i < imports.length; i += PICTURES_AT_ONCE) {
 		portraits.push(...(await Promise.all(imports.slice(i, i + PICTURES_AT_ONCE).map((item, j) => storePicture(newIds[i + j], item)))));
@@ -215,7 +242,7 @@ export async function saveImports(imports: ImportToSave[]): Promise<{ id: string
 				const ids = new Map<string, string>();
 				await charDb.insertCharacter(id, { ...character, portraitUri: portraits[i] }, tx);
 				for (const c of character.classes) await charDb.upsertCharacterClass(id, c.classId, c.level, c.order, c.subclassId, tx);
-				for (const h of bundle.hpRolls) await charDb.addHpRoll({ ...h, characterId: id }, tx);
+				for (const h of hpRolls[i]) await charDb.addHpRoll({ ...h, characterId: id }, tx);
 				for (const f of bundle.features) ids.set(f.id, await charDb.addCharacterFeature({ ...f, characterId: id }, tx));
 				for (const c of bundle.companions) await charDb.addCompanion({ ...c, characterId: id }, tx);
 				for (const x of bundle.transforms) ids.set(x.id, await charDb.addTransform({ ...x, characterId: id }, tx));

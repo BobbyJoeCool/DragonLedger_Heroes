@@ -8,11 +8,14 @@
 
 import type { AbilityScores, CharacterClass, InventoryEntry, Loadout } from "../types/character";
 import type { ContentClass, ContentItem } from "../types/content";
-import type { ResolvedEffects } from "./mechanicalEffects";
+import type { AcFormula, ConditionalSpeed, ResolvedEffects } from "./mechanicalEffects";
 import { abilityModifier, proficiencyBonus } from "./abilities";
 import type { AbilityKey } from "../types/mechanicalEffects";
 import { EXHAUSTION_EFFECTS } from "./conditions";
 import { parseDamageFormula, sumParts, type BonusPart, type DamageSpec } from "./rolls";
+
+/** Ability names for breakdowns. */
+const ABILITY_LABELS: Record<AbilityKey, string> = { STR: "Strength", DEX: "Dexterity", CON: "Constitution", INT: "Intelligence", WIS: "Wisdom", CHA: "Charisma" };
 
 /** A number with the parts that make it up. */
 export interface Breakdown {
@@ -45,9 +48,9 @@ export function isBodyArmor(item: ContentItem): boolean {
  * Works out Armor Class from equipped armor, shield and features.
  *
  * - No armor: 10 + Dexterity, or a feature's unarmored formula (e.g. Unarmored Defense) when higher.
- *   With a shield, only a formula that allows one.
+ *   With a shield, only a formula that allows one. Formulas follow the ability scores.
  * - Light armor: base + Dexterity. Medium: base + Dexterity up to the armor's cap (2). Heavy: base.
- * - A shield adds its AC (+2). Feature AC bonuses add on top.
+ * - A shield adds its AC (+2). Feature AC bonuses add on top; some only in armor.
  *
  * @param scores - Effective ability scores.
  * @param resolved - Resolved feature effects.
@@ -59,9 +62,15 @@ export function armorClass(scores: AbilityScores, resolved: ResolvedEffects, equ
 	const armor = equipped.find(isBodyArmor);
 	const shield = equipped.find(isShield);
 	const parts: BonusPart[] = [];
+	/**
+	 * What a formula comes to with the current scores.
+	 *
+	 * @param f - The formula.
+	 * @returns The armor class it gives.
+	 */
+	const worth = (f: AcFormula) => f.abilities.reduce((sum, a) => sum + abilityModifier(scores[a]), f.amount);
 	// A Monk's Unarmored Defense stops working with a shield, so another formula may have to take over.
-	const own = resolved.ac.baseFormula ? { formula: resolved.ac.baseFormula, amount: resolved.ac.baseAmount } : null;
-	const formula = shield && resolved.ac.withShield !== undefined ? resolved.ac.withShield : own;
+	const formula = resolved.ac.formulas.filter((f) => !shield || !f.requiresNoShield).sort((a, b) => worth(b) - worth(a))[0];
 	if (armor) {
 		parts.push({ label: armor.name, amount: armor.baseAc ?? 10 });
 		const type = (armor.armorType ?? "").toLowerCase();
@@ -70,13 +79,15 @@ export function armorClass(scores: AbilityScores, resolved: ResolvedEffects, equ
 			const cap = armor.maxDexBonus ?? 2;
 			parts.push({ label: `Dexterity modifier (max ${cap})`, amount: Math.min(dex, cap) });
 		}
-	} else if (formula && formula.amount > 10 + dex) {
+	} else if (formula && worth(formula) > 10 + dex) {
 		parts.push({ label: formula.formula, amount: formula.amount });
+		for (const a of formula.abilities) parts.push({ label: `${ABILITY_LABELS[a]} modifier`, amount: abilityModifier(scores[a]) });
 	} else {
 		parts.push({ label: "Base", amount: 10 }, { label: "Dexterity modifier", amount: dex });
 	}
 	if (shield) parts.push({ label: shield.name, amount: shield.baseAc ?? 2 });
-	if (resolved.ac.bonuses) parts.push({ label: "Features", amount: resolved.ac.bonuses });
+	const bonus = resolved.ac.bonuses + (armor ? resolved.ac.armorBonuses : 0);
+	if (bonus) parts.push({ label: "Features", amount: bonus });
 	return { total: sumParts(parts), parts };
 }
 
@@ -93,12 +104,14 @@ export interface SpeedInfo {
  * Works out speed: the species' speed (or a speed a feature sets, when
  * higher), plus feature bonuses, less 5 ft per Exhaustion level (2024 rules).
  * Other movement modes come from features and lose the same 5 ft per
- * Exhaustion level, never below 0. A carrying limit caps every speed.
+ * Exhaustion level, never below 0. A carrying limit caps every speed. Some
+ * bonuses stop with armor or a shield (a Monk's Unarmored Movement).
  *
  * @param baseSpeed - The species' speed in feet (30 when unknown).
  * @param resolved - Resolved feature effects.
  * @param exhaustionLevel - Current Exhaustion level.
  * @param limit - A cap on Speed, walking and other modes, and why (the over-capacity rule), or null.
+ * @param equipped - Content rows of the equipped items.
  * @returns Speed, other movement and the breakdown.
  */
 export function speed(
@@ -106,12 +119,20 @@ export function speed(
 	resolved: ResolvedEffects,
 	exhaustionLevel: number,
 	limit: { feet: number; label: string } | null = null,
+	equipped: ContentItem[] = [],
 ): SpeedInfo {
 	const parts: BonusPart[] = [];
 	const walk = resolved.speedModifiers.walk;
 	if (walk.set !== null && walk.set > baseSpeed) parts.push({ label: "Set by a feature", amount: walk.set });
 	else parts.push({ label: "Species", amount: baseSpeed });
-	if (walk.add) parts.push({ label: "Features", amount: walk.add });
+	const armor = equipped.find(isBodyArmor);
+	const allowed: Record<ConditionalSpeed["condition"], boolean> = {
+		noArmor: !armor,
+		noArmorOrShield: !armor && !equipped.some(isShield),
+		noHeavyArmor: armor?.armorType?.toLowerCase() !== "heavy",
+	};
+	const bonus = resolved.conditionalSpeeds.reduce((sum, s) => sum + (allowed[s.condition] ? s.amount : 0), walk.add);
+	if (bonus) parts.push({ label: "Features", amount: bonus });
 	const slow = EXHAUSTION_EFFECTS.speedReduction(exhaustionLevel);
 	if (slow > 0) parts.push({ label: `Exhaustion ${exhaustionLevel}`, amount: -slow });
 	let walkFeet = Math.max(0, sumParts(parts));

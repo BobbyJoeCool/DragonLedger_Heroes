@@ -87,11 +87,12 @@ export function undoableLevelUp<T extends Pick<RollHistoryEntry, "rollType" | "c
  * @param newRoll - The new level's roll or fixed value.
  * @param conBefore - The Constitution modifier before the level-up.
  * @param conAfter - The modifier after it (with the level's ASI).
+ * @param featureGain - What the character's features add on top (Dwarven Toughness: 1 a level).
  * @returns Maximum HP gained, at least 1.
  */
-export function levelUpHpGain(earlierRolls: readonly number[], newRoll: number, conBefore: number, conAfter: number): number {
+export function levelUpHpGain(earlierRolls: readonly number[], newRoll: number, conBefore: number, conAfter: number, featureGain = 0): number {
 	const before = earlierRolls.reduce((s, r) => s + levelHp(r, conBefore), 0);
-	const after = earlierRolls.reduce((s, r) => s + levelHp(r, conAfter), 0) + levelHp(newRoll, conAfter);
+	const after = earlierRolls.reduce((s, r) => s + levelHp(r, conAfter), 0) + levelHp(newRoll, conAfter) + featureGain;
 	return Math.max(1, after - before);
 }
 

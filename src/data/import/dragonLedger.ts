@@ -286,7 +286,7 @@ function readState(v: unknown): CharacterState {
 }
 
 /** What a field must be: a type, or one of a list of words. */
-type FieldRule = "string" | "number" | "boolean" | "strings" | readonly string[];
+type FieldRule = "string" | "number" | "boolean" | "strings" | "abilities" | readonly string[];
 
 /**
  * What each effect type's fields must be for the engine to read it; optional
@@ -296,15 +296,16 @@ type FieldRule = "string" | "number" | "boolean" | "strings" | readonly string[]
 const EFFECT_FIELDS: Record<MechanicalEffect["type"], Record<string, FieldRule>> = {
 	AbilityScoreBonus: { ability: [...ABILITY_KEYS, "CHOICE"], amount: "number", "choiceCount?": "number" },
 	ProficiencyGrant: { category: ["skill", "tool", "weapon", "armor", "savingThrow", "language"], options: "strings", "count?": "number", "proficiencyLevel?": ["half", "full", "expertise"] },
-	SpeedModifier: { mode: ["walk", "fly", "swim", "climb", "burrow"], amount: "number", operation: ["set", "add"], "condition?": "string" },
+	SpeedModifier: { mode: ["walk", "fly", "swim", "climb", "burrow"], amount: "number", operation: ["set", "add"], "condition?": ["noArmor", "noArmorOrShield", "noHeavyArmor"] },
 	FlatBonus: {
 		target: ["maxHp", "initiative", "savingThrowAll", "skillCheck", "attackRoll", "damageRoll", "carryCapacity", "attunementSlots"],
 		amount: "number",
 		"perLevel?": "boolean",
+		"proficiency?": "boolean",
 		"skillKey?": "string",
 	},
 	DamageResistance: { damageTypes: "strings", level: ["resistance", "immunity", "vulnerability"] },
-	AC: { mode: ["formula", "bonus"], "formula?": "string", "amount?": "number", "requiresUnarmored?": "boolean", "requiresNoShield?": "boolean" },
+	AC: { mode: ["formula", "bonus"], "formula?": "string", "amount?": "number", "requiresUnarmored?": "boolean", "requiresNoShield?": "boolean", "requiresArmor?": "boolean", "abilities?": "abilities" },
 	SenseGrant: { sense: ["darkvision", "blindsight", "tremorsense", "truesight"], range: "number", operation: ["set", "add", "max"] },
 	ResourceGrant: { resourceKey: "string", displayName: "string", maxFormula: "string", resetOn: ["shortRest", "longRest", "dawn", "never"] },
 	Custom: { description: "string" },
@@ -327,6 +328,7 @@ function effects(v: unknown): MechanicalEffect[] | null {
 	 */
 	const is = (value: unknown, rule: FieldRule) => {
 		if (typeof rule !== "string") return typeof value === "string" && rule.includes(value);
+		if (rule === "abilities") return Array.isArray(value) && value.every((x) => (ABILITY_KEYS as string[]).includes(x as string));
 		if (rule === "strings") return Array.isArray(value) && value.every((x) => typeof x === "string");
 		return rule === "number" ? Number.isFinite(value) : typeof value === rule;
 	};

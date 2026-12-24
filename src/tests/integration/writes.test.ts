@@ -14,7 +14,9 @@ import { createDraft, defaultPackages, finishDraft, loadDraft, saveDraft, type B
 import { applyLevelUp, latestUndoableLevelUp, undoLevelUp } from "../../data/levelUp";
 import { applyUndo, undoPatch, type UndoPatch } from "../../engine/undo";
 import { initialWizardState, type WizardState } from "../../screens/wizard/WizardState";
-import type { ContentBackground, ContentClass, ContentRace } from "../../types/content";
+import type { ContentBackground, ContentClass, ContentFeature, ContentRace } from "../../types/content";
+import { useCharacterStore } from "../../store/characterStore";
+import { useContentStore } from "../../store/contentStore";
 
 let mockDb: Database.Database;
 let mockNextId = 0;
@@ -275,4 +277,44 @@ it("discards a draft but leaves a character that was just created", async () => 
 	expect((await charDb.getAllCharacters()).map((c) => c.id)).toEqual([id]);
 	await charDb.deleteCharacter(id);
 	expect(await charDb.getAllCharacters()).toEqual([]);
+});
+
+describe("hit points from a species trait", () => {
+	const TOUGH = { id: "dwarf_dwarven-toughness", name: "Dwarven Toughness", description: "Your Hit Point maximum increases by 1, and it increases by 1 again whenever you gain a level." } as ContentFeature;
+	const DWARF = { ...CONTENT, races: [{ id: "dwarf", name: "Dwarf", featureIds: `["${TOUGH.id}"]` } as ContentRace], features: { [TOUGH.id]: TOUGH } };
+
+	/** Puts the trait in the content tables too, where the sheet reads it. */
+	function insertTrait(): void {
+		mockDb.prepare("INSERT INTO contentFeatures (id, sourceId, name, featureType, description) VALUES (?, 'srd', ?, 'RACE_TRAIT', ?)").run(TOUGH.id, TOUGH.name, TOUGH.description);
+		mockDb.prepare("INSERT INTO contentRaces (id, sourceId, name, size, speed, featureIds, progression) VALUES ('dwarf', 'srd', 'Dwarf', 'Medium', 30, ?, '[]')").run(`["${TOUGH.id}"]`);
+	}
+
+	it("counts on creating, leveling up and undoing, the same as on the sheet", async () => {
+		insertTrait();
+		const id = await createDraft(DRAFT);
+		await finishDraft(id, DRAFT, DWARF);
+		// 10 + 2, 6 + 2, and 1 a level.
+		expect((await charDb.getCharacterState(id)).currentHp).toBe(22);
+		await useCharacterStore.getState().loadCharacter(id);
+		expect(useCharacterStore.getState().computedMaxHp).toBe(22);
+
+		await applyLevelUp(id, { ...LEVEL, classId: "fig" }, DWARF);
+		expect((await charDb.getCharacterState(id)).currentHp).toBe(31);
+		expect(useCharacterStore.getState().computedMaxHp).toBe(31);
+
+		expect(await undoLevelUp(id, (await latestUndoableLevelUp(id))!, DWARF)).toBe(true);
+		expect((await charDb.getCharacterState(id)).currentHp).toBe(22);
+		expect(useCharacterStore.getState().computedMaxHp).toBe(22);
+	});
+
+	it("shows up on an open sheet once the rules are downloaded", async () => {
+		const id = await createDraft(DRAFT);
+		await finishDraft(id, DRAFT, CONTENT);
+		await useCharacterStore.getState().loadCharacter(id);
+		expect(useCharacterStore.getState().computedMaxHp).toBe(20);
+		insertTrait();
+		useContentStore.getState().bump();
+		await new Promise((done) => setTimeout(done, 0));
+		expect(useCharacterStore.getState().computedMaxHp).toBe(22);
+	});
 });

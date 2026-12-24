@@ -152,7 +152,7 @@ it("says current HP stays at 0 for a character at 0 HP", async () => {
 });
 
 it("leaves out a feat the character already has", async () => {
-	renderLevelUp([PALADIN_3], { activeFeatures: [{ id: "f1", grantSource: "feat", sourceContentId: "grappler", chosenOptions: {} }] });
+	renderLevelUp([PALADIN_3], { activeFeatures: [{ id: "f1", name: "Grappler", description: null, grantSource: "feat", sourceContentId: "grappler", chosenOptions: {} }] });
 	await screen.findByText("Paladin 3 → 4");
 	fireEvent.press(screen.getByTestId("level-up-next"));
 	fireEvent.press(screen.getByTestId("level-up-next"));
@@ -239,7 +239,7 @@ it("keeps its steps when saving reloads the character at the new level", async (
 });
 
 it("opens for a character with a feat added from the Compendium (no saved options)", async () => {
-	renderLevelUp([PALADIN_3], { activeFeatures: [{ id: "f1", grantSource: "feat", sourceContentId: "grappler", chosenOptions: null }] });
+	renderLevelUp([PALADIN_3], { activeFeatures: [{ id: "f1", name: "Grappler", description: null, grantSource: "feat", sourceContentId: "grappler", chosenOptions: null }] });
 	expect(await screen.findByText("Paladin 3 → 4")).toBeTruthy();
 });
 
