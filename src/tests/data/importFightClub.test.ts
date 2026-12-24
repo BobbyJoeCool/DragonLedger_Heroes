@@ -80,7 +80,7 @@ it("reads the development sample", () => {
 	});
 	// 24 in the file, plus 6 from Tough.
 	expect(sheetHp(b)).toBe(30);
-	expect(b.state).toMatchObject({ currentHp: 28, hitDiceUsed: { d8: 1 }, money: { gp: 25 }, spellSlots: {} });
+	expect(b.state).toMatchObject({ currentHp: 28, hitDiceUsed: { [nameId("Monk")]: 1 }, money: { gp: 25 }, spellSlots: {} });
 	expect(b.state.skillEntries.map((s) => [s.id, s.proficiency])).toEqual([["acrobatics", "full"], ["medicine", "full"], ["religion", "full"]]);
 	expect(b.state.inventory.map((i) => i.customName)).toEqual(["Quarterstaff", "Engraved Bone Dice"]);
 	expect(b.state.inventory[1].custom?.description).toBe("Made from an ogre • lucky.");
@@ -122,6 +122,24 @@ it("keeps every level's hit points within its die when the total allows it", () 
 	expect(rolls(30)).toEqual([10, 5, 5, 5, 5]);
 	// More than the dice can give still adds up.
 	expect(rolls(60).reduce((a, b) => a + b)).toBe(60);
+});
+
+it("keeps a maximum the sheet's 1 hit point a level would change", () => {
+	/**
+	 * A level 3 Fighter.
+	 *
+	 * @param hp - Maximum hit points in the file.
+	 * @param con - Constitution.
+	 * @param rest - Other tags.
+	 * @returns The character read.
+	 */
+	const fighter = (hp: number, con: number, rest = "") => readFightClub(`<pc>${xml({ className: "Fighter", level: 3, abilities: `10,10,${con},10,10,10,`, rest }).replace("<hpMax>8<", `<hpMax>${hp}<`).replace("<hd>2<", "<hd>3<")}</pc>`).characters[0].bundle;
+	const low = fighter(8, 6);
+	expect([sheetHp(low), low.state.maxHpOverride]).toEqual([8, null]);
+	expect(Math.max(...low.hpRolls.map((r) => r.rollValue))).toBeLessThanOrEqual(10);
+	// Three levels can't add up to 2, or to 5 with Constitution 14, so those are fixed (with Tough's 6 in).
+	expect(fighter(2, 6).state.maxHpOverride).toBe(2);
+	expect(fighter(5, 14, feat("Tough", "<mod><type>9</type><value>6</value></mod>")).state.maxHpOverride).toBe(11);
 });
 
 it("keeps initiative and speed bonuses on the features that give them", () => {
@@ -212,6 +230,11 @@ it("keeps a Warlock's Pact Magic apart from other slots", () => {
 	// Without a total, two casters share the slots of their levels together, minus what each spent.
 	const wizard = `<class><name>Wizard</name><level>3</level>${slots("3,4,2,", "3,3,2,")}</class><class><name>Cleric</name><level>1</level>${slots("3,2,", "3,1,")}</class>`;
 	expect(read({ classes: wizard }).state.spellSlots).toEqual({ "1": { max: 4, current: 2 }, "2": { max: 3, current: 3 } });
+	// Slots only on the whole character: the Wizard's and the pact slots are told apart by the levels.
+	const bare = (wizardLevel: number) => `<class><name>Warlock</name><level>3</level></class><class><name>Wizard</name><level>${wizardLevel}</level></class>`;
+	expect(read({ classes: bare(1), rest: slots("5,2,2,", "5,1,1,") }).state.spellSlots).toEqual({ "1": { max: 2, current: 1 }, ...pactOnly });
+	expect(read({ classes: bare(3), rest: slots("5,4,4,", "5,4,3,") }).state.spellSlots).toEqual({ "1": { max: 4, current: 4 }, "2": { max: 2, current: 1 }, pact: { max: 2, current: 2 } });
+	expect(read({ classes: bare(1) }).state.spellSlots).toEqual({});
 	// Slots written only on the class still count.
 	expect(read({ cls: slots("2,2,", "2,2,") }).state.spellSlots).toEqual({ "1": { max: 2, current: 2 } });
 });
@@ -316,7 +339,7 @@ it("reads several classes, with hit dice and hit points for each", () => {
 	const b = read({ classes: cls("Fighter 2024", 2, 3, "1") + cls("Wizard (One D&amp;D)", 1, 1, "") });
 	expect(b.character.classes.map((c) => [c.classId, c.level, c.order])).toEqual([["name:Fighter", 2, 0], ["name:Wizard", 1, 1]]);
 	expect(b.hpRolls.map((r) => r.classId)).toEqual(["name:Fighter", "name:Fighter", "name:Wizard"]);
-	expect(b.state.hitDiceUsed).toEqual({ d10: 1, d6: 1 });
+	expect(b.state.hitDiceUsed).toEqual({ [nameId("Fighter")]: 1, [nameId("Wizard")]: 1 });
 	expect(() => read({ level: 21 })).toThrow("above level 20");
 	expect(() => read({ classes: cls("Bard", 1, 2, "1") + cls("Bard (Heavy Metal)", 1, 2, "1") })).toThrow("same class twice");
 	expect(() => read({ classes: cls("Bard", 15, 2, "1") + cls("Monk", 15, 2, "1") })).toThrow("above level 20");

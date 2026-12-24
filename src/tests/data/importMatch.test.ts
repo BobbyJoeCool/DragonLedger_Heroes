@@ -269,7 +269,7 @@ it("leaves out features the matched content gives, up to the character's level, 
 	 * @returns The row.
 	 */
 	const feature = (name: string, bonus = false) => ({ id: name, characterId: "", grantSource: "manual" as const, sourceContentId: null, grantedById: null, grantedAtLevel: null, isAutomatic: false, chosenOptions: null, mechanicalEffectsOverride: bonus ? [effect] : null, snapshot: null, name, description: null });
-	const names = ["Lay on Hands", "Extra Attack", "Sacred Weapon (Oath of Devotion)", "Sacred Oath: Oath of Devotion", "Darkvision", "Superior Darkvision", "Dwarven Armor"];
+	const names = ["Lay on Hands", "Extra Attack", "Sacred Weapon (Oath of Devotion)", "Sacred Oath: Oath of Devotion", "Feature: Devotion", "Darkvision", "Superior Darkvision", "Dwarven Armor"];
 	const uses = (name: string) => ({ uses: { name, max: 5, resetOn: "longRest" as const } });
 	const b = bundle(
 		{
@@ -280,9 +280,9 @@ it("leaves out features the matched content gives, up to the character's level, 
 		{ classes: [cls("srd_paladin", "srd_devotion")] },
 	);
 	const out = dropCovered(b, gives);
-	expect(out.features.map((f) => f.name)).toEqual(["Extra Attack", "Superior Darkvision", "Dwarven Armor", "Sacred Weapon!"]);
+	expect(out.features.map((f) => f.name)).toEqual(["Extra Attack", "Feature: Devotion", "Superior Darkvision", "Dwarven Armor", "Sacred Weapon!"]);
 	// Points at the matched feature, so the list doesn't show it twice, but keeps its bonus.
-	expect(out.features[3]).toMatchObject({ grantSource: "class", sourceContentId: "f_weapon", mechanicalEffectsOverride: [effect] });
+	expect(out.features[4]).toMatchObject({ grantSource: "class", sourceContentId: "f_weapon", mechanicalEffectsOverride: [effect] });
 	expect(out.settings).toEqual({ levelUpHp: "roll", featureOverrides: { f_lay: uses("Lay on Hands"), "custom:Dwarven Armor": uses("Dwarven Armor") } });
 	expect(out.state.classResources).toEqual({ "feature:f_lay": { current: 5, max: 5 }, "feature:custom:Dwarven Armor": { current: 1, max: 5 } });
 	// With nothing matched, everything stays.
@@ -335,6 +335,12 @@ it("keeps a container whose contents weigh nothing, unless the match is like tha
 	expect(out.state.inventory.map((e) => e.itemContentId)).toEqual([nameId("Backpack"), "srd_holding"]);
 	expect(candidates(findUnmatched([out], items)[0], items, {}).map((c) => c.id)).toEqual(["srd_holding"]);
 	expect(applyFixes(out, suggestFixes([out], items), items).state.inventory[0]).toMatchObject({ itemContentId: "custom", customName: "Backpack", custom });
+});
+
+it("turns hit dice spent by class into the matched class's die", () => {
+	const b = bundle({ state: state({ hitDiceUsed: { [nameId("Knight")]: 1, [nameId("Wizard")]: 2, d10: 1 } }) }, { classes: [cls(nameId("Knight")), cls(nameId("Wizard"), null, 1)] });
+	const out = matchNames(b, CATALOG);
+	expect(applyFixes(out, { [`class:${nameId("Knight")}`]: "srd_paladin" }, CATALOG).state.hitDiceUsed).toEqual({ d10: 2, d6: 2 });
 });
 
 it("only suggests a spell or item with a close name", () => {

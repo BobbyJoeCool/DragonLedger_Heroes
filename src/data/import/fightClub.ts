@@ -15,8 +15,9 @@ import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { abilityModifier, proficiencyBonus } from "../../engine/abilities";
 import { MAX_LEVEL } from "../../engine/builder";
 import { featureResourceKey } from "../../engine/features";
+import { levelHp } from "../../engine/hp";
 import { EMPTY_PURSE } from "../../engine/money";
-import { maxSpellSlots } from "../../engine/spells";
+import { maxSpellSlots, pactMagicSlots } from "../../engine/spells";
 import { EMPTY_COMBAT, normalizeVitals } from "../../engine/vitals";
 import {
 	ABILITY_KEYS,
@@ -292,6 +293,8 @@ function readScores(c: Tag, givers: Tag[], name: string): AbilityScores {
 /**
  * Hit point records that add up to the file's maximum. The file only has the total; keeping
  * records (instead of a fixed maximum) lets levelling up and Constitution changes work as usual.
+ * What's shared out is what each level adds, Constitution included, because the sheet never
+ * counts a level as less than 1.
  *
  * @param total - The maximum in the file, Constitution included.
  * @param classes - The class rows.
@@ -301,21 +304,23 @@ function readScores(c: Tag, givers: Tag[], name: string): AbilityScores {
  */
 function readHpRolls(total: number, classes: CharacterClass[], dice: number[], conMod: number): CharacterHpRoll[] {
 	const levels = classes.flatMap((c, i) => Array.from({ length: c.level }, () => ({ classId: c.classId, die: dice[i] })));
-	let left = Math.max(levels.length, total - conMod * levels.length);
+	const least = levelHp(1, conMod);
+	// A total below the least possible can't be written as rolls; readCharacter sets it as a fixed maximum.
+	let left = Math.max(levels.length * least, total);
 	// A total the dice can't reach (a bonus the file doesn't explain) has to go over them somewhere.
-	const reachable = left <= levels.reduce((sum, l) => sum + l.die, 0);
-	const rolls: number[] = [];
+	const reachable = left <= levels.reduce((sum, l) => sum + levelHp(l.die, conMod), 0);
+	const adds: number[] = [];
 	// Level 1 first, then the smallest dice: what doesn't fit on those is left for the bigger ones.
 	const order = levels.map((_, i) => i).sort((a, b) => (a === 0 ? -1 : b === 0 ? 1 : levels[a].die - levels[b].die));
 	order.forEach((i, done) => {
 		const after = levels.length - done - 1;
-		const { die } = levels[i];
+		const most = levelHp(levels[i].die, conMod);
 		const share = Math.ceil(left / (after + 1));
-		// Level 1 is the die's maximum when that leaves at least 1 for every later level; the rest is spread evenly.
-		rolls[i] = i === 0 && after > 0 ? Math.min(die, left - after) : reachable ? Math.min(die, share) : share;
-		left -= rolls[i];
+		// Level 1 is the die's maximum when that leaves the least for every later level; the rest is spread evenly.
+		adds[i] = i === 0 && after > 0 ? Math.min(most, left - after * least) : reachable ? Math.min(most, share) : share;
+		left -= adds[i];
 	});
-	return levels.map(({ classId }, i) => ({ id: "", characterId: "", classId, characterLevel: i + 1, method: i === 0 ? "max" : "rolled", rollValue: rolls[i], conModifierSnapshot: conMod }));
+	return levels.map(({ classId }, i) => ({ id: "", characterId: "", classId, characterLevel: i + 1, method: i === 0 ? "max" : "rolled", rollValue: adds[i] - conMod, conModifierSnapshot: conMod }));
 }
 
 /**
@@ -400,23 +405,38 @@ function readSlots(c: Tag, classTags: Tag[], classes: CharacterClass[]): Charact
 		const [most, now] = [numbers(text(tag, "slots")), numbers(text(tag, "slotsCurrent"))];
 		return most.flatMap((max, l) => (l > 0 && l <= 9 && max > 0 ? [[String(l), { max, current: Math.min(max, now[l] ?? 0) }] as const] : []));
 	};
+	const casters = classes.filter((k) => FULL_CASTERS.test(idName(k.classId)) || HALF_CASTERS.test(idName(k.classId)));
 	const own = classTags.map((tag, i) => {
 		const [name, { level }] = [idName(classes[i].classId).toLowerCase(), classes[i]];
-		// How many levels count toward shared slots. 2014 rounds a Paladin's or Ranger's half down; 2024 (and the Artificer) round up.
-		const half = RULES_2024.test(text(tag, "name")) || name === "artificer" ? Math.ceil(level / 2) : Math.floor(level / 2);
+		// How many levels count toward shared slots. 2014 rounds a Paladin's or Ranger's half down; 2024, the Artificer and
+		// anyone with no other class to share with round up.
+		const roundedUp = RULES_2024.test(text(tag, "name")) || name === "artificer" || casters.length === 1;
+		const half = roundedUp ? Math.ceil(level / 2) : Math.floor(level / 2);
 		// Any other class with slots has them from a subclass such as Eldritch Knight, which counts a third.
 		return { name, slots: slotsOf(tag), counts: FULL_CASTERS.test(name) ? level : HALF_CASTERS.test(name) ? half : Math.floor(level / 3) };
 	});
 	const pact = own.filter((k) => k.name === "warlock").flatMap((k) => k.slots);
-	const others = own.filter((k) => k.name !== "warlock" && k.slots.length);
+	// The other casters, also when the file doesn't list their own slots.
+	const others = own.filter((k) => k.name !== "warlock" && (k.slots.length || ((FULL_CASTERS.test(k.name) || HALF_CASTERS.test(k.name)) && k.counts > 0)));
 	const together = slotsOf(c);
-	const only = own.some((k) => k.name === "warlock") && !others.length;
-	const pool = pact.length ? pact : only ? together : [];
-	// All pact slots are of one level; the sheet works out which.
-	const [pactLevel, pactSlots] = pool.length ? pool[pool.length - 1] : [];
+	const warlock = classes.find((k) => /^warlock$/i.test(idName(k.classId)));
+	const only = !!warlock && !others.length;
 	// The slots without Pact Magic: a single caster's own, or the shared table for several.
 	const usual: CharacterBundle["state"]["spellSlots"] =
-		others.length === 1 ? Object.fromEntries(others[0].slots) : maxSpellSlots(others.reduce((sum, k) => sum + k.counts, 0));
+		others.length === 1 && others[0].slots.length ? Object.fromEntries(others[0].slots) : maxSpellSlots(others.reduce((sum, k) => sum + k.counts, 0));
+	/**
+	 * The pact slots inside the whole character's total, for a file that doesn't list the Warlock's own.
+	 *
+	 * @returns The slots, or none when the total doesn't have them. Which ones were spent isn't known, so the pact slots count as the ones left.
+	 */
+	const pactInTotal = (): typeof together => {
+		const expected = warlock ? pactMagicSlots(warlock.level) : null;
+		const found = expected && together.find(([level, slot]) => level === String(expected.level) && slot.max === (usual[level]?.max ?? 0) + expected.count);
+		return found ? [[found[0], { max: expected.count, current: Math.min(expected.count, found[1].current) }] as const] : [];
+	};
+	const pool = pact.length ? pact : only ? together : pactInTotal();
+	// All pact slots are of one level; the sheet works out which.
+	const [pactLevel, pactSlots] = pool.length ? pool[pool.length - 1] : [];
 	/**
 	 * The slots of one level spent, over every class but the Warlock.
 	 *
@@ -425,7 +445,8 @@ function readSlots(c: Tag, classTags: Tag[], classes: CharacterClass[]): Charact
 	 */
 	const spent = (level: string) => others.flatMap((k) => k.slots).reduce((sum, [l, s]) => sum + (l === level ? s.max - s.current : 0), 0);
 	// Without a total for the whole character, it's the usual slots minus what each class spent.
-	const all = together.length ? together : Object.entries(usual).map(([level, { max }]) => [level, { max, current: Math.max(0, max - spent(level)) }] as const);
+	// A file with no slots at all gets none.
+	const all = together.length ? together : !others.some((k) => k.slots.length) ? [] : Object.entries(usual).map(([level, { max }]) => [level, { max, current: Math.max(0, max - spent(level)) }] as const);
 	const shared = all.flatMap(([level, slot]) => {
 		// The whole character's total can have the pact slots added in. They're taken out, or they'd count twice.
 		if (!pactSlots || level !== pactLevel || slot.max !== (usual[level]?.max ?? 0) + pactSlots.max) return [[level, slot] as const];
@@ -662,10 +683,11 @@ function readCharacter(c: Tag): CharacterBundle {
 	const givers = [...[race, background].filter((t): t is Tag => !!t), ...classTags, ...feats.map((f) => f.tag)];
 	const scores = readScores(c, givers, name);
 	const dice = classTags.map((k) => HIT_DICE[num(k, "hd")] ?? 8);
+	// By class for now: the matched class can have another die, so applyFixes in match.ts turns these into dice.
 	const hitDiceUsed: Record<string, number> = {};
 	classTags.forEach((k, i) => {
 		const used = classes[i].level - Math.min(classes[i].level, Math.max(0, Math.trunc(num(k, "hdCurrent"))));
-		if (used) hitDiceUsed[`d${dice[i]}`] = (hitDiceUsed[`d${dice[i]}`] ?? 0) + used;
+		if (used) hitDiceUsed[classes[i].classId] = used;
 	});
 	const { features, featureOverrides, classResources } = readFeatures(
 		// The bare "Sacred Oath" only says that a subclass is chosen here.
@@ -676,6 +698,10 @@ function readCharacter(c: Tag): CharacterBundle {
 		level,
 	);
 	const { inventory, money } = readInventory(c);
+	const hpMax = Math.trunc(num(c, "hpMax", 1));
+	const conMod = abilityModifier(scores.CON);
+	// The file's maximum leaves out what features add; a fixed maximum has to include it.
+	const hpBonus = features.flatMap((f) => f.mechanicalEffectsOverride ?? []).reduce((sum, e) => sum + (e.type === "FlatBonus" && e.target === "maxHp" ? e.amount : 0), 0);
 	const details: CharacterDetails = {};
 	for (const key of ["age", "height", "weight", "eyes", "skin", "hair"] as const) if (text(race, key)) details[key] = text(race, key);
 	return {
@@ -714,12 +740,13 @@ function readCharacter(c: Tag): CharacterBundle {
 			quickAccessPins: [],
 			hitDiceUsed,
 			inspiration: false,
-			maxHpOverride: null,
+			// Only when the levels would add up to more than the file says, whatever was rolled.
+			maxHpOverride: hpMax < level * levelHp(1, conMod) ? Math.max(1, hpMax + hpBonus) : null,
 			money,
 			combat: { ...EMPTY_COMBAT },
 		}),
 		features,
-		hpRolls: readHpRolls(Math.trunc(num(c, "hpMax", 1)), classes, dice, abilityModifier(scores.CON)),
+		hpRolls: readHpRolls(hpMax, classes, dice, conMod),
 		companions: [],
 		transforms: [],
 		notes: [],

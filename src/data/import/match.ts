@@ -249,6 +249,8 @@ export function matchNames(bundle: CharacterBundle, catalog: Catalog): Character
 		hpRolls: bundle.hpRolls.map((h) => ({ ...h, classId: find("class", h.classId) })),
 		state: {
 			...state,
+			// Another app's file has spent hit dice by class (see applyFixes).
+			hitDiceUsed: Object.fromEntries(Object.entries(state.hitDiceUsed).map(([key, used]) => [find("class", key), used])),
 			knownSpells: state.knownSpells.map((s) => ({ ...s, contentId: find("spell", s.contentId), ...(s.sourceClassId ? { sourceClassId: find("class", s.sourceClassId) } : {}) })),
 			inventory: state.inventory.map((e) => {
 				const id = find("item", e.itemContentId);
@@ -327,7 +329,7 @@ export function dropCovered(bundle: CharacterBundle, catalog: Catalog): Characte
 			return f.mechanicalEffectsOverride?.length ? [{ ...f, grantSource: same.grantSource, sourceContentId: same.id, isAutomatic: true, chosenOptions: null }] : [];
 		}
 		// "Ranger Conclave: Hunter" only names the subclass.
-		const [, chosen] = /^[^:]+: (.+)$/.exec(f.name) ?? [];
+		const [, chosen] = SUBCLASS_FEATURE.exec(f.name) ?? [];
 		if (!chosen || !subclasses.includes(comparedName("subclass", chosen))) return [f];
 		moved.set(`custom:${f.id}`, null);
 		return [];
@@ -566,6 +568,13 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 		return Array.isArray(weaponIds) ? { ...f, chosenOptions: { ...(f.chosenOptions as object), weaponIds: weaponIds.map((w) => (typeof w === "string" ? (fix("item", w) ?? w) : w)) } } : f;
 	});
 	const dice = new Map(catalog.class.map((c) => [c.id, c.hitDie]));
+	// Spent hit dice listed by class become the matched class's die; ones listed by die stay.
+	const hitDiceUsed: Record<string, number> = {};
+	for (const [key, used] of Object.entries(state.hitDiceUsed)) {
+		const classId = classIds.get(key);
+		const die = classId === undefined ? key : `d${dice.get(classId) ?? 8}`;
+		hitDiceUsed[die] = (hitDiceUsed[die] ?? 0) + used;
+	}
 	const transforms = creatures(bundle.transforms);
 	const transformed = transforms.some((x) => x.id !== "" && x.id === state.activeTransformId);
 	return {
@@ -587,6 +596,7 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 		features,
 		state: {
 			...state,
+			hitDiceUsed,
 			knownSpells,
 			inventory,
 			skillEntries,
