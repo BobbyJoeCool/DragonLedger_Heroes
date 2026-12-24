@@ -9,7 +9,7 @@
 
 import React from "react";
 import { useSettingsStore } from "../../store/settingsStore";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { PopupProvider } from "../../components/ui/Popup";
 import { SpellsPane } from "../../screens/sheet/SpellsPane";
 import { useCharacterStore } from "../../store/characterStore";
@@ -159,6 +159,9 @@ async function renderPane() {
 		</PopupProvider>,
 	);
 	await screen.findByTestId("spells-pane");
+	// The pane shows before everything is in: the classes load first, then the features they point to.
+	// Each turn finishes one round of the mocked reads, so a slow computer can't change what a test sees.
+	for (let i = 0; i < 3; i++) await act(async () => void (await new Promise((done) => setTimeout(done, 0))));
 }
 
 /** The known spells in the store. */
@@ -186,8 +189,7 @@ describe("the Paladin source", () => {
 	it("shows states: prepared, always (granted) and unprepared class-list spells", async () => {
 		await renderPane();
 		expect(screen.getByLabelText("Bless, prepared")).toBeTruthy();
-		// The feature that grants it loads after the class, a moment after the pane shows.
-		expect(await screen.findByLabelText("Divine Smite, always prepared")).toBeTruthy();
+		expect(screen.getByLabelText("Divine Smite, always prepared")).toBeTruthy();
 		expect(screen.getByLabelText("Command, not prepared")).toBeTruthy();
 		// Paladin 3 casts up to 1st level; Fire Bolt isn't on the Paladin list.
 		expect(screen.queryByTestId(`spell-${PALADIN}-aid`)).toBeNull();
