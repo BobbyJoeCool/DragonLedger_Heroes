@@ -45,6 +45,9 @@ onFlowComplete:
 - assertVisible:
     id: "money-count-gp"
     text: "33"
+- assertVisible:
+    id: "money-count-sp"
+    text: "7"
 - scrollUntilVisible:
     element: "Clockwork Frog.*"
     timeout: 60000

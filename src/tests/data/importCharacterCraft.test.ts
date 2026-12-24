@@ -5,6 +5,7 @@ import { characterCraftSampleText } from "../../data/import/sampleFile";
 import { ImportError } from "../../data/import/types";
 import { maxHp } from "../../engine/hp";
 import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
+import { UNCONSCIOUS_ID, ZERO_HP_SOURCE } from "../../engine/vitals";
 
 /** A JSON object. */
 type Json = Record<string, unknown>;
@@ -66,7 +67,7 @@ describe("the sample character", () => {
 			baseAbilityScores: { STR: 8, DEX: 14, CON: 14, INT: 12, WIS: 10, CHA: 16 },
 			details: { alignment: "Chaotic Good", backstory: "Raised by clocks." },
 		});
-		expect(bundle.state.money).toMatchObject({ gp: 33, sp: 0 });
+		expect(bundle.state.money).toMatchObject({ gp: 33, sp: 7 });
 		expect(original).toBe(characterCraftSampleText());
 		expect(portraitLink).toBeUndefined();
 	});
@@ -74,7 +75,7 @@ describe("the sample character", () => {
 	it("keeps the file's hit points per level, spent slot and spent use", () => {
 		expect(bundle.hpRolls.map((r) => r.rollValue)).toEqual([8, 5]);
 		expect(shownMax(bundle)).toBe(17);
-		expect(bundle.state.currentHp).toBe(12);
+		expect(bundle.state).toMatchObject({ currentHp: 12, tempHp: 4, hitDiceUsed: { "name:Bard": 1 }, inspiration: true, exhaustionLevel: 2, conditions: [{ conditionContentId: "name:Poisoned" }] });
 		expect(bundle.state.spellSlots).toEqual({ "1": { max: 3, current: 2 } });
 		expect(Object.values(bundle.settings.featureOverrides!)).toEqual([{ uses: { name: "Bardic Inspiration", max: 3, resetOn: "longRest" } }]);
 		expect(Object.values(bundle.state.classResources)).toEqual([{ max: 3, current: 2 }]);
@@ -110,12 +111,97 @@ describe("hit points", () => {
 		expect(b.state.maxHpOverride).toBe(9);
 	});
 
-	it("counts hit dice missing from the ones left as spent, also for two classes with the same die", () => {
+	it("takes the hit dice spent from the file, also for two classes with the same die", () => {
 		const two = [cls("Bard", 3), cls("Cleric", 2)];
-		expect(read({ class: two, maxHP: 40, hitDice: "4d8" }).state.hitDiceUsed).toEqual({ "name:Cleric": 1 });
+		expect(read({ class: two, maxHP: 40, hitDice: "5d8", hitDiceSpent: "4d8" }).state.hitDiceUsed).toEqual({ "name:Bard": 3, "name:Cleric": 1 });
+		expect(read({ class: [cls("Bard", 3), cls("Fighter", 2, { hitPointDie: "1d10" })], maxHP: 40, hitDiceSpent: "1d10, 2d8" }).state.hitDiceUsed).toEqual({ "name:Bard": 2, "name:Fighter": 1 });
+		expect(read({ class: two, maxHP: 40, hitDice: "5d8", hitDiceSpent: "9d8" }).state.hitDiceUsed).toEqual({ "name:Bard": 3, "name:Cleric": 2 });
 		expect(read({ class: two, maxHP: 40, hitDice: "5d8" }).state.hitDiceUsed).toEqual({});
-		expect(read({ class: two, maxHP: 40, hitDice: "" }).state.hitDiceUsed).toEqual({});
 	});
+
+	it("keeps temporary hit points", () => {
+		expect(read({ temporaryHP: 10 }).state.tempHp).toBe(10);
+		expect(read({ temporaryHP: -3 }).state.tempHp).toBe(0);
+		expect(read().state.tempHp).toBe(0);
+	});
+});
+
+describe("conditions", () => {
+	it("keeps each once", () => {
+		const { conditions, exhaustionLevel } = read({ conditions: [{ name: "Poisoned" }, { name: "Prone [2024]" }, { name: "poisoned" }, { name: "" }, 5] }).state;
+		expect(conditions).toEqual([{ conditionContentId: "name:Poisoned" }, { conditionContentId: "name:Prone" }]);
+		expect(exhaustionLevel).toBe(0);
+	});
+
+	it.each([
+		[["Exhaustion 1", "Exhaustion 3"], 3],
+		[["Exhaustion 3", "Exhaustion 1"], 3],
+		[["Exhaustion"], 1],
+		[["Exhaustion 9"], 6],
+	])("reads %j as Exhaustion level %d, not as conditions", (names, level) => {
+		expect(read({ conditions: names.map((name) => ({ name })) }).state).toMatchObject({ exhaustionLevel: level, conditions: [] });
+	});
+
+	it("has the sheet's own Unconscious once at 0 hit points, and the file's above 0", () => {
+		const own = [{ conditionContentId: UNCONSCIOUS_ID, source: ZERO_HP_SOURCE }];
+		expect(read({ currentHP: 0, conditions: [{ name: "Unconscious" }] }).state.conditions).toEqual(own);
+		expect(read({ currentHP: 0 }).state.conditions).toEqual(own);
+		expect(read({ currentHP: 5, conditions: [{ name: "Unconscious" }] }).state.conditions).toEqual([{ conditionContentId: "name:Unconscious" }]);
+	});
+});
+
+it("keeps death saves at 0 hit points, 3 of each at most", () => {
+	expect(read({ currentHP: 0, deathFailSaves: 2, deathSuccessSaves: 1 }).state).toMatchObject({ deathSaveFailures: 2, deathSaveSuccesses: 1 });
+	expect(read({ currentHP: 0, deathFailSaves: 7 }).state.deathSaveFailures).toBe(3);
+	expect(read({ currentHP: 4, deathFailSaves: 2, deathSuccessSaves: 1 }).state).toMatchObject({ deathSaveFailures: 0, deathSaveSuccesses: 0 });
+});
+
+it("keeps attunement and the charges left on an item", () => {
+	const { inventory } = read({
+		equipment: [
+			{ title: "Wand of Fireballs", equipped: true, attuned: true, charges: 7, consumedCharges: 4 },
+			{ title: "Wand of Web", charges: 7, consumedCharges: 9 },
+			{ title: "Spear", charges: 0 },
+		],
+	}).state;
+	expect(inventory.map((e) => [e.attuned, e.charges])).toEqual([
+		[true, { max: 7, current: 3 }],
+		[false, { max: 7, current: 0 }],
+		[false, undefined],
+	]);
+});
+
+it("names a counter without the rules version", () => {
+	const b = read({ featuresAndTraits: [{ name: "Second Wind 2024", customFields: { "Second Wind 2024": { "1": 2, recovery: { longRest: "all" } } } }] });
+	expect(Object.values(b.settings.featureOverrides!)).toEqual([{ uses: { name: "Second Wind", max: 2, resetOn: "longRest" } }]);
+});
+
+describe("notes", () => {
+	it("keeps the text, tags, pin and dates, and makes Treasure a note", () => {
+		const { notes } = read({
+			notes: [
+				{ title: "Clue", content: '[{"insert":"\\nThe "},{"insert":"mayor","attributes":{"bold":true}},{"insert":{"image":"x"}},{"insert":" lied\\n"}]', tags: ["Town", 4], isImportant: true, createdAt: "2026-12-24T06:06:58.578099", updatedAt: "2026-12-24T06:07:40.502705", image: "/var/x.jpg" },
+				{ title: "", content: '[{"insert":"\\n"}]' },
+			],
+			treasure: '[{"insert":"\\nRuby\\n"}]',
+		});
+		expect(notes).toEqual([
+			{ id: "cc-note-0", characterId: "", title: "Clue", body: "The mayor lied", tags: ["Town"], pinned: true, noteDate: new Date(2026, 11, 24, 6, 6, 58, 578).getTime(), updatedAt: new Date(2026, 11, 24, 6, 7, 40, 502).getTime(), sortOrder: 0, sessionNumber: null },
+			{ id: "cc-note-1", characterId: "", title: "Treasure", body: "Ruby", tags: [], pinned: false, noteDate: null, updatedAt: 0, sortOrder: 1, sessionNumber: null },
+		]);
+	});
+
+	it("takes plain text and bad dates, and adds nothing for an empty Treasure", () => {
+		expect(read({ notes: [{ title: "A", content: "plain", createdAt: "soon" }], treasure: '[{"insert":"\\n\\n"}]' }).notes).toMatchObject([{ body: "plain", noteDate: null }]);
+		expect(read({ notes: "x" }).notes).toEqual([]);
+	});
+});
+
+it("keeps every kind of coin, and Inspiration", () => {
+	const { money, inspiration } = read({ copperPieces: 1, silverPieces: 2, electrumPieces: 3, goldPieces: 4, platinumPieces: 5, inspirationCount: 2 }).state;
+	expect(money).toEqual({ cp: 1, sp: 2, ep: 3, gp: 4, pp: 5 });
+	expect(inspiration).toBe(true);
+	expect(read({ inspirationCount: 0 }).state.inspiration).toBe(false);
 });
 
 describe("classes", () => {
@@ -149,6 +235,8 @@ describe("spell slots", () => {
 
 	it("shares the slots of several classes and keeps a Warlock's apart, minus the spent ones", () => {
 		expect(slots([cls("Paladin", 4), cls("Warlock", 2)], { spellSlotsUsed: [1], pactMagicSlotsUsed: 1 })).toEqual({ "1": { max: 3, current: 2 }, pact: { max: 2, current: 1 } });
+		// Newer exports have a list by slot level.
+		expect(slots([cls("Warlock", 5)], { pactMagicSlotsUsed: [0, 0, 1, 0, 0, 0, 0, 0, 0] })).toEqual({ pact: { max: 2, current: 1 } });
 	});
 
 	it("rounds half casters up in 2024 and down in 2014 when classes share", () => {

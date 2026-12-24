@@ -101,8 +101,8 @@ export function fightClubSampleText(): string {
 
 /**
  * Builds a Character Craft export: Maestro Tinker, a level 2 Bard with a
- * species feature and an item that aren't in the SRD, and a spent slot and
- * use. It has no picture, so the flows don't need the internet.
+ * species feature and an item that aren't in the SRD, and a spent slot,
+ * hit die and use, and two conditions. It has no picture, so the flows don't need the internet.
  *
  * @returns The JSON text.
  */
@@ -122,7 +122,11 @@ export function characterCraftSampleText(): string {
 		background: { name: "Criminal", features: [] },
 		maxHP: 17,
 		currentHP: 12,
+		temporaryHP: 4,
 		hitDice: "2d8",
+		hitDiceSpent: "1d8",
+		conditions: [{ name: "Poisoned" }, { name: "Exhaustion 1" }, { name: "Exhaustion 2" }],
+		inspirationCount: 1,
 		equipment: [
 			{ title: "Dagger", type: "Melee Weapon", quantity: 2, weight: 1, price: { GP: 2 }, equipped: true },
 			{ title: "Clockwork Frog", type: "Others", quantity: 1, weight: 0.5, price: { SP: 5 }, description: "It ribbits." },
@@ -135,7 +139,8 @@ export function characterCraftSampleText(): string {
 		],
 		skillProficiencies: { Performance: true, Stealth: true, "Sleight of Hand": true, Dexterity: true, Charisma: true },
 		spellSlotsUsed: [1, 0, 0, 0, 0, 0, 0, 0, 0],
-		pactMagicSlotsUsed: 0,
+		pactMagicSlotsUsed: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+		silverPieces: 7,
 		goldPieces: 33,
 		alignment: "Chaotic Good",
 		bio: "Raised by clocks.",

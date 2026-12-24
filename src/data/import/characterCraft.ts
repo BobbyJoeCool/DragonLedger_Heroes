@@ -1,11 +1,12 @@
 /**
  * Reads a Character Craft 5.5e character export (one JSON file per character).
  * The format isn't documented: it was worked out from the sample characters in
- * the app's public repository. Things to know about it:
+ * the app's public repository and an export with a character in play. Things to know about it:
  *
  * - A value that is the default is left out: no `level` on a class means 1, no `prepared` on a spell means it isn't.
  * - Content ids differ per rules package ("paladin_[2024]", "monk_monk"), so everything is matched by name.
  * - A class lists every feature it ever gives; `featuresAndTraits` holds the ones the character has.
+ * - `hitDice` is every hit die, `hitDiceSpent` the ones used.
  * - `maxHP` leaves out what features add; the ability scores already have everything in them.
  */
 
@@ -13,7 +14,6 @@ import { SKILLS, abilityModifier, proficiencyBonus } from "../../engine/abilitie
 import { MAX_LEVEL } from "../../engine/builder";
 import { featureResourceKey } from "../../engine/features";
 import { levelHp } from "../../engine/hp";
-import { EMPTY_PURSE } from "../../engine/money";
 import { maxSpellSlots, pactMagicSlots } from "../../engine/spells";
 import { EMPTY_COMBAT, normalizeVitals } from "../../engine/vitals";
 import {
@@ -23,7 +23,9 @@ import {
 	type CharacterDetails,
 	type CharacterFeature,
 	type CharacterHpRoll,
+	type CharacterNote,
 	type CharacterSettings,
+	type ConditionEntry,
 	type InventoryEntry,
 	type KnownSpellEntry,
 	type ProficiencyChoice,
@@ -225,13 +227,13 @@ function countersOf(feature: Json, level: number, numbers: Numbers): Counter[] {
 }
 
 /**
- * What a counter is called on the sheet: "Innate Sorcery Uses" is just "Innate Sorcery".
+ * What a counter is called on the sheet: "Innate Sorcery Uses" and "Innate Sorcery 2024" are just "Innate Sorcery".
  *
  * @param counter - The counter.
  * @returns The name.
  */
 function counterName({ name }: Counter): string {
-	return name.replace(/(.) uses$/i, "$1");
+	return plain(name).replace(/(.) uses$/i, "$1");
 }
 
 /**
@@ -312,25 +314,103 @@ function readRolls(total: number, list: Json[], classes: CharacterClass[], dice:
 }
 
 /**
- * The hit dice spent. The file only has the dice left ("4d10, 2d8").
+ * The hit dice spent.
  *
- * @param left - That text.
+ * @param spent - The file's text for them ("1d6", or "2d10, 1d8"). Its `hitDice` is every die the character has, spent or not.
  * @param classes - The class rows.
  * @param dice - Each class's hit die, in the same order.
  * @returns The dice spent by class id (applyFixes in match.ts turns them into dice).
  */
-function readHitDice(left: string, classes: CharacterClass[], dice: number[]): Record<string, number> {
-	const bySize = new Map([...left.matchAll(/(\d+)d(\d+)/gi)].map((m) => [Number(m[2]), Number(m[1])]));
+function readHitDice(spent: string, classes: CharacterClass[], dice: number[]): Record<string, number> {
+	const bySize = new Map([...spent.matchAll(/(\d+)d(\d+)/gi)].map((m) => [Number(m[2]), Number(m[1])]));
 	const out: Record<string, number> = {};
 	classes.forEach(({ classId, level }, i) => {
-		const have = bySize.get(dice[i]);
-		// A size the text doesn't mention isn't known, so nothing counts as spent.
-		if (have === undefined) return;
-		const mine = Math.min(level, have);
-		bySize.set(dice[i], have - mine);
-		if (mine < level) out[classId] = level - mine;
+		// Two classes can have the same die: the first takes what it can, the next one the rest.
+		const left = bySize.get(dice[i]) ?? 0;
+		const mine = Math.min(level, left);
+		bySize.set(dice[i], left - mine);
+		if (mine > 0) out[classId] = mine;
 	});
 	return out;
+}
+
+/**
+ * Text from the app's text editor, which keeps it as a list of pieces: [{"insert": "Hello\\n"}].
+ *
+ * @param value - The list as JSON text, or plain text.
+ * @returns The text without its formatting.
+ */
+function editorText(value: unknown): string {
+	const raw = str(value);
+	try {
+		const pieces: unknown = JSON.parse(raw);
+		// A piece that isn't text is a picture or a line.
+		if (Array.isArray(pieces)) return objs(pieces).map((p) => (typeof p.insert === "string" ? p.insert : "")).join("").trim();
+	} catch {
+		// Not JSON, so it's plain text.
+	}
+	return raw;
+}
+
+/**
+ * A date the app wrote.
+ *
+ * @param value - "2026-12-24T06:06:58.578099", in the device's own time.
+ * @returns Milliseconds, or null when it isn't a date.
+ */
+function dateOf(value: unknown): number | null {
+	// It writes millionths of a second; dates here only go to thousandths, and the phone's engine may refuse more.
+	const ms = Date.parse(str(value).replace(/(\.\d{3})\d+/, "$1"));
+	return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * The notes, and the Treasure text as a note of its own, because the sheet has no place for it.
+ *
+ * @param c - The character.
+ * @returns The notes. Their pictures are left out: the file only has where they are on the other device.
+ */
+function readNotes(c: Json): CharacterNote[] {
+	const rows = objs(c.notes).map((n) => ({
+		title: str(n.title),
+		body: editorText(n.content),
+		tags: Array.isArray(n.tags) ? n.tags.map(str).filter(Boolean) : [],
+		pinned: n.isImportant === true,
+		noteDate: dateOf(n.createdAt),
+		updatedAt: dateOf(n.updatedAt) ?? 0,
+	}));
+	const treasure = editorText(c.treasure);
+	if (treasure) rows.push({ title: "Treasure", body: treasure, tags: [], pinned: false, noteDate: null, updatedAt: 0 });
+	return rows.filter((n) => n.title || n.body).map((n, i) => ({ ...n, id: `cc-note-${i}`, characterId: "", sortOrder: i, sessionNumber: null }));
+}
+
+/** The file's Exhaustion: a condition of its own for each level ("Exhaustion 3"). */
+const EXHAUSTION = /^exhaustion(?:\s+(\d+))?$/i;
+
+/**
+ * The conditions, and the Exhaustion level, which the sheet keeps apart from them.
+ *
+ * @param c - The character.
+ * @returns The conditions, each once, and the level from 0 to 6.
+ */
+function readConditions(c: Json): Pick<CharacterBundle["state"], "conditions" | "exhaustionLevel"> {
+	const conditions = new Map<string, ConditionEntry>();
+	let exhaustionLevel = 0;
+	for (const row of objs(c.conditions)) {
+		const name = plain(row.name);
+		if (!name) continue;
+		const exhaustion = EXHAUSTION.exec(name);
+		if (exhaustion) {
+			// Several levels can be on at once. They aren't added up: "Exhaustion 3" already is all three.
+			exhaustionLevel = Math.min(6, Math.max(exhaustionLevel, count(exhaustion[1], 1)));
+			continue;
+		}
+		// At 0 hit points the sheet adds Unconscious itself, and takes it away again after healing.
+		if (/^unconscious$/i.test(name) && count(c.currentHP, 1) === 0) continue;
+		if (conditions.has(name.toLowerCase())) continue;
+		conditions.set(name.toLowerCase(), { conditionContentId: nameId(name) });
+	}
+	return { conditions: [...conditions.values()], exhaustionLevel };
 }
 
 /**
@@ -494,8 +574,10 @@ function readSlots(c: Json, list: Json[], classes: CharacterClass[], found: Foun
 			maxSpellSlots(casters.reduce((sum, k) => sum + (k.up || casters.length === 1 ? Math.ceil(k.level * k.share) : Math.floor(k.level * k.share)), 0));
 	const spent = Array.isArray(c.spellSlotsUsed) ? c.spellSlotsUsed : [];
 	for (const [level, slot] of Object.entries(slots)) slots[level] = { max: slot.max, current: Math.max(0, slot.max - count(spent[Number(level) - 1])) };
+	// A list by slot level, like the other slots; older exports have one number.
+	const pactSpent = Array.isArray(c.pactMagicSlotsUsed) ? c.pactMagicSlotsUsed.reduce<number>((sum, n) => sum + count(n), 0) : count(c.pactMagicSlotsUsed);
 	const pact = pactMagicSlots(classes.find((_, i) => /^warlock$/i.test(plain(list[i].name)))?.level ?? 0);
-	return { ...slots, ...(pact ? { pact: { max: pact.count, current: Math.max(0, pact.count - count(c.pactMagicSlotsUsed)) } } : {}) };
+	return { ...slots, ...(pact ? { pact: { max: pact.count, current: Math.max(0, pact.count - pactSpent) } } : {}) };
 }
 
 /**
@@ -519,14 +601,17 @@ function readInventory(c: Json): InventoryEntry[] {
 			const damage = objs(item.damagesList).map((d) => [str(item.originalDamageFormula) || str(d.formula), str(d.type).toLowerCase()].filter(Boolean).join(" "));
 			const lines = [str(item.properties), damage.length ? `Damage: ${damage.join(", ")}` : "", num(item.ac) ? `Armor Class: ${num(item.ac)}` : "", str(item.description)];
 			const type = str(item.type);
+			// 0 is written on items that never had any.
+			const charges = count(item.charges);
 			const entry: InventoryEntry = {
 				// The file's own ids can be used twice.
 				id: `cc-${inventory.length}`,
 				itemContentId: nameId(name),
 				quantity: count(item.quantity, 1),
 				equipped: item.equipped === true && !containerId,
-				attuned: false,
+				attuned: item.attuned === true && !containerId,
 				customName: name,
+				...(charges ? { charges: { max: charges, current: Math.max(0, charges - count(item.consumedCharges)) } } : {}),
 				...(containerId ? { containerId } : {}),
 				custom: {
 					type: !type || /^others?$/i.test(type) ? "Gear" : type,
@@ -733,33 +818,33 @@ function readCharacter(c: Json): CharacterBundle {
 		// At 0 hit points this adds Unconscious, as the sheet would.
 		state: normalizeVitals({
 			currentHp: count(c.currentHP, hpMax),
-			tempHp: 0,
-			exhaustionLevel: 0,
+			tempHp: count(c.temporaryHP),
+			...readConditions(c),
 			inventory: readInventory(c),
 			spellSlots: readSlots(c, list, classes, found),
 			knownSpells,
 			classResources,
-			conditions: [],
 			loadouts: [],
-			deathSaveSuccesses: 0,
-			deathSaveFailures: 0,
+			deathSaveSuccesses: Math.min(3, count(c.deathSuccessSaves)),
+			deathSaveFailures: Math.min(3, count(c.deathFailSaves)),
 			inCombat: false,
 			activeTransformId: null,
 			transformTempHp: null,
 			skillEntries: readSkills(c, found.map((f) => f.json)),
 			quickAccessPins: [],
-			hitDiceUsed: readHitDice(str(c.hitDice), classes, dice),
-			inspiration: false,
+			hitDiceUsed: readHitDice(str(c.hitDiceSpent), classes, dice),
+			// The file counts them; the sheet only has it or not.
+			inspiration: count(c.inspirationCount) > 0,
 			// Only when the levels would add up to more than the file says, whatever was rolled.
 			maxHpOverride: hpMax < level * levelHp(1, conMod) ? Math.max(1, hpMax + hpBonus) : null,
-			money: { ...EMPTY_PURSE, gp: count(c.goldPieces) },
+			money: { pp: count(c.platinumPieces), gp: count(c.goldPieces), ep: count(c.electrumPieces), sp: count(c.silverPieces), cp: count(c.copperPieces) },
 			combat: { ...EMPTY_COMBAT },
 		}),
 		features,
 		hpRolls: readRolls(hpMax, list, classes, dice, conMod),
 		companions: [],
 		transforms: [],
-		notes: [],
+		notes: readNotes(c),
 		settings: Object.keys(featureOverrides).length ? { featureOverrides } : {},
 	};
 }

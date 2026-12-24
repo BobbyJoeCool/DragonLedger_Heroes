@@ -250,7 +250,7 @@ it("offers all three apps, one ticked at a time", async () => {
 	await tap("import-source-characterCraft");
 	expect(screen.getByLabelText("Character Craft").props.accessibilityState).toMatchObject({ checked: true });
 	expect(screen.getByLabelText("Fight Club 5e").props.accessibilityState).toMatchObject({ checked: false });
-	expect(screen.getByText(/save the \.json file/)).toBeTruthy();
+	expect(screen.getByText(/tap the share icon on the character.s card, then Share\. Save the \.json file/)).toBeTruthy();
 	expect(screen.getByText("More apps coming soon")).toBeTruthy();
 });
 

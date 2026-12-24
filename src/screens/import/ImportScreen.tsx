@@ -56,7 +56,7 @@ const SOURCES: { key: ImportSource; label: string; help: string; read: (text: st
 	{
 		key: "characterCraft",
 		label: "Character Craft",
-		help: "In Character Craft 5.5e, share the character as a file, save the .json file, then pick it here. Its picture is only a link in the file, so it's downloaded when you import.",
+		help: "In Character Craft, on the main menu, tap the share icon on the character's card, then Share. Save the .json file and pick it here. A picture from the web is downloaded when you import; one from your device isn't in the file.",
 		read: readCharacterCraft,
 	},
 ];
