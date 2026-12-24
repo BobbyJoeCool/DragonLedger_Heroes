@@ -1,12 +1,21 @@
 # The spell list picker in the Character Builder (#57): start a Wizard, switch the cantrips to
-# all spells, save the draft, reopen it after a restart and find the same list. The draft is
-# discarded at the end. A run that fails part way leaves a "New character" draft behind: it has
-# no name yet, and deleting every such draft could delete someone's own.
+# all spells, name and save the draft, reopen it after a restart and find the same list. The
+# draft is deleted at the end, by its name. The builder opens only below the free tier's 3
+# characters, which the 4 samples fill, so the flow lifts the limit first, as builder.yaml does.
 # Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
 appId: host.exp.Exponent
 name: Spell list in the builder
+onFlowComplete:
+  - runFlow:
+      file: subflows/builder-cleanup.yaml
+      env:
+        CHARACTER: "Maestro Wizard"
 ---
 - runFlow: subflows/open-app.yaml
+- runFlow:
+    file: subflows/character-limit.yaml
+    env:
+      NO_LIMIT: "true"
 - tapOn:
     id: "home-create-new"
 - tapOn:
@@ -82,17 +91,28 @@ name: Spell list in the builder
 - tapOn:
     id: "choice-srd-2024-wizard-cantrips-1-spell-list-all"
 - assertVisible: "Spell list: All spells"
+
+# Name it on Review, so it can't be mixed up with another draft, and save it.
+- tapOn:
+    id: "builder-next"
+- tapOn:
+    id: "builder-name"
+- inputText: "Maestro Wizard"
+# Return closes the keyboard.
+- pressKey: Enter
 - tapOn:
     id: "builder-save-draft"
 
-# The draft reopens on Details with the list remembered. (The restart is a workaround; see builder.yaml.)
-- assertVisible: "New character, .*draft.*"
+# The draft reopens with the list remembered. (The restart is a workaround; see builder.yaml.)
+- assertVisible: "Maestro Wizard, .*draft.*"
 - runFlow: subflows/open-app.yaml
 - scrollUntilVisible:
-    element: "New character, .*draft.*"
+    element: "Maestro Wizard, .*draft.*"
     centerElement: true
     timeout: 60000
-- tapOn: "New character, .*draft.*"
+- tapOn: "Maestro Wizard, .*draft.*"
+- tapOn:
+    id: "builder-progress-5"
 - scrollUntilVisible:
     element:
       id: "builder-choice-srd-2024-wizard-cantrips-1-header"
@@ -101,11 +121,3 @@ name: Spell list in the builder
 - tapOn:
     id: "builder-choice-srd-2024-wizard-cantrips-1-header"
 - assertVisible: "Spell list: All spells"
-
-# Discard the draft.
-- tapOn:
-    id: "builder-cancel-button"
-- tapOn: "Discard"
-- assertVisible:
-    id: "home-create-new"
-- assertNotVisible: "New character, .*draft.*"

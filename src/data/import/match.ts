@@ -616,9 +616,10 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 		return { ...c, classId, subclassId: subclassId && subclassClass.get(subclassId) === classId ? subclassId : null };
 	});
 	const { features: rows, classResources, settings: settled } = settleFreeCasts(bundle, listed);
-	// The spell list picked for a class follows it to its match, as does a list that is a matched class's.
+	// The spell list picked for a class follows it to its match, and so does a list
+	// that is a matched class's, even when only another character in the file has that class.
 	const settings = settled.spellLists
-		? { ...settled, spellLists: Object.fromEntries(Object.entries(settled.spellLists).map(([id, listId]) => [classIds.get(id) ?? id, classIds.get(listId) ?? listId])) }
+		? { ...settled, spellLists: Object.fromEntries(Object.entries(settled.spellLists).map(([id, listId]) => [classIds.get(id) ?? id, fix("class", listId) ?? listId])) }
 		: settled;
 	const features = rows.map((f) => {
 		const weaponIds = (f.chosenOptions as { weaponIds?: unknown } | null)?.weaponIds;
