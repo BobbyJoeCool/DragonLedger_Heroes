@@ -81,6 +81,13 @@ onFlowComplete:
 - tapOn:
     id: "builder-choice-srd-2024-wizard-cantrips-1-header"
 - assertVisible: "Spell list: Wizard"
+# The skills above close as the cantrips open, which moves the button up behind the top bar.
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-wizard-cantrips-1-spell-list"
+    direction: UP
+    centerElement: true
+    timeout: 60000
 - tapOn:
     id: "choice-srd-2024-wizard-cantrips-1-spell-list"
 - scrollUntilVisible:
