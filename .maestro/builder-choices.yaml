@@ -1,5 +1,5 @@
 # Choices the Character Builder checks or adds (#41, #42): a level 4 Fighter with Strength 12 can't
-# take Grappler and sees why, and a Rogue added to it brings one skill. The draft is discarded at
+# take Grappler and sees why, a Rogue added to it brings one skill, and a Bard one instrument (#76). The draft is discarded at
 # the end. The builder opens only below the free tier's 3 characters, which the 4 samples fill, so
 # the flow lifts the limit first, as builder.yaml does.
 # Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
@@ -22,7 +22,7 @@ onFlowComplete:
 - tapOn:
     id: "create-new-builder"
 
-# Class: Fighter at level 4, with a level of Rogue.
+# Class: Fighter at level 4, with a level of Rogue and one of Bard.
 - tapOn:
     id: "builder-class-srd-2024_fighter"
 - scrollUntilVisible:
@@ -51,6 +51,19 @@ onFlowComplete:
     timeout: 60000
 - tapOn:
     id: "builder-add-class-srd-2024_rogue"
+- scrollUntilVisible:
+    element:
+      id: "builder-add-class-button"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "builder-add-class-button"
+- scrollUntilVisible:
+    element:
+      id: "builder-add-class-srd-2024_bard"
+    timeout: 60000
+- tapOn:
+    id: "builder-add-class-srd-2024_bard"
 - tapOn:
     id: "builder-next"
 - tapOn:
@@ -134,7 +147,25 @@ onFlowComplete:
     timeout: 60000
 - tapOn:
     id: "choice-srd-2024-rogue-multiclassSkill-1-list-Stealth"
-- assertVisible: ".*Multiclass skill, done"
+- assertVisible: ".*Rogue.*Multiclass skill, done"
+
+# The Bard's one instrument.
+- scrollUntilVisible:
+    element:
+      id: "builder-choice-srd-2024-bard-multiclassTools-1-header"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "builder-choice-srd-2024-bard-multiclassTools-1-header"
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-bard-multiclassTools-1-list-srd-2024_musical-instrument-lute"
+    direction: UP
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "choice-srd-2024-bard-multiclassTools-1-list-srd-2024_musical-instrument-lute"
+- assertVisible: "Musical Instrument: 1/1 picked"
 
 - tapOn:
     id: "builder-cancel-button"

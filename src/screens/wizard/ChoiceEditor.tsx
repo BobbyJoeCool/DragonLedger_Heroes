@@ -3,7 +3,7 @@
  * Details step and in Level up: an Ability Score Improvement (+2 / +1 to
  * scores, or a feat), Epic Boon, Fighting Style, Weapon Mastery, new cantrips
  * or spells (with a search box and a choice of spell list), a Wizard's
- * spellbook and which of its spells are prepared, skills, or a subclass. Feats
+ * spellbook and which of its spells are prepared, skills, tools, or a subclass. Feats
  * whose requirements aren't met are greyed out with the reason.
  */
 
@@ -17,6 +17,7 @@ import { isMagicItem } from "../../engine/compendium";
 import { currentSpellList, onSpellList, spellListOptions, type SpellLists } from "../../engine/spellLists";
 import { SKILL_NAMES } from "../../engine/skills";
 import { firstSentence } from "../../engine/features";
+import { toolLabel } from "../../engine/startingEquipment";
 import { ABILITIES, ABILITY_FULL, ASI_CAP, maxSpellLevel, type ChoiceSlot } from "../../engine/builder";
 import { masteryOf, type BuilderContent } from "../../data/builder";
 import { Hint, ListButton, PickList, type PickOption } from "./builderUi";
@@ -36,6 +37,7 @@ export const CHOICE_TITLES: Record<ChoiceSlot["kind"], string> = {
 	prepared: "Prepared spells",
 	bonusSpells: "Extra spells",
 	skills: "Skills",
+	tools: "Tools",
 };
 
 /** Shown when a subclass's free spells of one school have none left: this level's ordinary picks may have the last ones. */
@@ -131,6 +133,14 @@ export function choiceOptions(slot: ChoiceSlot, content: BuilderContent, extra: 
 		}
 		case "skills":
 			return (slot.skillOptions ?? extra.skills ?? Object.values(SKILL_NAMES)).filter((n) => !taken.has(n)).map((n) => ({ id: n, label: n }));
+		case "tools": {
+			// A tool whose source is switched off is only there because it was picked before; it can still be unpicked.
+			const off = new Set(content.ownedOnlyItems);
+			return content.items
+				.filter((i) => slot.toolOptions?.includes(i.id) && !taken.has(i.id) && (!off.has(i.id) || picked.has(i.id)))
+				.map((i) => ({ id: i.id, label: toolLabel(i.name) }))
+				.sort((a, b) => a.label.localeCompare(b.label));
+		}
 	}
 }
 
@@ -314,7 +324,7 @@ export function ChoiceEditor({
 	return (
 		<View style={styles.box} testID={testID}>
 			<Hint>
-				{picked.length}/{max} picked
+				{slot.kind === "tools" ? `${choiceTitle(slot)}: ` : ""}{picked.length}/{max} picked
 			</Hint>
 			{switchList ? <SpellListButton classId={slot.classId} content={content} spellLists={spellLists} onPick={switchList} testID={`${testID}-spell-list`} /> : null}
 			{searchable ? (

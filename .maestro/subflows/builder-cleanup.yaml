@@ -1,4 +1,4 @@
-# Clean-up for builder.yaml, spell-list-builder.yaml and equipment-choices.yaml, run from their onFlowComplete so a failed
+# Clean-up for builder.yaml, spell-list-builder.yaml, equipment-choices.yaml and bard-instruments.yaml, run from their onFlowComplete so a failed
 # run leaves nothing that matters behind: deletes the character or draft named ${CHARACTER} that the
 # flow creates (a name no one else uses), then puts the character limit back. A draft left by a run that failed
 # before naming it stays: drafts don't count toward the limit, and deleting every

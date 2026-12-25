@@ -24,6 +24,7 @@ import {
 	isRepeatableFeat,
 	pickedElsewhere,
 	proficientSkills,
+	proficientTools,
 	unavailableIds,
 	loadBuilderContent,
 	loadDraft,
@@ -674,6 +675,58 @@ describe("spellbook, subclass and multiclass choices in a draft", () => {
 		expect(activeChoices(draft, MIXED)).toEqual({});
 		// The first class's skills come from its own list, so it has no such choice.
 		expect(draftChoices({ ...draft, classes: [both[1]] }, MIXED)).toEqual([]);
+	});
+
+	describe("a Bard's instruments", () => {
+		/** The same content with instruments, and the Bard's and Monk's tool lines. */
+		const TOOLS: BuilderContent = {
+			...MIXED,
+			classes: [...MIXED.classes, { ...MIXED.classes[0], id: "monk", name: "Monk", progression: "[]", casterType: "NONE" }],
+			features: {
+				...MIXED.features,
+				"bard_core-traits": { ...MIXED.features["rogue_core-traits"], description: "|Tool Proficiencies|Choose 3 Musical Instruments|" },
+				"monk_core-traits": { ...MIXED.features["rogue_core-traits"], description: "|Tool Proficiencies|Choose one type of Musical Instrument|" },
+			},
+			items: [...EQUIPMENT_ITEMS, { ...EQUIPMENT_ITEMS[0], id: "drum", name: "Musical Instrument, Drum", type: "gear" }, { ...EQUIPMENT_ITEMS[0], id: "horn", name: "Musical Instrument, Horn", type: "gear" }],
+		};
+		const BARD_1 = [{ classId: "bard", level: 1, subclassId: null }];
+		const MONK_BARD = [{ classId: "monk", level: 1, subclassId: null }, ...BARD_1];
+
+		it("come before the level choices: three for a first class, one after another class", () => {
+			expect(draftChoices(draftOf(BARD_1, {}), TOOLS)[0]).toMatchObject({ kind: "tools", count: 3 });
+			expect(draftChoices(draftOf(MONK_BARD, {}), TOOLS).slice(0, 2)).toMatchObject([{ kind: "skills" }, { kind: "tools", count: 1 }]);
+		});
+
+		it("are saved as proficiencies, without the items", async () => {
+			await finishDraft("c1", draftOf(BARD_1, { "bard:tools:1": { ids: ["drum", "horn", "musical-instrument-lute"] } }), TOOLS);
+			const row = jest.mocked(charDb.addCharacterFeature).mock.calls.map(([r]) => r).find((r) => r.name === "Musical Instruments");
+			expect(row).toMatchObject({ grantSource: "class", grantedAtLevel: 1, description: "Lute, Drum, Horn" });
+			expect(row?.mechanicalEffectsOverride).toEqual(["Lute", "Drum", "Horn"].map((n) => expect.objectContaining({ type: "ProficiencyGrant", category: "tool", options: [`Musical Instrument, ${n}`] })));
+			expect(jest.mocked(charDb.saveCharacterState).mock.calls[0][1].inventory.map((e) => e.itemContentId)).not.toContain("drum");
+		});
+
+		it("don't count twice: one picked as the Monk's tool, or no instrument at all, drops out", () => {
+			const draft = draftOf(MONK_BARD, { "bard:multiclassTools:1": { ids: ["drum"] } });
+			expect(activeChoices(draft, TOOLS)["bard:multiclassTools:1"]).toEqual({ ids: ["drum"] });
+			expect(activeChoices({ ...draft, equipmentPicks: { "monk:tool": "drum" } }, TOOLS)["bard:multiclassTools:1"]).toBeUndefined();
+			expect(activeChoices(draftOf(MONK_BARD, { "bard:multiclassTools:1": { ids: ["shield"] } }), TOOLS)["bard:multiclassTools:1"]).toBeUndefined();
+		});
+
+		it("leave out tools the character has, by hand first, then from features and the background", () => {
+			/**
+			 * A tool set by hand on the Stats pane.
+			 *
+			 * @param id - The item.
+			 * @param proficiency - The proficiency set.
+			 * @returns The entry.
+			 */
+			const byHand = (id: string, proficiency: "none" | "full") => ({ id, kind: "tool" as const, baseKey: id, name: null, ability: "CHA" as const, proficiency, description: null });
+			const given = ["Drum", "Horn"].map((n) => ({ category: "tool" as const, key: `Musical Instrument, ${n}`, level: "full" as const }));
+			const background = { ...TOOLS.backgrounds[0], toolProficiencies: '["Smith\'s Tools"]' };
+			expect(proficientTools([byHand("horn", "none"), byHand("musical-instrument-lute", "full")], given, background, TOOLS.items)).toEqual(["musical-instrument-lute", "smith-s-tools-20-gp", "drum"]);
+			const slot = draftChoices(draftOf(BARD_1, {}), TOOLS)[0];
+			expect(withChosenSkills([byHand("horn", "none")], slot, { ids: ["horn"] })).toEqual([{ ...byHand("horn", "none"), proficiency: null }]);
+		});
 	});
 
 	it("checks a feat's requirement with the levels and scores of that point", () => {

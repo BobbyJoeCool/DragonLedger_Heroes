@@ -14,7 +14,7 @@ import { Touchable } from "../../../components/gestures";
 import { rollDie } from "../../../engine/dice";
 import { abilityModifier } from "../../../engine/abilities";
 import { hpRollKey, hpTotal, startingHp, withBonuses } from "../../../engine/builder";
-import { activeChoices, draftChoices, draftFeatBlocks, draftFeatureHp, pickedElsewhere, pickedSkills, skillChoice, spellbookPicks, unavailableIds } from "../../../data/builder";
+import { activeChoices, draftChoices, draftChooser, draftFeatBlocks, draftFeatureHp, pickedElsewhere, pickedSkills, skillChoice, spellbookPicks, unavailableIds } from "../../../data/builder";
 import { ChoiceEditor, choiceTitle } from "../ChoiceEditor";
 import { choiceDone, finalScores, scoresWithBackground, type ChoiceValue } from "../WizardState";
 import { Hint, StepTitle, type StepProps } from "../builderUi";
@@ -64,6 +64,7 @@ export function DetailsStep({ state: draft, update, content }: StepProps) {
 	const slots = useMemo(() => draftChoices(state, content), [state, content]);
 	const skills = useMemo(() => skillChoice(state, content), [state, content]);
 	const picked = useMemo(() => pickedSkills(state, content), [state, content]);
+	const chooser = useMemo(() => draftChooser(state, content), [state, content]);
 	const [openKey, setOpenKey] = useState<string | null>(null);
 
 	/**
@@ -134,12 +135,17 @@ export function DetailsStep({ state: draft, update, content }: StepProps) {
 			{slots.map((slot, i) => {
 				const cls = content.classes.find((c) => c.id === slot.classId);
 				const value = state.choices[slot.key];
-				const taken = [...unavailableIds({ ...state, skills: picked }, slot, content), ...pickedElsewhere(state, slot, content)];
+				const taken = [...unavailableIds(chooser, slot, content), ...pickedElsewhere(state, slot, content)];
 				const before = scoresBefore(i);
 				return (
 					<Section
 						key={slot.key}
-						title={`${cls?.name ?? ""} ${slot.level} · ${choiceTitle(slot)}${slot.count > 1 ? ` (${slot.count})` : ""}`}
+						// The first class's tools belong with its skills above; the list names their kind.
+						title={
+							slot.kind === "tools" && slot.classId === state.classes[0]?.classId
+								? `Class tools · choose ${slot.count}`
+								: `${cls?.name ?? ""} ${slot.level} · ${choiceTitle(slot)}${slot.count > 1 ? ` (${slot.count})` : ""}`
+						}
 						done={choiceDone(slot, value, before)}
 						open={firstOpen === slot.key}
 						onToggle={() => toggle(slot.key)}

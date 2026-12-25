@@ -166,7 +166,7 @@ export function multiclassBlock(classes: { name: string; primary: PrimaryAbiliti
  * "prepared" (which of those are prepared) instead. "bonusSpells" are always
  * prepared and come from lists the feature names.
  */
-export type ChoiceKind = "subclass" | "asi" | "epicBoon" | "fightingStyle" | "weaponMastery" | "cantrips" | "spells" | "spellbook" | "prepared" | "bonusSpells" | "skills";
+export type ChoiceKind = "subclass" | "asi" | "epicBoon" | "fightingStyle" | "weaponMastery" | "cantrips" | "spells" | "spellbook" | "prepared" | "bonusSpells" | "skills" | "tools";
 
 /** One choice to make, for one class at one class level. */
 export interface ChoiceSlot {
@@ -176,7 +176,7 @@ export interface ChoiceSlot {
 	classId: string;
 	/** The class level it comes at. */
 	level: number;
-	/** How many to pick (weapons, cantrips, spells, skills); 1 otherwise. */
+	/** How many to pick (weapons, cantrips, spells, skills, tools); 1 otherwise. */
 	count: number;
 	/** The content feature it comes from (the ASI feature, Fighting Style, …), or null. */
 	featureId: string | null;
@@ -184,6 +184,8 @@ export interface ChoiceSlot {
 	title?: string;
 	/** The skills to pick from; without it, any skill. */
 	skillOptions?: string[];
+	/** The ids of the tools to pick from. */
+	toolOptions?: string[];
 	/** The only school the spells can be from, in lower case. */
 	school?: string;
 	/** The highest spell level allowed, when lower than what the class can cast. */
@@ -214,7 +216,7 @@ const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "sev
  * @param text - The number.
  * @returns The number, or 0 when it isn't one.
  */
-function wordNumber(text: string): number {
+export function wordNumber(text: string): number {
 	const i = NUMBER_WORDS.indexOf(text.toLowerCase());
 	return i >= 0 ? i : parseInt(text, 10) || 0;
 }

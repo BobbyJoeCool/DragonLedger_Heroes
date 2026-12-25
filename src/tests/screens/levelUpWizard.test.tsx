@@ -12,6 +12,7 @@ import { useCharacterStore } from "../../store/characterStore";
 import type { BuilderContent } from "../../data/builder";
 import type { Character, CharacterClass, CharacterState } from "../../types/character";
 import type { ContentClass, ContentFeature } from "../../types/content";
+import { EQUIPMENT_ITEMS } from "../helpers/equipmentItems";
 import { CHOICE_CONTENT } from "../helpers/choiceFixtures";
 
 /**
@@ -467,4 +468,19 @@ it("offers a skill when Rogue is added to another class", async () => {
 	expect(screen.getByTestId("level-up-next")).toBeDisabled();
 	fireEvent.press(screen.getByTestId("choice-rogue-multiclassSkill-1-list-Stealth"));
 	expect(screen.getByTestId("level-up-next")).toBeEnabled();
+});
+
+it("offers a skill and an instrument when Bard is added, without one the character has", async () => {
+	mockLoad.mockResolvedValueOnce({ ...CHOICE_CONTENT, items: EQUIPMENT_ITEMS });
+	const flute = { id: "musical-instrument-flute", kind: "tool", baseKey: "musical-instrument-flute", name: null, ability: "CHA", proficiency: "full", description: null };
+	renderLevelUp([fixtureClass("fig", 1)], { activeState: { currentHp: 8, spellSlots: {}, knownSpells: [], skillEntries: [flute] } });
+	await screen.findByText("Fighter 1 → 2");
+	fireEvent.press(screen.getByText("Another class"));
+	fireEvent.press(screen.getByTestId("level-up-other-bard"));
+	toChoices();
+	expect(screen.getByText("Multiclass skill")).toBeTruthy();
+	expect(screen.getByText("Musical Instrument: 0/1 picked")).toBeTruthy();
+	expect(screen.queryByText("Flute")).toBeNull();
+	fireEvent.press(screen.getByText("Lute"));
+	expect(screen.getByText("Musical Instrument: 1/1 picked")).toBeTruthy();
 });

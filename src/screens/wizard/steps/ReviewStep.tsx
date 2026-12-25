@@ -15,7 +15,7 @@ import { CARD_SWATCHES, DEFAULT_CARD_COLOR, cardText, normalizeHex, type CardTex
 import { abilityModifier } from "../../../engine/abilities";
 import { ABILITIES, SUBCLASS_LEVEL, backgroundAbilities, hpTotal, multiclassBlock, primaryAbilities, startingHp, withBonuses } from "../../../engine/builder";
 import { activeChoices, choiceSummary, draftChoices, draftEquipment, draftFeatureHp, pickedSkills, skillChoice, traitsOf, type BuilderContent } from "../../../data/builder";
-import { pickedItem, planPicks, type EquipmentPlan } from "../../../engine/startingEquipment";
+import { pickedItem, planPicks, toolLabel, type EquipmentPlan } from "../../../engine/startingEquipment";
 import { backgroundFeatures, originFeat } from "./BackgroundStep";
 import { choiceTitle } from "../ChoiceEditor";
 import { abilitiesDone, choiceDone, countOf, finalScores, scoresWithBackground, type ReviewRow, type WizardState } from "../WizardState";
@@ -135,7 +135,7 @@ export function reviewRows(draft: WizardState, content: BuilderContent): ReviewR
 		const cls = content.classes.find((c) => c.id === slot.classId);
 		rows.push({
 			label: `${cls?.name ?? ""} ${slot.level} · ${choiceTitle(slot)}`,
-			value: value && done ? choiceSummary(value, names) : "Not chosen",
+			value: value && done ? (slot.kind === "tools" ? (value.ids ?? []).map((id) => toolLabel(names[id] ?? id)).join(", ") : choiceSummary(value, names)) : "Not chosen",
 			step: 5,
 			missing: done ? null : "Choose",
 		});

@@ -99,7 +99,7 @@ export function proficiencyBreakdown(level: number): Breakdown {
  *   (a background's tool line, "Calligrapher's Supplies").
  * @returns The best level found, or "none".
  */
-function featureProficiency(resolved: ResolvedEffects, category: string, keys: string[], inText = false): ProficiencyChoice {
+export function featureProficiency(resolved: Pick<ResolvedEffects, "proficiencies">, category: string, keys: string[], inText = false): ProficiencyChoice {
 	const wanted = keys.map((k) => k.toLowerCase());
 	const rank: Record<ProficiencyChoice, number> = { none: 0, half: 1, full: 2, expertise: 3 };
 	let best: ProficiencyChoice = "none";
