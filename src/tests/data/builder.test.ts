@@ -23,7 +23,7 @@ import {
 	finishDraft,
 	isRepeatableFeat,
 	draftScores,
-	levelUpScoreIncreases,
+	levelUpScores,
 	pickedElsewhere,
 	proficientSkills,
 	proficientTools,
@@ -40,7 +40,7 @@ import {
 } from "../../data/builder";
 import { reviewRows } from "../../screens/wizard/steps/ReviewStep";
 import { baseScores, choiceDone, finalScores, initialWizardState, parseDraft, scoresComplete, type WizardState } from "../../screens/wizard/WizardState";
-import type { AppSettings } from "../../types/character";
+import type { AppSettings, CharacterFeature } from "../../types/character";
 import type { ContentBackground, ContentClass, ContentFeature, ContentItem, ContentRace, ContentSpell } from "../../types/content";
 import { equipmentPlan } from "../../engine/startingEquipment";
 import { EQUIPMENT_ITEMS } from "../helpers/equipmentItems";
@@ -779,14 +779,22 @@ describe("spellbook, subclass and multiclass choices in a draft", () => {
 		expect(jest.mocked(charDb.updateCharacterIdentity).mock.calls[0][1].baseAbilityScores).toMatchObject({ STR: 15, CON: 13 });
 		const owner = { raceId: null, subraceId: null, backgroundId: null };
 		/**
-		 * What the next Fighter level adds.
+		 * The scores after the next Fighter level.
 		 *
 		 * @param level - The level before it.
-		 * @returns The increases.
+		 * @param own - The character's own feature rows.
+		 * @param choices - What was picked for the level.
+		 * @returns The scores.
 		 */
-		const gained = (level: number) => levelUpScoreIncreases(owner, [], [{ classId: "fig", subclassId: null, level }], "fig", [], top);
-		expect(gained(18)).toEqual([]);
-		expect(gained(19)).toEqual([{ ability: "STR", amount: 4, max: 25 }, { ability: "CON", amount: 4, max: 25 }]);
+		const next = (level: number, own: CharacterFeature[] = [], choices: Parameters<typeof levelUpScores>[5] = []) =>
+			levelUpScores(base, owner, own, [{ classId: "fig", subclassId: null, level }], "fig", choices, top);
+		const base = { STR: 20, DEX: 10, CON: 12, INT: 10, WIS: 10, CHA: 10 };
+		expect(next(18)).toEqual(base);
+		expect(next(19)).toEqual({ ...base, STR: 24, CON: 16 });
+		// Constitution is 16 already and can't go past it that way, so 2 picked points are used up by the maximum.
+		const hardy = { name: "Hardy", grantSource: "manual", description: "Your Constitution score increases by 4, to a maximum of 16." } as CharacterFeature;
+		const slot = { key: "fig:asi:4", kind: "asi" as const, classId: "fig", level: 4, count: 1, featureId: null };
+		expect(next(3, [hardy], [{ slot, value: { scores: { CON: 2 } } }]).CON).toBe(16);
 	});
 
 	it("checks a feat's requirement with the levels and scores of that point", () => {

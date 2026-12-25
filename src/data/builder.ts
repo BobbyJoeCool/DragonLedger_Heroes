@@ -40,7 +40,7 @@ import {
 import { classToolSlot, equipmentGroups, equipmentPlan, pickedItem, planPicks, toolLabel, type EquipmentPlan } from "../engine/startingEquipment";
 import { abilitiesDone, baseScores, choiceDone, finalScores, parseDraft, scoresWithBackground, type ChoiceValue, type WizardState } from "../screens/wizard/WizardState";
 import type { AbilityKey, AbilityScores, CharacterClass, CharacterFeature, CharacterState, InventoryEntry, KnownSpellEntry, SkillEntry } from "../types/character";
-import { resolveMechanicalEffects, type ResolvedEffects, type ScoreIncrease } from "../engine/mechanicalEffects";
+import { resolveMechanicalEffects, type ResolvedEffects } from "../engine/mechanicalEffects";
 import type { AbilityScoreBonusEffect, ProficiencyGrantEffect } from "../types/mechanicalEffects";
 import type { ContentBackground, ContentClass, ContentFeature, ContentItem, ContentRace, ContentSpell, ContentSubclass } from "../types/content";
 import { inTransaction } from "../db/transaction";
@@ -972,7 +972,7 @@ export function draftScores(draft: WizardState, content: BuilderContent): Abilit
 }
 
 /**
- * What a character's features do to the sheet's numbers before and after one level-up.
+ * What decides a character's numbers after one level-up.
  *
  * @param owner - The character's species, lineage and background.
  * @param features - Their feature rows before it.
@@ -1012,28 +1012,18 @@ export function levelUpFeatureHp(...args: Parameters<typeof afterLevelUp>): numb
 }
 
 /**
- * The ability score increases a new level's features bring (Primal Champion
- * and Body and Mind at level 20), besides the scores picked for the level.
+ * The scores a character will have on the sheet after one level-up: with the
+ * scores picked and what the new level's features add (Primal Champion at
+ * level 20). Worked out from the base scores, since an increase the character
+ * already has can stop at its maximum before a pick counts.
  *
+ * @param base - The character's base scores.
  * @param args - The character and the level-up, as {@link afterLevelUp} takes them.
- * @returns The increases the character doesn't have yet.
+ * @returns The scores.
  */
-export function levelUpScoreIncreases(...args: Parameters<typeof afterLevelUp>): ScoreIncrease[] {
-	const [owner, features, classes, , , content] = args;
-	/**
-	 * The increases a character's features give.
-	 *
-	 * @param from - The rows, rules features and classes.
-	 * @returns The increases.
-	 */
-	const increases = (...from: Parameters<typeof characterEffects>) => resolveMechanicalEffects(characterEffects(...from), 1).scoreIncreases;
-	const had = increases(features, ruleFeaturesFrom(owner, classes, content), classes).map((i) => JSON.stringify(i));
-	return increases(...afterLevelUp(...args)).filter((i) => {
-		// Each one the character had is matched once, so a second one with the same numbers still counts.
-		const at = had.indexOf(JSON.stringify(i));
-		if (at >= 0) had.splice(at, 1);
-		return at < 0;
-	});
+export function levelUpScores(base: AbilityScores, ...args: Parameters<typeof afterLevelUp>): AbilityScores {
+	const after = afterLevelUp(...args);
+	return effectiveAbilityScores(base, resolveMechanicalEffects(characterEffects(...after), after[2].reduce((sum, c) => sum + c.level, 0)));
 }
 
 /**

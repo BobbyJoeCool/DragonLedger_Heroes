@@ -5,7 +5,8 @@ appId: host.exp.Exponent
     id: "sheet-tab-notes"
 - scrollUntilVisible:
     element: "Tide Climber.*"
-    centerElement: true
+    visibilityPercentage: 100
+    speed: 20
     timeout: 60000
 # A press while the list is still moving misses its row.
 - waitForAnimationToEnd

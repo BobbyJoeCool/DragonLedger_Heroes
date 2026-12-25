@@ -794,6 +794,12 @@ describe("conditions and exhaustion", () => {
 
 describe("core stats", () => {
 	it("shows climb and swim speeds together, and each one on a long press", async () => {
+		/**
+		 * A speed that's the same as walking.
+		 *
+		 * @param mode - The kind of movement.
+		 * @returns The effect.
+		 */
 		const equal = (mode: "climb" | "swim") => ({ type: "SpeedModifier" as const, id: mode, mode, amount: 0, operation: "set" as const, equalsWalk: true });
 		useCharacterStore.setState({ resolvedEffects: resolveMechanicalEffects([equal("climb"), equal("swim")], 5) });
 		await renderPane();

@@ -62,8 +62,14 @@ export function withScoreIncreases(scores: AbilityScores, increases: readonly Sc
  */
 export function withoutScoreIncreases(base: AbilityScores, final: AbilityScores, increases: readonly ScoreIncrease[]): AbilityScores {
 	const out = { ...base };
-	// Past the maximum an increase adds nothing, so there is nothing to take off.
-	for (const { ability, amount, max } of increases) if (final[ability] <= max) out[ability] -= amount;
+	const left = { ...final };
+	// Last one first, since each maximum was for the score as it was at that point.
+	for (const { ability, amount, max } of [...increases].reverse()) {
+		// Past the maximum an increase adds nothing, so there is nothing to take off.
+		if (left[ability] > max) continue;
+		left[ability] -= amount;
+		out[ability] -= amount;
+	}
 	return out;
 }
 

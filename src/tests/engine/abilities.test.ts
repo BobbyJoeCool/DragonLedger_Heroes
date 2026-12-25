@@ -40,6 +40,12 @@ describe("increases with a maximum", () => {
 		expect(base).toEqual({ ...final, STR: 20, CON: 21 });
 		expect(withScoreIncreases(base, increases)).toEqual(final);
 	});
+
+	it.each([12, 15, 17, 22])("come off a score of %i in the right order when two raise it", (STR) => {
+		const two = [{ ability: "STR" as const, amount: 4, max: 12 }, { ability: "STR" as const, amount: 4, max: 20 }];
+		const final = { ...scores, STR };
+		expect(withScoreIncreases(withoutScoreIncreases(final, final, two), two)).toEqual(final);
+	});
 });
 
 describe("proficiencyBonus", () => {

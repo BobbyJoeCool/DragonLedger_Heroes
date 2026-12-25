@@ -63,11 +63,13 @@ const PALADIN_3: CharacterClass = { id: "k1", characterId: "c1", classId: "pal",
  * @returns The render result.
  */
 function renderLevelUp(classes: CharacterClass[] = [PALADIN_3], extra: Record<string, unknown> = {}) {
+	const effectiveScores = { STR: 16, DEX: 10, CON: 14, INT: 8, WIS: 12, CHA: 14 };
 	useCharacterStore.setState({
 		activeCharacterId: "c1",
-		activeCharacter: { id: "c1", name: "Drake" } as Character,
+		// No features, so the base scores are the ones on the sheet.
+		activeCharacter: { id: "c1", name: "Drake", baseAbilityScores: extra.effectiveScores ?? effectiveScores } as Character,
 		activeClasses: classes,
-		effectiveScores: { STR: 16, DEX: 10, CON: 14, INT: 8, WIS: 12, CHA: 14 },
+		effectiveScores,
 		characterLevel: classes.reduce((s, c) => s + c.level, 0),
 		computedMaxHp: 28,
 		activeState: { currentHp: 28, spellSlots: {}, knownSpells: [] } as unknown as CharacterState,

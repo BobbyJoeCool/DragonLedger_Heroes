@@ -8,21 +8,37 @@ name: Numbers from features
 onFlowComplete:
   - runFlow: subflows/open-app.yaml
   - tapOn: "Elara Brightleaf.*"
+  # Its own row says whether it's still there, so this also works when the numbers are what failed.
+  - tapOn:
+      id: "sheet-tab-notes"
+  - scrollUntilVisible:
+      element: "Tide Climber.*"
+      timeout: 20000
+      optional: true
   - runFlow:
       when:
-        visible: "Speed 30 feet, climb.*"
+        visible: "Tide Climber.*"
       file: subflows/delete-tide-climber.yaml
+  - tapOn:
+      id: "sheet-tab-character"
 ---
 - runFlow: subflows/open-app.yaml
 - tapOn: "Elara Brightleaf.*"
-- assertVisible: "Speed 30 feet"
+# The sheet opens on the pane used last.
+- tapOn:
+    id: "sheet-tab-character"
+- scrollUntilVisible:
+    element: "Speed 30 feet"
+    centerElement: true
+    timeout: 60000
 - tapOn:
     id: "sheet-tab-notes"
+# Slow and without centering: a faster scroll went past the button and left it behind the title bar.
 - scrollUntilVisible:
     element:
       id: "feature-add"
     visibilityPercentage: 100
-    centerElement: true
+    speed: 20
     timeout: 60000
 - waitForAnimationToEnd
 - tapOn:

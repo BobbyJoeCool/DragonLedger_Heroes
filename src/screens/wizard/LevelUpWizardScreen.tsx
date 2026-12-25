@@ -17,7 +17,7 @@ import { Touchable } from "../../components/gestures";
 import { PopupText } from "../../components/rolls/RollViews";
 import { useCharacterStore } from "../../store/characterStore";
 import { rollDie } from "../../engine/dice";
-import { abilityModifier, proficiencyBonus, withScoreIncreases } from "../../engine/abilities";
+import { abilityModifier, proficiencyBonus } from "../../engine/abilities";
 import { featuresUpTo, firstSentence, subclassBadge } from "../../engine/features";
 import {
 	ABILITIES,
@@ -42,7 +42,7 @@ import {
 	featBlocks,
 	isRepeatableFeat,
 	levelUpFeatureHp,
-	levelUpScoreIncreases,
+	levelUpScores,
 	loadBuilderContent,
 	prerequisiteContext,
 	proficientSkills,
@@ -289,7 +289,7 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 	const featureGain = gaining ? levelUpFeatureHp(...gaining) : 0;
 	// Level 20 can raise scores by itself (Primal Champion), on top of what's picked.
 	const scoresPicked = scoresBefore(slots.length);
-	const scoresAfter = withScoreIncreases(scoresPicked, gaining ? levelUpScoreIncreases(...gaining) : []);
+	const scoresAfter = character && gaining ? levelUpScores(character.baseAbilityScores, ...gaining) : scoresPicked;
 	const conAfter = abilityModifier(scoresAfter.CON);
 	const hpGain = dieValue === null ? null : levelUpHpGain(hpRolls.map((r) => r.rollValue), dieValue, conMod, conAfter, featureGain);
 	const maxGain = maxOverride === null ? hpGain : 0;
@@ -567,7 +567,8 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 			["Hit dice", `${hitDiceText(classes, content)} → ${hitDiceText(afterClasses, content)}`],
 			...slotChanges.map((k): [string, string] => [k === "pact" ? "Pact slots" : `${ORDINALS[Number(k)]}-level slots`, `${state.spellSlots[k]?.max ?? 0} → ${slotsAfter[k].max}`]),
 			...(prepAfter > prepBefore ? [["Prepared spells", `${prepBefore} → ${prepAfter}`] as [string, string]] : []),
-			...ABILITIES.filter((a) => scoresAfter[a] !== scoresPicked[a]).map((a): [string, string] => [ABILITY_FULL[a], `${scoresPicked[a]} → ${scoresAfter[a]}`]),
+			// Scores that only change by what was picked were just shown on the step before.
+			...ABILITIES.filter((a) => scoresAfter[a] !== scoresPicked[a]).map((a): [string, string] => [ABILITY_FULL[a], `${scores?.[a] ?? 10} → ${scoresAfter[a]}`]),
 			["Proficiency bonus", pbAfter === pbBefore ? `${signed(pbAfter)} (unchanged)` : `${signed(pbBefore)} → ${signed(pbAfter)}`],
 		];
 		return (
