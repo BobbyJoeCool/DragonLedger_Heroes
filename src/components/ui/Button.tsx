@@ -97,7 +97,9 @@ const styles = StyleSheet.create({
 		alignItems: "center",
 		justifyContent: "center",
 	},
-	grow: { flex: 1 },
-	labelMd: { fontFamily: FONTS.bodySemiBold, fontSize: 18 },
-	labelSm: { fontFamily: FONTS.bodySemiBold, fontSize: 14 },
+	// Its width comes from the row, so the padding only keeps the label off the rounded ends: with the
+	// usual padding, "Remove" broke over two lines when three buttons shared a phone's width.
+	grow: { flex: 1, paddingHorizontal: spacing.sm },
+	labelMd: { fontFamily: FONTS.bodySemiBold, fontSize: 18, textAlign: "center" },
+	labelSm: { fontFamily: FONTS.bodySemiBold, fontSize: 14, textAlign: "center" },
 });
