@@ -13,6 +13,7 @@ import type { ChoiceSlot } from "../../engine/builder";
 import { PopupProvider } from "../../components/ui";
 import type { ChoiceValue } from "../../screens/wizard/WizardState";
 import type { ContentItem } from "../../types/content";
+import { CHOICE_CONTENT } from "../helpers/choiceFixtures";
 
 /**
  * A weapon that has a mastery property.
@@ -194,5 +195,78 @@ describe("the spell editor", () => {
 		expect(screen.queryByText("Fire Bolt")).toBeNull();
 		fireEvent.press(screen.getByText("Mage Hand"));
 		expect(screen.getByText("1/2 picked")).toBeTruthy();
+	});
+});
+
+const TENS = { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 };
+
+describe("feats whose requirements aren't met", () => {
+	const ASI: ChoiceSlot = { key: "fig:asi:4", kind: "asi", classId: "fig", level: 4, count: 1, featureId: "fig_asi" };
+	const blocks = { grappler: "Needs Strength or Dexterity 13" };
+
+	it("are greyed out with the reason and can't be picked, while the others can", () => {
+		const onChange = jest.fn();
+		render(<ChoiceEditor slot={ASI} value={{ featId: "" }} onChange={onChange} content={CHOICE_CONTENT} scores={TENS} featBlocks={blocks} />);
+		expect(screen.getByText("Needs Strength or Dexterity 13")).toBeTruthy();
+		// Screen readers hear the reason too.
+		const row = screen.getByLabelText("Grappler, Needs Strength or Dexterity 13");
+		expect(row).toBeDisabled();
+		fireEvent.press(row);
+		expect(onChange).not.toHaveBeenCalled();
+		fireEvent.press(screen.getByText("Alert"));
+		expect(onChange).toHaveBeenCalledWith({ featId: "alert" });
+	});
+
+	it("can be unpicked when already picked", () => {
+		const onChange = jest.fn();
+		render(<ChoiceEditor slot={ASI} value={{ featId: "grappler" }} onChange={onChange} content={CHOICE_CONTENT} scores={TENS} featBlocks={blocks} />);
+		fireEvent.press(screen.getByTestId("choice-fig-asi-4-feats-grappler"));
+		expect(onChange).toHaveBeenCalledWith({ featId: "" });
+	});
+});
+
+describe("spellbook, prepared and extra spells", () => {
+	const base = { classId: "wiz", level: 3, featureId: null };
+	/**
+	 * The names offered.
+	 *
+	 * @param slot - The choice.
+	 * @param extra - Extra options for choiceOptions.
+	 * @returns The names.
+	 */
+	const names = (slot: ChoiceSlot, extra: Parameters<typeof choiceOptions>[2] = {}) => choiceOptions(slot, CHOICE_CONTENT, { casterType: "FULL", ...extra }).map((o) => o.label);
+
+	it("offer an Evoker's free spells from one school, up to level 2", () => {
+		const slot: ChoiceSlot = { ...base, key: "s", kind: "spellbook", count: 2, school: "evocation", spellLevelCap: 2 };
+		expect(names(slot)).toEqual(["Burning Hands", "Magic Missile", "Shatter"]);
+		// The cap holds even when the class could cast higher.
+		expect(names(slot, { classLevel: 5 })).not.toContain("Fireball");
+	});
+
+	it("offer only the spellbook's spells to prepare", () => {
+		const slot: ChoiceSlot = { ...base, key: "p", kind: "prepared", count: 2 };
+		expect(names(slot, { book: ["Shield", "Alarm"] })).toEqual(["Alarm", "Shield"]);
+		expect(names(slot)).toEqual([]);
+		render(<ChoiceEditor slot={slot} value={undefined} onChange={jest.fn()} content={CHOICE_CONTENT} scores={TENS} />);
+		expect(screen.getByText("Pick spells for the spellbook first.")).toBeTruthy();
+	});
+
+	it("offer Magical Discoveries from its own lists, cantrips included, without a list to switch", () => {
+		const slot: ChoiceSlot = { ...base, classId: "bard", level: 6, key: "m", kind: "bonusSpells", count: 2, title: "Magical Discoveries", spellListNames: ["Cleric", "Druid", "Wizard"] };
+		expect(names(slot)).toEqual(expect.arrayContaining(["Light", "Bless", "Fireball"]));
+		expect(names(slot)).not.toContain("Banishment");
+		render(
+			<PopupProvider>
+				<ChoiceEditor slot={slot} value={undefined} onChange={jest.fn()} content={CHOICE_CONTENT} scores={TENS} casterType="FULL" classLevel={6} onSpellList={jest.fn()} />
+			</PopupProvider>,
+		);
+		expect(screen.queryByTestId("choice-m-spell-list")).toBeNull();
+		expect(screen.getByTestId("choice-m-search")).toBeTruthy();
+	});
+
+	it("offer any skill when the feature doesn't limit them", () => {
+		const slot: ChoiceSlot = { ...base, key: "k", kind: "skills", count: 3 };
+		expect(names(slot, { taken: ["Arcana"] })).toHaveLength(17);
+		expect(names({ ...slot, skillOptions: ["Stealth", "Insight"] }, { taken: ["Insight"] })).toEqual(["Stealth"]);
 	});
 });

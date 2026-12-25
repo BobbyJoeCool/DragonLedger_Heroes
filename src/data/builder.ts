@@ -19,7 +19,9 @@ import { addItem, isPack, unpackPack } from "../engine/inventory";
 import { EMPTY_PURSE } from "../engine/money";
 import { EMPTY_COMBAT } from "../engine/vitals";
 import { jsonList } from "../engine/compendium";
-import { SKILL_NAMES } from "../engine/skills";
+import { SKILL_NAMES, contentProficiencies } from "../engine/skills";
+import { featuresUpTo } from "../engine/features";
+import { unmetPrerequisite, type PrerequisiteContext } from "../engine/prerequisites";
 import {
 	ABILITY_FULL,
 	backgroundAbilities,
@@ -29,6 +31,7 @@ import {
 	levelChoices,
 	itemStackSize,
 	matchItem,
+	multiclassSkillSlot,
 	spellSlotsFor,
 	startingHp,
 	withBonuses,
@@ -36,9 +39,9 @@ import {
 	type ChoiceSlot,
 } from "../engine/builder";
 import { abilitiesDone, baseScores, choiceDone, finalScores, parseDraft, scoresWithBackground, type ChoiceValue, type WizardState } from "../screens/wizard/WizardState";
-import type { AbilityKey, CharacterClass, CharacterFeature, CharacterState, InventoryEntry, KnownSpellEntry, SkillEntry } from "../types/character";
+import type { AbilityKey, AbilityScores, CharacterClass, CharacterFeature, CharacterState, InventoryEntry, KnownSpellEntry, SkillEntry } from "../types/character";
 import type { ResolvedEffects } from "../engine/mechanicalEffects";
-import type { AbilityScoreBonusEffect } from "../types/mechanicalEffects";
+import type { AbilityScoreBonusEffect, ProficiencyGrantEffect } from "../types/mechanicalEffects";
 import type { ContentBackground, ContentClass, ContentFeature, ContentItem, ContentRace, ContentSpell, ContentSubclass } from "../types/content";
 import { inTransaction } from "../db/transaction";
 
@@ -161,10 +164,17 @@ export async function loadBuilderContent(ownedIds: readonly string[] = []): Prom
  * A class as `levelChoices` needs it.
  *
  * @param cls - The class row.
+ * @param subclass - The subclass chosen, whose features can bring choices too.
  * @returns The choice class.
  */
-export function choiceClass(cls: ContentClass): ChoiceClass {
-	return { classId: cls.id, progression: cls.progression, caster: !!cls.casterType && cls.casterType !== "NONE" };
+export function choiceClass(cls: ContentClass, subclass?: ContentSubclass | null): ChoiceClass {
+	return {
+		classId: cls.id,
+		progression: cls.progression,
+		caster: !!cls.casterType && cls.casterType !== "NONE",
+		casterType: cls.casterType,
+		subclassProgression: subclass?.progression ?? null,
+	};
 }
 
 /**
@@ -180,7 +190,8 @@ export function traitsOf(cls: ContentClass, features: Record<string, ContentFeat
 
 /**
  * Every choice a draft's classes bring, from level 1 to each class's starting
- * level, without the subclass (picked on the Class step).
+ * level, without the subclass (picked on the Class step). A class added after
+ * the first starts with its multiclass skill, when it grants one.
  *
  * @param state - The draft.
  * @param content - The builder content.
@@ -188,10 +199,13 @@ export function traitsOf(cls: ContentClass, features: Record<string, ContentFeat
  */
 export function draftChoices(state: WizardState, content: BuilderContent): ChoiceSlot[] {
 	const out: ChoiceSlot[] = [];
-	for (const bc of state.classes) {
+	for (const [order, bc] of state.classes.entries()) {
 		const cls = content.classes.find((c) => c.id === bc.classId);
 		if (!cls) continue;
-		out.push(...levelChoices(choiceClass(cls), content.features, 0, bc.level).filter((s) => s.kind !== "subclass"));
+		const skill = order > 0 ? multiclassSkillSlot(cls, traitsOf(cls, content.features), Object.values(SKILL_NAMES)) : null;
+		if (skill) out.push(skill);
+		const subclass = content.subclasses.find((s) => s.id === bc.subclassId);
+		out.push(...levelChoices(choiceClass(cls, subclass), content.features, 0, bc.level).filter((s) => s.kind !== "subclass"));
 	}
 	return out;
 }
@@ -203,6 +217,114 @@ export interface Chooser {
 	backgroundId: string | null;
 	/** Proficiencies from features (weapon training), when they have any. */
 	proficiencies?: ResolvedEffects["proficiencies"];
+	/** Names of skills they're already proficient in (a draft's first-class picks), besides the background's. */
+	skills?: string[];
+}
+
+/**
+ * The names of the skills a background grants.
+ *
+ * @param background - The background, or undefined.
+ * @returns The skill names.
+ */
+function backgroundSkills(background: ContentBackground | undefined): string[] {
+	return contentProficiencies(null, background ?? null)
+		.filter((p) => p.category === "skill")
+		.map((p) => SKILL_NAMES[p.key]);
+}
+
+/**
+ * The names of the skills a character is proficient in: set by hand or picked
+ * (skill entries), or from features. A skill set by hand to less than full
+ * proficiency can still be picked.
+ *
+ * @param entries - The character's skill entries.
+ * @param proficiencies - Proficiencies from their features.
+ * @returns The skill names, without the background's.
+ */
+export function proficientSkills(entries: readonly SkillEntry[], proficiencies: ResolvedEffects["proficiencies"]): string[] {
+	return Object.entries(SKILL_NAMES)
+		.filter(([key]) => {
+			const byHand = entries.find((e) => e.kind === "skill" && e.id === key)?.proficiency;
+			if (byHand) return byHand === "full" || byHand === "expertise";
+			return proficiencies.some((p) => p.category === "skill" && p.level !== "half" && p.key.toLowerCase() === key.toLowerCase());
+		})
+		.map(([, name]) => name);
+}
+
+/**
+ * What a character has that feats can ask for.
+ *
+ * @param classes - Their classes with levels, as they are when the feat is taken.
+ * @param level - Their character level then.
+ * @param scores - Their ability scores before the feat.
+ * @param content - The builder content.
+ * @returns The context {@link featBlocks} checks against.
+ */
+export function prerequisiteContext(classes: Chooser["classes"], level: number, scores: AbilityScores, content: BuilderContent): PrerequisiteContext {
+	const rows = classes.map((c) => ({
+		// Read as plain text: the column's type leaves out the Warlock's PACT.
+		casterType: (content.classes.find((x) => x.id === c.classId)?.casterType ?? null) as string | null,
+		// Every class and subclass feature they have, by name.
+		names: [content.classes.find((x) => x.id === c.classId)?.progression, content.subclasses.find((x) => x.id === c.subclassId)?.progression]
+			.flatMap((p) => [...featuresUpTo(p ?? null, c.level).keys()])
+			.map((id) => content.features[id]?.name ?? ""),
+	}));
+	return {
+		level,
+		scores,
+		spellcasting: rows.some((r) => ["FULL", "HALF", "THIRD"].includes(r.casterType ?? "") || r.names.some((n) => /^spellcasting$/i.test(n))),
+		pactMagic: rows.some((r) => r.casterType === "PACT" || r.names.some((n) => /^pact magic$/i.test(n))),
+		fightingStyle: rows.some((r) => r.names.some((n) => /\bfighting style\b/i.test(n))),
+	};
+}
+
+/**
+ * The feats a choice can't take because a requirement isn't met.
+ *
+ * @param slot - The choice; one that doesn't pick feats has none.
+ * @param ctx - What the character has ({@link prerequisiteContext}).
+ * @param content - The builder content.
+ * @returns "Needs Strength or Dexterity 13" by feat id.
+ */
+export function featBlocks(slot: ChoiceSlot, ctx: PrerequisiteContext, content: Pick<BuilderContent, "feats">): Record<string, string> {
+	const out: Record<string, string> = {};
+	if (slot.kind !== "asi" && slot.kind !== "epicBoon" && slot.kind !== "fightingStyle") return out;
+	// The choice itself comes from a Fighting Style feature, whatever that feature is called.
+	const has = slot.kind === "fightingStyle" ? { ...ctx, fightingStyle: true } : ctx;
+	for (const feat of content.feats) {
+		const reason = unmetPrerequisite(feat.prerequisite, has);
+		if (reason) out[feat.id] = reason;
+	}
+	return out;
+}
+
+/**
+ * The feats one of a draft's choices can't take, checked at the level it's
+ * made: classes added later, and later levels, don't count yet.
+ *
+ * @param state - The draft.
+ * @param slot - The choice.
+ * @param scores - The scores before it.
+ * @param content - The builder content.
+ * @returns Why, by feat id.
+ */
+export function draftFeatBlocks(state: WizardState, slot: ChoiceSlot, scores: AbilityScores, content: BuilderContent): Record<string, string> {
+	const at = state.classes.findIndex((c) => c.classId === slot.classId);
+	const classes = state.classes.slice(0, at + 1).map((c, i) => (i === at ? { ...c, level: slot.level } : c));
+	return featBlocks(slot, prerequisiteContext(classes, slotCharacterLevel(state, slot), scores, content), content);
+}
+
+/**
+ * The spells picked for a class's spellbook among a set of choices.
+ *
+ * @param classId - The class.
+ * @param slots - The choices.
+ * @param values - The picks by slot key.
+ * @returns The spell ids.
+ */
+export function spellbookPicks(classId: string, slots: readonly ChoiceSlot[], values: Record<string, ChoiceValue>): string[] {
+	return slots.filter((s) => s.kind === "spellbook" && s.classId === classId).flatMap((s) => values[s.key]?.ids ?? []);
 }
 
 /**
@@ -249,8 +371,8 @@ function isRangedWeapon(item: ContentItem): boolean {
 /**
  * Ids a choice can't pick whatever else is picked: weapons the character isn't
  * proficient with (and Ranged ones when the feature says Melee, as the
- * Barbarian's does), spells their class or subclass already gives them, and
- * feats their background already gives them.
+ * Barbarian's does), spells their class or subclass already gives them,
+ * skills they already have, and feats their background already gives them.
  *
  * @param who - Who is choosing.
  * @param slot - The choice.
@@ -266,8 +388,14 @@ export function unavailableIds(who: Chooser, slot: ChoiceSlot, content: BuilderC
 				.filter((i) => i.type === "weapon" && (!isWeaponProficient(i, training, { proficiencies: who.proficiencies ?? [] }) || (meleeOnly && isRangedWeapon(i))))
 				.map((i) => i.id);
 		}
+		case "skills":
+			// Skills are picked by name, so the names are the ids.
+			return [...(who.skills ?? []), ...backgroundSkills(content.backgrounds.find((b) => b.id === who.backgroundId))];
 		case "cantrips":
-		case "spells": {
+		case "spells":
+		case "spellbook":
+		case "prepared":
+		case "bonusSpells": {
 			const own = who.classes.find((c) => c.classId === slot.classId);
 			const cls = content.classes.find((c) => c.id === slot.classId);
 			const sub = content.subclasses.find((s) => s.id === own?.subclassId);
@@ -301,7 +429,9 @@ export function withoutIds(value: ChoiceValue, blocked: readonly string[]): Choi
 
 /**
  * Ids a draft's other choices already use: the same class's cantrips and
- * spells, any class's mastered weapons, and any feat that can't be repeated.
+ * spells, any class's mastered weapons and skills, and any feat that can't be
+ * repeated. Prepared spells are picked from the spellbook's, so those two
+ * don't rule each other out.
  *
  * @param state - The draft.
  * @param slot - The choice being made.
@@ -310,10 +440,11 @@ export function withoutIds(value: ChoiceValue, blocked: readonly string[]): Choi
  */
 export function pickedElsewhere(state: WizardState, slot: ChoiceSlot, content: BuilderContent): string[] {
 	const out: string[] = [];
+	if (slot.kind === "prepared") return out;
 	for (const other of draftChoices(state, content)) {
 		const value = state.choices[other.key];
-		if (other.key === slot.key || !value) continue;
-		if (other.classId === slot.classId || other.kind === "weaponMastery") out.push(...(value.ids ?? []));
+		if (other.key === slot.key || other.kind === "prepared" || !value) continue;
+		if (other.classId === slot.classId || other.kind === "weaponMastery" || other.kind === "skills") out.push(...(value.ids ?? []));
 		const feat = value.featId ? content.feats.find((f) => f.id === value.featId) : undefined;
 		if (feat && !isRepeatableFeat(feat)) out.push(feat.id);
 	}
@@ -324,7 +455,9 @@ export function pickedElsewhere(state: WizardState, slot: ChoiceSlot, content: B
  * The draft's picks for the choices its classes and levels still bring. A pick
  * for a slot that's gone (the level was lowered, or the class removed) is
  * dropped, so it can't count toward scores or hit points; so is a weapon,
- * spell or feat a later class, subclass or background pick rules out.
+ * spell, skill or feat a later class, subclass, background or score change
+ * rules out, a prepared spell taken out of the spellbook, and any pick past
+ * the number a lower level allows.
  *
  * @param state - The draft.
  * @param content - The builder content.
@@ -332,10 +465,23 @@ export function pickedElsewhere(state: WizardState, slot: ChoiceSlot, content: B
  */
 export function activeChoices(state: WizardState, content: BuilderContent): WizardState["choices"] {
 	const out: WizardState["choices"] = {};
-	for (const slot of draftChoices(state, content)) {
+	const slots = draftChoices(state, content);
+	const who: Chooser = { classes: state.classes, backgroundId: state.backgroundId, skills: pickedSkills(state, content) };
+	// Scores before each choice, for feats that need a 13: earlier choices can raise them.
+	let scores = scoresWithBackground(state);
+	for (const slot of slots) {
 		const value = state.choices[slot.key];
-		const kept = value && withoutIds(value, unavailableIds(state, slot, content));
-		if (kept) out[slot.key] = kept;
+		if (!value) continue;
+		const blocked = [...unavailableIds(who, slot, content), ...(value.featId ? Object.keys(draftFeatBlocks(state, slot, scores, content)) : [])];
+		if (slot.kind === "prepared") {
+			const book = spellbookPicks(slot.classId, slots, out);
+			blocked.push(...(value.ids ?? []).filter((id) => !book.includes(id)));
+		}
+		if (slot.skillOptions) blocked.push(...(value.ids ?? []).filter((id) => !slot.skillOptions!.includes(id)));
+		const kept = withoutIds(value, blocked);
+		if (!kept) continue;
+		out[slot.key] = (kept.ids?.length ?? 0) > slot.count ? { ...kept, ids: kept.ids!.slice(0, slot.count) } : kept;
+		if (kept.scores) scores = withBonuses(scores, kept.scores);
 	}
 	return out;
 }
@@ -413,11 +559,10 @@ export function skillChoice(state: WizardState, content: BuilderContent): { slot
 	const all = Object.values(SKILL_NAMES);
 	const list = text.split(":")[1] ?? "";
 	// Skills the background already grants aren't offered: picking one would add nothing.
-	const background = content.backgrounds.find((b) => b.id === state.backgroundId);
-	const fromBackground = jsonList(background?.skillProficiencies).join(" ").toLowerCase();
+	const fromBackground = backgroundSkills(content.backgrounds.find((b) => b.id === state.backgroundId));
 	const options = (
 		/\bany\b/i.test(text) || !list.trim() ? all : all.filter((name) => list.replace(/\s+/g, "").toLowerCase().includes(name.replace(/\s+/g, "").toLowerCase()))
-	).filter((name) => !fromBackground.includes(name.toLowerCase()));
+	).filter((name) => !fromBackground.includes(name));
 	return { slot: { key: `${cls.id}:skills:1`, kind: "skills", classId: cls.id, level: 1, count: Math.min(parseInt(m[1], 10), options.length), featureId: null }, options };
 }
 
@@ -480,8 +625,9 @@ function bonusEffects(scores: Partial<Record<AbilityKey, number>>, idPrefix: str
 
 /**
  * The feature rows one choice saves on the character: an ASI's score bonus,
- * a feat (taken at an ASI, as a Fighting Style or as an Epic Boon), or the
- * weapons mastered. Cantrips and spells save no rows (they go in the spell list).
+ * a feat (taken at an ASI, as a Fighting Style or as an Epic Boon), the
+ * weapons mastered, or the skills a subclass or added class gives. Cantrips
+ * and spells save no rows (they go in the spell list, see {@link withChosenSpells}).
  *
  * @param characterId - The character.
  * @param slot - The choice slot.
@@ -566,7 +712,63 @@ export function choiceFeatureRows(
 			},
 		];
 	}
+	if (slot.kind === "skills" && value.ids?.length) {
+		const summary = value.ids.join(", ");
+		const options: ChoiceOptions = { via: slot.featureId, slotKey: slot.key, summary };
+		const keys = Object.entries(SKILL_NAMES).filter(([, name]) => value.ids!.includes(name)).map(([key]) => key);
+		const effects: ProficiencyGrantEffect[] = keys.map((key) => ({ type: "ProficiencyGrant", id: `${slot.key}:${key}`, category: "skill", options: [key] }));
+		return [
+			{
+				characterId,
+				grantSource: "class",
+				sourceContentId: slot.featureId,
+				grantedById: slot.featureId,
+				grantedAtLevel: characterLevel,
+				isAutomatic: true,
+				chosenOptions: options,
+				mechanicalEffectsOverride: effects,
+				snapshot: null,
+				name: slot.title ?? "Skills",
+				description: summary,
+			},
+		];
+	}
 	return [];
+}
+
+/**
+ * The spell list with one choice's spells added. Learned cantrips and spells
+ * are ready to cast; spells for a spellbook go in unprepared, and a
+ * "prepared" choice then prepares some of them. Spells a feature always keeps
+ * prepared are marked so, and don't count toward the limit. A spell the class
+ * already has isn't added twice.
+ *
+ * @param known - The spells so far.
+ * @param slot - The choice.
+ * @param value - What was picked.
+ * @param content - The spells.
+ * @returns The new list; the same one when the choice isn't about spells.
+ */
+export function withChosenSpells(known: KnownSpellEntry[], slot: ChoiceSlot, value: ChoiceValue, content: Pick<BuilderContent, "spells">): KnownSpellEntry[] {
+	const ids = value.ids ?? [];
+	if (slot.kind === "prepared") return known.map((k) => (k.source === "class" && k.sourceClassId === slot.classId && ids.includes(k.contentId) ? { ...k, isPrepared: true } : k));
+	if (slot.kind !== "cantrips" && slot.kind !== "spells" && slot.kind !== "spellbook" && slot.kind !== "bonusSpells") return known;
+	const out = [...known];
+	for (const id of ids) {
+		const spell = content.spells.find((s) => s.id === id);
+		if (!spell || out.some((k) => k.contentId === id && k.sourceClassId === slot.classId)) continue;
+		// Cantrips are always ready; only leveled spells can be always prepared.
+		const always = slot.kind === "bonusSpells" && spell.level > 0;
+		out.push({
+			contentId: id,
+			isPrepared: slot.kind !== "spellbook" && !always,
+			source: "class",
+			sourceClassId: slot.classId,
+			usesSlot: spell.level > 0,
+			...(always ? { alwaysPrepared: true } : {}),
+		});
+	}
+	return out;
 }
 
 /**
@@ -844,7 +1046,7 @@ export async function finishDraft(id: string, draft: WizardState, content: Build
 		],
 		content.items,
 	);
-	const known: KnownSpellEntry[] = [];
+	let known: KnownSpellEntry[] = [];
 	const rows: Omit<CharacterFeature, "id">[] = [];
 	if (background && Object.values(state.bonus).some((v) => (v ?? 0) > 0)) {
 		const bgAsi = jsonList(background.featureIds).find((fid) => content.features[fid]?.featureType === "BACKGROUND_ASI") ?? null;
@@ -866,14 +1068,7 @@ export async function finishDraft(id: string, draft: WizardState, content: Build
 	for (const slot of draftChoices(state, content)) {
 		const value = state.choices[slot.key];
 		if (!value) continue;
-		if (slot.kind === "cantrips" || slot.kind === "spells") {
-			for (const spellId of value.ids ?? []) {
-				const spell = content.spells.find((s) => s.id === spellId);
-				if (!spell || known.some((k) => k.contentId === spellId && k.sourceClassId === slot.classId)) continue;
-				known.push({ contentId: spellId, isPrepared: true, source: "class", sourceClassId: slot.classId, usesSlot: spell.level > 0 });
-			}
-			continue;
-		}
+		known = withChosenSpells(known, slot, value, content);
 		rows.push(...choiceFeatureRows(id, slot, value, content, slotCharacterLevel(state, slot)));
 	}
 	const skillEntries: SkillEntry[] = pickedSkills(state, content)

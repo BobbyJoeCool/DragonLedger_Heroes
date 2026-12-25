@@ -29,10 +29,12 @@ export interface LevelUpRecord {
 	hpGain: number;
 	/** Current HP gained: hpGain, or 0 when the character was at 0 HP. Missing on records from before 9.9a review; hpGain applies then. */
 	currentGain?: number;
-	/** Feature rows added (ASI, feats, Weapon Mastery). */
+	/** Feature rows added (ASI, feats, Weapon Mastery, skills). */
 	featureIds: string[];
 	/** Spells added to the spell list. */
 	addedSpells: { contentId: string; sourceClassId: string }[];
+	/** Spells already in the spellbook that it prepared. Missing when there were none. */
+	preparedSpells?: { contentId: string; sourceClassId: string }[];
 	/** Spell slots before it. Missing on records from before they were kept; undo works the slots out from the classes then. */
 	slotsBefore?: Record<string, SpellSlotLevel>;
 	/** Set when a later level-up was undone: that later one already ended this one's undo, for good. */

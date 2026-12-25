@@ -18,21 +18,25 @@ import {
 	createDraft,
 	defaultPackages,
 	draftChoices,
+	draftFeatBlocks,
 	DraftIncomplete,
 	finishDraft,
 	isRepeatableFeat,
 	pickedElsewhere,
+	proficientSkills,
 	unavailableIds,
 	loadBuilderContent,
 	loadDraft,
 	masteryOf,
 	skillChoice,
 	startingInventory,
+	withChosenSpells,
 	type BuilderContent,
 } from "../../data/builder";
 import { baseScores, choiceDone, finalScores, initialWizardState, parseDraft, scoresComplete, type WizardState } from "../../screens/wizard/WizardState";
 import type { AppSettings } from "../../types/character";
 import type { ContentBackground, ContentClass, ContentFeature, ContentItem, ContentRace, ContentSpell } from "../../types/content";
+import { CHOICE_CONTENT } from "../helpers/choiceFixtures";
 
 jest.mock("../../db/contentDb", () => ({
 	getAll: jest.fn(async () => []),
@@ -480,5 +484,125 @@ describe("drafts", () => {
 
 	it("lists the content a draft uses, so it loads with its source switched off", () => {
 		expect(draftContentIds(fullDraft())).toEqual(["pal", "dwarf", "soldier", "longsword", "javelin", "bless", "defense"]);
+	});
+});
+
+describe("spellbook, subclass and multiclass choices in a draft", () => {
+	const MIXED: BuilderContent = {
+		...CHOICE_CONTENT,
+		races: CONTENT.races,
+		backgrounds: CONTENT.backgrounds.map((b) => ({ ...b, skillProficiencies: '["Stealth"]' })),
+		features: { ...CHOICE_CONTENT.features, ...CONTENT.features },
+	};
+	const BOOK = ["Alarm", "Burning Hands", "Detect Magic", "Mage Armor", "Magic Missile", "Shield"];
+	const WIZARD_1 = [{ classId: "wiz", level: 1, subclassId: null }];
+
+	/**
+	 * A draft ready to create with these classes and picks.
+	 *
+	 * @param classes - The classes.
+	 * @param choices - The picks.
+	 * @returns The draft.
+	 */
+	const draftOf = (classes: WizardState["classes"], choices: WizardState["choices"]): WizardState => ({ ...fullDraft(), classes, choices, skills: [], classEquipment: null, backgroundEquipment: null });
+
+	it("saves the whole spellbook, with only the picked spells prepared", async () => {
+		const prepared = ["Alarm", "Mage Armor", "Magic Missile", "Shield"];
+		await finishDraft("c1", draftOf(WIZARD_1, { "wiz:spellbook:1": { ids: BOOK }, "wiz:prepared:1": { ids: prepared } }), MIXED);
+		const { knownSpells } = jest.mocked(charDb.saveCharacterState).mock.calls[0][1];
+		expect(knownSpells.map((k) => k.contentId)).toEqual(BOOK);
+		expect(knownSpells.filter((k) => k.isPrepared).map((k) => k.contentId)).toEqual(prepared);
+	});
+
+	it("stops counting a prepared spell taken out of the spellbook, and ones past the number allowed", () => {
+		const draft = draftOf(WIZARD_1, { "wiz:spellbook:1": { ids: ["Alarm", "Shield"] }, "wiz:prepared:1": { ids: ["Shield", "Sleep"] } });
+		expect(activeChoices(draft, MIXED)["wiz:prepared:1"]).toEqual({ ids: ["Shield"] });
+		const many = draftOf(WIZARD_1, { "wiz:spellbook:1": { ids: BOOK }, "wiz:prepared:1": { ids: BOOK } });
+		expect(activeChoices(many, MIXED)["wiz:prepared:1"]?.ids).toHaveLength(4);
+	});
+
+	it("doesn't let the spellbook and its prepared spells rule each other out", () => {
+		const draft = draftOf([{ classId: "wiz", level: 2, subclassId: null }], { "wiz:spellbook:1": { ids: ["Alarm"] }, "wiz:prepared:1": { ids: ["Alarm"] } });
+		/**
+		 * One of the draft's choices.
+		 *
+		 * @param key - Its key.
+		 * @returns The choice.
+		 */
+		const find = (key: string) => draftChoices(draft, MIXED).find((s) => s.key === key)!;
+		expect(pickedElsewhere(draft, find("wiz:prepared:1"), MIXED)).toEqual([]);
+		expect(pickedElsewhere(draft, find("wiz:spellbook:1"), MIXED)).toEqual([]);
+		// Another level's spellbook picks still do.
+		expect(pickedElsewhere(draft, find("wiz:spellbook:2"), MIXED)).toEqual(["Alarm"]);
+	});
+
+	it("drops a subclass's picks when the subclass changes", () => {
+		const picks = { "bard:skills:3:lore_skills": { ids: ["Arcana", "History"] } };
+		expect(Object.keys(activeChoices(draftOf([{ classId: "bard", level: 3, subclassId: "lore" }], picks), MIXED))).toEqual(["bard:skills:3:lore_skills"]);
+		expect(activeChoices(draftOf([{ classId: "bard", level: 3, subclassId: null }], picks), MIXED)).toEqual({});
+	});
+
+	it("saves subclass skills with the feature they came from, and its spells as always prepared", async () => {
+		const draft = draftOf([{ classId: "bard", level: 6, subclassId: "lore" }], {
+			"bard:skills:3:lore_skills": { ids: ["Arcana", "Animal Handling"] },
+			"bard:bonusSpells:6:lore_magic": { ids: ["Light", "Bless"] },
+		});
+		await finishDraft("c1", draft, MIXED);
+		const row = jest.mocked(charDb.addCharacterFeature).mock.calls.map(([r]) => r).find((r) => r.name === "Bonus Proficiencies");
+		expect(row).toMatchObject({ grantedById: "lore_skills", grantedAtLevel: 3, chosenOptions: { via: "lore_skills", summary: "Arcana, Animal Handling" } });
+		expect(row?.mechanicalEffectsOverride).toEqual([
+			expect.objectContaining({ type: "ProficiencyGrant", category: "skill", options: ["animalHandling"] }),
+			expect.objectContaining({ type: "ProficiencyGrant", category: "skill", options: ["arcana"] }),
+		]);
+		const { knownSpells } = jest.mocked(charDb.saveCharacterState).mock.calls[0][1];
+		expect(knownSpells).toEqual([
+			{ contentId: "Light", isPrepared: true, source: "class", sourceClassId: "bard", usesSlot: false },
+			{ contentId: "Bless", isPrepared: false, alwaysPrepared: true, source: "class", sourceClassId: "bard", usesSlot: true },
+		]);
+	});
+
+	it("offers an added class's skill, without ones already picked or from the background", () => {
+		const both = ["fig", "rogue"].map((classId) => ({ classId, level: 1, subclassId: null }));
+		const draft = { ...draftOf(both, { "rogue:multiclassSkill:1": { ids: ["Stealth"] } }), skills: ["Insight"] };
+		const slot = draftChoices(draft, MIXED).find((s) => s.classId === "rogue")!;
+		expect(slot).toMatchObject({ kind: "skills", skillOptions: ["Acrobatics", "Insight", "Stealth"] });
+		expect(unavailableIds(draft, slot, MIXED)).toEqual(["Insight", "Stealth"]);
+		// The background here grants Stealth, so picking it would add nothing.
+		expect(activeChoices(draft, MIXED)).toEqual({});
+		// The first class's skills come from its own list, so it has no such choice.
+		expect(draftChoices({ ...draft, classes: [both[1]] }, MIXED)).toEqual([]);
+	});
+
+	it("checks a feat's requirement with the levels and scores of that point", () => {
+		const draft = draftOf([{ classId: "fig", level: 4, subclassId: null }], { "fig:asi:4": { featId: "grappler" } });
+		const slot = draftChoices(draft, MIXED).find((s) => s.kind === "asi")!;
+		const weak = { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 };
+		expect(draftFeatBlocks(draft, slot, weak, MIXED)).toEqual({ grappler: "Needs Strength or Dexterity 13" });
+		expect(draftFeatBlocks(draft, slot, { ...weak, STR: 13 }, MIXED)).toEqual({});
+		// Strength is 17 (15 and the background's 2). Swapped with Intelligence's 8, it no longer qualifies.
+		expect(activeChoices(draft, MIXED)["fig:asi:4"]).toEqual({ featId: "grappler" });
+		expect(activeChoices({ ...draft, assigned: { INT: 0, CHA: 1, CON: 2, WIS: 3, DEX: 4, STR: 5 } }, MIXED)["fig:asi:4"]).toBeUndefined();
+	});
+
+	it("tells which skills a character has, by hand first", () => {
+		/**
+		 * A skill entry.
+		 *
+		 * @param id - The skill.
+		 * @param proficiency - Set by hand, or null.
+		 * @returns The entry.
+		 */
+		const entry = (id: string, proficiency: "none" | "full" | null) => ({ id, kind: "skill" as const, baseKey: id, name: null, ability: "DEX" as const, proficiency, description: null });
+		const given = [
+			{ category: "skill" as const, key: "stealth", level: "full" as const },
+			{ category: "skill" as const, key: "arcana", level: "half" as const },
+			{ category: "skill" as const, key: "history", level: "full" as const },
+		];
+		expect(proficientSkills([entry("history", "none"), entry("insight", "full"), entry("stealth", null)], given)).toEqual(["Insight", "Stealth"]);
+	});
+
+	it("leaves the spell list alone for a choice that isn't about spells", () => {
+		const slot = { key: "k", kind: "skills" as const, classId: "bard", level: 3, count: 1, featureId: null };
+		expect(withChosenSpells([], slot, { ids: ["Arcana"] }, MIXED)).toEqual([]);
 	});
 });

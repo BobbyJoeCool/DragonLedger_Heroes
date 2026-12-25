@@ -14,9 +14,9 @@ import { classIconKey } from "../../../components/sheet/SheetHeader";
 import { CARD_SWATCHES, DEFAULT_CARD_COLOR, cardText, normalizeHex, type CardText } from "../../../engine/home";
 import { abilityModifier } from "../../../engine/abilities";
 import { ABILITIES, SUBCLASS_LEVEL, backgroundAbilities, hpTotal, multiclassBlock, primaryAbilities, startingHp, withBonuses } from "../../../engine/builder";
-import { choiceSummary, draftChoices, draftFeatureHp, pickedSkills, skillChoice, traitsOf, type BuilderContent } from "../../../data/builder";
+import { activeChoices, choiceSummary, draftChoices, draftFeatureHp, pickedSkills, skillChoice, traitsOf, type BuilderContent } from "../../../data/builder";
 import { backgroundFeatures, originFeat } from "./BackgroundStep";
-import { CHOICE_TITLES } from "../ChoiceEditor";
+import { choiceTitle } from "../ChoiceEditor";
 import { abilitiesDone, choiceDone, countOf, finalScores, scoresWithBackground, type ReviewRow, type WizardState } from "../WizardState";
 import { useWide, type StepProps } from "../builderUi";
 
@@ -50,11 +50,13 @@ export function draftCardText(state: WizardState, content: BuilderContent): Card
 /**
  * The Review step's summary rows, with what's still missing.
  *
- * @param state - The draft.
+ * @param draft - The draft.
  * @param content - The builder content.
  * @returns The rows, in step order.
  */
-export function reviewRows(state: WizardState, content: BuilderContent): ReviewRow[] {
+export function reviewRows(draft: WizardState, content: BuilderContent): ReviewRow[] {
+	// A pick something later ruled out (a feat whose 13 is gone) won't be saved, so it counts as missing.
+	const state: WizardState = { ...draft, choices: activeChoices(draft, content) };
 	const rows: ReviewRow[] = [];
 	const classes = state.classes.map((bc) => ({ bc, cls: content.classes.find((c) => c.id === bc.classId) })).filter((x) => x.cls);
 	const scores = finalScores(state);
@@ -108,14 +110,15 @@ export function reviewRows(state: WizardState, content: BuilderContent): ReviewR
 		const value = state.choices[slot.key];
 		const done = choiceDone(slot, value, before);
 		if (value?.scores) before = withBonuses(before, value.scores);
-		if (slot.kind === "cantrips" || slot.kind === "spells") {
+		// Learned spells are counted together; which are prepared gets its own row.
+		if (slot.kind === "cantrips" || slot.kind === "spells" || slot.kind === "spellbook" || slot.kind === "bonusSpells") {
 			spellsNeeded += slot.count;
 			spellsPicked += Math.min(slot.count, value?.ids?.length ?? 0);
 			continue;
 		}
 		const cls = content.classes.find((c) => c.id === slot.classId);
 		rows.push({
-			label: `${cls?.name ?? ""} ${slot.level} · ${CHOICE_TITLES[slot.kind]}`,
+			label: `${cls?.name ?? ""} ${slot.level} · ${choiceTitle(slot)}`,
 			value: value && done ? choiceSummary(value, names) : "Not chosen",
 			step: 5,
 			missing: done ? null : "Choose",

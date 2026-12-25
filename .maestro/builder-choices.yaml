@@ -1,0 +1,139 @@
+# Choices the Character Builder checks or adds (#41, #42): a level 4 Fighter with Strength 12 can't
+# take Grappler and sees why, and a Rogue added to it brings one skill. The draft is discarded at
+# the end. The builder opens only below the free tier's 3 characters, which the 4 samples fill, so
+# the flow lifts the limit first, as builder.yaml does.
+# Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
+appId: host.exp.Exponent
+name: Builder choices
+onFlowComplete:
+  - runFlow: subflows/open-app.yaml
+  - runFlow:
+      file: subflows/character-limit.yaml
+      env:
+        NO_LIMIT: "false"
+---
+- runFlow: subflows/open-app.yaml
+- runFlow:
+    file: subflows/character-limit.yaml
+    env:
+      NO_LIMIT: "true"
+- tapOn:
+    id: "home-create-new"
+- tapOn:
+    id: "create-new-builder"
+
+# Class: Fighter at level 4, with a level of Rogue.
+- tapOn:
+    id: "builder-class-srd-2024_fighter"
+- scrollUntilVisible:
+    element:
+      id: "builder-level-srd-2024_fighter-plus"
+    centerElement: true
+    timeout: 60000
+- repeat:
+    times: 3
+    commands:
+      - tapOn:
+          id: "builder-level-srd-2024_fighter-plus"
+- assertVisible:
+    id: "builder-level-srd-2024_fighter-value"
+    text: "4"
+- scrollUntilVisible:
+    element:
+      id: "builder-add-class-button"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "builder-add-class-button"
+- scrollUntilVisible:
+    element:
+      id: "builder-add-class-srd-2024_rogue"
+    timeout: 60000
+- tapOn:
+    id: "builder-add-class-srd-2024_rogue"
+- tapOn:
+    id: "builder-next"
+- tapOn:
+    id: "builder-background-srd-2024_soldier"
+- tapOn:
+    id: "builder-next"
+- tapOn:
+    id: "builder-species-srd-2024_dwarf"
+- tapOn:
+    id: "builder-next"
+
+# Abilities: 10 in Strength (12 with the Soldier's bonus) and 8 in Dexterity.
+- tapOn:
+    id: "builder-value-4"
+- tapOn:
+    id: "builder-ability-STR"
+- tapOn:
+    id: "builder-value-5"
+- tapOn:
+    id: "builder-ability-DEX"
+- tapOn:
+    id: "builder-value-0"
+- tapOn:
+    id: "builder-ability-CON"
+- tapOn:
+    id: "builder-value-1"
+- tapOn:
+    id: "builder-ability-INT"
+- tapOn:
+    id: "builder-value-2"
+- tapOn:
+    id: "builder-ability-WIS"
+- tapOn:
+    id: "builder-value-3"
+- tapOn:
+    id: "builder-ability-CHA"
+- tapOn:
+    id: "builder-next"
+- assertVisible:
+    id: "builder-step-equipment"
+- tapOn:
+    id: "builder-next"
+
+# Details: Grappler says what's missing, and tapping it picks nothing.
+- scrollUntilVisible:
+    element:
+      id: "builder-choice-srd-2024-fighter-asi-4-header"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "builder-choice-srd-2024-fighter-asi-4-header"
+- scrollUntilVisible:
+    element: "Take a feat"
+    centerElement: true
+    timeout: 60000
+- tapOn: "Take a feat"
+- scrollUntilVisible:
+    element: "Grappler, Needs Strength or Dexterity 13"
+    centerElement: true
+    timeout: 60000
+- tapOn: "Grappler, Needs Strength or Dexterity 13"
+- assertVisible: ".*Ability Score Improvement, to choose"
+
+# The Rogue's one skill, from the Rogue's list.
+- scrollUntilVisible:
+    element:
+      id: "builder-choice-srd-2024-rogue-multiclassSkill-1-header"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "builder-choice-srd-2024-rogue-multiclassSkill-1-header"
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-rogue-multiclassSkill-1-list-Stealth"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "choice-srd-2024-rogue-multiclassSkill-1-list-Stealth"
+- assertVisible: ".*Multiclass skill, done"
+
+- tapOn:
+    id: "builder-cancel-button"
+- tapOn:
+    id: "builder-cancel-action-0"
+- assertVisible:
+    id: "home-create-new"

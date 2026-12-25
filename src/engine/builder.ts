@@ -1,9 +1,10 @@
 /**
  * Rules behind the Character Builder and Level up (docs/UI_DESIGN.md,
  * "Builder, Level up and Import"): class details read from the class's core
- * traits table, multiclass requirements, the choices each class level brings
- * (subclass, Ability Score Improvement or feat, Fighting Style, Weapon
- * Mastery, cantrips and prepared spells), ability score methods, the
+ * traits table, multiclass requirements, the choices each class and subclass
+ * level brings (subclass, Ability Score Improvement or feat, Fighting Style,
+ * Weapon Mastery, cantrips, spells, a Wizard's spellbook and prepared spells,
+ * skills), ability score methods, the
  * background's ability bonus, fixed and rolled hit points, starting equipment
  * and spell slots. Pure functions, no side effects.
  */
@@ -159,12 +160,17 @@ export function multiclassBlock(classes: { name: string; primary: PrimaryAbiliti
 		.concat(".");
 }
 
-/** The kinds of choice a class level can bring. */
-export type ChoiceKind = "subclass" | "asi" | "epicBoon" | "fightingStyle" | "weaponMastery" | "cantrips" | "spells" | "skills";
+/**
+ * The kinds of choice a class level can bring. "spells" are learned and
+ * prepared at once; a Wizard has "spellbook" (spells written in the book) and
+ * "prepared" (which of those are prepared) instead. "bonusSpells" are always
+ * prepared and come from lists the feature names.
+ */
+export type ChoiceKind = "subclass" | "asi" | "epicBoon" | "fightingStyle" | "weaponMastery" | "cantrips" | "spells" | "spellbook" | "prepared" | "bonusSpells" | "skills";
 
 /** One choice to make, for one class at one class level. */
 export interface ChoiceSlot {
-	/** Stable key: "<classId>:<kind>:<level>". */
+	/** Stable key: "<classId>:<kind>:<level>", with ":<featureId>" after it for a subclass feature's choice. */
 	key: string;
 	kind: ChoiceKind;
 	classId: string;
@@ -174,6 +180,16 @@ export interface ChoiceSlot {
 	count: number;
 	/** The content feature it comes from (the ASI feature, Fighting Style, …), or null. */
 	featureId: string | null;
+	/** Its own heading (the subclass feature's name); without one, the kind's heading. */
+	title?: string;
+	/** The skills to pick from; without it, any skill. */
+	skillOptions?: string[];
+	/** The only school the spells can be from, in lower case. */
+	school?: string;
+	/** The highest spell level allowed, when lower than what the class can cast. */
+	spellLevelCap?: number;
+	/** The names of the classes whose spell lists it picks from. */
+	spellListNames?: string[];
 }
 
 /** What `levelChoices` needs to know about a class. */
@@ -183,6 +199,24 @@ export interface ChoiceClass {
 	progression: string;
 	/** Whether the class casts spells (casterType other than NONE). */
 	caster: boolean;
+	/** The class's caster type (FULL, HALF, PACT, …), for the levels that open new spell levels. */
+	casterType?: string | null;
+	/** The chosen subclass's progression JSON, or null. */
+	subclassProgression?: string | null;
+}
+
+/** Numbers as the rules write them out. */
+const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+
+/**
+ * Reads a small number written as a word or digits ("six", "2").
+ *
+ * @param text - The number.
+ * @returns The number, or 0 when it isn't one.
+ */
+function wordNumber(text: string): number {
+	const i = NUMBER_WORDS.indexOf(text.toLowerCase());
+	return i >= 0 ? i : parseInt(text, 10) || 0;
 }
 
 /**
@@ -257,9 +291,116 @@ export function preparedCount(cls: ChoiceClass, features: Record<string, Content
 }
 
 /**
+ * How a class fills a spellbook, read from its features' text ("It starts with
+ * six level 1 Wizard spells", "add two Wizard spells of your choice to your
+ * spellbook"; the 2014 wording works too).
+ *
+ * @param cls - The class.
+ * @param features - Content features by id.
+ * @returns Spells at level 1 and at each level after, or null for a class without a spellbook.
+ */
+export function spellbookGains(cls: ChoiceClass, features: Record<string, ContentFeature>): { first: number; later: number } | null {
+	for (const id of featuresAt(cls.progression, 1)) {
+		const text = features[id]?.description ?? "";
+		const first = text.match(/(?:starts with|spellbook containing) (\w+) (?:level 1|1st-level) /i);
+		// Up to four words between the number and "spells": the class's name, which a custom class can make longer.
+		const later = text.match(/add (\w+) (?:\S+ ){0,4}?spells of your choice to your spellbook/i);
+		if (first && later) return { first: wordNumber(first[1]), later: wordNumber(later[1]) };
+	}
+	return null;
+}
+
+/**
+ * The choices a subclass's features bring at one class level: another Fighting
+ * Style, skills, spells from other classes' lists, and free spells of one
+ * school for a spellbook. Features that offer something else stay text.
+ *
+ * @param cls - The class with its subclass's progression.
+ * @param features - Content features by id.
+ * @param level - The class level.
+ * @param hasBook - Whether the class keeps a spellbook.
+ * @returns The choices.
+ */
+function subclassChoices(cls: ChoiceClass, features: Record<string, ContentFeature>, level: number, hasBook: boolean): ChoiceSlot[] {
+	const progression = cls.subclassProgression;
+	if (!progression) return [];
+	const out: ChoiceSlot[] = [];
+	/**
+	 * Adds one choice named after its feature.
+	 *
+	 * @param feature - The feature it comes from.
+	 * @param kind - Its kind.
+	 * @param count - How many to pick.
+	 * @param extra - What limits the options.
+	 */
+	const add = (feature: ContentFeature, kind: ChoiceKind, count: number, extra: Partial<ChoiceSlot> = {}) => {
+		if (count > 0) out.push({ key: `${cls.classId}:${kind}:${level}:${feature.id}`, kind, classId: cls.classId, level, count, featureId: feature.id, title: feature.name, ...extra });
+	};
+	for (const id of featuresAt(progression, level)) {
+		const feature = features[id];
+		if (!feature) continue;
+		const text = feature.description ?? "";
+		if (/\bfighting style\b/i.test(feature.name) || /\bfighting style feat of your choice/i.test(text)) add(feature, "fightingStyle", 1);
+		// "…of your choice from the following list" names skills the app would have to read, so it stays text.
+		const skills = text.match(/proficiency (?:with|in) (\w+) skills? of your choice(?! from)/i);
+		if (skills) add(feature, "skills", wordNumber(skills[1]));
+		const learned = text.match(/you learn (\w+) spells? of your choice\. (?:these|the) spells? can come from the ([^.]+?) spell lists?\b/i);
+		if (learned) add(feature, "bonusSpells", wordNumber(learned[1]), { spellListNames: learned[2].split(/\s*,\s*(?:(?:or|and)\s+)?|\s+(?:or|and)\s+/i).filter(Boolean) });
+		const free = text.match(/choose (\w+) (?:\S+ ){0,4}?spells from the (\w+) school[^.]*?no higher than level (\d+)[^.]*?spellbook/i);
+		if (free && hasBook) add(feature, "spellbook", wordNumber(free[1]), { school: free[2].toLowerCase(), spellLevelCap: parseInt(free[3], 10) });
+	}
+	// "Whenever you gain access to a new level of spell slots …": later levels, from a feature gained before them.
+	const casterType = cls.casterType ?? null;
+	if (hasBook && maxSpellLevel(casterType, level) > maxSpellLevel(casterType, level - 1)) {
+		for (let earlier = 1; earlier < level; earlier++) {
+			for (const id of featuresAt(progression, earlier)) {
+				const more = features[id]?.description?.match(/whenever you gain access to a new level of spell slots[^.]*? add (\w+) (?:\S+ ){0,4}?spells? from the (\w+) school to your spellbook/i);
+				if (more) add(features[id], "spellbook", wordNumber(more[1]), { school: more[2].toLowerCase() });
+			}
+		}
+	}
+	return out;
+}
+
+/** Skills a class grants when it isn't the character's first (2024 rules; the content doesn't have them), by class name in lower case. */
+const MULTICLASS_SKILLS: Record<string, { count: number; anySkill: boolean }> = {
+	bard: { count: 1, anySkill: true },
+	ranger: { count: 1, anySkill: false },
+	rogue: { count: 1, anySkill: false },
+};
+
+/**
+ * The skill a class added after the first one lets the player pick: any skill
+ * for a Bard, one from the class's own list for a Ranger or Rogue.
+ *
+ * @param cls - The added class.
+ * @param traits - Its core traits rows.
+ * @param allSkills - Every skill name.
+ * @returns The choice, or null when the class grants none.
+ */
+export function multiclassSkillSlot(cls: { id: string; name: string }, traits: Record<string, string>, allSkills: readonly string[]): ChoiceSlot | null {
+	const grant = MULTICLASS_SKILLS[cls.name.trim().toLowerCase()];
+	if (!grant) return null;
+	const own = grant.anySkill ? [] : classSkillChoices(traits, allSkills).options;
+	return {
+		key: `${cls.id}:multiclassSkill:1`,
+		kind: "skills",
+		classId: cls.id,
+		level: 1,
+		count: grant.count,
+		featureId: null,
+		title: "Multiclass skill",
+		// A class list that can't be read shouldn't leave nothing to pick.
+		skillOptions: own.length ? own : [...allSkills],
+	};
+}
+
+/**
  * The choices a class brings going from one class level to another: subclass
  * at 3, each Ability Score Improvement (Epic Boon at 19), Fighting Style,
- * new Weapon Mastery picks, new cantrips and new prepared spells.
+ * new Weapon Mastery picks, new cantrips and new prepared spells, and what the
+ * chosen subclass's features add. A class with a spellbook picks spells for
+ * the book at each level, then once, last, which of them are newly prepared.
  *
  * @param cls - The class.
  * @param features - Content features by id.
@@ -284,6 +425,7 @@ export function levelChoices(cls: ChoiceClass, features: Record<string, ContentF
 	for (let level = 1; level <= to && !masteryFeature; level++) {
 		masteryFeature = featuresAt(cls.progression, level).find((id) => /^weapon mastery$/i.test(features[id]?.name ?? ""));
 	}
+	const book = spellbookGains(cls, features);
 	for (let level = from + 1; level <= to; level++) {
 		const ids = featuresAt(cls.progression, level);
 		/**
@@ -305,9 +447,17 @@ export function levelChoices(cls: ChoiceClass, features: Record<string, ContentF
 		if (mastery > 0) add("weaponMastery", level, mastery, masteryFeature ?? null);
 		const cantrips = cantripCount(cls, features, level) - cantripCount(cls, features, level - 1);
 		if (cantrips > 0) add("cantrips", level, cantrips);
-		const spells = preparedCount(cls, features, level) - preparedCount(cls, features, level - 1);
-		if (spells > 0) add("spells", level, spells);
+		if (book) {
+			add("spellbook", level, level === 1 ? book.first : book.later);
+		} else {
+			const spells = preparedCount(cls, features, level) - preparedCount(cls, features, level - 1);
+			if (spells > 0) add("spells", level, spells);
+		}
+		out.push(...subclassChoices(cls, features, level, !!book));
 	}
+	const prepared = book ? preparedCount(cls, features, to) - preparedCount(cls, features, from) : 0;
+	// The key keeps the first level, not the last, so changing the starting level in the builder keeps the picks.
+	if (prepared > 0) out.push({ key: `${cls.classId}:prepared:${from + 1}`, kind: "prepared", classId: cls.classId, level: to, count: prepared, featureId: null });
 	return out;
 }
 

@@ -16,6 +16,7 @@ import { useCharacterStore } from "../../store/characterStore";
 import { initialWizardState, type WizardState } from "../../screens/wizard/WizardState";
 import type { BuilderContent } from "../../data/builder";
 import type { ContentBackground, ContentClass, ContentFeature, ContentRace } from "../../types/content";
+import { CHOICE_CONTENT } from "../helpers/choiceFixtures";
 
 /**
  * A content feature row.
@@ -379,4 +380,38 @@ it("warns on Review about a multiclass without its 13s, and still creates it", a
 	});
 	expect(mockFinish).toHaveBeenCalledTimes(1);
 	expect(navigation.replace).toHaveBeenCalledWith("CharacterSheet", { characterId: "draft-1" });
+});
+
+/**
+ * Opens a draft at Details, with the shared choice fixtures as content.
+ *
+ * @param classIds - The draft's classes, each at level 1.
+ * @returns Resolves when the step shows.
+ */
+async function openDetails(...classIds: string[]): Promise<void> {
+	const { loadBuilderContent } = jest.requireMock("../../data/builder") as { loadBuilderContent: jest.Mock };
+	loadBuilderContent.mockResolvedValueOnce({ ...CHOICE_CONTENT, races: mockContent.races, backgrounds: mockContent.backgrounds, features: { ...CHOICE_CONTENT.features, ...mockContent.features } });
+	mockDraft = { ...initialWizardState(), step: 5, reached: 6, classes: classIds.map((classId) => ({ classId, level: 1, subclassId: null })), backgroundId: "soldier", raceId: "dwarf" };
+	renderBuilder({ characterId: "draft-1" });
+	await screen.findByTestId("builder-step-details");
+}
+
+it("fills a Wizard's spellbook, then prepares from it, and Review lists both", async () => {
+	await openDetails("wiz");
+	for (const name of ["Alarm", "Burning Hands", "Detect Magic", "Mage Armor", "Magic Missile", "Shield"]) fireEvent.press(screen.getByTestId(`choice-wiz-spellbook-1-list-${name}`));
+	// The finished spellbook closes and the prepared spells open, with only the book's spells.
+	expect(screen.queryByTestId("choice-wiz-prepared-1-list-Sleep")).toBeNull();
+	for (const name of ["Alarm", "Mage Armor", "Magic Missile", "Shield"]) fireEvent.press(screen.getByTestId(`choice-wiz-prepared-1-list-${name}`));
+	fireEvent.press(screen.getByTestId("builder-next"));
+	expect(screen.getByText("6 of 6 picked")).toBeTruthy();
+	expect(screen.getByText("Alarm, Mage Armor, Magic Missile, Shield")).toBeTruthy();
+});
+
+it("asks an added Rogue for a skill", async () => {
+	await openDetails("fig", "rogue");
+	fireEvent.press(screen.getByTestId("builder-choice-rogue-multiclassSkill-1-header"));
+	fireEvent.press(screen.getByTestId("choice-rogue-multiclassSkill-1-list-Stealth"));
+	fireEvent.press(screen.getByTestId("builder-next"));
+	expect(screen.getByText("Rogue 1 · Multiclass skill")).toBeTruthy();
+	expect(screen.getByText("Stealth")).toBeTruthy();
 });

@@ -244,3 +244,52 @@ describe("undoLevelUp", () => {
 		expect(charDb.deleteRollHistoryEntry).not.toHaveBeenCalled();
 	});
 });
+
+describe("a Wizard's spellbook", () => {
+	/**
+	 * A known Wizard spell.
+	 *
+	 * @param contentId - The spell.
+	 * @param isPrepared - Whether it's prepared.
+	 * @returns The entry.
+	 */
+	const known = (contentId: string, isPrepared: boolean) => ({ contentId, isPrepared, source: "class" as const, sourceClassId: "wiz", usesSlot: true });
+	/**
+	 * The character's Wizard row.
+	 *
+	 * @param level - Its level.
+	 * @returns The rows.
+	 */
+	const wizard = (level: number): CharacterClass[] => [{ id: "k1", characterId: "c1", classId: "wiz", subclassId: null, level, order: 0 }];
+
+	it("adds spells unprepared, prepares the ones picked, and puts both back on undo", async () => {
+		jest.mocked(charDb.getCharacterClasses).mockResolvedValue(wizard(1));
+		jest.mocked(charDb.getCharacterState).mockResolvedValue({ ...STATE, knownSpells: [known("shield", true), known("alarm", false)] });
+		const slot = { classId: "wiz", level: 2, count: 1, featureId: null };
+		const record = await applyLevelUp(
+			"c1",
+			{
+				classId: "wiz",
+				hp: { method: "average", rollValue: 4, die: 6 },
+				conBefore: 2,
+				conAfter: 2,
+				choices: [
+					{ slot: { ...slot, key: "wiz:spellbook:2", kind: "spellbook" }, value: { ids: ["bless"] } },
+					{ slot: { ...slot, key: "wiz:prepared:2", kind: "prepared" }, value: { ids: ["alarm"] } },
+				],
+			},
+			CONTENT,
+		);
+		const after = jest.mocked(charDb.saveCharacterState).mock.calls[0][1];
+		expect(after.knownSpells).toEqual([known("shield", true), known("alarm", true), known("bless", false)]);
+		expect(record.addedSpells).toEqual([{ contentId: "bless", sourceClassId: "wiz" }]);
+		expect(record.preparedSpells).toEqual([{ contentId: "alarm", sourceClassId: "wiz" }]);
+
+		const entry = { id: "r1", rollType: LEVEL_UP_ROLL_TYPE, context: { levelUp: record } } as unknown as RollHistoryEntry;
+		jest.mocked(charDb.getCharacterClasses).mockResolvedValue(wizard(2));
+		jest.mocked(charDb.getCharacterState).mockResolvedValue(after);
+		jest.mocked(charDb.getRollHistory).mockResolvedValue([entry]);
+		expect(await undoLevelUp("c1", entry, CONTENT)).toBe(true);
+		expect(jest.mocked(charDb.saveCharacterState).mock.calls[1][1].knownSpells).toEqual([known("shield", true), known("alarm", false)]);
+	});
+});
