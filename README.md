@@ -4,7 +4,7 @@ For the Dragon Ledger App
 
 ## Tests and CI
 
-Run these from the repo root:
+Every change passes all of these locally before its pull request is opened, whatever CI runs afterwards. Run them from the repo root:
 
 | Command | What it checks |
 |---|---|
@@ -20,6 +20,6 @@ GitHub Actions ([ci.yml](.github/workflows/ci.yml)) has two jobs:
 | **Type check and tests** (about 2 minutes) | Every pull request and every push to `main` |
 | **E2E (Maestro, iOS simulator)** (over an hour) | Only pull requests with the `full-ci` label |
 
-A pull request that **completes a phase** or **changes the version** must have the `full-ci` label, so the end-to-end flows have to pass before it merges. Other pull requests skip that job, and their flows are run locally instead.
+A pull request that **completes a phase** or **changes the version** must have the `full-ci` label, so the end-to-end flows have to pass before it merges. Other pull requests skip that job on GitHub. CI comes on top of the local run and never replaces it.
 
 Both jobs are required to merge into `main`; GitHub counts a skipped job as passed. Adding the label to an open pull request starts the flows.
