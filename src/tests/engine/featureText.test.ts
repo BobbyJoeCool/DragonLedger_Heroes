@@ -5,6 +5,7 @@
  */
 
 import { armorClass, initiativeBreakdown, speed } from "../../engine/sheetStats";
+import { effectiveAbilityScores } from "../../engine/abilities";
 import { characterEffects, featText, readFeatureText, ruleFeaturesOf, withEditedText, type RuleFeature, type TextContext } from "../../engine/featureText";
 import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
 import type { CharacterFeature } from "../../types/character";
@@ -145,6 +146,81 @@ describe("hit points", () => {
 		expect(read(text, { classLevel: 3, gainedAt: 1 })).toMatchObject([{ amount: 3 }]);
 		expect(read(text)).toEqual([]);
 	});
+});
+
+describe("ability scores", () => {
+	const CHAMPION = "You embody primal power. Your Strength and Constitution scores increase by 4, to a maximum of 25.";
+	const BODY_AND_MIND = "You have developed your body and mind to new heights. Your Dexterity and Wisdom scores increase by 4, to a maximum of 25.";
+
+	it("raises the two scores a level 20 feature names, up to its maximum", () => {
+		const base = { STR: 20, DEX: 15, CON: 22, INT: 8, WIS: 14, CHA: 18 };
+		expect(effectiveAbilityScores(base, resolve([], [rule("Primal Champion", CHAMPION)], 20))).toEqual({ ...base, STR: 24, CON: 25 });
+		expect(effectiveAbilityScores(base, resolve([], [rule("Body and Mind", BODY_AND_MIND)], 20))).toEqual({ ...base, DEX: 19, WIS: 18 });
+	});
+
+	it("counts the maximum after every other bonus", () => {
+		const asi: MechanicalEffect = { type: "AbilityScoreBonus", id: "asi", ability: "STR", amount: 3 };
+		expect(effectiveAbilityScores({ ...SCORES, STR: 20 }, resolve([own("Ability Score Improvement", null, [asi])], [rule("Primal Champion", CHAMPION)], 20)).STR).toBe(25);
+	});
+
+	it("counts a feature the character has twice once", () => {
+		const r = resolve([own("Primal Champion", CHAMPION)], [rule("Primal Champion", CHAMPION)], 20);
+		expect(r.scoreIncreases).toHaveLength(2);
+		const saved: MechanicalEffect = { type: "AbilityScoreBonus", id: "s", ability: "STR", amount: 4 };
+		const both = resolve([own("Primal Champion", null, [saved])], [rule("Primal Champion", CHAMPION)], 20);
+		expect(effectiveAbilityScores({ ...SCORES, STR: 20 }, both).STR).toBe(24);
+	});
+
+	it("reads the 2014 wording", () => {
+		const text = "At 20th level, you embody the power of the wilds. Your Strength and Constitution scores increase by 4. Your maximum for those scores is now 24.";
+		expect(read(text, { level: 20 })).toMatchObject([
+			{ ability: "STR", amount: 4, max: 24 },
+			{ ability: "CON", amount: 4, max: 24 },
+		]);
+		// The level it opens with is for the sentences after it too.
+		expect(read(text, { level: 19 })).toEqual([]);
+	});
+
+	it.each(["\n", "\n\n"])("reads the 2014 maximum on a line of its own (%j)", (gap) => {
+		const text = `Your Strength and Constitution scores increase by 4.${gap}Your maximum for those scores is now 24.`;
+		expect(read(text)).toMatchObject([{ ability: "STR", max: 24 }, { ability: "CON", max: 24 }]);
+		// With nothing before it, it changes nothing.
+		expect(read("Your maximum for those scores is now 24.")).toEqual([]);
+	});
+
+	it.each([
+		// A 2014 species' increase, and picks the builder already saved.
+		"Your Dexterity score increases by 2.",
+		"Increase your Strength or Dexterity score by 1, to a maximum of 20.",
+		"Your Strength or Dexterity score increases by 1, to a maximum of 20.",
+		"Your Strength score increases by 4, to a maximum of 25, until you finish a Long Rest.",
+	])("leaves alone: %s", (text) => expect(read(text)).toEqual([]));
+});
+
+describe("climb and swim speeds", () => {
+	const ROVING = "Your Speed increases by 10 feet while you aren't wearing Heavy armor. You also have a Climb Speed and a Swim Speed equal to your Speed.";
+	const SECOND_STORY = "You've trained to get into especially hard-to-reach places, granting you these benefits.\n\n**Climber.** You gain a Climb Speed equal to your Speed.\n\n**Jumper.** You can determine your jump distance using your Dexterity rather than your Strength.";
+
+	it("follow the walking speed, with its bonus and the armor that stops it", () => {
+		const r = resolve([], [rule("Roving", ROVING)], 6);
+		expect(speed(30, r, 0)).toMatchObject({ walk: 40, others: [{ mode: "climb", feet: 40 }, { mode: "swim", feet: 40 }] });
+		expect(speed(30, r, 0, null, [CHAIN_MAIL])).toMatchObject({ walk: 30, others: [{ mode: "climb", feet: 30 }, { mode: "swim", feet: 30 }] });
+		expect(speed(35, resolve([], [rule("Second-Story Work", SECOND_STORY)], 3), 0).others).toEqual([{ mode: "climb", feet: 35 }]);
+	});
+
+	it("reads the 2014 wording, and leaves alone speeds that end or say something else", () => {
+		expect(read("You gain a climbing speed equal to your walking speed.")).toMatchObject([{ mode: "climb", equalsWalk: true }]);
+		expect(read("You have a climbing speed, a swimming speed, and a flying speed equal to your walking speed.")).toMatchObject([{ mode: "climb" }, { mode: "swim" }, { mode: "fly" }]);
+		expect(read("As a Bonus Action, you sprout wings that last for 10 minutes. During that time, you have a Fly Speed equal to your Speed.")).toEqual([]);
+		expect(read("You have a Climb Speed and a hover speed equal to your Speed.")).toEqual([]);
+	});
+
+	it.each([
+		["While transformed, you gain the following benefits. You have a Fly Speed equal to your Speed.", 0],
+		["You gain these benefits while you're transformed:\n\n**Wings.** You have a Fly Speed equal to your Speed.", 0],
+		["When you gain this feat, you gain the following benefits. You have a Fly Speed equal to your Speed.", 1],
+		["You gain the following benefits. You have a Fly Speed equal to your Speed.", 1],
+	])("only counts a listed speed that's always there: %s", (text, count) => expect(read(text)).toHaveLength(count));
 });
 
 describe("initiative and speed", () => {

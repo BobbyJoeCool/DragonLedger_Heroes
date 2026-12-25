@@ -197,9 +197,9 @@ describe("carrying", () => {
 	it("caps other movement speeds too", () => {
 		const flyer = resolveMechanicalEffects([], 1);
 		flyer.speeds.fly = 60;
-		expect(speed(30, flyer, 0, carryingSpeedLimit("tooHeavy", true)).other).toEqual({ mode: "fly", feet: 0 });
-		expect(speed(30, flyer, 0, carryingSpeedLimit("over", true)).other).toEqual({ mode: "fly", feet: 5 });
-		expect(speed(30, flyer, 0, null).other).toEqual({ mode: "fly", feet: 60 });
+		expect(speed(30, flyer, 0, carryingSpeedLimit("tooHeavy", true)).others).toEqual([{ mode: "fly", feet: 0 }]);
+		expect(speed(30, flyer, 0, carryingSpeedLimit("over", true)).others).toEqual([{ mode: "fly", feet: 5 }]);
+		expect(speed(30, flyer, 0, null).others).toEqual([{ mode: "fly", feet: 60 }]);
 	});
 
 	it("blocks adding past the drag limit only with the rule on", () => {

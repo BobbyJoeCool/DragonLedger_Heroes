@@ -18,6 +18,8 @@ export interface AbilityScoreBonusEffect extends BaseEffect {
 	type: "AbilityScoreBonus";
 	ability: AbilityKey | "CHOICE";
 	amount: number;
+	/** The score it can't go past ("increase by 4, to a maximum of 25"). It counts after every bonus without one. */
+	max?: number;
 	choiceCount?: number;
 }
 
@@ -42,6 +44,8 @@ export interface SpeedModifierEffect extends BaseEffect {
 	operation: "set" | "add";
 	/** What the character can't wear for it to count. A Monk's speed needs no armor and no shield. */
 	condition?: "noArmor" | "noArmorOrShield" | "noHeavyArmor";
+	/** The speed is the same as the walking speed, whatever that is now ("a Climb Speed equal to your Speed"); the amount is unused. */
+	equalsWalk?: boolean;
 }
 
 export interface FlatBonusEffect extends BaseEffect {

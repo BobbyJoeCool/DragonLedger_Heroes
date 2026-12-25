@@ -22,6 +22,8 @@ import {
 	DraftIncomplete,
 	finishDraft,
 	isRepeatableFeat,
+	draftScores,
+	levelUpScores,
 	pickedElsewhere,
 	proficientSkills,
 	proficientTools,
@@ -36,8 +38,9 @@ import {
 	withSpellbookChoices,
 	type BuilderContent,
 } from "../../data/builder";
+import { reviewRows } from "../../screens/wizard/steps/ReviewStep";
 import { baseScores, choiceDone, finalScores, initialWizardState, parseDraft, scoresComplete, type WizardState } from "../../screens/wizard/WizardState";
-import type { AppSettings } from "../../types/character";
+import type { AppSettings, CharacterFeature } from "../../types/character";
 import type { ContentBackground, ContentClass, ContentFeature, ContentItem, ContentRace, ContentSpell } from "../../types/content";
 import { equipmentPlan } from "../../engine/startingEquipment";
 import { EQUIPMENT_ITEMS } from "../helpers/equipmentItems";
@@ -750,6 +753,48 @@ describe("spellbook, subclass and multiclass choices in a draft", () => {
 			// The first class keeps its pick; the Bard's drum would add nothing.
 			expect(activeChoices(draft, content)).toEqual({ "monk:tools:1": { ids: ["drum-6-gp", "horn"] } });
 		});
+	});
+
+	it("counts what a level 20 feature adds to the scores, in the builder, on the finished character and in Level up", async () => {
+		const top: BuilderContent = {
+			...MIXED,
+			classes: MIXED.classes.map((c) => (c.id === "fig" ? { ...c, progression: '[{"level":20,"featureId":"fig_primal-champion"}]' } : c)),
+			features: { ...MIXED.features, "fig_primal-champion": { ...MIXED.features["rogue_core-traits"], id: "fig_primal-champion", name: "Primal Champion", description: "Your Strength and Constitution scores increase by 4, to a maximum of 25." } },
+		};
+		/**
+		 * A Fighter's draft with no choices made.
+		 *
+		 * @param level - The level.
+		 * @returns The draft.
+		 */
+		const at = (level: number) => draftOf([{ classId: "fig", level, subclassId: null }], {});
+		// Strength 15 and Constitution 13, with the background's 2 and 1.
+		expect(draftScores(at(19), top)).toMatchObject({ STR: 17, CON: 14 });
+		expect(draftScores(at(20), top)).toMatchObject({ STR: 21, CON: 18 });
+		expect(reviewRows(at(20), top).find((r) => r.label === "Abilities")?.value).toContain("Str 21");
+		await finishDraft("c1", at(20), top);
+		// The d8's 8, 19 levels of 5, and 4 a level for Constitution 18: full hit points on the sheet.
+		expect(jest.mocked(charDb.saveCharacterState).mock.calls[0][1].currentHp).toBe(8 + 19 * 5 + 20 * 4);
+		// The sheet adds the increase itself, so the saved scores don't have it.
+		expect(jest.mocked(charDb.updateCharacterIdentity).mock.calls[0][1].baseAbilityScores).toMatchObject({ STR: 15, CON: 13 });
+		const owner = { raceId: null, subraceId: null, backgroundId: null };
+		/**
+		 * The scores after the next Fighter level.
+		 *
+		 * @param level - The level before it.
+		 * @param own - The character's own feature rows.
+		 * @param choices - What was picked for the level.
+		 * @returns The scores.
+		 */
+		const next = (level: number, own: CharacterFeature[] = [], choices: Parameters<typeof levelUpScores>[5] = []) =>
+			levelUpScores(base, owner, own, [{ classId: "fig", subclassId: null, level }], "fig", choices, top);
+		const base = { STR: 20, DEX: 10, CON: 12, INT: 10, WIS: 10, CHA: 10 };
+		expect(next(18)).toEqual(base);
+		expect(next(19)).toEqual({ ...base, STR: 24, CON: 16 });
+		// Constitution is 16 already and can't go past it that way, so 2 picked points are used up by the maximum.
+		const hardy = { name: "Hardy", grantSource: "manual", description: "Your Constitution score increases by 4, to a maximum of 16." } as CharacterFeature;
+		const slot = { key: "fig:asi:4", kind: "asi" as const, classId: "fig", level: 4, count: 1, featureId: null };
+		expect(next(3, [hardy], [{ slot, value: { scores: { CON: 2 } } }]).CON).toBe(16);
 	});
 
 	it("checks a feat's requirement with the levels and scores of that point", () => {

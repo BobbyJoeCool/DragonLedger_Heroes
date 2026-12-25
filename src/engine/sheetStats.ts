@@ -95,16 +95,16 @@ export function armorClass(scores: AbilityScores, resolved: ResolvedEffects, equ
 export interface SpeedInfo {
 	/** Walking speed in feet after Exhaustion. */
 	walk: number;
-	/** The first other speed the character has, e.g. { mode: "fly", feet: 30 }. */
-	other: { mode: string; feet: number } | null;
+	/** The other speeds the character has, e.g. { mode: "fly", feet: 30 }. */
+	others: { mode: string; feet: number }[];
 	parts: BonusPart[];
 }
 
 /**
  * Works out speed: the species' speed (or a speed a feature sets, when
  * higher), plus feature bonuses, less 5 ft per Exhaustion level (2024 rules).
- * Other movement modes come from features and lose the same 5 ft per
- * Exhaustion level, never below 0. A carrying limit caps every speed. Some
+ * Other movement modes come from features, as a number or as the walking
+ * speed, and lose the same 5 ft per Exhaustion level, never below 0. A carrying limit caps every speed. Some
  * bonuses stop with armor or a shield (a Monk's Unarmored Movement).
  *
  * @param baseSpeed - The species' speed in feet (30 when unknown).
@@ -133,6 +133,7 @@ export function speed(
 	};
 	const bonus = resolved.conditionalSpeeds.reduce((sum, s) => sum + (allowed[s.condition] ? s.amount : 0), walk.add);
 	if (bonus) parts.push({ label: "Features", amount: bonus });
+	const normal = sumParts(parts);
 	const slow = EXHAUSTION_EFFECTS.speedReduction(exhaustionLevel);
 	if (slow > 0) parts.push({ label: `Exhaustion ${exhaustionLevel}`, amount: -slow });
 	let walkFeet = Math.max(0, sumParts(parts));
@@ -140,11 +141,27 @@ export function speed(
 		parts.push({ label: limit.label, amount: limit.feet - walkFeet });
 		walkFeet = limit.feet;
 	}
-	const modes = ["fly", "swim", "climb", "burrow"] as const;
-	const mode = modes.find((m) => resolved.speeds[m] > 0);
-	const otherFeet = mode ? Math.max(0, resolved.speeds[mode] - slow) : 0;
-	const other = mode ? { mode, feet: limit ? Math.min(otherFeet, limit.feet) : otherFeet } : null;
-	return { walk: walkFeet, other, parts };
+	const others = (["fly", "climb", "swim", "burrow"] as const).flatMap((mode) => {
+		const { add, equalsWalk } = resolved.speedModifiers[mode];
+		// A number of its own can be higher than the walking speed.
+		const feet = equalsWalk ? Math.max(normal + add, resolved.speeds[mode]) : resolved.speeds[mode];
+		if (feet <= 0) return [];
+		const left = Math.max(0, feet - slow);
+		return [{ mode, feet: limit ? Math.min(left, limit.feet) : left }];
+	});
+	return { walk: walkFeet, others, parts };
+}
+
+/**
+ * The speeds besides walking as short lines, with equal ones together: "climb, swim 40 ft".
+ *
+ * @param others - The speeds, from {@link speed}.
+ * @returns A line per different number of feet, in the order given.
+ */
+export function speedLines(others: SpeedInfo["others"]): string[] {
+	const byFeet = new Map<number, string[]>();
+	for (const { mode, feet } of others) byFeet.set(feet, [...(byFeet.get(feet) ?? []), mode]);
+	return [...byFeet].map(([feet, modes]) => `${modes.join(", ")} ${feet} ft`);
 }
 
 /** A weapon property as stored on an item (Open5e v2 shape). */

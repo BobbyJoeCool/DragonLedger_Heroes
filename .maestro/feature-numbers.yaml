@@ -1,0 +1,102 @@
+# Numbers read from a feature's rules text (#67): a custom feature gives Elara (Wizard 2, Elf,
+# Strength 8) a climb and a swim speed and 4 more Strength, up to a maximum of 10. The Character
+# pane shows both speeds on one line and the Stats pane the new score. Deleting the feature takes
+# them away again; the clean-up does that when a step before it fails, so later runs start the same.
+# Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
+appId: host.exp.Exponent
+name: Numbers from features
+onFlowComplete:
+  - runFlow: subflows/open-app.yaml
+  - tapOn: "Elara Brightleaf.*"
+  # Its own row says whether it's still there, so this also works when the numbers are what failed.
+  - tapOn:
+      id: "sheet-tab-notes"
+  - scrollUntilVisible:
+      element: "Tide Climber.*"
+      timeout: 20000
+      optional: true
+  - runFlow:
+      when:
+        visible: "Tide Climber.*"
+      file: subflows/delete-tide-climber.yaml
+  - tapOn:
+      id: "sheet-tab-character"
+---
+- runFlow: subflows/open-app.yaml
+- tapOn: "Elara Brightleaf.*"
+# The sheet opens on the pane used last.
+- tapOn:
+    id: "sheet-tab-character"
+- scrollUntilVisible:
+    element: "Speed 30 feet"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "sheet-tab-notes"
+# Behind the tab bar or the title bar it counts as visible but can't be tapped. A scroll can also go
+# past the middle, so the second one brings the button back.
+- scrollUntilVisible:
+    element:
+      id: "feature-add"
+    direction: DOWN
+    centerElement: true
+    speed: 20
+    timeout: 60000
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "feature-add"
+    direction: UP
+    centerElement: true
+    speed: 20
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: "feature-add"
+- tapOn:
+    id: "feature-new-name"
+- inputText: "Tide Climber"
+- pressKey: Enter
+- tapOn:
+    id: "feature-new-description"
+- inputText: "You have a Climb Speed and a Swim Speed equal to your Speed. Your Strength score increases by 4, to a maximum of 10."
+# Tapping the field's label closes the keyboard (hideKeyboard can't here).
+- tapOn:
+    id: "feature-new-description-label"
+- tapOn:
+    id: "feature-new-add"
+- assertNotVisible:
+    id: "feature-new"
+
+# Both speeds share a line, and a long press lists each one.
+- tapOn:
+    id: "sheet-tab-character"
+- scrollUntilVisible:
+    element: "Speed 30 feet, climb 30 feet, swim 30 feet"
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: feature-speeds
+- longPressOn:
+    id: "stat-speed"
+- assertVisible: ".*Your climb speed is 30 ft. Your swim speed is 30 ft."
+- tapOn:
+    id: "stat-explain-close"
+
+# 8 and 4 more would be 12, but the text stops at 10.
+- tapOn:
+    id: "sheet-tab-stats"
+- assertVisible:
+    id: "ability-STR-score"
+    text: "10"
+
+- runFlow: subflows/delete-tide-climber.yaml
+- tapOn:
+    id: "sheet-tab-character"
+- scrollUntilVisible:
+    element: "Speed 30 feet"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "sheet-home"
+- assertVisible: "Elara Brightleaf.*"
