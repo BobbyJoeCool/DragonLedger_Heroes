@@ -56,57 +56,69 @@ onFlowComplete:
       id: "choice-srd-2024-bard-multiclassSkill-1-list-History"
     centerElement: true
     timeout: 60000
+# A tap while the list is still moving misses its row.
+- waitForAnimationToEnd
 - tapOn:
     id: "choice-srd-2024-bard-multiclassSkill-1-list-History"
+- assertVisible:
+    id: "choice-srd-2024-bard-multiclassSkill-1-list-History"
+    checked: true
 - scrollUntilVisible:
     element:
       id: "choice-srd-2024-bard-multiclassTools-1-list-srd-2024_musical-instrument-lute"
     centerElement: true
     timeout: 60000
+# A tap while the list is still moving misses its row.
+- waitForAnimationToEnd
 - tapOn:
     id: "choice-srd-2024-bard-multiclassTools-1-list-srd-2024_musical-instrument-lute"
-- scrollUntilVisible:
-    element:
-      id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_dancing-lights"
-    centerElement: true
-    timeout: 60000
-- tapOn:
-    id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_dancing-lights"
+- assertVisible:
+    id: "choice-srd-2024-bard-multiclassTools-1-list-srd-2024_musical-instrument-lute"
+    checked: true
 - scrollUntilVisible:
     element:
       id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_light"
     centerElement: true
     timeout: 60000
+# A tap while the list is still moving misses its row.
+- waitForAnimationToEnd
+- tapOn:
+    id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_dancing-lights"
+- assertVisible:
+    id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_dancing-lights"
+    checked: true
 - tapOn:
     id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_light"
-- scrollUntilVisible:
-    element:
-      id: "choice-srd-2024-bard-spells-1-list-srd-2024_animal-friendship"
-    centerElement: true
-    timeout: 60000
-- tapOn:
-    id: "choice-srd-2024-bard-spells-1-list-srd-2024_animal-friendship"
+- assertVisible:
+    id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_light"
+    checked: true
 - scrollUntilVisible:
     element:
       id: "choice-srd-2024-bard-spells-1-list-srd-2024_bane"
     centerElement: true
     timeout: 60000
+# A tap while the list is still moving misses its row.
+- waitForAnimationToEnd
+- tapOn:
+    id: "choice-srd-2024-bard-spells-1-list-srd-2024_animal-friendship"
+- assertVisible:
+    id: "choice-srd-2024-bard-spells-1-list-srd-2024_animal-friendship"
+    checked: true
 - tapOn:
     id: "choice-srd-2024-bard-spells-1-list-srd-2024_bane"
-- scrollUntilVisible:
-    element:
-      id: "choice-srd-2024-bard-spells-1-list-srd-2024_charm-person"
-    centerElement: true
-    timeout: 60000
+- assertVisible:
+    id: "choice-srd-2024-bard-spells-1-list-srd-2024_bane"
+    checked: true
 - tapOn:
     id: "choice-srd-2024-bard-spells-1-list-srd-2024_charm-person"
-- scrollUntilVisible:
-    element:
-      id: "choice-srd-2024-bard-spells-1-list-srd-2024_color-spray"
-    centerElement: true
-    timeout: 60000
+- assertVisible:
+    id: "choice-srd-2024-bard-spells-1-list-srd-2024_charm-person"
+    checked: true
 - tapOn:
     id: "choice-srd-2024-bard-spells-1-list-srd-2024_color-spray"
+- assertVisible:
+    id: "choice-srd-2024-bard-spells-1-list-srd-2024_color-spray"
+    checked: true
 - tapOn:
     id: "level-up-next"
 - assertVisible:

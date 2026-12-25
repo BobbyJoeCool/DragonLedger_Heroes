@@ -89,29 +89,26 @@ onFlowComplete:
     timeout: 60000
 - scrollUntilVisible:
     element:
-      id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-drum"
-    centerElement: true
-    timeout: 60000
-- tapOn:
-    id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-drum"
-- scrollUntilVisible:
-    element:
       id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-flute"
     centerElement: true
     timeout: 60000
+# A tap while the list is still moving misses its row.
+- waitForAnimationToEnd
+- tapOn:
+    id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-drum"
+- assertVisible:
+    id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-drum"
+    checked: true
 - tapOn:
     id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-flute"
-- scrollUntilVisible:
-    element:
-      id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-lute"
-    centerElement: true
-    timeout: 60000
+- assertVisible:
+    id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-flute"
+    checked: true
 - tapOn:
     id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-lute"
-- scrollUntilVisible:
-    element: "Class tools · choose 3, done"
-    direction: UP
-    timeout: 60000
+- assertVisible:
+    id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-lute"
+    checked: true
 - tapOn:
     id: "builder-next"
 
