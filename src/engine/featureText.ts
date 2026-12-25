@@ -121,7 +121,7 @@ const INITIATIVE_BONUS = /^you (?:gain|have) a \+(\d+) bonus to initiative(?: ro
 const SPEED = /^your (?:walking )?speed increases by (\d+) feet( while you aren't wearing (heavy )?armor( or (?:wielding|using) a shield)?)?$/;
 /** Both the 2024 names ("Climb Speed") and the 2014 ones ("climbing speed"). */
 const EQUAL_SPEEDS = /^you (?:also )?(?:have|gain) (.+ speed) equal to your (?:walking )?speed$/;
-const EQUAL_SPEED_MODE = /^a (climb|swim|fly|burrow)(?:ing)? speed$/;
+const EQUAL_SPEED_MODE = /^a (climb|swim|fly|burrow)(?:m?ing)? speed$/;
 /** Without a maximum it can be a 2014 species' increase, which the character's scores already have. */
 const SCORES = /^your (.+?) scores? (?:each )?increases? by (\d+),? to a maximum of (\d+)$/;
 /** After one of these, the rest of a text describes something that ends or has to be turned on. */
@@ -276,6 +276,9 @@ function readSentence(sentence: string, first: boolean, name: string, ctx: TextC
 export function readFeatureText(name: string, text: string | null, ctx: TextContext): TextEffect[] {
 	if (!text || OFFERS_OPTIONS.test(text)) return [];
 	const sentences = sentencesOf(text);
+	// "At 20th level, you embody the power of the wilds. Your Strength…": a level the text opens with is for all of it.
+	const opening = FROM_LEVEL.exec(sentences[0] ?? "");
+	if (opening && (ctx.classLevel ?? ctx.level) < Number(opening[1])) return [];
 	const temporary = sentences.findIndex((s) => TEMPORARY.test(s));
 	const found = (temporary < 0 ? sentences : sentences.slice(0, temporary)).flatMap((s, i) => readSentence(s, i === 0, name, ctx) ?? []);
 	// Open5e can give the same sentence as the description and as a benefit.

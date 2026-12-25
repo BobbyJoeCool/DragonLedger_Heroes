@@ -186,7 +186,7 @@ The Character pane holds everything used turn to turn, in five boxes. Sketch: Pa
 | --- | --- | --- |
 | Armor Class | Kite shield | Nothing |
 | Initiative | Swords on round shield | Rolls initiative |
-| Speed | Boot; shows the other speeds, with equal ones on one line, e.g. \[climb, swim 40 ft\] | Nothing |
+| Speed | Boot; the other speeds are under its name, with equal ones on one line, e.g. \[climb, swim 40 ft\] | Nothing |
 | Passive Perception | Eye | Nothing |
 | Passive Insight | Brain | Nothing |
 | Inspiration | Star; dimmed when off | Toggles |

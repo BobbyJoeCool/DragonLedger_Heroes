@@ -172,10 +172,13 @@ describe("ability scores", () => {
 	});
 
 	it("reads the 2014 wording", () => {
-		expect(read("At 20th level, you embody the power of the wilds. Your Strength and Constitution scores increase by 4. Your maximum for those scores is now 24.", { level: 20 })).toMatchObject([
+		const text = "At 20th level, you embody the power of the wilds. Your Strength and Constitution scores increase by 4. Your maximum for those scores is now 24.";
+		expect(read(text, { level: 20 })).toMatchObject([
 			{ ability: "STR", amount: 4, max: 24 },
 			{ ability: "CON", amount: 4, max: 24 },
 		]);
+		// The level it opens with is for the sentences after it too.
+		expect(read(text, { level: 19 })).toEqual([]);
 	});
 
 	it.each([
@@ -200,6 +203,7 @@ describe("climb and swim speeds", () => {
 
 	it("reads the 2014 wording, and leaves alone speeds that end or say something else", () => {
 		expect(read("You gain a climbing speed equal to your walking speed.")).toMatchObject([{ mode: "climb", equalsWalk: true }]);
+		expect(read("You have a climbing speed, a swimming speed, and a flying speed equal to your walking speed.")).toMatchObject([{ mode: "climb" }, { mode: "swim" }, { mode: "fly" }]);
 		expect(read("As a Bonus Action, you sprout wings that last for 10 minutes. During that time, you have a Fly Speed equal to your Speed.")).toEqual([]);
 		expect(read("You have a Climb Speed and a hover speed equal to your Speed.")).toEqual([]);
 	});

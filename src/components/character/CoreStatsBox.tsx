@@ -29,7 +29,7 @@ interface StatCell {
 	kind: StatFrameKind;
 	label: string;
 	value: string;
-	/** Smaller text under the value inside the frame ("[fly 30 ft]"), one line or more. */
+	/** Smaller text under the label ("[climb, swim 30 ft]"), one line or more. The frame is too small for it. */
 	sub?: string;
 	dimmed?: boolean;
 	onPress?: () => void;
@@ -192,13 +192,13 @@ export function CoreStatsBox({
 						<ColorFrame kind={c.kind} width={frame} dimmed={c.dimmed}>
 							<Text
 								testID={`stat-${c.kind}-value`}
-								style={[styles.value, { color: t.ink, fontFamily: FONTS.bodyBold, fontSize: c.sub ? frame / 4.4 : frame / 3.4 }]}
+								style={[styles.value, { color: t.ink, fontFamily: FONTS.bodyBold, fontSize: frame / 3.4 }]}
 							>
 								{c.value}
 							</Text>
-							{c.sub ? <Text style={[styles.sub, { color: t.muted }]}>{c.sub}</Text> : null}
 						</ColorFrame>
 						<Text style={[styles.label, { color: c.dimmed ? t.muted : t.accent, fontFamily: t.fontDisplay }]}>{c.label}</Text>
+						{c.sub ? <Text style={[styles.sub, { color: t.muted }]}>{c.sub}</Text> : null}
 					</Touchable>
 				))}
 			</View>

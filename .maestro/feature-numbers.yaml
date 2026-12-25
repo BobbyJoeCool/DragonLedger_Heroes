@@ -33,11 +33,21 @@ onFlowComplete:
     timeout: 60000
 - tapOn:
     id: "sheet-tab-notes"
-# Slow and without centering: a faster scroll went past the button and left it behind the title bar.
+# Behind the tab bar or the title bar it counts as visible but can't be tapped. A scroll can also go
+# past the middle, so the second one brings the button back.
 - scrollUntilVisible:
     element:
       id: "feature-add"
-    visibilityPercentage: 100
+    direction: DOWN
+    centerElement: true
+    speed: 20
+    timeout: 60000
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "feature-add"
+    direction: UP
+    centerElement: true
     speed: 20
     timeout: 60000
 - waitForAnimationToEnd

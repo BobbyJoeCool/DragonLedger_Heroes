@@ -10,8 +10,9 @@ import Database from "better-sqlite3";
 import * as charDb from "../../db/characterDb";
 import { CREATE_TABLES_SQL } from "../../db/schemaSql";
 import { inTransaction } from "../../db/transaction";
-import { createDraft, defaultPackages, finishDraft, loadDraft, saveDraft, type BuilderContent } from "../../data/builder";
+import { createDraft, defaultPackages, finishDraft, levelUpScores, loadDraft, saveDraft, type BuilderContent } from "../../data/builder";
 import { applyLevelUp, latestUndoableLevelUp, undoLevelUp } from "../../data/levelUp";
+import { abilityModifier } from "../../engine/abilities";
 import { applyUndo, undoPatch, type UndoPatch } from "../../engine/undo";
 import { initialWizardState, type WizardState } from "../../screens/wizard/WizardState";
 import type { ContentBackground, ContentClass, ContentFeature, ContentRace } from "../../types/content";
@@ -104,6 +105,40 @@ async function fighter(): Promise<string> {
 	await finishDraft(id, DRAFT, CONTENT);
 	return id;
 }
+
+it("raises two scores at level 20, with the hit points Constitution brings, and undoes it", async () => {
+	const champion = { id: "fig_primal-champion", sourceId: "srd", name: "Primal Champion", featureType: "CLASS", description: "Your Strength and Constitution scores increase by 4, to a maximum of 25." } as ContentFeature;
+	const cls = { ...FIGHTER, progression: JSON.stringify([{ level: 20, featureId: champion.id }]) };
+	const content = { ...CONTENT, classes: [cls], features: { [champion.id]: champion } };
+	// The sheet reads the class and its features from the database.
+	mockDb.prepare("INSERT INTO contentClasses (id, sourceId, name, hitDie, primaryAbility, savingThrowProficiencies, casterType, progression) VALUES (?, ?, ?, ?, '', '[]', ?, ?)").run(cls.id, "srd", cls.name, 10, "NONE", cls.progression);
+	mockDb.prepare("INSERT INTO contentFeatures (id, sourceId, name, featureType, mechanicalEffects, description) VALUES (?, ?, ?, ?, ?, ?)").run(champion.id, "srd", champion.name, "CLASS", "[]", champion.description);
+	const draft: WizardState = { ...DRAFT, classes: [{ classId: "fig", level: 19, subclassId: null }] };
+	const id = await createDraft(draft);
+	await finishDraft(id, draft, content);
+	/**
+	 * Opens the character.
+	 *
+	 * @returns Strength, Constitution, maximum HP and current HP on the sheet.
+	 */
+	const sheet = async () => {
+		await useCharacterStore.getState().loadCharacter(id);
+		const { effectiveScores, computedMaxHp, activeState } = useCharacterStore.getState();
+		return [effectiveScores!.STR, effectiveScores!.CON, computedMaxHp, activeState!.currentHp];
+	};
+	// 10 + 2, then 18 levels of 6 + 2.
+	expect(await sheet()).toEqual([17, 14, 156, 156]);
+
+	const base = (await charDb.getCharacter(id)).baseAbilityScores;
+	const after = levelUpScores(base, { raceId: "dwarf", subraceId: null, backgroundId: "soldier" }, await charDb.getCharacterFeatures(id), await charDb.getCharacterClasses(id), "fig", [], content);
+	await applyLevelUp(id, { classId: "fig", hp: { method: "average", rollValue: 6, die: 10 }, conBefore: 2, conAfter: abilityModifier(after.CON), choices: [] }, content);
+	// Constitution 18 is +4 for all 20 levels: 14, then 19 of 10. Full hit points stay full.
+	expect(await sheet()).toEqual([21, 18, 204, 204]);
+
+	expect(await undoLevelUp(id, (await latestUndoableLevelUp(id))!, content)).toBe(true);
+	expect(await sheet()).toEqual([17, 14, 156, 156]);
+	useCharacterStore.getState().clearActiveCharacter();
+});
 
 /** A level-up taking the fixed value, with +2 CON. */
 const LEVEL = { hp: { method: "average" as const, rollValue: 6, die: 10 }, conBefore: 2, conAfter: 2, choices: [] };

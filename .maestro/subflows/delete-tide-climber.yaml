@@ -3,12 +3,21 @@ appId: host.exp.Exponent
 ---
 - tapOn:
     id: "sheet-tab-notes"
+# Behind the tab bar or the title bar it counts as visible but can't be pressed. A scroll can also go
+# past the middle, so the second one brings the row back.
 - scrollUntilVisible:
     element: "Tide Climber.*"
-    visibilityPercentage: 100
+    direction: DOWN
+    centerElement: true
     speed: 20
     timeout: 60000
-# A press while the list is still moving misses its row.
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Tide Climber.*"
+    direction: UP
+    centerElement: true
+    speed: 20
+    timeout: 60000
 - waitForAnimationToEnd
 - longPressOn: "Tide Climber.*"
 - tapOn:
