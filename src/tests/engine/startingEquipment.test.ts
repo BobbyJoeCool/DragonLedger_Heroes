@@ -1,0 +1,189 @@
+/**
+ * Unit tests for the starting equipment reader (engine/startingEquipment): the
+ * SRD's and Fight Club's wording, the items a name can mean, the picks a plan
+ * asks for, and the examples in the app's help and docs/CUSTOM_CONTENT.md.
+ */
+
+import { readFileSync } from "fs";
+import { join } from "path";
+import { chosenKeys, equipmentGroups, equipmentPlan, itemChoices, pickedItem, planPicks, toolLabel } from "../../engine/startingEquipment";
+import { EQUIPMENT_HELP } from "../../screens/settings/CustomContentHelpScreen";
+import { EQUIPMENT_ITEMS as ITEMS, item } from "../helpers/equipmentItems";
+
+/**
+ * A text's options, short: "A: 2 Spear + 9 GP".
+ *
+ * @param text - The equipment text.
+ * @returns The options of each choice.
+ */
+function read(text: string): string[][] {
+	return equipmentGroups(text, ITEMS).map((g) =>
+		g.options.map((o) => `${o.key}: ${[...o.items.map((i) => (i.quantity > 1 ? `${i.quantity} ${i.name}` : i.name)), ...(o.gp ? [`${o.gp} GP`] : [])].join(" + ")}`),
+	);
+}
+
+/**
+ * The names of the items a phrase can mean.
+ *
+ * @param name - The phrase.
+ * @returns The names.
+ */
+const names = (name: string) => itemChoices(name, ITEMS).map((i) => i.name);
+
+describe("SRD style", () => {
+	it("reads packages with quantities and gold as one choice", () => {
+		expect(read("Choose A or B: (A) Longsword, 6 Javelins, Holy Symbol, Priest's Pack, and 9 GP; or (B) 150 GP")).toEqual([["A: Longsword + 6 Javelins + Holy Symbol + Priest's Pack + 9 GP", "B: 150 GP"]]);
+	});
+
+	it("reads three packages and backgrounds' markdown", () => {
+		expect(read("Choose A, B, or C: (A) Chain Mail, and 4 GP; (B) Scimitar, 20 Arrows, Quiver, and 11 GP; or (C) 155 GP")).toEqual([["A: Chain Mail + 4 GP", "B: Scimitar + 20 Arrows + Quiver + 11 GP", "C: 155 GP"]]);
+		expect(read("*Choose A or B:* (A) Spear, Gaming Set (same as above), 14 GP; or (B) 50 GP")).toEqual([["A: Spear + Gaming Set (same as above) + 14 GP", "B: 50 GP"]]);
+	});
+
+	it("keeps packages written on lines of their own as one choice", () => {
+		expect(read("Choose A or B:\n(A) Spear, 2 Daggers,\nand 5 GP; or\n(B) 50 GP")).toEqual([["A: Spear + 2 Daggers + 5 GP", "B: 50 GP"]]);
+		expect(read("• (A) Spear\n• (B) 50 GP")).toEqual([["A: Spear", "B: 50 GP"]]);
+	});
+
+	it('joins the words the SRD text splits after "Ar"', () => {
+		expect(read("(A) Leather Ar mor, 20 Ar rows, Ar cane Focus (orb); or (B) 50 GP")[0][0]).toBe("A: Leather Armor + 20 Arrows + Arcane Focus (orb)");
+	});
+
+	it("finds nothing in text without options", () => {
+		expect(read("Choose your own gear")).toEqual([]);
+		expect(equipmentGroups(null)).toEqual([]);
+		expect(equipmentGroups("")).toEqual([]);
+	});
+});
+
+describe("Fight Club style", () => {
+	it("reads a choice per line, and lines that are always given", () => {
+		const text = [
+			"• Skills: Choose 2 from Athletics, Nature",
+			"",
+			"You begin play with the following equipment, in addition to any equipment provided by your background.",
+			"• (a) a greataxe or (b) any martial melee weapon",
+			"• (a) two handaxe or (b) any simple weapon",
+			"• An explorer's pack, and four javelin",
+			"",
+			"Alternatively, you may start with 2d4 x 10 gp and choose your own equipment.",
+		].join("\n");
+		expect(read(text)).toEqual([["A: greataxe", "B: any martial melee weapon"], ["A: 2 handaxe", "B: any simple weapon"], ["A: explorer's pack + 4 javelin"]]);
+	});
+
+	it("reads three options, \"and\", ammunition and conditions", () => {
+		expect(read("• (a) a rapier, (b) a longsword, or (c) any simple weapon")).toEqual([["A: rapier", "B: longsword", "C: any simple weapon"]]);
+		expect(read("• (a) a shortbow and quiver of arrows (20) or (b) leather armor, longbow, and arrows (20)")).toEqual([["A: shortbow + quiver + 20 arrows", "B: leather armor + longbow + 20 arrows"]]);
+		expect(read("• (a) a warhammer (if proficient) or (b) crossbow bolts (20)")).toEqual([["A: warhammer", "B: 20 Bolts"]]);
+	});
+
+	it("reads choices from one table cell, and dashes as bullets", () => {
+		const choices = [["A: greataxe", "B: spear"], ["A: shield"]];
+		expect(read("(a) a greataxe or (b) a spear<br>• a shield")).toEqual(choices);
+		expect(read("• (a) a greataxe or (b) a spear • a shield")).toEqual(choices);
+		expect(read("- (a) a greataxe or (b) a spear\n- a shield")).toEqual(choices);
+	});
+
+	it("reads a background's plain list with its gold", () => {
+		expect(read("• Equipment: A set of artisan's tools (one of your choice), a shovel, and a belt pouch containing 10 gp")).toEqual([["A: artisan's tools (one of your choice) + shovel + Pouch + 10 GP"]]);
+	});
+
+	it("keeps an item with \"and\" in its name whole", () => {
+		expect(read("• a block and tackle and a shield")).toEqual([["A: block + tackle + shield"]]);
+		expect(read("• a block and tackle, a shield")).toEqual([["A: block and tackle + shield"]]);
+	});
+});
+
+describe("items a name can mean", () => {
+	it("finds one item by its name, plural, or name without price or family", () => {
+		expect(names("Handaxes")).toEqual(["Handaxe"]);
+		expect(names("Smith's Tools")).toEqual(["Smith's Tools (20 GP)"]);
+		expect(names("Traveler's Clothes")).toEqual(["Clothes, Traveler's"]);
+		expect(names("lute")).toEqual(["Musical Instrument, Lute"]);
+		expect(names("Druidic Focus (yew wand)")).toEqual(["Druidic Focus, Yew Wand"]);
+	});
+
+	it("lists every kind when the name fits several", () => {
+		expect(names("Holy Symbol")).toEqual(["Holy Symbol, Amulet", "Holy Symbol, Emblem", "Holy Symbol, Reliquary"]);
+		expect(names("any other musical instrument")).toEqual(["Musical Instrument, Flute", "Musical Instrument, Lute"]);
+		expect(names("artisan's tools (one of your choice)")).toEqual(["Cook's Utensils (1 GP)", "Smith's Tools (20 GP)"]);
+		expect(names("Artisan's Tools or Musical Instrument chosen for the tool proficiency above").length).toBe(4);
+	});
+
+	it("lists weapons by training and reach, without magic ones", () => {
+		expect(names("any martial weapon")).toEqual(["Greataxe", "Longbow", "Longsword"]);
+		expect(names("any martial melee weapon")).toEqual(["Greataxe", "Longsword"]);
+		expect(names("any simple ranged weapon")).toEqual(["Dart", "Shortbow"]);
+	});
+
+	it("finds nothing for an unknown name", () => {
+		expect(names("Spellbook")).toEqual([]);
+		expect(names("any strange thing")).toEqual([]);
+	});
+
+	it("shortens tool names", () => {
+		expect(toolLabel("Smith's Tools (20 GP)")).toBe("Smith's Tools");
+		expect(toolLabel("Gaming Set, Dice")).toBe("Dice");
+		expect(toolLabel("Thieves' Tools")).toBe("Thieves' Tools");
+	});
+});
+
+describe("the plan", () => {
+	const SOLDIER = { id: "soldier", text: "*Choose A or B:* (A) Spear, Gaming Set (same as above), 14 GP; or (B) 50 GP", tools: "Choose one kind of Gaming Set" };
+
+	it("takes the first option of each choice until others are picked", () => {
+		const groups = equipmentGroups("• (a) a spear or (b) a dagger\n• (a) a shield or (b) a quiver", ITEMS);
+		expect(chosenKeys(null, groups)).toEqual(["A", "A"]);
+		expect(chosenKeys("A", groups)).toEqual(["A", "A"]);
+		expect(chosenKeys("B,B", groups)).toEqual(["B", "B"]);
+		expect(chosenKeys("C,B", groups)).toEqual(["A", "B"]);
+	});
+
+	it("asks once for a tool that comes with its proficiency", () => {
+		const plan = equipmentPlan({ ...SOLDIER, chosen: "A" }, ITEMS);
+		expect(plan.gp).toBe(14);
+		expect(plan.tool).toBeNull();
+		expect(planPicks(plan)).toMatchObject([{ key: "soldier:tool", label: "Gaming Set", proficiency: true }]);
+	});
+
+	it("still asks for the proficiency with the gold", () => {
+		const plan = equipmentPlan({ ...SOLDIER, chosen: "B" }, ITEMS);
+		expect(plan.gp).toBe(50);
+		expect(plan.lines).toEqual([[]]);
+		expect(plan.tool).toMatchObject({ key: "soldier:tool", proficiency: true });
+	});
+
+	it("doesn't ask for tools the text names or for several at once", () => {
+		expect(equipmentPlan({ ...SOLDIER, tools: "Thieves' Tools", chosen: "B" }, ITEMS).tool).toBeNull();
+		expect(equipmentPlan({ ...SOLDIER, tools: "Choose 3 Musical Instruments", chosen: "B" }, ITEMS).tool).toBeNull();
+	});
+
+	it("asks for each of two weapons, with keys that name the choice", () => {
+		const plan = equipmentPlan({ id: "fig", text: "• a shield\n• (a) a spear or (b) two martial weapons", chosen: "A,B" }, ITEMS);
+		expect(planPicks(plan).map((p) => [p.key, p.label])).toEqual([["fig:1:B:0:0", "Martial weapon"], ["fig:1:B:0:1", "Martial weapon"]]);
+		expect(plan.lines[1].map((l) => l.quantity)).toEqual([1, 1]);
+	});
+
+	it("ignores a picked item the choice doesn't offer", () => {
+		const [pick] = planPicks(equipmentPlan({ ...SOLDIER, chosen: "A" }, ITEMS));
+		expect(pickedItem(pick, { "soldier:tool": "gaming-set-dice" })?.name).toBe("Gaming Set, Dice");
+		expect(pickedItem(pick, { "soldier:tool": "spear" })).toBeNull();
+		expect(pickedItem(pick, {})).toBeNull();
+	});
+});
+
+describe("the written instructions", () => {
+	const docs = readFileSync(join(__dirname, "../../../docs/CUSTOM_CONTENT.md"), "utf8");
+	/** The docs' text blocks, leaving out the tool proficiency one (it isn't equipment). */
+	const blocks = [...docs.matchAll(/```text\n([\s\S]*?)```/g)].map((m) => m[1].trim()).filter((b) => !/^Choose one kind/.test(b));
+
+	it.each([...blocks, ...EQUIPMENT_HELP.map((h) => h.example)])("reads %j without custom items", (text) => {
+		const groups = equipmentGroups(text, ITEMS);
+		expect(groups.length).toBe(text.split("\n").length);
+		for (const { name } of groups.flatMap((g) => g.options.flatMap((o) => o.items))) expect([name, itemChoices(name, ITEMS).length > 0]).toEqual([name, true]);
+	});
+
+	it("asks which of a homebrew family, as the docs say", () => {
+		expect(itemChoices("Banner", [item("Banner, Red"), item("Banner, Blue")]).length).toBe(2);
+	});
+});

@@ -679,63 +679,31 @@ export function hpTotal(levels: Pick<HpLevel, "rollValue">[], conMod: number): n
 	return levels.reduce((s, l) => s + Math.max(1, l.rollValue + conMod), 0);
 }
 
-/** One starting equipment option ("A"): items with quantities, and gold. */
-export interface EquipmentOption {
-	key: string;
-	items: { quantity: number; name: string }[];
-	/** Gold pieces. */
-	gp: number;
-}
-
-/**
- * Reads a starting equipment line ("Choose A or B: (A) Chain Mail, 6 Javelins, and 9 GP; or (B) 150 GP").
- *
- * @param text - The line (from the class's core traits or the background).
- * @returns The options, in order; empty when there's no "(A)" in the text.
- */
-export function equipmentOptions(text: string | null | undefined): EquipmentOption[] {
-	// Open5e's SRD text has a stray space after "Ar" in some words ("Leather Ar mor", "20 Ar rows",
-	// "Ar cane Focus"). "Ar" is never a word of its own, so joining it to what follows is safe.
-	const clean = (text ?? "").replace(/[*_]/g, "").replace(/\bAr (?=[a-z])/g, "Ar");
-	const out: EquipmentOption[] = [];
-	const re = /\(([A-Z])\)\s*([\s\S]*?)(?=(?:;|,)?\s*(?:or\s+)?\([A-Z]\)|$)/g;
-	let m: RegExpExecArray | null;
-	while ((m = re.exec(clean))) {
-		const option: EquipmentOption = { key: m[1], items: [], gp: 0 };
-		const parts = m[2]
-			.replace(/[;.]\s*$/, "")
-			.split(/,\s*(?![^()]*\))/)
-			.map((p) => p.replace(/^\s*(and|or)\s+/i, "").trim())
-			.filter(Boolean);
-		for (const part of parts) {
-			const coins = part.match(/^(\d+)\s*GP$/i);
-			if (coins) {
-				option.gp += parseInt(coins[1], 10);
-				continue;
-			}
-			const counted = part.match(/^(\d+)\s+(.+)$/);
-			option.items.push(counted ? { quantity: parseInt(counted[1], 10), name: counted[2] } : { quantity: 1, name: part });
-		}
-		out.push(option);
-	}
-	return out;
-}
+/** Keys already worked out: matching a name compares it with every item, many times over. */
+const itemKeys = new Map<string, string>();
 
 /**
  * A name made comparable: lower case, no punctuation, no plural "s".
  *
+ * Side effect: remembers the key.
+ *
  * @param name - The name.
  * @returns The key.
  */
-function itemKey(name: string): string {
-	return name
+export function itemKey(name: string): string {
+	const known = itemKeys.get(name);
+	if (known !== undefined) return known;
+	const key = name
 		.toLowerCase()
 		.replace(/[’']/g, "")
 		.replace(/[^a-z0-9 ]+/g, " ")
 		.split(/\s+/)
 		.filter(Boolean)
-		.map((w) => (w.length > 3 && w.endsWith("es") && /(ch|sh|x|s)es$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w))
+		// "torches" → "torch", but "handaxes" → "handaxe": an axe keeps its e.
+		.map((w) => (w.length > 3 && w.endsWith("es") && /(ch|sh|x|s)es$/.test(w) && !w.endsWith("axes") ? w.slice(0, -2) : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w))
 		.join(" ");
+	itemKeys.set(name, key);
+	return key;
 }
 
 /**

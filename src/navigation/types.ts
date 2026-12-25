@@ -8,6 +8,8 @@ export type RootStackParamList = {
 	CharacterList: { tab?: "characters" | "compendium" | "settings" } | undefined;
 	/** Settings on its own page (opened from the sheet's ☰ menu). */
 	Settings: undefined;
+	/** How to write starting equipment for your own classes and backgrounds. */
+	CustomContentHelp: undefined;
 	CharacterSheet: { characterId: string };
 	/** The Character Builder; `characterId` resumes a draft. */
 	CreateWizard: { characterId?: string } | undefined;

@@ -1,8 +1,8 @@
 /**
  * Unit tests for the Character Builder and Level up rules (engine/builder):
  * class traits, multiclass requirements, the choices each level brings,
- * ability score methods, the background bonus, hit points, starting
- * equipment and spell slots.
+ * ability score methods, the background bonus, hit points, item
+ * names and spell slots.
  */
 
 import {
@@ -14,7 +14,6 @@ import {
 	classSkillChoices,
 	coreTraits,
 	defaultBonus,
-	equipmentOptions,
 	fixedHp,
 	hpTotal,
 	levelChoices,
@@ -267,40 +266,7 @@ describe("hit points", () => {
 	});
 });
 
-describe("starting equipment", () => {
-	it("reads options with quantities and gold", () => {
-		const options = equipmentOptions(coreTraits(PALADIN_TRAITS)["Starting Equipment"]);
-		expect(options).toEqual([
-			{
-				key: "A",
-				items: [
-					{ quantity: 1, name: "Chain Mail" },
-					{ quantity: 1, name: "Shield" },
-					{ quantity: 1, name: "Longsword" },
-					{ quantity: 6, name: "Javelins" },
-					{ quantity: 1, name: "Holy Symbol" },
-					{ quantity: 1, name: "Priest's Pack" },
-				],
-				gp: 9,
-			},
-			{ key: "B", items: [], gp: 150 },
-		]);
-	});
-
-	it("reads three options and backgrounds' markdown", () => {
-		const fighter = equipmentOptions("Choose A, B, or C: (A) Chain Mail, Greatsword, and 4 GP; (B) Scimitar, 20 Arrows, Quiver, and 11 GP; or (C) 155 GP");
-		expect(fighter.map((o) => [o.key, o.items.length, o.gp])).toEqual([
-			["A", 2, 4],
-			["B", 3, 11],
-			["C", 0, 155],
-		]);
-		const soldier = equipmentOptions("*Choose A or B:* (A) Spear, Gaming Set (same as above), Healer's Kit, 14 GP; or (B) 50 GP");
-		expect(soldier[0].items.map((i) => i.name)).toEqual(["Spear", "Gaming Set (same as above)", "Healer's Kit"]);
-		expect(soldier[0].gp).toBe(14);
-		expect(equipmentOptions("Choose your own gear")).toEqual([]);
-		expect(equipmentOptions(null)).toEqual([]);
-	});
-
+describe("item names", () => {
 	it("matches plural, possessive and parenthesized names to items", () => {
 		const items = [{ name: "Javelin" }, { name: "Priests Pack" }, { name: "Quarterstaff" }, { name: "Arrows" }, { name: "Glass" }];
 		expect(matchItem("Javelins", items)?.name).toBe("Javelin");
@@ -308,16 +274,9 @@ describe("starting equipment", () => {
 		expect(matchItem("Arcane Focus (Quarterstaff)", items)?.name).toBe("Quarterstaff");
 		expect(matchItem("20 Arrows".replace(/^\d+ /, ""), items)?.name).toBe("Arrows");
 		expect(matchItem("Glass", items)?.name).toBe("Glass");
+		expect(matchItem("Handaxes", [{ name: "Handaxe" }])?.name).toBe("Handaxe");
+		expect(matchItem("Torches", [{ name: "Torch" }])?.name).toBe("Torch");
 		expect(matchItem("Gaming Set (same as above)", items)).toBeNull();
-	});
-
-	it("joins the words the SRD text splits after \"Ar\"", () => {
-		const druid = equipmentOptions("Choose A or B: (A) Leather Ar mor, Shield, Druidic Focus (Quarterstaff), and 9 GP; or (B) 50 GP");
-		const ranger = equipmentOptions("Choose A or B: (A) Longbow, 20 Ar rows, Quiver, and 7 GP; or (B) 150 GP");
-		const warlock = equipmentOptions("Choose A or B: (A) Sickle, Ar cane Focus (orb), and 15 GP; or (B) 100 GP");
-		expect(druid[0].items[0]).toEqual({ quantity: 1, name: "Leather Armor" });
-		expect(ranger[0].items[1]).toEqual({ quantity: 20, name: "Arrows" });
-		expect(warlock[0].items[1].name).toBe("Arcane Focus (orb)");
 	});
 
 	it("finds a stack the compendium names with its size", () => {

@@ -1,13 +1,17 @@
 /**
  * Component tests for the builder's Equipment step: the class's and the
  * background's packages are offered, package A is picked when nothing is,
- * names no item matches are marked custom, and gold can be taken instead.
+ * names no item matches are marked custom, gold can be taken instead, and a
+ * button asks which item where the text fits several. Also Review's row for it.
  */
 
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { EquipmentStep, optionText } from "../../screens/wizard/steps/EquipmentStep";
-import { initialWizardState } from "../../screens/wizard/WizardState";
+import { initialWizardState, type WizardState } from "../../screens/wizard/WizardState";
+import { reviewRows } from "../../screens/wizard/steps/ReviewStep";
+import { PopupProvider } from "../../components/ui/Popup";
+import { EQUIPMENT_ITEMS } from "../helpers/equipmentItems";
 import type { BuilderContent } from "../../data/builder";
 import type { ContentBackground, ContentClass, ContentItem } from "../../types/content";
 
@@ -40,4 +44,43 @@ it("says so when a class lists no starting equipment", () => {
 
 it("writes an option's items with counts and gold", () => {
 	expect(optionText({ key: "A", items: [{ quantity: 2, name: "Spear" }], gp: 5 }, CONTENT.items)).toBe("2 Spear, 5 GP");
+});
+
+describe("picking items", () => {
+	/** A class with Fight Club style choices and a background whose tool comes with a proficiency. */
+	const content = {
+		...CONTENT,
+		subclasses: [],
+		races: [],
+		feats: [],
+		spells: [],
+		backgrounds: [{ id: "soldier", name: "Soldier", featureIds: "[]", skillProficiencies: "[]", toolProficiencies: '["Choose one kind of Gaming Set"]', equipment: "Choose A or B: (A) Spear, Gaming Set (same as above), 14 GP; or (B) 50 GP" }],
+		features: { "pal_core-traits": { description: "|Starting Equipment|• (a) a greataxe or (b) any martial melee weapon<br>• (a) a shield or (b) a quiver<br>• a holy symbol|" } },
+		items: EQUIPMENT_ITEMS,
+	} as unknown as BuilderContent;
+	const state: WizardState = { ...STATE, classEquipment: "B,A,A", backgroundEquipment: "B", equipmentPicks: { "soldier:tool": "gaming-set-dice" } };
+
+	it("shows each choice on its own and keeps the others when one changes", () => {
+		const update = jest.fn();
+		render(<PopupProvider><EquipmentStep state={state} update={update} content={content} /></PopupProvider>);
+		expect(screen.getAllByText("Option A").length).toBe(2);
+		fireEvent.press(screen.getByTestId("builder-equipment-class-2-B"));
+		expect(update).toHaveBeenLastCalledWith({ classEquipment: "B,B,A" });
+	});
+
+	it("opens the list for an item and saves the pick beside the others", () => {
+		const update = jest.fn();
+		render(<PopupProvider><EquipmentStep state={state} update={update} content={content} /></PopupProvider>);
+		expect(screen.getByText("Gaming Set: Dice")).toBeTruthy();
+		fireEvent.press(screen.getByText("Holy symbol: choose one"));
+		fireEvent.press(screen.getByTestId("builder-equipment-pick-pal:2:A:0:0-holy-symbol-emblem"));
+		expect(update).toHaveBeenLastCalledWith({ equipmentPicks: { "soldier:tool": "gaming-set-dice", "pal:2:A:0:0": "holy-symbol-emblem" } });
+		expect(screen.queryByTestId("equipment-pick")).toBeNull();
+	});
+
+	it("flags items not picked on Review, and lists the picked ones", () => {
+		const row = (s: WizardState) => reviewRows(s, content).find((r) => r.label === "Equipment");
+		expect(row(state)).toMatchObject({ value: "Class options B, A · Background package B · Gaming Set, Dice", missing: "Choose Martial melee weapon, Holy symbol" });
+		expect(row({ ...state, equipmentPicks: { "soldier:tool": "gaming-set-dice", "pal:0:B:0:0": "greataxe", "pal:2:A:0:0": "holy-symbol-emblem" } })?.missing).toBeNull();
+	});
 });

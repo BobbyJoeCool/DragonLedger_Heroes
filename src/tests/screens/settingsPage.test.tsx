@@ -9,6 +9,7 @@ import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { PopupProvider } from "../../components/ui/Popup";
 import { SettingsPage, sectionKey } from "../../screens/settings/SettingsPage";
+import { CustomContentHelpScreen, EQUIPMENT_HELP } from "../../screens/settings/CustomContentHelpScreen";
 import { useSettingsStore } from "../../store/settingsStore";
 import { useCharacterStore } from "../../store/characterStore";
 import type { AppSettings, Character } from "../../types/character";
@@ -67,12 +68,13 @@ function char(id: string, isDraft = false): Character {
 }
 
 const onImport = jest.fn();
+const onContentHelp = jest.fn();
 
 /** Renders the page in a popup host. */
 function renderPage() {
 	render(
 		<PopupProvider>
-			<SettingsPage onImport={onImport} />
+			<SettingsPage onImport={onImport} onContentHelp={onContentHelp} />
 		</PopupProvider>,
 	);
 }
@@ -119,6 +121,18 @@ describe("Settings page", () => {
 			await act(async () => fireEvent.press(screen.getByTestId(id)));
 			expect(current()[key]).toBe(value);
 			expect(contentDb.updateAppSettings).toHaveBeenLastCalledWith({ [key]: value });
+		}
+	});
+
+	it("opens the custom content help, which shows every rule with its example", () => {
+		renderPage();
+		fireEvent.press(screen.getByTestId("settings-content-help"));
+		expect(onContentHelp).toHaveBeenCalledTimes(1);
+		screen.unmount();
+		render(<CustomContentHelpScreen />);
+		for (const h of EQUIPMENT_HELP) {
+			expect(screen.getByText(h.title)).toBeTruthy();
+			expect(screen.getByText(h.example)).toBeTruthy();
 		}
 	});
 

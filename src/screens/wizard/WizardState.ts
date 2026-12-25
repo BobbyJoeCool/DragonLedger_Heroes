@@ -78,10 +78,12 @@ export interface WizardState {
 	bonusSplit: BonusSplit;
 	/** The background bonus by ability. */
 	bonus: Partial<Record<AbilityKey, number>>;
-	/** Starting equipment option picked for the first class ("A", "B", …), or null. */
+	/** Starting equipment options picked for the first class: a letter per choice, joined by commas ("A", "B,A"), or null. */
 	classEquipment: string | null;
-	/** Starting equipment option picked for the background, or null. */
+	/** Starting equipment options picked for the background, written the same way, or null. */
 	backgroundEquipment: string | null;
+	/** Items picked where the equipment text fits several, by pick key (see EquipmentPick in engine/startingEquipment). */
+	equipmentPicks: Record<string, string>;
 	/** Level-based choices by slot key. */
 	choices: Record<string, ChoiceValue>;
 	/** The spell list picked for each class, by class id (see engine/spellLists); a class not in it uses its default. */
@@ -124,6 +126,7 @@ export function initialWizardState(): WizardState {
 		bonus: {},
 		classEquipment: null,
 		backgroundEquipment: null,
+		equipmentPicks: {},
 		choices: {},
 		spellLists: {},
 		skills: [],
@@ -166,7 +169,7 @@ export function parseDraft(raw: string | null | undefined): WizardState {
 	try {
 		const parsed = JSON.parse(raw) as Partial<WizardState> | null;
 		if (!parsed || typeof parsed !== "object") return empty;
-		return { ...empty, ...parsed, version: 1, hpRolls: readHpRolls(parsed), spellLists: readSpellLists(parsed.spellLists) ?? {}, details: { ...(parsed.details ?? {}) } };
+		return { ...empty, ...parsed, version: 1, hpRolls: readHpRolls(parsed), spellLists: readSpellLists(parsed.spellLists) ?? {}, equipmentPicks: { ...(parsed.equipmentPicks ?? {}) }, details: { ...(parsed.details ?? {}) } };
 	} catch {
 		return empty;
 	}

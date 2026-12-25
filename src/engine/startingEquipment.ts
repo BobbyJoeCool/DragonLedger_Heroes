@@ -1,0 +1,385 @@
+/**
+ * Starting equipment text: reads the options a class or background offers, in
+ * the SRD's style ("Choose A or B: (A) Spear, and 28 GP; or (B) 50 GP") and in
+ * Fight Club's ("• (a) a greataxe or (b) any martial melee weapon", one choice
+ * per line), and finds the items a name can mean, so the builder can ask which
+ * ("Holy Symbol", "any simple weapon"). docs/CUSTOM_CONTENT.md explains the
+ * wording to people who write their own. Pure functions, no side effects.
+ */
+
+import type { ContentItem } from "../types/content";
+import { itemKey, matchItem } from "./builder";
+import { isMagicItem } from "./compendium";
+import { isRangedWeapon, isSimpleWeapon } from "./sheetStats";
+
+/** One option ("A"): items with quantities, and gold. */
+export interface EquipmentOption {
+	/** Its letter, in upper case. */
+	key: string;
+	items: { quantity: number; name: string }[];
+	/** Gold pieces. */
+	gp: number;
+}
+
+/** One choice between options. A group with a single option is simply given. */
+export interface EquipmentGroup {
+	options: EquipmentOption[];
+}
+
+/** One item the player picks: a kind of holy symbol, any simple weapon, a tool. */
+export interface EquipmentPick {
+	/** What the pick is saved under. */
+	key: string;
+	/** What to pick, for its button ("Holy Symbol"). */
+	label: string;
+	/** The items to pick from, by name. */
+	items: ContentItem[];
+	/** Whether the character also becomes proficient with it. */
+	proficiency: boolean;
+}
+
+/** One thing the chosen options give. */
+export interface EquipmentLine {
+	quantity: number;
+	/** Its name as the text writes it. */
+	name: string;
+	/** The item, or null when the text fits several or none. */
+	item: ContentItem | null;
+	/** What the player picks, when the text fits several items. */
+	pick: EquipmentPick | null;
+}
+
+/** What a class or background gives, with the options chosen so far. */
+export interface EquipmentPlan {
+	groups: EquipmentGroup[];
+	/** The option chosen in each group. */
+	keys: string[];
+	/** What the chosen options give, by group. */
+	lines: EquipmentLine[][];
+	gp: number;
+	/** A tool proficiency to pick that isn't already among the lines (the gold option was chosen). */
+	tool: EquipmentPick | null;
+}
+
+/** Where equipment comes from: a class or a background. */
+export interface EquipmentSource {
+	/** The class's or background's content id. */
+	id: string;
+	/** Its starting equipment text. */
+	text: string | null | undefined;
+	/** The options chosen: a letter per group, joined by commas ("A", "B,A"), or null. */
+	chosen: string | null;
+	/** Its tool proficiency text ("Choose one kind of Gaming Set"), or null. */
+	tools?: string | null;
+}
+
+/** Numbers written as words, and articles. */
+const WORDS: Record<string, number> = { a: 1, an: 1, the: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twenty: 20 };
+
+/** 2014 names for things the content calls something else, by item key. */
+const ALIASES: Record<string, string> = { "belt pouch": "Pouch", "wooden shield": "Shield", "crossbow bolt": "Bolts" };
+
+/** The artisan's tools (2024), by item key; the content lists them among all other tools. */
+const ARTISAN_TOOLS = new Set(
+	[
+		"Alchemist's Supplies",
+		"Brewer's Supplies",
+		"Calligrapher's Supplies",
+		"Carpenter's Tools",
+		"Cartographer's Tools",
+		"Cobbler's Tools",
+		"Cook's Utensils",
+		"Glassblower's Tools",
+		"Jeweler's Tools",
+		"Leatherworker's Tools",
+		"Mason's Tools",
+		"Painter's Supplies",
+		"Potter's Tools",
+		"Smith's Tools",
+		"Tinker's Tools",
+		"Weaver's Tools",
+		"Woodcarver's Tools",
+	].map(itemKey),
+);
+
+/** Text that ties a tool to a proficiency: the Monk's "chosen for the tool proficiency above", the Soldier's "(same as above)". */
+const SAME_TOOL = /\s*(?:chosen for the tool proficiency above|\(same as above\))/i;
+
+/** The most of one item a player picks one by one ("two martial weapons"); more share one pick. */
+const MAX_SEPARATE = 4;
+
+/**
+ * A tool's name without its price or its family ("Smith's Tools (20 GP)" → "Smith's Tools", "Musical Instrument, Lute" → "Lute").
+ *
+ * @param name - The item's name.
+ * @returns The short name.
+ */
+export function toolLabel(name: string): string {
+	return name.replace(/\s*\(\d+ [CSEGP]P\)$/i, "").replace(/^[^,]+,\s*/, "");
+}
+
+/**
+ * Reads one item or amount of gold ("two handaxe", "arrows (20)", "9 GP") into an option.
+ *
+ * Side effect: adds to `option`.
+ *
+ * @param raw - The text.
+ * @param option - The option it belongs to.
+ */
+function readPart(raw: string, option: EquipmentOption): void {
+	const part = raw
+		.replace(/^\s*(?:and|or)\s+/i, "")
+		// A condition the player checks ("chain mail (if proficient)").
+		.replace(/\s*\(if proficient\)/i, "")
+		.trim()
+		.replace(/[;.]$/, "");
+	if (!part) return;
+	const coins = part.match(/^(\d+)\s*GP$/i);
+	if (coins) {
+		option.gp += parseInt(coins[1], 10);
+		return;
+	}
+	const counted = part.match(/^(\d+|[a-z]+)\s+(.+)$/i);
+	const count = counted ? (/^\d+$/.test(counted[1]) ? parseInt(counted[1], 10) : WORDS[counted[1].toLowerCase()]) : undefined;
+	let quantity = count ?? 1;
+	let name = (counted && count !== undefined ? counted[2] : part).replace(/^set of /i, "");
+	// "arrows (20)" is twenty arrows. With a number in front as well, the brackets are the size of each stack.
+	const stack = name.match(/^(.+?)\s*\((\d+)\)$/);
+	if (stack && quantity === 1) {
+		name = stack[1];
+		quantity = parseInt(stack[2], 10);
+	}
+	option.items.push({ quantity, name: ALIASES[itemKey(name)] ?? name });
+}
+
+/**
+ * Reads one option's text into items and gold.
+ *
+ * @param key - The option's letter.
+ * @param text - The text after it.
+ * @param items - Every item, so a name with "and" in it ("Block and Tackle") stays whole.
+ * @returns The option.
+ */
+function readOption(key: string, text: string, items: readonly ContentItem[]): EquipmentOption {
+	const option: EquipmentOption = { key: key.toUpperCase(), items: [], gp: 0 };
+	const parts = text
+		// What a container holds is listed after it: "quiver of arrows (20)", "a belt pouch containing 15 gp".
+		.replace(/\b(quiver|pouch) (?:of|with|containing) /gi, "$1, ")
+		// Commas outside brackets.
+		.split(/,\s*(?![^()]*\))/);
+	for (const part of parts) {
+		const whole = part.replace(/^\s*(?:and|or)\s+/i, "").trim();
+		if (matchItem(whole.replace(/^(?:an?|the|\d+)\s+/i, ""), items)) readPart(whole, option);
+		else for (const piece of whole.split(/\s+and\s+(?![^()]*\))/i)) readPart(piece, option);
+	}
+	return option;
+}
+
+/**
+ * Reads starting equipment text into its choices, in the SRD's style or Fight Club's.
+ *
+ * @param text - The text.
+ * @param items - Every item, for names with "and" in them.
+ * @returns The choices in order; empty when the text offers none the app can read.
+ */
+export function equipmentGroups(text: string | null | undefined, items: readonly ContentItem[] = []): EquipmentGroup[] {
+	const lines = (text ?? "")
+		.replace(/<br\s*\/?>/gi, "\n")
+		// Every bullet starts its own line, also inside a one-line table cell. "- " and "* " count at the start of a line.
+		.replace(/•/g, "\n•")
+		.replace(/^[ \t]*[-*][ \t]+/gm, "• ")
+		.replace(/[*_]/g, "")
+		// Open5e's SRD text has a stray space after "Ar" in some words ("Leather Ar mor", "20 Ar rows",
+		// "Ar cane Focus"). "Ar" is never a word of its own, so joining it to what follows is safe.
+		.replace(/\bAr (?=[a-z])/g, "Ar")
+		.split("\n")
+		.map((line) => line.trim())
+		.filter(Boolean);
+	/** Each choice's text, and whether it came from a bullet. */
+	const found: { text: string; bullet: boolean }[] = [];
+	for (const line of lines) {
+		const bullet = line.startsWith("•");
+		const body = line.replace(/^•\s*/, "");
+		const first = body.match(/\(([a-z])\)/i)?.[1].toUpperCase();
+		const last = found[found.length - 1];
+		if (first) {
+			// "(B) …" on a line of its own goes on with the choice above it.
+			if (first !== "A" && last) last.text += ` ${body}`;
+			else found.push({ text: body, bullet });
+		} else if (bullet) {
+			const given = body.replace(/^equipment:\s*/i, "");
+			// Fight Club lists proficiencies the same way ("• Armor: light"); those aren't equipment.
+			if (!/^[a-z ]+:/i.test(given)) found.push({ text: `(A) ${given}`, bullet });
+		} else if (/^equipment:/i.test(body)) {
+			found.push({ text: `(A) ${body.replace(/^equipment:\s*/i, "")}`, bullet: true });
+		} else if (last && !last.bullet) {
+			// SRD text broken over lines.
+			last.text += ` ${body}`;
+		}
+	}
+	return found.map((choice) => {
+		const options: EquipmentOption[] = [];
+		const re = /\(([a-z])\)\s*([\s\S]*?)(?=[;,]?\s*(?:or\s+)?\([a-z]\)|$)/gi;
+		let m: RegExpExecArray | null;
+		while ((m = re.exec(choice.text))) options.push(readOption(m[1], m[2], items));
+		return { options };
+	});
+}
+
+/**
+ * The option chosen in each group: the saved letter while the group still has it, else the first.
+ *
+ * @param chosen - The saved letters ("A", "B,A"), or null.
+ * @param groups - The choices.
+ * @returns A letter per group.
+ */
+export function chosenKeys(chosen: string | null, groups: readonly EquipmentGroup[]): string[] {
+	const saved = (chosen ?? "").split(",");
+	return groups.map((g, i) => (g.options.find((o) => o.key === saved[i]) ?? g.options[0]).key);
+}
+
+/**
+ * The items one phrase can mean, when it names a kind of item: "any simple
+ * melee weapon", "Artisan's Tools", or the first part of names like "Holy
+ * Symbol, Amulet".
+ *
+ * @param phrase - The phrase, without "any" or "of your choice".
+ * @param items - Every item.
+ * @returns The items; empty when none fits.
+ */
+function kindOf(phrase: string, items: readonly ContentItem[]): ContentItem[] {
+	const weapon = phrase.match(/^(?:(simple|martial)\s+)?(?:(melee|ranged)\s+)?weapons?$/i);
+	if (weapon) {
+		const [, training, reach] = weapon.map((w) => w?.toLowerCase());
+		return items.filter(
+			(i) =>
+				i.type === "weapon" &&
+				!isMagicItem(i) &&
+				(!training || isSimpleWeapon(i) === (training === "simple")) &&
+				(!reach || isRangedWeapon(i) === (reach === "ranged")),
+		);
+	}
+	const key = itemKey(phrase);
+	if (key === itemKey("Artisan's Tools")) return items.filter((i) => ARTISAN_TOOLS.has(itemKey(toolLabel(i.name))));
+	const family = items.filter((i) => i.name.includes(",") && !isMagicItem(i) && itemKey(i.name.split(",")[0]) === key);
+	if (family.length) return family;
+	const one = matchItem(phrase, items) ?? items.find((i) => otherNames(i.name).some((n) => itemKey(n) === key));
+	return one ? [one] : [];
+}
+
+/**
+ * Other ways to write an item's name: without its price, without its family, and the family last
+ * ("Smith's Tools (20 GP)" → "Smith's Tools"; "Musical Instrument, Lute" → "Lute"; "Clothes, Traveler's" → "Traveler's Clothes").
+ *
+ * @param name - The item's name.
+ * @returns The other names; empty when there are none.
+ */
+function otherNames(name: string): string[] {
+	const label = toolLabel(name);
+	if (label === name) return [];
+	return name.includes(",") ? [label, `${label} ${name.split(",")[0]}`] : [label];
+}
+
+/**
+ * The items a name in equipment text can mean.
+ *
+ * @param name - The name ("Longsword", "Musical Instrument of your choice", "any martial weapon").
+ * @param items - Every item.
+ * @returns One item when the name is exact, several to pick from, or none when nothing fits. By name.
+ */
+export function itemChoices(name: string, items: readonly ContentItem[]): ContentItem[] {
+	const exact = matchItem(name, items);
+	if (exact) return [exact];
+	const plain = pickLabel(name);
+	const found = new Set(plain.split(/\s+or\s+/i).flatMap((phrase) => kindOf(phrase.replace(/^(?:any(?: other)?|an?)\s+/i, "").trim(), items)));
+	return [...found].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * What a pick is called: the text without the words that only say there's a choice.
+ *
+ * @param name - The name in the text ("Musical Instrument of your choice").
+ * @returns The label ("Musical Instrument").
+ */
+export function pickLabel(name: string): string {
+	const label = name
+		.replace(SAME_TOOL, "")
+		.replace(/\s*\(?(?:one )?of your choice\)?/i, "")
+		.replace(/^any (?:other )?/i, "")
+		// Each of "two martial weapons" is picked on its own.
+		.replace(/\bweapons$/i, "weapon")
+		.trim();
+	return label ? label[0].toUpperCase() + label.slice(1) : name;
+}
+
+/**
+ * The tool proficiency a text lets the player pick ("Choose one kind of Gaming Set").
+ *
+ * @param sourceId - The class or background.
+ * @param text - Its tool proficiency text.
+ * @param items - Every item.
+ * @returns The pick, or null when the text names its tools or asks for more than one.
+ */
+function toolPick(sourceId: string, text: string | null | undefined, items: readonly ContentItem[]): EquipmentPick | null {
+	const kind = text?.trim().match(/^choose (?:one|1)(?: (?:type|kind) of)? (.+)$/i)?.[1];
+	const choices = kind ? itemChoices(kind, items) : [];
+	return kind && choices.length ? { key: `${sourceId}:tool`, label: pickLabel(kind), items: choices, proficiency: true } : null;
+}
+
+/**
+ * Works out what a class or background gives with the options chosen, and what's left to pick.
+ *
+ * @param source - The class or background.
+ * @param items - Every item.
+ * @returns The plan.
+ */
+export function equipmentPlan(source: EquipmentSource, items: readonly ContentItem[]): EquipmentPlan {
+	const groups = equipmentGroups(source.text, items);
+	const keys = chosenKeys(source.chosen, groups);
+	const tool = toolPick(source.id, source.tools, items);
+	let gp = 0;
+	let toolGiven = false;
+	const lines = groups.map((group, g) => {
+		const option = group.options.find((o) => o.key === keys[g])!;
+		gp += option.gp;
+		return option.items.flatMap(({ quantity, name }, i): EquipmentLine[] => {
+			const choices = itemChoices(name, items);
+			if (choices.length < 2) return [{ quantity, name, item: choices[0] ?? null, pick: null }];
+			// The same pick as the proficiency, so the tool is only asked for once.
+			if (SAME_TOOL.test(name)) {
+				toolGiven = true;
+				return [{ quantity, name, item: null, pick: tool ?? { key: `${source.id}:tool`, label: pickLabel(name), items: choices, proficiency: true } }];
+			}
+			// "Two martial weapons" can be two different ones.
+			const each = quantity <= MAX_SEPARATE ? quantity : 1;
+			return Array.from({ length: each }, (_, n) => ({
+				quantity: each === 1 ? quantity : 1,
+				name,
+				item: null,
+				pick: { key: [source.id, g, option.key, i, n].join(":"), label: pickLabel(name), items: choices, proficiency: false },
+			}));
+		});
+	});
+	return { groups, keys, lines, gp, tool: toolGiven ? null : tool };
+}
+
+/**
+ * Every pick a plan asks for.
+ *
+ * @param plan - The plan.
+ * @returns The picks: the items in the chosen options, then a tool proficiency on its own.
+ */
+export function planPicks(plan: EquipmentPlan): EquipmentPick[] {
+	return [...plan.lines.flat().map((l) => l.pick), plan.tool].filter((p): p is EquipmentPick => !!p);
+}
+
+/**
+ * The item picked for a choice.
+ *
+ * @param pick - The choice.
+ * @param picked - Item ids by {@link EquipmentPick.key}.
+ * @returns The item, or null when nothing it still offers is picked.
+ */
+export function pickedItem(pick: EquipmentPick, picked: Record<string, string>): ContentItem | null {
+	return pick.items.find((i) => i.id === picked[pick.key]) ?? null;
+}

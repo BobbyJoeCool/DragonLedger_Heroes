@@ -259,12 +259,23 @@ export function isWeaponProficient(
  * @param item - The weapon.
  * @returns True for simple weapons (martial when unknown is false).
  */
-function isSimpleWeapon(item: ContentItem): boolean {
+export function isSimpleWeapon(item: ContentItem): boolean {
 	try {
 		return !!(item.extraData && (JSON.parse(item.extraData) as { isSimple?: boolean }).isSimple);
 	} catch {
 		return false;
 	}
+}
+
+/**
+ * Whether a weapon is a Ranged weapon: it uses ammunition, or it's a dart
+ * (the one Ranged weapon that doesn't; the content has no melee or ranged field).
+ *
+ * @param item - The weapon.
+ * @returns True for Ranged weapons.
+ */
+export function isRangedWeapon(item: ContentItem): boolean {
+	return weaponProperties(item).properties.some((p) => p.startsWith("Ammunition")) || /^dart\b/i.test(item.name);
 }
 
 /** One weapon's attack, ready for a HIT and a DAMAGE tile. */

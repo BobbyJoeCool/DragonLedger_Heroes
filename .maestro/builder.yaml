@@ -102,9 +102,16 @@ onFlowComplete:
 - tapOn:
     id: "builder-next"
 
-# Equipment: package A is picked for both.
+# Equipment: package A is picked for both. The Soldier's asks which Gaming Set.
 - assertVisible:
     id: "builder-step-equipment"
+- scrollUntilVisible:
+    element: "Gaming Set: choose one"
+    centerElement: true
+    timeout: 60000
+- tapOn: "Gaming Set: choose one"
+- tapOn: "Gaming Set, Dice.*"
+- assertVisible: "Gaming Set: Dice"
 - tapOn:
     id: "builder-next"
 
