@@ -299,9 +299,9 @@ type FieldRule = "string" | "number" | "boolean" | "strings" | "abilities" | rea
  * which don't exist at run time.
  */
 const EFFECT_FIELDS: Record<MechanicalEffect["type"], Record<string, FieldRule>> = {
-	AbilityScoreBonus: { ability: [...ABILITY_KEYS, "CHOICE"], amount: "number", "choiceCount?": "number" },
+	AbilityScoreBonus: { ability: [...ABILITY_KEYS, "CHOICE"], amount: "number", "choiceCount?": "number", "max?": "number" },
 	ProficiencyGrant: { category: ["skill", "tool", "weapon", "armor", "savingThrow", "language"], options: "strings", "count?": "number", "proficiencyLevel?": ["half", "full", "expertise"] },
-	SpeedModifier: { mode: ["walk", "fly", "swim", "climb", "burrow"], amount: "number", operation: ["set", "add"], "condition?": ["noArmor", "noArmorOrShield", "noHeavyArmor"] },
+	SpeedModifier: { mode: ["walk", "fly", "swim", "climb", "burrow"], amount: "number", operation: ["set", "add"], "condition?": ["noArmor", "noArmorOrShield", "noHeavyArmor"], "equalsWalk?": "boolean" },
 	FlatBonus: {
 		target: ["maxHp", "initiative", "savingThrowAll", "skillCheck", "attackRoll", "damageRoll", "carryCapacity", "attunementSlots"],
 		amount: "number",

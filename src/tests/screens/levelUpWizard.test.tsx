@@ -485,6 +485,30 @@ it("offers a skill and an instrument when Bard is added, without one the charact
 	expect(screen.getByText("Musical Instrument: 1/1 picked")).toBeTruthy();
 });
 
+it("shows what level 20 adds to the scores, and counts its Constitution in the hit points", async () => {
+	mockLoad.mockResolvedValueOnce({
+		...CHOICE_CONTENT,
+		classes: CHOICE_CONTENT.classes.map((c) => (c.id === "fig" ? { ...c, progression: '[{"level":20,"featureId":"fig_primal-champion"}]' } : c)),
+		features: { ...CHOICE_CONTENT.features, "fig_primal-champion": { ...CHOICE_CONTENT.features["rogue_core-traits"], id: "fig_primal-champion", name: "Primal Champion", description: "Your Strength and Constitution scores increase by 4, to a maximum of 25." } },
+	});
+	renderLevelUp([fixtureClass("fig", 19)], {
+		effectiveScores: { STR: 20, DEX: 10, CON: 22, INT: 8, WIS: 12, CHA: 14 },
+		computedMaxHp: 210,
+		activeHpRolls: Array.from({ length: 19 }, () => ({ rollValue: 5 })),
+	});
+	await screen.findByText("Fighter 19 → 20");
+	// Constitution 22 becomes 25: +7 instead of +6 for 19 levels, and 5 + 7 for the new one.
+	expect(screen.getByTestId("level-up-hp-preview")).toHaveTextContent(/Max HP 210 → 241/);
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	expect(screen.getByText("20 → 24")).toBeTruthy();
+	expect(screen.getByText("22 → 25")).toBeTruthy();
+	await act(async () => {
+		fireEvent.press(screen.getByTestId("level-up-confirm"));
+	});
+	expect((mockApply.mock.calls[0] as unknown[])[1]).toMatchObject({ conBefore: 6, conAfter: 7 });
+});
+
 it("leaves out an instrument set by hand whose own source is switched off", async () => {
 	const lute = EQUIPMENT_ITEMS.find((i) => i.id === "musical-instrument-lute")!;
 	mockLoad.mockResolvedValueOnce({ ...CHOICE_CONTENT, items: [...EQUIPMENT_ITEMS, { ...lute, id: "off-lute" }], ownedOnlyItems: ["off-lute"] });

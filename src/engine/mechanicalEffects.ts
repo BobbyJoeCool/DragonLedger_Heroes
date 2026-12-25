@@ -23,6 +23,13 @@ export interface ResolvedAbilityBonuses {
 	CHA: number;
 }
 
+/** An increase of a score that stops at a maximum (Primal Champion: 4, up to 25). */
+export interface ScoreIncrease {
+	ability: AbilityKey;
+	amount: number;
+	max: number;
+}
+
 export type ProficiencyLevel = "half" | "full" | "expertise";
 
 export interface ResolvedProficiency {
@@ -47,6 +54,8 @@ export interface ResolvedSpeeds {
 export interface ResolvedSpeedModifier {
 	set: number | null;
 	add: number;
+	/** The mode is at least as fast as walking (a Ranger's climb and swim speeds). */
+	equalsWalk?: boolean;
 }
 
 export interface ResolvedFlatBonuses {
@@ -104,6 +113,8 @@ export interface ResolvedResource {
 
 export interface ResolvedEffects {
 	abilityBonuses: ResolvedAbilityBonuses;
+	/** Increases with a maximum, which depend on the score they're added to; not in the bonuses above. */
+	scoreIncreases: ScoreIncrease[];
 	proficiencies: ResolvedProficiency[];
 	speeds: ResolvedSpeeds;
 	/** Set and added speed per movement mode, before combining with the species' speed. */
@@ -129,6 +140,7 @@ export function resolveMechanicalEffects(
 ): ResolvedEffects {
 	const result: ResolvedEffects = {
 		abilityBonuses: { STR: 0, DEX: 0, CON: 0, INT: 0, WIS: 0, CHA: 0 },
+		scoreIncreases: [],
 		proficiencies: [],
 		speeds: { walk: 0, fly: 0, swim: 0, climb: 0, burrow: 0 },
 		speedModifiers: {
@@ -166,13 +178,15 @@ export function resolveMechanicalEffects(
 	for (const effect of effects) {
 		switch (effect.type) {
 			case "AbilityScoreBonus":
-				resolveAbilityBonus(result.abilityBonuses, effect);
+				if (effect.max !== undefined && effect.ability !== "CHOICE") result.scoreIncreases.push({ ability: effect.ability, amount: effect.amount, max: effect.max });
+				else resolveAbilityBonus(result.abilityBonuses, effect);
 				break;
 			case "ProficiencyGrant":
 				resolveProficiency(profMap, effect);
 				break;
 			case "SpeedModifier":
-				if (SPEED_CONDITIONS.has(effect.condition) && effect.mode === "walk" && effect.operation === "add") {
+				if (effect.equalsWalk) result.speedModifiers[effect.mode].equalsWalk = true;
+				else if (SPEED_CONDITIONS.has(effect.condition) && effect.mode === "walk" && effect.operation === "add") {
 					result.conditionalSpeeds.push({ amount: effect.amount, condition: effect.condition! });
 				} else resolveSpeed(speedSets, speedAdds, effect);
 				break;
@@ -212,7 +226,7 @@ export function resolveMechanicalEffects(
 		const base = sets.length > 0 ? Math.max(...sets) : 0;
 		const add = adds.reduce((a, b) => a + b, 0);
 		result.speeds[mode] = base + add;
-		result.speedModifiers[mode] = { set: sets.length > 0 ? base : null, add };
+		result.speedModifiers[mode] = { ...result.speedModifiers[mode], set: sets.length > 0 ? base : null, add };
 	}
 
 	for (const sense of ["darkvision", "blindsight", "tremorsense", "truesight"] as const) {

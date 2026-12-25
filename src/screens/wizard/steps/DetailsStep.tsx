@@ -14,7 +14,7 @@ import { Touchable } from "../../../components/gestures";
 import { rollDie } from "../../../engine/dice";
 import { abilityModifier } from "../../../engine/abilities";
 import { hpRollKey, hpTotal, startingHp, withBonuses } from "../../../engine/builder";
-import { activeChoices, draftChoices, draftChooser, draftFeatBlocks, draftFeatureHp, pickedElsewhere, pickedSkills, skillChoice, spellbookPicks, unavailableIds } from "../../../data/builder";
+import { activeChoices, draftChoices, draftChooser, draftFeatBlocks, draftFeatureHp, draftScores, pickedElsewhere, pickedSkills, skillChoice, spellbookPicks, unavailableIds } from "../../../data/builder";
 import { ChoiceEditor, choiceTitle, toolsOnOffer } from "../ChoiceEditor";
 import { choiceDone, finalScores, scoresWithBackground, type ChoiceValue } from "../WizardState";
 import { Hint, StepTitle, type StepProps } from "../builderUi";
@@ -91,7 +91,7 @@ export function DetailsStep({ state: draft, update, content }: StepProps) {
 
 	const classes = state.classes.map((bc) => ({ bc, cls: content.classes.find((c) => c.id === bc.classId) }));
 	const hpClasses = classes.filter((x) => x.cls).map(({ bc, cls }) => ({ classId: cls!.id, hitDie: cls!.hitDie, level: bc.level }));
-	const conMod = abilityModifier(finalScores(state).CON);
+	const conMod = abilityModifier(draftScores(state, content).CON);
 	const levels = startingHp(hpClasses, state.hpRolls);
 	const totalLevel = levels.length;
 	const featuresHp = draftFeatureHp(state, content);

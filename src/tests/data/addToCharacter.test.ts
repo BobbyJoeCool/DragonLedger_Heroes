@@ -11,10 +11,13 @@ import { addFeatTo, addItemTo, oneAtATime } from "../../data/addToCharacter";
 import { useCharacterStore } from "../../store/characterStore";
 import * as charDb from "../../db/characterDb";
 import { useSettingsStore } from "../../store/settingsStore";
+import { loadRuleFeatures } from "../../data/ruleFeatures";
 import type { CharacterState } from "../../types/character";
 import type { ContentItem } from "../../types/content";
 
 let mockSaved: CharacterState;
+
+jest.mock("../../data/ruleFeatures", () => ({ loadRuleFeatures: jest.fn(async () => []) }));
 
 jest.mock("../../db/characterDb", () => ({
 	getCharacterState: jest.fn(async () => {
@@ -68,6 +71,12 @@ describe("addItemTo and the drag limit", () => {
 		const msg = await addItemTo("c1", "Theron", ANVIL);
 		expect(msg).toBe("Too heavy: that would take Theron past their 300 lb drag limit.");
 		expect(charDb.saveCharacterState).not.toHaveBeenCalled();
+	});
+
+	it("counts Strength from the rules text of the character's class", async () => {
+		// Strength 10 and 4 more: 420 lb, so the anvil that was too heavy fits.
+		jest.mocked(loadRuleFeatures).mockResolvedValueOnce([{ id: "srd_primal-champion", name: "Primal Champion", text: "Your Strength and Constitution scores increase by 4, to a maximum of 25.", classLevel: 20, gainedAt: 20, tableValue: null }]);
+		expect(await addItemTo("c1", "Theron", ANVIL)).toBe("Added Anvil to Theron's inventory.");
 	});
 
 	it("adds it anyway with the over-capacity rule off", async () => {

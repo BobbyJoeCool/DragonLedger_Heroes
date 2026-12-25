@@ -295,3 +295,32 @@ it("keeps another app's hit point maximum when the matched species adds to it to
 	// Except when the rules give less than the file's own bonus did: 12 and 3 stay 15.
 	expect(await maximum("characterCraft", 10, 3)).toBe(15);
 });
+
+it("keeps another app's final scores when a class feature raises them too", async () => {
+	mockDb.pragma("foreign_keys = OFF");
+	insertContent("contentFeatures", "srd_primal-champion", "Primal Champion", { description: "Your Strength and Constitution scores increase by 4, to a maximum of 25." });
+	mockDb.prepare("UPDATE contentClasses SET progression = ?").run('[{"level":1,"featureId":"srd_primal-champion"}]');
+	/**
+	 * Imports the fixture as if from an app, and opens it.
+	 *
+	 * @param source - The app.
+	 * @param STR - The Strength in the file.
+	 * @returns Strength, Constitution and maximum HP on the sheet.
+	 */
+	const sheet = async (source: "fightClub" | "dragonLedger" | "characterCraft", STR: number) => {
+		const file = bundle();
+		file.character.baseAbilityScores = { ...file.character.baseAbilityScores, STR };
+		const [{ id }] = await saveImports([{ bundle: file, origin: { source, fileName: null, original: "" } }]);
+		await useCharacterStore.getState().loadCharacter(id);
+		const { effectiveScores, computedMaxHp } = useCharacterStore.getState();
+		return [effectiveScores!.STR, effectiveScores!.CON, computedMaxHp];
+	};
+	const { CON } = bundle().character.baseAbilityScores;
+	for (const source of ["fightClub", "characterCraft"] as const) {
+		expect(await sheet(source, 24)).toEqual([24, CON, 12]);
+		// Past the feature's maximum (a magic item, say) it stays as well.
+		expect((await sheet(source, 27))[0]).toBe(27);
+	}
+	// This app's own file has the scores without features: Constitution's 4 more is 2 more hit points.
+	expect(await sheet("dragonLedger", 20)).toEqual([24, CON + 4, 14]);
+});

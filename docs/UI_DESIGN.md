@@ -186,14 +186,14 @@ The Character pane holds everything used turn to turn, in five boxes. Sketch: Pa
 | --- | --- | --- |
 | Armor Class | Kite shield | Nothing |
 | Initiative | Swords on round shield | Rolls initiative |
-| Speed | Boot; shows a second speed, e.g. \[fly 30 ft\] | Nothing |
+| Speed | Boot; shows the other speeds, with equal ones on one line, e.g. \[climb, swim 40 ft\] | Nothing |
 | Passive Perception | Eye | Nothing |
 | Passive Insight | Brain | Nothing |
 | Inspiration | Star; dimmed when off | Toggles |
 
 Long press any stat: explanation and calculation. Frame, box and number colors are theme tokens.
 
-**Numbers from features.** Armor Class, maximum HP, Initiative and Speed include what the character's class, subclass, species, background and own features say in their rules text. A whole sentence has to match one of these, so custom content gets the same numbers by using them (N and M are numbers):
+**Numbers from features.** Armor Class, maximum HP, Initiative, Speed and the ability scores include what the character's class, subclass, species, background and own features say in their rules text. A whole sentence has to match one of these, so custom content gets the same numbers by using them (N and M are numbers):
 
 | Changes | Wording |
 | --- | --- |
@@ -204,8 +204,10 @@ Long press any stat: explanation and calculation. Frame, box and number colors a
 | Initiative | When you roll Initiative, you can add your Proficiency Bonus to the roll. |
 | Initiative | You gain a +N bonus to Initiative. |
 | Speed | Your speed increases by N feet while you aren't wearing armor. *(or "armor or wielding a Shield", or "Heavy armor"; without a condition it has to be the first sentence)* |
+| Other speeds | You have a Climb Speed and a Swim Speed equal to your Speed. *(any of climb, swim, fly and burrow, alone or together)* |
+| Ability scores | Your Strength and Constitution scores increase by N, to a maximum of M. *(any abilities; the maximum has to be there. It counts after every other bonus)* |
 
-A feature the character has twice (imported, and from the matched class) counts once. The sentences are kept in `src/engine/featureText.ts`.
+A feature the character has twice (imported, and from the matched class) counts once. Scores imported from another app already have everything in them, so Import takes these increases off the saved scores and the sheet shows the file's numbers. The sentences are kept in `src/engine/featureText.ts`.
 
 **4. Resources:** class, species and custom pools. Up to 5 uses = pips (with Short rest / Long rest label). Bigger pools (Lay on Hands) = − value + and **Set** for manual entry.
 

@@ -11,10 +11,10 @@ import { getAll, getByIds, getFeats } from "../db/contentDb";
 import { shownRows } from "./shownContent";
 import { featText } from "./addToCharacter";
 import { ruleFeaturesFrom, type FeatureOwner } from "./ruleFeatures";
-import { featureHp } from "../engine/featureText";
+import { characterEffects, featureHp } from "../engine/featureText";
 import { grantedSpells } from "../engine/spellbook";
 import { isRangedWeapon, isWeaponProficient } from "../engine/sheetStats";
-import { abilityModifier, SKILLS } from "../engine/abilities";
+import { abilityModifier, effectiveAbilityScores, SKILLS } from "../engine/abilities";
 import { addItem, isPack, unpackPack } from "../engine/inventory";
 import { EMPTY_PURSE } from "../engine/money";
 import { EMPTY_COMBAT } from "../engine/vitals";
@@ -40,7 +40,7 @@ import {
 import { classToolSlot, equipmentGroups, equipmentPlan, pickedItem, planPicks, toolLabel, type EquipmentPlan } from "../engine/startingEquipment";
 import { abilitiesDone, baseScores, choiceDone, finalScores, parseDraft, scoresWithBackground, type ChoiceValue, type WizardState } from "../screens/wizard/WizardState";
 import type { AbilityKey, AbilityScores, CharacterClass, CharacterFeature, CharacterState, InventoryEntry, KnownSpellEntry, SkillEntry } from "../types/character";
-import type { ResolvedEffects } from "../engine/mechanicalEffects";
+import { resolveMechanicalEffects, type ResolvedEffects, type ScoreIncrease } from "../engine/mechanicalEffects";
 import type { AbilityScoreBonusEffect, ProficiencyGrantEffect } from "../types/mechanicalEffects";
 import type { ContentBackground, ContentClass, ContentFeature, ContentItem, ContentRace, ContentSpell, ContentSubclass } from "../types/content";
 import { inTransaction } from "../db/transaction";
@@ -930,6 +930,24 @@ export function withChosenSkills(entries: SkillEntry[], slot: ChoiceSlot, value:
 }
 
 /**
+ * Everything a draft's choices and its species, class and background features do to the sheet's numbers.
+ *
+ * @param draft - The draft.
+ * @param content - The builder content.
+ * @returns The resolved effects, without the background's ability bonus.
+ */
+function draftEffects(draft: WizardState, content: BuilderContent): ResolvedEffects {
+	const choices = activeChoices(draft, content);
+	const state = { ...draft, choices };
+	const rows = draftChoices(state, content).flatMap((slot) => {
+		const value = choices[slot.key];
+		return value ? choiceFeatureRows("", slot, value, content, slotCharacterLevel(state, slot)) : [];
+	});
+	const rules = ruleFeaturesFrom({ raceId: state.raceId, subraceId: null, backgroundId: state.backgroundId }, state.classes, content);
+	return resolveMechanicalEffects(characterEffects(rows.map((r) => ({ ...r, id: "" })), rules, state.classes), state.classes.reduce((sum, c) => sum + c.level, 0));
+}
+
+/**
  * What a draft's species, classes and feats add to its maximum HP (Dwarven
  * Toughness), which the hit dice don't include.
  *
@@ -938,19 +956,23 @@ export function withChosenSkills(entries: SkillEntry[], slot: ChoiceSlot, value:
  * @returns The hit points.
  */
 export function draftFeatureHp(draft: WizardState, content: BuilderContent): number {
-	const choices = activeChoices(draft, content);
-	const state = { ...draft, choices };
-	const rows = draftChoices(state, content).flatMap((slot) => {
-		const value = choices[slot.key];
-		return value ? choiceFeatureRows("", slot, value, content, slotCharacterLevel(state, slot)) : [];
-	});
-	const rules = ruleFeaturesFrom({ raceId: state.raceId, subraceId: null, backgroundId: state.backgroundId }, state.classes, content);
-	return featureHp(rows.map((r) => ({ ...r, id: "" })), rules, state.classes);
+	return draftEffects(draft, content).flatBonuses.maxHp;
 }
 
 /**
- * What features add to maximum HP because of one level-up: more from the ones
- * the character has, and all of what the new level brings.
+ * The scores a draft's character will have on the sheet: with the background
+ * bonus, its choices, and what its features add (Primal Champion at level 20).
+ *
+ * @param draft - The draft.
+ * @param content - The builder content.
+ * @returns The scores.
+ */
+export function draftScores(draft: WizardState, content: BuilderContent): AbilityScores {
+	return effectiveAbilityScores(scoresWithBackground(draft), draftEffects(draft, content));
+}
+
+/**
+ * What a character's features do to the sheet's numbers before and after one level-up.
  *
  * @param owner - The character's species, lineage and background.
  * @param features - Their feature rows before it.
@@ -958,23 +980,60 @@ export function draftFeatureHp(draft: WizardState, content: BuilderContent): num
  * @param classId - The class gaining the level.
  * @param choices - What was picked for the level.
  * @param content - The builder content.
- * @returns The hit points gained.
+ * @returns The rows, rules features and classes after it.
  */
-export function levelUpFeatureHp(
+function afterLevelUp(
 	owner: FeatureOwner,
 	features: CharacterFeature[],
 	classes: Pick<CharacterClass, "classId" | "subclassId" | "level">[],
 	classId: string,
 	choices: { slot: ChoiceSlot; value: ChoiceValue }[],
 	content: BuilderContent,
-): number {
+): Parameters<typeof characterEffects> {
 	const subclass = choices.find((c) => c.slot.kind === "subclass")?.value.subclassId;
 	const after = classes.some((c) => c.classId === classId)
 		? classes.map((c) => (c.classId === classId ? { ...c, level: c.level + 1, subclassId: subclass ?? c.subclassId } : c))
 		: [...classes, { classId, subclassId: subclass ?? null, level: 1 }];
 	const level = after.reduce((sum, c) => sum + c.level, 0);
 	const added = choices.flatMap(({ slot, value }) => choiceFeatureRows("", slot, value, content, level)).map((r) => ({ ...r, id: "" }));
-	return featureHp([...features, ...added], ruleFeaturesFrom(owner, after, content), after) - featureHp(features, ruleFeaturesFrom(owner, classes, content), classes);
+	return [[...features, ...added], ruleFeaturesFrom(owner, after, content), after];
+}
+
+/**
+ * What features add to maximum HP because of one level-up: more from the ones
+ * the character has, and all of what the new level brings.
+ *
+ * @param args - The character and the level-up, as {@link afterLevelUp} takes them.
+ * @returns The hit points gained.
+ */
+export function levelUpFeatureHp(...args: Parameters<typeof afterLevelUp>): number {
+	const [owner, features, classes, , , content] = args;
+	return featureHp(...afterLevelUp(...args)) - featureHp(features, ruleFeaturesFrom(owner, classes, content), classes);
+}
+
+/**
+ * The ability score increases a new level's features bring (Primal Champion
+ * and Body and Mind at level 20), besides the scores picked for the level.
+ *
+ * @param args - The character and the level-up, as {@link afterLevelUp} takes them.
+ * @returns The increases the character doesn't have yet.
+ */
+export function levelUpScoreIncreases(...args: Parameters<typeof afterLevelUp>): ScoreIncrease[] {
+	const [owner, features, classes, , , content] = args;
+	/**
+	 * The increases a character's features give.
+	 *
+	 * @param from - The rows, rules features and classes.
+	 * @returns The increases.
+	 */
+	const increases = (...from: Parameters<typeof characterEffects>) => resolveMechanicalEffects(characterEffects(...from), 1).scoreIncreases;
+	const had = increases(features, ruleFeaturesFrom(owner, classes, content), classes).map((i) => JSON.stringify(i));
+	return increases(...afterLevelUp(...args)).filter((i) => {
+		// Each one the character had is matched once, so a second one with the same numbers still counts.
+		const at = had.indexOf(JSON.stringify(i));
+		if (at >= 0) had.splice(at, 1);
+		return at < 0;
+	});
 }
 
 /**
@@ -1251,8 +1310,7 @@ export async function finishDraft(id: string, draft: WizardState, content: Build
 	// A multiclass short of its 13s is allowed: Review warns about it and the player decides.
 	const problem = draftProblemStep(state, content);
 	if (problem !== null) throw new DraftIncomplete(problem);
-	const scores = finalScores(state);
-	const conMod = abilityModifier(scores.CON);
+	const conMod = abilityModifier(draftScores(state, content).CON);
 	const classRows = state.classes
 		.map((bc) => ({ bc, cls: content.classes.find((c) => c.id === bc.classId) }))
 		.filter((x): x is { bc: WizardState["classes"][number]; cls: ContentClass } => !!x.cls);

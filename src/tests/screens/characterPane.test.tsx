@@ -793,6 +793,16 @@ describe("conditions and exhaustion", () => {
 });
 
 describe("core stats", () => {
+	it("shows climb and swim speeds together, and each one on a long press", async () => {
+		const equal = (mode: "climb" | "swim") => ({ type: "SpeedModifier" as const, id: mode, mode, amount: 0, operation: "set" as const, equalsWalk: true });
+		useCharacterStore.setState({ resolvedEffects: resolveMechanicalEffects([equal("climb"), equal("swim")], 5) });
+		await renderPane();
+		expect(screen.getByText("[climb, swim 30 ft]")).toBeTruthy();
+		expect(screen.getByLabelText("Speed 30 feet, climb 30 feet, swim 30 feet")).toBeTruthy();
+		fireEvent(screen.getByTestId("stat-speed"), "longPress");
+		expect(screen.getByText(/Your climb speed is 30 ft\. Your swim speed is 30 ft\./)).toBeTruthy();
+	});
+
 	it("long press explains Armor Class", async () => {
 		await renderPane();
 		fireEvent(screen.getByTestId("stat-armorClass"), "longPress");

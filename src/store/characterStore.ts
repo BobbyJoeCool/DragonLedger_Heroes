@@ -209,6 +209,7 @@ function resolveAllEffects(
  * @param classes - Their classes.
  * @param features - Their features.
  * @param settings - Their settings.
+ * @param rules - The features their class, subclass, species and background give.
  * @returns The effective scores.
  */
 export function effectiveScoresFor(
@@ -216,9 +217,9 @@ export function effectiveScoresFor(
 	classes: CharacterClass[],
 	features: CharacterFeature[],
 	settings: CharacterSettings,
+	rules: RuleFeature[],
 ): AbilityScores {
-	// Rules text never changes a score, so it isn't needed here.
-	return effectiveAbilityScores(character.baseAbilityScores, resolveAllEffects(features, [], classes, settings));
+	return effectiveAbilityScores(character.baseAbilityScores, resolveAllEffects(features, rules, classes, settings));
 }
 
 /**

@@ -12,6 +12,7 @@
 import * as charDb from "../db/characterDb";
 import { oneAtATime } from "./characterQueue";
 import { getAll, getByIds, getById } from "../db/contentDb";
+import { loadRuleFeatures } from "./ruleFeatures";
 import { effectiveScoresFor, useCharacterStore } from "../store/characterStore";
 import { useSettingsStore } from "../store/settingsStore";
 import { addSpell, isKnownIn, SPELLCASTING_ABILITY } from "../engine/spellbook";
@@ -177,7 +178,7 @@ async function dragLimitBlockFor(
 	const scores =
 		store.activeCharacterId === characterId && store.effectiveScores
 			? store.effectiveScores
-			: effectiveScoresFor(character, classes, features, charSettings);
+			: effectiveScoresFor(character, classes, features, charSettings, await loadRuleFeatures(character, classes));
 	const race = character.raceId ? await getById<ContentRace>("contentRaces", character.raceId).catch(() => null) : null;
 	const purse = settings?.trackCoinWeight ? before.money : undefined;
 	const limits = carryingLimits(scores.STR, race?.size ?? null);

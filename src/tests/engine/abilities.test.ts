@@ -7,6 +7,8 @@ import {
 	abilityModifier,
 	passiveScore,
 	proficiencyBonus,
+	withoutScoreIncreases,
+	withScoreIncreases,
 } from "../../engine/abilities";
 
 describe("abilityModifier", () => {
@@ -21,6 +23,22 @@ describe("abilityModifier", () => {
 		[30, 10],
 	])("score %i gives %i", (score, expected) => {
 		expect(abilityModifier(score)).toBe(expected);
+	});
+});
+
+describe("increases with a maximum", () => {
+	const scores = { STR: 20, DEX: 14, CON: 23, INT: 8, WIS: 10, CHA: 27 };
+	const increases = (["STR", "CON", "CHA"] as const).map((ability) => ({ ability, amount: 4, max: 25 }));
+
+	it("stop at the maximum, and leave a score already past it alone", () => {
+		expect(withScoreIncreases(scores, increases)).toEqual({ ...scores, STR: 24, CON: 25 });
+	});
+
+	it("come off scores that have them already, so adding them gives the same scores", () => {
+		const final = { ...scores, STR: 24, CON: 25 };
+		const base = withoutScoreIncreases(final, final, increases);
+		expect(base).toEqual({ ...final, STR: 20, CON: 21 });
+		expect(withScoreIncreases(base, increases)).toEqual(final);
 	});
 });
 

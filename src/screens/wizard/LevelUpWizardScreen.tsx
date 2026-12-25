@@ -17,9 +17,11 @@ import { Touchable } from "../../components/gestures";
 import { PopupText } from "../../components/rolls/RollViews";
 import { useCharacterStore } from "../../store/characterStore";
 import { rollDie } from "../../engine/dice";
-import { abilityModifier, proficiencyBonus } from "../../engine/abilities";
+import { abilityModifier, proficiencyBonus, withScoreIncreases } from "../../engine/abilities";
 import { featuresUpTo, firstSentence, subclassBadge } from "../../engine/features";
 import {
+	ABILITIES,
+	ABILITY_FULL,
 	MAX_LEVEL,
 	SUBCLASS_LEVEL,
 	fixedHp,
@@ -40,6 +42,7 @@ import {
 	featBlocks,
 	isRepeatableFeat,
 	levelUpFeatureHp,
+	levelUpScoreIncreases,
 	loadBuilderContent,
 	prerequisiteContext,
 	proficientSkills,
@@ -280,10 +283,14 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 				.filter((s): s is NonNullable<ChoiceValue["scores"]> => !!s),
 		);
 
-	const conAfter = abilityModifier(scoresBefore(slots.length).CON);
 	const chosen = slots.filter((s) => picks[s.key]).map((s) => ({ slot: s, value: picks[s.key] }));
 	// Dwarven Toughness and the like add to the level's hit points too.
-	const featureGain = character && cls && content ? levelUpFeatureHp(character, withEditedText(features, settings.featureOverrides), classes, cls.id, chosen, content) : 0;
+	const gaining = character && cls && content ? ([character, withEditedText(features, settings.featureOverrides), classes, cls.id, chosen, content] as const) : null;
+	const featureGain = gaining ? levelUpFeatureHp(...gaining) : 0;
+	// Level 20 can raise scores by itself (Primal Champion), on top of what's picked.
+	const scoresPicked = scoresBefore(slots.length);
+	const scoresAfter = withScoreIncreases(scoresPicked, gaining ? levelUpScoreIncreases(...gaining) : []);
+	const conAfter = abilityModifier(scoresAfter.CON);
 	const hpGain = dieValue === null ? null : levelUpHpGain(hpRolls.map((r) => r.rollValue), dieValue, conMod, conAfter, featureGain);
 	const maxGain = maxOverride === null ? hpGain : 0;
 	const atZero = (state?.currentHp ?? 0) <= 0;
@@ -560,6 +567,7 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 			["Hit dice", `${hitDiceText(classes, content)} → ${hitDiceText(afterClasses, content)}`],
 			...slotChanges.map((k): [string, string] => [k === "pact" ? "Pact slots" : `${ORDINALS[Number(k)]}-level slots`, `${state.spellSlots[k]?.max ?? 0} → ${slotsAfter[k].max}`]),
 			...(prepAfter > prepBefore ? [["Prepared spells", `${prepBefore} → ${prepAfter}`] as [string, string]] : []),
+			...ABILITIES.filter((a) => scoresAfter[a] !== scoresPicked[a]).map((a): [string, string] => [ABILITY_FULL[a], `${scoresPicked[a]} → ${scoresAfter[a]}`]),
 			["Proficiency bonus", pbAfter === pbBefore ? `${signed(pbAfter)} (unchanged)` : `${signed(pbBefore)} → ${signed(pbAfter)}`],
 		];
 		return (

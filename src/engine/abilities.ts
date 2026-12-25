@@ -3,6 +3,7 @@ import type { AbilityScores, CharacterState, SkillEntry } from "../types/charact
 import type {
 	ResolvedEffects,
 	ResolvedProficiency,
+	ScoreIncrease,
 	ProficiencyLevel,
 } from "./mechanicalEffects";
 import { rollD20, type AdvantageState, type D20RollResult } from "./dice";
@@ -36,18 +37,56 @@ export function proficiencyBonus(characterLevel: number): number {
 	return Math.floor((characterLevel - 1) / 4) + 2;
 }
 
+/**
+ * Scores with increases that stop at a maximum. A score already past the
+ * maximum (from a magic item, say) stays as it is.
+ *
+ * @param scores - The scores before them.
+ * @param increases - The increases.
+ * @returns The new scores.
+ */
+export function withScoreIncreases(scores: AbilityScores, increases: readonly ScoreIncrease[]): AbilityScores {
+	const out = { ...scores };
+	for (const { ability, amount, max } of increases) out[ability] = Math.max(out[ability], Math.min(max, out[ability] + amount));
+	return out;
+}
+
+/**
+ * The base scores of a character whose final scores already have some
+ * increases in them (from another app), so that adding those again gives the same final scores.
+ *
+ * @param base - The base scores, with the increases in them.
+ * @param final - The final scores they make: the base scores with every other bonus.
+ * @param increases - The increases.
+ * @returns The base scores without them.
+ */
+export function withoutScoreIncreases(base: AbilityScores, final: AbilityScores, increases: readonly ScoreIncrease[]): AbilityScores {
+	const out = { ...base };
+	// Past the maximum an increase adds nothing, so there is nothing to take off.
+	for (const { ability, amount, max } of increases) if (final[ability] <= max) out[ability] -= amount;
+	return out;
+}
+
+/**
+ * A character's scores with everything their features add.
+ *
+ * @param base - The scores without features.
+ * @param resolved - Resolved feature effects.
+ * @returns The scores the sheet uses.
+ */
 export function effectiveAbilityScores(
 	base: AbilityScores,
 	resolved: ResolvedEffects,
 ): AbilityScores {
-	return {
+	// Increases with a maximum come last: the maximum is for the score with everything else in it.
+	return withScoreIncreases({
 		STR: base.STR + resolved.abilityBonuses.STR,
 		DEX: base.DEX + resolved.abilityBonuses.DEX,
 		CON: base.CON + resolved.abilityBonuses.CON,
 		INT: base.INT + resolved.abilityBonuses.INT,
 		WIS: base.WIS + resolved.abilityBonuses.WIS,
 		CHA: base.CHA + resolved.abilityBonuses.CHA,
-	};
+	}, resolved.scoreIncreases);
 }
 
 /**

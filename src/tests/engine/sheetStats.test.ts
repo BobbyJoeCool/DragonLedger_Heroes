@@ -13,6 +13,7 @@ import {
 	isWeaponProficient,
 	passiveBreakdown,
 	speed,
+	speedLines,
 	spendHitDice,
 	weaponAttack,
 	weaponProperties,
@@ -183,9 +184,41 @@ describe("speed", () => {
 		const r = resolved((x) => {
 			x.speeds.fly = 30;
 		});
-		expect(speed(25, r, 0).other).toEqual({ mode: "fly", feet: 30 });
-		expect(speed(25, r, 2).other).toEqual({ mode: "fly", feet: 20 });
-		expect(speed(25, r, 6).other).toEqual({ mode: "fly", feet: 0 });
+		expect(speed(25, r, 0).others).toEqual([{ mode: "fly", feet: 30 }]);
+		expect(speed(25, r, 2).others).toEqual([{ mode: "fly", feet: 20 }]);
+		expect(speed(25, r, 6).others).toEqual([{ mode: "fly", feet: 0 }]);
+	});
+
+	it("shows every speed, with the ones equal to walking following it", () => {
+		const roving = resolveMechanicalEffects(
+			[
+				{ type: "SpeedModifier", id: "w", mode: "walk", amount: 10, operation: "add", condition: "noHeavyArmor" },
+				{ type: "SpeedModifier", id: "c", mode: "climb", amount: 0, operation: "set", equalsWalk: true },
+				{ type: "SpeedModifier", id: "s", mode: "swim", amount: 0, operation: "set", equalsWalk: true },
+				{ type: "SpeedModifier", id: "f", mode: "fly", amount: 60, operation: "set" },
+			],
+			6,
+		);
+		const { walk, others } = speed(30, roving, 0);
+		expect(walk).toBe(40);
+		expect(speedLines(others)).toEqual(["fly 60 ft", "climb, swim 40 ft"]);
+		// Heavy armor takes the bonus from all three; Exhaustion and a heavy load slow every speed.
+		expect(speedLines(speed(30, roving, 0, null, [CHAIN_MAIL]).others)).toEqual(["fly 60 ft", "climb, swim 30 ft"]);
+		expect(speedLines(speed(30, roving, 1).others)).toEqual(["fly 55 ft", "climb, swim 35 ft"]);
+		expect(speedLines(speed(30, roving, 0, { feet: 5, label: "Load" }).others)).toEqual(["fly, climb, swim 5 ft"]);
+	});
+
+	it("keeps a set climb speed that is higher than walking", () => {
+		const both = resolveMechanicalEffects(
+			[
+				{ type: "SpeedModifier", id: "a", mode: "climb", amount: 50, operation: "set" },
+				{ type: "SpeedModifier", id: "b", mode: "climb", amount: 0, operation: "set", equalsWalk: true },
+			],
+			1,
+		);
+		expect(speed(30, both, 0).others).toEqual([{ mode: "climb", feet: 50 }]);
+		expect(speed(60, both, 0).others).toEqual([{ mode: "climb", feet: 60 }]);
+		expect(speedLines([])).toEqual([]);
 	});
 });
 

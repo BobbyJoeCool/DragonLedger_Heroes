@@ -21,6 +21,10 @@
  * - Speed: "Your speed increases by N feet", alone as the first sentence or
  *   followed by "while you aren't wearing armor", "armor or wielding a Shield"
  *   or "Heavy armor".
+ * - Other speeds: "You have a Climb Speed and a Swim Speed equal to your Speed."
+ *   Any of climb, swim, fly and burrow work, alone or together.
+ * - Ability scores: "Your Strength and Constitution scores increase by N, to a
+ *   maximum of M." The maximum has to be there.
  *
  * A whole sentence has to match. Anything else, such as a bonus that lasts for
  * a minute, is left as text. Pure functions, no side effects.
@@ -115,6 +119,11 @@ const HP_TWICE_LEVEL = /^your hit point maximum increases by an amount equal to 
 const INITIATIVE_PROFICIENCY = /^(?:when you roll initiative, you can add your proficiency bonus to (?:the roll|it)|you can add your proficiency bonus to (?:your )?initiative(?: rolls?)?)$/;
 const INITIATIVE_BONUS = /^you (?:gain|have) a \+(\d+) bonus to initiative(?: rolls?)?$/;
 const SPEED = /^your (?:walking )?speed increases by (\d+) feet( while you aren't wearing (heavy )?armor( or (?:wielding|using) a shield)?)?$/;
+/** Both the 2024 names ("Climb Speed") and the 2014 ones ("climbing speed"). */
+const EQUAL_SPEEDS = /^you (?:also )?(?:have|gain) (.+ speed) equal to your (?:walking )?speed$/;
+const EQUAL_SPEED_MODE = /^a (climb|swim|fly|burrow)(?:ing)? speed$/;
+/** Without a maximum it can be a 2014 species' increase, which the character's scores already have. */
+const SCORES = /^your (.+?) scores? (?:each )?increases? by (\d+),? to a maximum of (\d+)$/;
 /** After one of these, the rest of a text describes something that ends or has to be turned on. */
 const TEMPORARY = /\b(?:(?:bonus|magic) action|as an action|reaction|until|duration|(?:for|lasts?) (?:up to )?(?:\d+|one|an?) (?:rounds?|turns?|minutes?|hours?|days?))\b/;
 /** Text that lists options describes ones the player didn't take as well, so none of it can be counted. */
@@ -164,6 +173,8 @@ function sentencesOf(text: string): string[] {
 				// One spelling each, so the patterns stay readable.
 				.replace(/\b(are|do|is) not\b(?! wielding| using)/g, "$1n't")
 				.replace(/\byou are wearing (?!no\b)/g, "you're wearing ")
+				// The 2014 rules give the maximum in a sentence of its own.
+				.replace(/\. your maximum for (?:those scores|that score) is now (\d+)/g, ", to a maximum of $1")
 				.split(/\.(?:\s+|$)/),
 		)
 		.map((s) => s.replace(/\s+/g, " ").trim())
@@ -190,9 +201,9 @@ function abilitiesIn(words: string): AbilityKey[] | null {
  * @param first - Whether it's the text's first sentence.
  * @param name - The feature's name, shown in the Armor Class breakdown.
  * @param ctx - The levels that decide its numbers.
- * @returns The effect, or null when the sentence isn't one the sheet can count.
+ * @returns The effect, or a list when it changes several numbers, or null when the sentence isn't one the sheet can count.
  */
-function readSentence(sentence: string, first: boolean, name: string, ctx: TextContext): TextEffect | null {
+function readSentence(sentence: string, first: boolean, name: string, ctx: TextContext): TextEffect | TextEffect[] | null {
 	const from = FROM_LEVEL.exec(sentence);
 	if (from && (ctx.classLevel ?? ctx.level) < Number(from[1])) return null;
 	const s = from ? sentence.slice(from[0].length) : sentence;
@@ -236,6 +247,20 @@ function readSentence(sentence: string, first: boolean, name: string, ctx: TextC
 			effect: { type: "SpeedModifier", id: "text-speed", mode: "walk", amount: ctx.tableValue ?? Number(m[1]), operation: "add", ...(condition ? { condition } : {}) },
 			follows: ctx.tableValue !== null,
 		};
+	}
+
+	m = EQUAL_SPEEDS.exec(s);
+	if (m) {
+		const modes = m[1].split(/,? and |, /).map((part) => EQUAL_SPEED_MODE.exec(part)?.[1] as SpeedModifierEffect["mode"] | undefined);
+		// One part it can't read means the sentence says something else as well.
+		if (modes.some((mode) => !mode)) return null;
+		return modes.map((mode) => ({ effect: { type: "SpeedModifier", id: `text-speed-${mode}`, mode: mode!, amount: 0, operation: "set", equalsWalk: true }, follows: true }));
+	}
+
+	m = SCORES.exec(s);
+	if (m) {
+		const [amount, max] = [Number(m[2]), Number(m[3])];
+		return (abilitiesIn(m[1]) ?? []).map((ability) => ({ effect: { type: "AbilityScoreBonus", id: `text-score-${ability}`, ability, amount, max }, follows: false }));
 	}
 	return null;
 }
@@ -284,6 +309,7 @@ function nameKey(name: string): string {
 function changes(effect: MechanicalEffect): string | null {
 	if (effect.type === "AC") return `ac:${effect.mode}`;
 	if (effect.type === "FlatBonus") return `flat:${effect.target}:${effect.skillKey ?? ""}`;
+	if (effect.type === "AbilityScoreBonus") return `score:${effect.ability}`;
 	if (effect.type === "SpeedModifier") return `speed:${effect.mode}:${effect.operation}`;
 	return null;
 }

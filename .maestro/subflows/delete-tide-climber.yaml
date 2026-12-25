@@ -1,0 +1,19 @@
+# Deletes the custom feature that feature-numbers.yaml adds, from the open sheet's Notes pane.
+appId: host.exp.Exponent
+---
+- tapOn:
+    id: "sheet-tab-notes"
+- scrollUntilVisible:
+    element: "Tide Climber.*"
+    centerElement: true
+    timeout: 60000
+# A press while the list is still moving misses its row.
+- waitForAnimationToEnd
+- longPressOn: "Tide Climber.*"
+- tapOn:
+    id: "feature-action-delete"
+- assertVisible:
+    id: "feature-delete"
+- tapOn:
+    id: "feature-delete-action-1"
+- assertNotVisible: "Tide Climber.*"

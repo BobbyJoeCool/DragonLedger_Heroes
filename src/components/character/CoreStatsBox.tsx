@@ -16,7 +16,7 @@ import { FONTS } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { carriedWeight, carryingLimits, carryingSpeedLimit, carryingStatus } from "../../engine/inventory";
-import { armorClass, initiativeBreakdown, passiveBreakdown, speed, type Breakdown } from "../../engine/sheetStats";
+import { armorClass, initiativeBreakdown, passiveBreakdown, speed, speedLines, type Breakdown } from "../../engine/sheetStats";
 import { skillBreakdown } from "../../engine/skills";
 import { signed } from "../../engine/rolls";
 import type { ContentBackground, ContentClass, ContentItem, ContentRace } from "../../types/content";
@@ -29,7 +29,7 @@ interface StatCell {
 	kind: StatFrameKind;
 	label: string;
 	value: string;
-	/** Smaller second line inside the frame ("[fly 30 ft]"). */
+	/** Smaller text under the value inside the frame ("[fly 30 ft]"), one line or more. */
 	sub?: string;
 	dimmed?: boolean;
 	onPress?: () => void;
@@ -122,12 +122,12 @@ export function CoreStatsBox({
 			kind: "speed",
 			label: "Speed",
 			value: `${spd.walk} ft`,
-			sub: spd.other ? `[${spd.other.mode} ${spd.other.feet} ft]` : undefined,
-			a11y: `Speed ${spd.walk} feet${spd.other ? `, ${spd.other.mode} ${spd.other.feet} feet` : ""}`,
+			sub: speedLines(spd.others).map((line) => `[${line}]`).join("\n") || undefined,
+			a11y: [`Speed ${spd.walk} feet`, ...spd.others.map((o) => `${o.mode} ${o.feet} feet`)].join(", "),
 			onLongPress: () =>
 				explain(
 					"Speed",
-					`How far you can move on your turn.${spd.other ? ` You also have a ${spd.other.mode} speed of ${spd.other.feet} ft.` : ""}`,
+					["How far you can move on your turn.", ...spd.others.map((o) => `Your ${o.mode} speed is ${o.feet} ft.`)].join(" "),
 					{ total: spd.walk, parts: spd.parts },
 					"Walking speed (ft)",
 				),

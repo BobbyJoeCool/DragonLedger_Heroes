@@ -14,11 +14,11 @@ import { classIconKey } from "../../../components/sheet/SheetHeader";
 import { CARD_SWATCHES, DEFAULT_CARD_COLOR, cardText, normalizeHex, type CardText } from "../../../engine/home";
 import { abilityModifier } from "../../../engine/abilities";
 import { ABILITIES, SUBCLASS_LEVEL, backgroundAbilities, hpTotal, multiclassBlock, primaryAbilities, startingHp, withBonuses } from "../../../engine/builder";
-import { activeChoices, choiceSummary, draftChoices, draftChooser, draftEquipment, draftFeatureHp, pickedElsewhere, pickedSkills, skillChoice, traitsOf, unavailableIds, type BuilderContent } from "../../../data/builder";
+import { activeChoices, choiceSummary, draftChoices, draftChooser, draftEquipment, draftFeatureHp, draftScores, pickedElsewhere, pickedSkills, skillChoice, traitsOf, unavailableIds, type BuilderContent } from "../../../data/builder";
 import { pickedItem, planPicks, toolLabel, type EquipmentPlan } from "../../../engine/startingEquipment";
 import { backgroundFeatures, originFeat } from "./BackgroundStep";
 import { choiceTitle, toolsOnOffer } from "../ChoiceEditor";
-import { abilitiesDone, choiceDone, countOf, finalScores, scoresWithBackground, type ReviewRow, type WizardState } from "../WizardState";
+import { abilitiesDone, choiceDone, countOf, scoresWithBackground, type ReviewRow, type WizardState } from "../WizardState";
 import { useWide, type StepProps } from "../builderUi";
 
 /**
@@ -75,7 +75,7 @@ export function reviewRows(draft: WizardState, content: BuilderContent): ReviewR
 	const state: WizardState = { ...draft, choices: activeChoices(draft, content) };
 	const rows: ReviewRow[] = [];
 	const classes = state.classes.map((bc) => ({ bc, cls: content.classes.find((c) => c.id === bc.classId) })).filter((x) => x.cls);
-	const scores = finalScores(state);
+	const scores = draftScores(state, content);
 	const classText = classes
 		.map(({ bc, cls }) => {
 			const sub = bc.subclassId ? content.subclasses.find((s) => s.id === bc.subclassId)?.name : null;
