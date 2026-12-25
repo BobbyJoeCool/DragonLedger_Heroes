@@ -290,6 +290,7 @@ export function choiceDone(slot: ChoiceSlot, value: ChoiceValue | undefined, sco
 		case "prepared":
 		case "bonusSpells":
 		case "skills":
+		case "tools":
 			return (value.ids?.length ?? 0) >= Math.min(slot.count, available);
 		case "subclass":
 			return !!value.subclassId;

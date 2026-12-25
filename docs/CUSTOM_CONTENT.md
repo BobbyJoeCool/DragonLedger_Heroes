@@ -87,6 +87,16 @@ Choose A or B: (A) Spear, Gaming Set (same as above), and 14 GP; or (B) 50 GP
 
 The player picks once and gets the item and the proficiency. With the gold, the builder still asks for the tool, for the proficiency alone.
 
+## Several tool proficiencies
+
+A class can let the player pick more than one tool. In its **Tool Proficiencies** row, write how many and which kind:
+
+```text
+Choose 3 Musical Instruments
+```
+
+The builder asks for these on its Details step, for the proficiency alone. This works for the character's first class. An added class brings one instrument if it's named Bard, and otherwise none, as in the 2024 rules.
+
 ## Names the app doesn't know
 
 An item that isn't in the app's content is added as a custom item with the name as written. The Equipment step marks it "(custom)", which is also a quick way to spot a typo.

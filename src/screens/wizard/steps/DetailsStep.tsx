@@ -14,8 +14,8 @@ import { Touchable } from "../../../components/gestures";
 import { rollDie } from "../../../engine/dice";
 import { abilityModifier } from "../../../engine/abilities";
 import { hpRollKey, hpTotal, startingHp, withBonuses } from "../../../engine/builder";
-import { activeChoices, draftChoices, draftFeatBlocks, draftFeatureHp, pickedElsewhere, pickedSkills, skillChoice, spellbookPicks, unavailableIds } from "../../../data/builder";
-import { ChoiceEditor, choiceTitle } from "../ChoiceEditor";
+import { activeChoices, draftChoices, draftChooser, draftFeatBlocks, draftFeatureHp, pickedElsewhere, pickedSkills, skillChoice, spellbookPicks, unavailableIds } from "../../../data/builder";
+import { ChoiceEditor, choiceTitle, toolsOnOffer } from "../ChoiceEditor";
 import { choiceDone, finalScores, scoresWithBackground, type ChoiceValue } from "../WizardState";
 import { Hint, StepTitle, type StepProps } from "../builderUi";
 import type { AbilityScores } from "../../../types/character";
@@ -64,6 +64,7 @@ export function DetailsStep({ state: draft, update, content }: StepProps) {
 	const slots = useMemo(() => draftChoices(state, content), [state, content]);
 	const skills = useMemo(() => skillChoice(state, content), [state, content]);
 	const picked = useMemo(() => pickedSkills(state, content), [state, content]);
+	const chooser = useMemo(() => draftChooser(state, content), [state, content]);
 	const [openKey, setOpenKey] = useState<string | null>(null);
 
 	/**
@@ -134,13 +135,19 @@ export function DetailsStep({ state: draft, update, content }: StepProps) {
 			{slots.map((slot, i) => {
 				const cls = content.classes.find((c) => c.id === slot.classId);
 				const value = state.choices[slot.key];
-				const taken = [...unavailableIds({ ...state, skills: picked }, slot, content), ...pickedElsewhere(state, slot, content)];
+				const taken = [...unavailableIds(chooser, slot, content), ...pickedElsewhere(state, slot, content, slots)];
 				const before = scoresBefore(i);
+				const onOffer = toolsOnOffer(slot, content, taken, value);
 				return (
 					<Section
 						key={slot.key}
-						title={`${cls?.name ?? ""} ${slot.level} · ${choiceTitle(slot)}${slot.count > 1 ? ` (${slot.count})` : ""}`}
-						done={choiceDone(slot, value, before)}
+						// The first class's tools belong with its skills above; the list names their kind.
+						title={
+							slot.kind === "tools" && slot.classId === state.classes[0]?.classId
+								? `Class tools · choose ${Math.min(slot.count, onOffer)}`
+								: `${cls?.name ?? ""} ${slot.level} · ${choiceTitle(slot)}${slot.count > 1 ? ` (${slot.count})` : ""}`
+						}
+						done={choiceDone(slot, value, before, onOffer)}
 						open={firstOpen === slot.key}
 						onToggle={() => toggle(slot.key)}
 						testID={`builder-choice-${slot.key.replace(/[^a-zA-Z0-9-]+/g, "-")}`}

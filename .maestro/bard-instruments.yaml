@@ -1,0 +1,135 @@
+# A Bard's three instruments (#76): picked on the Details step, listed on Review, and saved as
+# proficiencies without the items. The gold is taken, so no instrument comes from the equipment.
+# The character is deleted at the end. The 4 samples fill the free tier, so the flow lifts the
+# limit first, as builder.yaml does.
+# Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
+appId: host.exp.Exponent
+name: Bard instruments
+onFlowComplete:
+  - runFlow:
+      file: subflows/builder-cleanup.yaml
+      env:
+        CHARACTER: "Maestro Bard"
+---
+- runFlow: subflows/open-app.yaml
+- runFlow:
+    file: subflows/character-limit.yaml
+    env:
+      NO_LIMIT: "true"
+- tapOn:
+    id: "home-create-new"
+- tapOn:
+    id: "create-new-builder"
+- scrollUntilVisible:
+    element:
+      id: "builder-class-srd-2024_bard"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "builder-class-srd-2024_bard"
+- tapOn:
+    id: "builder-next"
+- tapOn:
+    id: "builder-background-srd-2024_acolyte"
+- tapOn:
+    id: "builder-next"
+- tapOn:
+    id: "builder-species-srd-2024_dwarf"
+- tapOn:
+    id: "builder-next"
+- tapOn:
+    id: "builder-value-0"
+- tapOn:
+    id: "builder-ability-CHA"
+- tapOn:
+    id: "builder-value-1"
+- tapOn:
+    id: "builder-ability-DEX"
+- tapOn:
+    id: "builder-value-2"
+- tapOn:
+    id: "builder-ability-CON"
+- tapOn:
+    id: "builder-value-3"
+- tapOn:
+    id: "builder-ability-WIS"
+- tapOn:
+    id: "builder-value-4"
+- tapOn:
+    id: "builder-ability-INT"
+- tapOn:
+    id: "builder-value-5"
+- tapOn:
+    id: "builder-ability-STR"
+- tapOn:
+    id: "builder-next"
+- assertVisible:
+    id: "builder-step-equipment"
+- scrollUntilVisible:
+    element:
+      id: "builder-equipment-class-B"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "builder-equipment-class-B"
+- tapOn:
+    id: "builder-next"
+
+# Details: the instruments are right under the class skills, which are open at first.
+- scrollUntilVisible:
+    element: "Class tools · choose 3, to choose"
+    centerElement: true
+    timeout: 60000
+- tapOn: "Class tools · choose 3, to choose"
+# The skills above close as this opens, which moves its list up behind the top bar.
+- scrollUntilVisible:
+    element: "Musical Instruments: 0/3 picked"
+    direction: UP
+    centerElement: true
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-flute"
+    centerElement: true
+    timeout: 60000
+# A tap while the list is still moving misses its row.
+- waitForAnimationToEnd
+- tapOn:
+    id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-drum"
+- assertVisible:
+    id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-drum"
+    text: "checkbox, checked"
+- tapOn:
+    id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-flute"
+- assertVisible:
+    id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-flute"
+    text: "checkbox, checked"
+- tapOn:
+    id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-lute"
+- assertVisible:
+    id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-lute"
+    text: "checkbox, checked"
+- tapOn:
+    id: "builder-next"
+
+# Review: skills and spells are left for later; the instruments are listed.
+- assertVisible:
+    id: "builder-step-review"
+- tapOn:
+    id: "builder-name"
+- inputText: "Maestro Bard"
+# Return closes the keyboard, which otherwise covers the footer.
+- pressKey: Enter
+- scrollUntilVisible:
+    element: ".*Drum, Flute, Lute.*"
+    timeout: 60000
+- tapOn:
+    id: "builder-create"
+- assertVisible: "Maestro Bard, level 1"
+
+# The three are proficiencies on the Notes pane, beside the Acolyte's own tool.
+- tapOn:
+    id: "sheet-tab-notes"
+- scrollUntilVisible:
+    element: "Tools: .*Drum.*Flute.*Lute.*"
+    timeout: 60000

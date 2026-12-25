@@ -19,7 +19,7 @@ import { addItem, isPack, unpackPack } from "../engine/inventory";
 import { EMPTY_PURSE } from "../engine/money";
 import { EMPTY_COMBAT } from "../engine/vitals";
 import { jsonList } from "../engine/compendium";
-import { SKILL_NAMES, contentProficiencies, withoutPrice } from "../engine/skills";
+import { SKILL_NAMES, contentProficiencies, featureProficiency, toolKey, withoutPrice } from "../engine/skills";
 import { featuresUpTo } from "../engine/features";
 import { unmetPrerequisite, type PrerequisiteContext } from "../engine/prerequisites";
 import {
@@ -37,7 +37,7 @@ import {
 	type ChoiceClass,
 	type ChoiceSlot,
 } from "../engine/builder";
-import { equipmentGroups, equipmentPlan, pickedItem, planPicks, type EquipmentPlan } from "../engine/startingEquipment";
+import { classToolSlot, equipmentGroups, equipmentPlan, pickedItem, planPicks, toolLabel, type EquipmentPlan } from "../engine/startingEquipment";
 import { abilitiesDone, baseScores, choiceDone, finalScores, parseDraft, scoresWithBackground, type ChoiceValue, type WizardState } from "../screens/wizard/WizardState";
 import type { AbilityKey, AbilityScores, CharacterClass, CharacterFeature, CharacterState, InventoryEntry, KnownSpellEntry, SkillEntry } from "../types/character";
 import type { ResolvedEffects } from "../engine/mechanicalEffects";
@@ -206,8 +206,9 @@ export function traitsOf(cls: ContentClass, features: Record<string, ContentFeat
 
 /**
  * Every choice a draft's classes bring, from level 1 to each class's starting
- * level, without the subclass (picked on the Class step). A class added after
- * the first starts with its multiclass skill, when it grants one.
+ * level, without the subclass (picked on the Class step). A class starts with
+ * the tools it lets the player pick (a Bard's instruments), and one added
+ * after the first with its multiclass skill before those, when it grants one.
  *
  * @param state - The draft.
  * @param content - The builder content.
@@ -220,6 +221,8 @@ export function draftChoices(state: WizardState, content: BuilderContent): Choic
 		if (!cls) continue;
 		const skill = order > 0 ? multiclassSkillSlot(cls, traitsOf(cls, content.features), Object.values(SKILL_NAMES)) : null;
 		if (skill) out.push(skill);
+		const tools = classToolSlot(cls, traitsOf(cls, content.features)["Tool Proficiencies"], content.items, order === 0);
+		if (tools) out.push(tools);
 		const subclass = content.subclasses.find((s) => s.id === bc.subclassId);
 		out.push(...levelChoices(choiceClass(cls, subclass), content.features, 0, bc.level).filter((s) => s.kind !== "subclass"));
 	}
@@ -269,6 +272,8 @@ export interface Chooser {
 	proficiencies?: ResolvedEffects["proficiencies"];
 	/** Names of skills they're already proficient in (a draft's first-class picks), besides the background's. */
 	skills?: string[];
+	/** Ids of tools they're already proficient with. */
+	tools?: string[];
 }
 
 /**
@@ -300,6 +305,63 @@ export function proficientSkills(entries: readonly SkillEntry[], proficiencies: 
 			return proficiencies.some((p) => p.category === "skill" && p.level !== "half" && p.key.toLowerCase() === key.toLowerCase());
 		})
 		.map(([, name]) => name);
+}
+
+/**
+ * Some tools' ids with those of the same tools from other sources, and with
+ * the price in or out of the name: they're all one proficiency.
+ *
+ * @param ids - Ids of tools; ones that aren't items are left out.
+ * @param items - Every item.
+ * @returns The ids of every item that is one of these tools.
+ */
+function sameTools(ids: readonly string[], items: readonly ContentItem[]): string[] {
+	const keys = new Set(items.filter((i) => ids.includes(i.id)).map(toolKey));
+	return items.filter((i) => keys.has(toolKey(i))).map((i) => i.id);
+}
+
+/**
+ * The ids of the tools a character is proficient with: set by hand on the
+ * Stats pane, from features, or from the background. The same tool from another
+ * source counts too. A tool set by hand to less than full proficiency can still
+ * be picked.
+ *
+ * @param entries - The character's skill entries.
+ * @param proficiencies - Proficiencies from their features.
+ * @param background - Their background, or undefined.
+ * @param items - Every item.
+ * @returns The item ids.
+ */
+export function proficientTools(entries: readonly SkillEntry[], proficiencies: ResolvedEffects["proficiencies"], background: ContentBackground | undefined, items: readonly ContentItem[]): string[] {
+	const all = { proficiencies: [...proficiencies, ...contentProficiencies(null, background ?? null)] };
+	const proficient = items
+		.filter((i) => {
+			const level = entries.find((e) => e.kind === "tool" && e.id === i.id)?.proficiency ?? featureProficiency(all, "tool", [i.id, i.name, withoutPrice(i.name)], true);
+			return level === "full" || level === "expertise";
+		})
+		.map((i) => i.id);
+	return sameTools(proficient, items);
+}
+
+/**
+ * Who a draft's choices are for: its classes and background, with the skills
+ * and tools it picks outside its choices (class skills, the Equipment step's tools).
+ *
+ * @param state - The draft.
+ * @param content - The builder content.
+ * @returns The chooser {@link unavailableIds} checks.
+ */
+export function draftChooser(state: WizardState, content: BuilderContent): Chooser {
+	const plans = draftEquipment(state, content);
+	const picked = [...planPicks(plans.cls), ...planPicks(plans.background)].filter((p) => p.proficiency).flatMap((p) => pickedItem(p, state.equipmentPicks) ?? []);
+	const background = content.backgrounds.find((b) => b.id === state.backgroundId);
+	return {
+		classes: state.classes,
+		backgroundId: state.backgroundId,
+		skills: pickedSkills(state, content),
+		// By name, so the same tool from another source counts too.
+		tools: proficientTools([], picked.map((i) => ({ key: withoutPrice(i.name), category: "tool", level: "full" })), background, content.items),
+	};
 }
 
 /**
@@ -411,7 +473,7 @@ export function backgroundFeatIds(backgroundId: string | null, content: BuilderC
  * Ids a choice can't pick whatever else is picked: weapons the character isn't
  * proficient with (and Ranged ones when the feature says Melee, as the
  * Barbarian's does), spells their class or subclass already gives them,
- * skills they already have, and feats their background already gives them.
+ * skills and tools they already have, and feats their background already gives them.
  *
  * @param who - Who is choosing.
  * @param slot - The choice.
@@ -430,6 +492,8 @@ export function unavailableIds(who: Chooser, slot: ChoiceSlot, content: BuilderC
 		case "skills":
 			// Skills are picked by name, so the names are the ids.
 			return [...(who.skills ?? []), ...backgroundSkills(content.backgrounds.find((b) => b.id === who.backgroundId))];
+		case "tools":
+			return who.tools ?? [];
 		case "cantrips":
 		case "spells":
 		case "spellbook":
@@ -468,8 +532,8 @@ export function withoutIds(value: ChoiceValue, blocked: readonly string[]): Choi
 
 /**
  * Ids a draft's other choices already use: the same class's cantrips and
- * spells, any class's mastered weapons and skills, and any feat that can't be
- * repeated. Prepared spells are picked from the spellbook's, so those two
+ * spells, any class's mastered weapons, skills and tools (the same tool from
+ * another source too), and any feat that can't be repeated. Prepared spells are picked from the spellbook's, so those two
  * don't rule each other out.
  *
  * @param state - The draft.
@@ -484,7 +548,8 @@ export function pickedElsewhere(state: WizardState, slot: ChoiceSlot, content: B
 	for (const other of slots) {
 		const value = state.choices[other.key];
 		if (other.key === slot.key || other.kind === "prepared" || !value) continue;
-		if (other.classId === slot.classId || other.kind === "weaponMastery" || other.kind === "skills") out.push(...(value.ids ?? []));
+		if (other.classId === slot.classId || other.kind === "weaponMastery" || other.kind === "skills" || other.kind === "tools") out.push(...(value.ids ?? []));
+		if (other.kind === "tools") out.push(...sameTools(value.ids ?? [], content.items));
 		const feat = value.featId ? content.feats.find((f) => f.id === value.featId) : undefined;
 		if (feat && !isRepeatableFeat(feat)) out.push(feat.id);
 	}
@@ -495,7 +560,7 @@ export function pickedElsewhere(state: WizardState, slot: ChoiceSlot, content: B
  * The draft's picks for the choices its classes and levels still bring. A pick
  * for a slot that's gone (the level was lowered, or the class removed) is
  * dropped, so it can't count toward scores or hit points; so is a weapon,
- * spell, skill or feat a later class, subclass, background or score change
+ * spell, skill, tool or feat a later class, subclass, background or score change
  * rules out, a prepared spell taken out of the spellbook, a second copy of
  * something an earlier choice has, and any pick past the number a lower level
  * allows.
@@ -507,7 +572,7 @@ export function pickedElsewhere(state: WizardState, slot: ChoiceSlot, content: B
 export function activeChoices(state: WizardState, content: BuilderContent): WizardState["choices"] {
 	const out: WizardState["choices"] = {};
 	const slots = draftChoices(state, content);
-	const who: Chooser = { classes: state.classes, backgroundId: state.backgroundId, skills: pickedSkills(state, content) };
+	const who = draftChooser(state, content);
 	// Scores before each choice, for feats that need a 13: earlier choices can raise them.
 	let scores = scoresWithBackground(state);
 	for (const slot of slots) {
@@ -521,6 +586,7 @@ export function activeChoices(state: WizardState, content: BuilderContent): Wiza
 			blocked.push(...(value.ids ?? []).filter((id) => !book.includes(id)));
 		}
 		if (slot.skillOptions) blocked.push(...(value.ids ?? []).filter((id) => !slot.skillOptions!.includes(id)));
+		if (slot.toolOptions) blocked.push(...(value.ids ?? []).filter((id) => !slot.toolOptions!.includes(id)));
 		const kept = withoutIds(value, blocked);
 		if (!kept) continue;
 		out[slot.key] = (kept.ids?.length ?? 0) > slot.count ? { ...kept, ids: kept.ids!.slice(0, slot.count) } : kept;
@@ -670,7 +736,8 @@ function bonusEffects(scores: Partial<Record<AbilityKey, number>>, idPrefix: str
 /**
  * The feature rows one choice saves on the character: an ASI's score bonus,
  * a feat (taken at an ASI, as a Fighting Style or as an Epic Boon), the
- * weapons mastered, or the skills a subclass or added class gives. Cantrips
+ * weapons mastered, the skills a subclass or added class gives, or the tools a
+ * class lets the player pick. Cantrips
  * and spells save no rows (they go in the spell list, see {@link withChosenSpells}).
  *
  * @param characterId - The character.
@@ -777,6 +844,26 @@ export function choiceFeatureRows(
 			},
 		];
 	}
+	if (slot.kind === "tools" && value.ids?.length) {
+		const tools = content.items.filter((i) => value.ids!.includes(i.id));
+		const summary = tools.map((i) => toolLabel(i.name)).join(", ");
+		return [
+			{
+				characterId,
+				grantSource: "class",
+				sourceContentId: slot.featureId,
+				grantedById: slot.featureId,
+				grantedAtLevel: characterLevel,
+				isAutomatic: true,
+				chosenOptions: { via: slot.featureId, slotKey: slot.key, summary } satisfies ChoiceOptions,
+				// The Stats pane finds a tool's proficiency by its name, so the name keeps its family ("Musical Instrument, Lute").
+				mechanicalEffectsOverride: tools.map((i): ProficiencyGrantEffect => ({ type: "ProficiencyGrant", id: `${slot.key}:${i.id}`, category: "tool", options: [withoutPrice(i.name)] })),
+				snapshot: null,
+				name: slot.title ?? "Tool Proficiency",
+				description: summary,
+			},
+		];
+	}
 	return [];
 }
 
@@ -816,24 +903,29 @@ export function withChosenSpells(known: KnownSpellEntry[], slot: ChoiceSlot, val
 }
 
 /**
- * The skill entries with one choice's skills no longer set by hand to less
- * than proficient. A proficiency set by hand hides what features give, so the
- * skill just picked wouldn't count; the rest of the entry (its ability) stays.
+ * The skill entries with one choice's skills or tools no longer set by hand to
+ * less than proficient. A proficiency set by hand hides what features give, so the
+ * one just picked wouldn't count; the rest of the entry (its ability) stays.
  *
  * @param entries - The character's skill entries.
  * @param slot - The choice.
  * @param value - What was picked.
+ * @param items - Every item, for the names of the tools picked.
  * @returns The new entries; the same ones when none of them changes.
  */
-export function withChosenSkills(entries: SkillEntry[], slot: ChoiceSlot, value: ChoiceValue): SkillEntry[] {
-	if (slot.kind !== "skills") return entries;
+export function withChosenSkills(entries: SkillEntry[], slot: ChoiceSlot, value: ChoiceValue, items: readonly ContentItem[]): SkillEntry[] {
+	if (slot.kind !== "skills" && slot.kind !== "tools") return entries;
+	// By name: the character can carry the same tool from another source than the one picked.
+	const tools = new Set(slot.kind === "tools" ? sameTools(value.ids ?? [], items) : []);
 	/**
-	 * Whether an entry holds back a skill just picked.
+	 * Whether an entry holds back a skill or tool just picked. Skills are picked by name, tools by item id.
+	 * A copy made to use another ability has an id of its own, so what the player set on it stays.
 	 *
 	 * @param e - The entry.
 	 * @returns True when it does.
 	 */
-	const lowered = (e: SkillEntry) => e.kind === "skill" && (e.proficiency === "none" || e.proficiency === "half") && !!value.ids?.includes(SKILL_NAMES[e.id]);
+	const lowered = (e: SkillEntry) =>
+		(e.proficiency === "none" || e.proficiency === "half") && (slot.kind === "tools" ? e.kind === "tool" && tools.has(e.id) : e.kind === "skill" && !!value.ids?.includes(SKILL_NAMES[e.id]));
 	return entries.some(lowered) ? entries.map((e) => (lowered(e) ? { ...e, proficiency: null } : e)) : entries;
 }
 

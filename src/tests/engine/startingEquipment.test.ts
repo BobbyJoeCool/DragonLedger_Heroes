@@ -6,7 +6,7 @@
 
 import { readFileSync } from "fs";
 import { join } from "path";
-import { chosenKeys, equipmentGroups, equipmentPlan, itemChoices, pickedItem, planPicks, toolLabel } from "../../engine/startingEquipment";
+import { chosenKeys, classToolSlot, equipmentGroups, equipmentPlan, itemChoices, pickedItem, planPicks, toolLabel } from "../../engine/startingEquipment";
 import { EQUIPMENT_HELP } from "../../screens/settings/CustomContentHelpScreen";
 import { EQUIPMENT_ITEMS as ITEMS, item } from "../helpers/equipmentItems";
 
@@ -230,15 +230,50 @@ describe("the plan", () => {
 	});
 });
 
+describe("tools a class lets the player pick", () => {
+	const BARD = { id: "bard", name: "Bard" };
+	const INSTRUMENTS = ["musical-instrument-flute", "musical-instrument-lute"];
+
+	it("reads several at once, never more than there are", () => {
+		expect(classToolSlot(BARD, "Choose 2 Musical Instruments", ITEMS, true)).toMatchObject({ key: "bard:tools:1", kind: "tools", level: 1, count: 2, title: "Musical Instruments", toolOptions: INSTRUMENTS });
+		expect(classToolSlot(BARD, "Choose 3 Musical Instruments", ITEMS, true)?.count).toBe(2);
+		expect(classToolSlot(BARD, "Choose two different kinds of Artisan's Tools", ITEMS, true)?.toolOptions).toHaveLength(2);
+	});
+
+	it("lists the kinds even when an item has just the group's name", () => {
+		expect(classToolSlot(BARD, "Choose 2 Musical Instruments", [item("Musical Instrument"), ...ITEMS], true)).toMatchObject({ count: 2, toolOptions: INSTRUMENTS });
+		expect(classToolSlot(BARD, undefined, [item("Musical Instrument")], false)?.toolOptions).toEqual(["musical-instrument"]);
+	});
+
+	it("leaves named tools, a single choice and unknown kinds alone", () => {
+		expect(classToolSlot(BARD, "Thieves' Tools", ITEMS, true)).toBeNull();
+		// The Equipment step asks for this one.
+		expect(classToolSlot(BARD, "Choose one type of Artisan's Tools", ITEMS, true)).toBeNull();
+		expect(classToolSlot(BARD, "Choose 3 Strange Things", ITEMS, true)).toBeNull();
+		expect(classToolSlot(BARD, undefined, ITEMS, true)).toBeNull();
+	});
+
+	it("gives an added Bard one instrument and other added classes none", () => {
+		expect(classToolSlot(BARD, "Choose 3 Musical Instruments", ITEMS, false)).toMatchObject({ key: "bard:multiclassTools:1", count: 1, title: "Musical Instrument", toolOptions: INSTRUMENTS });
+		expect(classToolSlot({ id: "monk", name: "Monk" }, "Choose 2 Musical Instruments", ITEMS, false)).toBeNull();
+		expect(classToolSlot(BARD, undefined, [], false)).toBeNull();
+	});
+});
+
 describe("the written instructions", () => {
 	const docs = readFileSync(join(__dirname, "../../../docs/CUSTOM_CONTENT.md"), "utf8");
-	/** The docs' text blocks, leaving out the tool proficiency one (it isn't equipment). */
-	const blocks = [...docs.matchAll(/```text\n([\s\S]*?)```/g)].map((m) => m[1].trim()).filter((b) => !/^Choose one kind/.test(b));
+	/** The docs' text blocks, leaving out the tool proficiency ones (they aren't equipment). */
+	const blocks = [...docs.matchAll(/```text\n([\s\S]*?)```/g)].map((m) => m[1].trim()).filter((b) => !/^Choose (?:one kind|\d)/.test(b));
 
 	it.each([...blocks, ...EQUIPMENT_HELP.map((h) => h.example)])("reads %j without custom items", (text) => {
 		const groups = equipmentGroups(text, ITEMS);
 		expect(groups.length).toBe(text.split("\n").length);
 		for (const { name } of groups.flatMap((g) => g.options.flatMap((o) => o.items))) expect([name, itemChoices(name, ITEMS).length > 0]).toEqual([name, true]);
+	});
+
+	it("reads the docs' line for several tool proficiencies", () => {
+		const line = docs.match(/^Choose \d .*$/m)?.[0];
+		expect(classToolSlot({ id: "x", name: "Custom" }, line, ITEMS, true)?.title).toBe("Musical Instruments");
 	});
 
 	it("asks which of a homebrew family, as the docs say", () => {

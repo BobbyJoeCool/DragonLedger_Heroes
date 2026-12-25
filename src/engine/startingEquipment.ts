@@ -8,9 +8,9 @@
  */
 
 import type { ContentItem } from "../types/content";
-import { itemKey, matchItem, rowKey } from "./builder";
+import { itemKey, matchItem, rowKey, wordNumber, type ChoiceSlot } from "./builder";
 import { isMagicItem } from "./compendium";
-import { withoutPrice } from "./skills";
+import { toolKey, withoutPrice } from "./skills";
 import { isRangedWeapon, isSimpleWeapon } from "./sheetStats";
 
 /** One option ("A"): items with quantities, and gold. */
@@ -401,6 +401,42 @@ function toolPick(key: string, lines: readonly string[], offered: (key: string, 
 	const kind = lines.map((line) => line.trim().match(/^choose (?:one|1)(?: (?:type|kind) of)? (.+)$/i)?.[1]).find(Boolean);
 	const choices = kind ? offered(key, kind) : [];
 	return kind && choices.length ? { key, label: pickLabel(kind), items: choices, proficiency: true } : null;
+}
+
+/** Tools a class grants one of when it isn't the character's first (2024 rules; the content doesn't have them), by class name in lower case. */
+const MULTICLASS_TOOLS = new Map([["bard", "Musical Instrument"]]);
+
+/**
+ * The tool proficiencies a class lets the player pick apart from its equipment:
+ * several at once ("Choose 3 Musical Instruments"), or the one an added class
+ * brings. A first class's single tool is asked for with the equipment ({@link equipmentPlan}).
+ *
+ * @param cls - The class.
+ * @param line - Its core traits' Tool Proficiencies line.
+ * @param items - Every item.
+ * @param first - Whether it's the character's first class.
+ * @returns The choice, or null when there's none or no item fits.
+ */
+export function classToolSlot(cls: { id: string; name: string }, line: string | undefined, items: readonly ContentItem[], first: boolean): ChoiceSlot | null {
+	const several = first ? line?.trim().match(/^choose (\w+) (?:different )?(?:(?:types|kinds) of )?(.+)$/i) : null;
+	const kind = first ? several?.[2] : MULTICLASS_TOOLS.get(cls.name.trim().toLowerCase());
+	const wanted = first ? wordNumber(several?.[1] ?? "") : 1;
+	if (!kind || (first && wanted < 2)) return null;
+	// "Musical Instruments" means the kinds of it, even when a source also has an item with just that name.
+	const kinds = itemChoices(kind, items.filter((i) => itemKey(i.name) !== itemKey(kind)));
+	const tools = kinds.length ? kinds : itemChoices(kind, items);
+	if (!tools.length) return null;
+	return {
+		key: `${cls.id}:${first ? "tools" : "multiclassTools"}:1`,
+		kind: "tools",
+		classId: cls.id,
+		level: 1,
+		// The same tool from two sources is one proficiency.
+		count: Math.min(wanted, new Set(tools.map(toolKey)).size),
+		featureId: null,
+		title: pickLabel(kind),
+		toolOptions: tools.map((i) => i.id),
+	};
 }
 
 /**

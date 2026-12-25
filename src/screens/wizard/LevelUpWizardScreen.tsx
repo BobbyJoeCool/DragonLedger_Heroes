@@ -34,6 +34,7 @@ import {
 } from "../../engine/builder";
 import { withEditedText } from "../../engine/featureText";
 import { SKILL_NAMES } from "../../engine/skills";
+import { classToolSlot } from "../../engine/startingEquipment";
 import {
 	choiceClass,
 	featBlocks,
@@ -42,6 +43,7 @@ import {
 	loadBuilderContent,
 	prerequisiteContext,
 	proficientSkills,
+	proficientTools,
 	spellbookPicks,
 	traitsOf,
 	unavailableIds,
@@ -179,6 +181,8 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 		for (const id of [character.raceId, character.subraceId, character.backgroundId]) if (id) owned.push(id);
 		// So do spells in a spellbook: they can still be prepared.
 		for (const k of state?.knownSpells ?? []) if (k.source === "class" && !k.isPrepared && !k.alwaysPrepared) owned.push(k.contentId);
+		// And tools set by hand on the Stats pane: the same tool from another source would be a wasted pick.
+		for (const e of state?.skillEntries ?? []) if (e.kind === "tool") owned.push(e.baseKey ?? e.id);
 		let live = true;
 		loadBuilderContent(owned)
 			.then((c) => live && setContent(c))
@@ -213,9 +217,10 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 	const slots: ChoiceSlot[] = useMemo(() => {
 		if (!cls || !content) return [];
 		const subclass = content.subclasses.find((s) => s.id === pickedSubclassId);
-		// A class added to others can grant a skill.
+		// A class added to others can grant a skill and a tool.
 		const skill = fromLevel === 0 && classes.length ? multiclassSkillSlot(cls, traitsOf(cls, content.features), Object.values(SKILL_NAMES)) : null;
-		return [...(skill ? [skill] : []), ...levelChoices(choiceClass(cls, subclass), content.features, fromLevel, toLevel)];
+		const tools = fromLevel === 0 && classes.length ? classToolSlot(cls, traitsOf(cls, content.features)["Tool Proficiencies"], content.items, false) : null;
+		return [...(skill ? [skill] : []), ...(tools ? [tools] : []), ...levelChoices(choiceClass(cls, subclass), content.features, fromLevel, toLevel)];
 	}, [cls, content, classes.length, fromLevel, toLevel, pickedSubclassId]);
 	/** Who is choosing: the character with this level (and a subclass picked in this level-up) added. */
 	const chooser: Chooser = useMemo(() => {
@@ -226,8 +231,15 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 			: classId
 				? [...now, { classId, level: 1, subclassId: picked }]
 				: now;
-		return { classes: after, backgroundId: character?.backgroundId ?? null, proficiencies, skills: proficientSkills(state?.skillEntries ?? [], proficiencies ?? []) };
-	}, [classes, classId, toLevel, slots, choices, character?.backgroundId, proficiencies, state?.skillEntries]);
+		const entries = state?.skillEntries ?? [];
+		return {
+			classes: after,
+			backgroundId: character?.backgroundId ?? null,
+			proficiencies,
+			skills: proficientSkills(entries, proficiencies ?? []),
+			tools: proficientTools(entries, proficiencies ?? [], content?.backgrounds.find((b) => b.id === character?.backgroundId), content?.items ?? []),
+		};
+	}, [classes, classId, toLevel, slots, choices, character?.backgroundId, proficiencies, state?.skillEntries, content]);
 	/** What each choice can't pick, by slot key. */
 	const blocked = useMemo(() => Object.fromEntries(slots.map((s) => [s.key, content ? unavailableIds(chooser, s, content) : []])), [slots, chooser, content]);
 	/** Spells already in this class's spellbook and not prepared; ones always prepared don't need it. */

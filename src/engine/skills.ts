@@ -99,7 +99,7 @@ export function proficiencyBreakdown(level: number): Breakdown {
  *   (a background's tool line, "Calligrapher's Supplies").
  * @returns The best level found, or "none".
  */
-function featureProficiency(resolved: ResolvedEffects, category: string, keys: string[], inText = false): ProficiencyChoice {
+export function featureProficiency(resolved: Pick<ResolvedEffects, "proficiencies">, category: string, keys: string[], inText = false): ProficiencyChoice {
 	const wanted = keys.map((k) => k.toLowerCase());
 	const rank: Record<ProficiencyChoice, number> = { none: 0, half: 1, full: 2, expertise: 3 };
 	let best: ProficiencyChoice = "none";
@@ -346,6 +346,16 @@ export function skillRows(ctx: SkillContext): SkillRow[] {
  */
 export function withoutPrice(name: string): string {
 	return name.replace(/\s*\(\d+ [CSEGP]P\)$/i, "");
+}
+
+/**
+ * What tells tools apart: the name a proficiency is saved under, so the same tool from two sources is one.
+ *
+ * @param tool - The tool's item.
+ * @returns The name without its price, in lower case.
+ */
+export function toolKey(tool: { name: string }): string {
+	return withoutPrice(tool.name).toLowerCase();
 }
 
 /**

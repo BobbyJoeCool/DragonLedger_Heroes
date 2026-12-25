@@ -3,7 +3,7 @@
  * Details step and in Level up: an Ability Score Improvement (+2 / +1 to
  * scores, or a feat), Epic Boon, Fighting Style, Weapon Mastery, new cantrips
  * or spells (with a search box and a choice of spell list), a Wizard's
- * spellbook and which of its spells are prepared, skills, or a subclass. Feats
+ * spellbook and which of its spells are prepared, skills, tools, or a subclass. Feats
  * whose requirements aren't met are greyed out with the reason.
  */
 
@@ -15,8 +15,9 @@ import { RadioCard, SegmentedControl, usePopup } from "../../components/ui";
 import { Touchable } from "../../components/gestures";
 import { isMagicItem } from "../../engine/compendium";
 import { currentSpellList, onSpellList, spellListOptions, type SpellLists } from "../../engine/spellLists";
-import { SKILL_NAMES } from "../../engine/skills";
+import { SKILL_NAMES, toolKey } from "../../engine/skills";
 import { firstSentence } from "../../engine/features";
+import { toolLabel } from "../../engine/startingEquipment";
 import { ABILITIES, ABILITY_FULL, ASI_CAP, maxSpellLevel, type ChoiceSlot } from "../../engine/builder";
 import { masteryOf, type BuilderContent } from "../../data/builder";
 import { Hint, ListButton, PickList, type PickOption } from "./builderUi";
@@ -36,6 +37,7 @@ export const CHOICE_TITLES: Record<ChoiceSlot["kind"], string> = {
 	prepared: "Prepared spells",
 	bonusSpells: "Extra spells",
 	skills: "Skills",
+	tools: "Tools",
 };
 
 /** Shown when a subclass's free spells of one school have none left: this level's ordinary picks may have the last ones. */
@@ -131,7 +133,32 @@ export function choiceOptions(slot: ChoiceSlot, content: BuilderContent, extra: 
 		}
 		case "skills":
 			return (slot.skillOptions ?? extra.skills ?? Object.values(SKILL_NAMES)).filter((n) => !taken.has(n)).map((n) => ({ id: n, label: n }));
+		case "tools": {
+			// A tool whose source is switched off is only there because it was picked before; it can still be unpicked.
+			const off = new Set(content.ownedOnlyItems);
+			const tools = content.items.filter((i) => slot.toolOptions?.includes(i.id));
+			// Two sources can have the same tool; it's one proficiency, so it's listed once, as the one picked if any.
+			const seen = new Set(tools.filter((i) => taken.has(i.id)).map(toolKey));
+			return [...tools.filter((i) => picked.has(i.id)), ...tools.filter((i) => !picked.has(i.id) && !off.has(i.id))]
+				.filter((i) => !seen.has(toolKey(i)) && !!seen.add(toolKey(i)))
+				.map((i) => ({ id: i.id, label: toolLabel(i.name) }))
+				.sort((a, b) => a.label.localeCompare(b.label));
+		}
 	}
+}
+
+/**
+ * How many a tools choice can really bring: fewer than its count when the
+ * character already has some of the tools and too few others are left.
+ *
+ * @param slot - The choice.
+ * @param content - The builder content.
+ * @param taken - Ids left out: known already, or picked elsewhere.
+ * @param value - What's picked so far, or undefined.
+ * @returns How many options it has; no limit for other kinds of choice.
+ */
+export function toolsOnOffer(slot: ChoiceSlot, content: BuilderContent, taken: string[], value: ChoiceValue | undefined): number {
+	return slot.kind === "tools" ? choiceOptions(slot, content, { taken, picked: value?.ids }).length : Infinity;
 }
 
 /**
@@ -305,16 +332,18 @@ export function ChoiceEditor({
 			? "This list has nothing to pick here. Try another spell list."
 			: slot.kind === "prepared"
 				? "Pick spells for the spellbook first."
+				: slot.kind === "tools"
+					? "Nothing left to pick: the character already has these proficiencies, or the content sources that have more are switched off."
 				: slot.school
 					? SCHOOL_USED_UP
 				: "Nothing to pick from. The content sources that have them may be switched off.";
-	const max = slot.kind === "subclass" || slot.kind === "fightingStyle" ? 1 : slot.count;
+	const max = slot.kind === "subclass" || slot.kind === "fightingStyle" ? 1 : slot.kind === "tools" ? Math.min(slot.count, options.length) : slot.count;
 	// Everything on the list is picked and there are picks left, which Level up may be waiting for.
 	const usedUp = (!!switchList || !!slot.school) && !search && options.length > 0 && picked.length < max && options.every((o) => picked.includes(o.id));
 	return (
 		<View style={styles.box} testID={testID}>
 			<Hint>
-				{picked.length}/{max} picked
+				{slot.kind === "tools" ? `${choiceTitle(slot)}: ` : ""}{picked.length}/{max} picked
 			</Hint>
 			{switchList ? <SpellListButton classId={slot.classId} content={content} spellLists={spellLists} onPick={switchList} testID={`${testID}-spell-list`} /> : null}
 			{searchable ? (
