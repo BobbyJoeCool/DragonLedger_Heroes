@@ -243,6 +243,22 @@ describe("spellbook, prepared and extra spells", () => {
 		expect(names(slot, { classLevel: 5 })).not.toContain("Fireball");
 	});
 
+	it("keep an Evoker's free spells to the Wizard list, whatever list is switched to", () => {
+		const slot: ChoiceSlot = { ...base, key: "s", kind: "spellbook", count: 2, school: "abjuration" };
+		const spellLists = { wiz: "cleric" };
+		expect(names(slot, { spellLists })).toEqual(["Alarm", "Mage Armor", "Shield"]);
+		// Ordinary spellbook picks still follow the switched list.
+		expect(names({ ...slot, school: undefined }, { spellLists })).toEqual(["Bless"]);
+		render(<ChoiceEditor slot={slot} value={undefined} onChange={jest.fn()} content={CHOICE_CONTENT} scores={TENS} casterType="FULL" classLevel={3} onSpellList={jest.fn()} />);
+		expect(screen.queryByTestId("choice-s-spell-list")).toBeNull();
+	});
+
+	it("don't offer to prepare a spell in the book the class has no slots for", () => {
+		const slot: ChoiceSlot = { ...base, key: "p", kind: "prepared", count: 2 };
+		expect(names(slot, { classLevel: 2, book: ["Alarm", "Fireball"] })).toEqual(["Alarm"]);
+		expect(names(slot, { classLevel: 5, book: ["Alarm", "Fireball"] })).toEqual(["Alarm", "Fireball"]);
+	});
+
 	it("offer only the spellbook's spells to prepare", () => {
 		const slot: ChoiceSlot = { ...base, key: "p", kind: "prepared", count: 2 };
 		expect(names(slot, { book: ["Shield", "Alarm"] })).toEqual(["Alarm", "Shield"]);

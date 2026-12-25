@@ -30,7 +30,9 @@ import {
 	masteryOf,
 	skillChoice,
 	startingInventory,
+	withChosenSkills,
 	withChosenSpells,
+	withSpellbookChoices,
 	type BuilderContent,
 } from "../../data/builder";
 import { baseScores, choiceDone, finalScores, initialWizardState, parseDraft, scoresComplete, type WizardState } from "../../screens/wizard/WizardState";
@@ -222,6 +224,21 @@ describe("loadBuilderContent", () => {
 		expect(content.totals.classes).toBe(3);
 		expect(content.features["pal_core-traits"]).toBeTruthy();
 		expect(jest.mocked(getByIds).mock.calls[0][1]).toEqual(expect.arrayContaining(["pal_weapon-mastery", "pal_core-traits", "pal_cantrips"]));
+	});
+});
+
+describe("loadBuilderContent's spells", () => {
+	it("marks the ones loaded only because the character has them", async () => {
+		useSettingsStore.setState({ settings: { contentSources: { srd: true, open5e: true, homebrew: false, legacy2014: false } } as unknown as AppSettings });
+		const spells = [
+			{ id: "shield", sourceId: "srd2024", name: "Shield" },
+			{ id: "hb-known", sourceId: "homebrew-bob", name: "Ink Bolt" },
+			{ id: "hb-new", sourceId: "homebrew-bob", name: "Ink Storm" },
+		];
+		jest.mocked(getAll).mockImplementation(async (table) => (table === "contentSpells" ? spells : []));
+		const content = await loadBuilderContent(["shield", "hb-known"]);
+		expect(content.spells.map((s) => s.id)).toEqual(["shield", "hb-known"]);
+		expect(content.ownedOnlySpells).toEqual(["hb-known"]);
 	});
 });
 
@@ -521,6 +538,34 @@ describe("spellbook, subclass and multiclass choices in a draft", () => {
 		expect(activeChoices(many, MIXED)["wiz:prepared:1"]?.ids).toHaveLength(4);
 	});
 
+	it("moves a draft's old Wizard spell picks into the spellbook, still prepared", async () => {
+		const old = draftOf([{ classId: "wiz", level: 2, subclassId: null }], {
+			"wiz:cantrips:1": { ids: ["Light"] },
+			"wiz:spells:2": { ids: ["Sleep"] },
+			"wiz:spells:1": { ids: ["Alarm", "Shield"] },
+			"bard:spells:1": { ids: ["Sleep"] },
+		});
+		const moved = withSpellbookChoices(old, MIXED);
+		expect(moved.choices).toEqual({
+			"wiz:cantrips:1": { ids: ["Light"] },
+			"wiz:spellbook:1": { ids: ["Alarm", "Shield"] },
+			"wiz:spellbook:2": { ids: ["Sleep"] },
+			"wiz:prepared:1": { ids: ["Alarm", "Shield", "Sleep"] },
+			// A Bard has no spellbook, so its picks stay where they were.
+			"bard:spells:1": { ids: ["Sleep"] },
+		});
+		// Nothing left to move the second time.
+		expect(withSpellbookChoices(moved, MIXED)).toBe(moved);
+		await finishDraft("c1", moved, MIXED);
+		const { knownSpells } = jest.mocked(charDb.saveCharacterState).mock.calls[0][1];
+		expect(knownSpells.filter((k) => k.usesSlot).map((k) => [k.contentId, k.isPrepared])).toEqual([["Alarm", true], ["Shield", true], ["Sleep", true]]);
+	});
+
+	it("keeps spellbook picks made since when it moves old ones", () => {
+		const draft = draftOf(WIZARD_1, { "wiz:spells:1": { ids: ["Alarm"] }, "wiz:spellbook:1": { ids: ["Shield"] }, "wiz:prepared:1": { ids: ["Shield"] } });
+		expect(withSpellbookChoices(draft, MIXED).choices).toEqual({ "wiz:spellbook:1": { ids: ["Shield"] }, "wiz:prepared:1": { ids: ["Shield"] } });
+	});
+
 	it("doesn't let the spellbook and its prepared spells rule each other out", () => {
 		const draft = draftOf([{ classId: "wiz", level: 2, subclassId: null }], { "wiz:spellbook:1": { ids: ["Alarm"] }, "wiz:prepared:1": { ids: ["Alarm"] } });
 		/**
@@ -582,6 +627,19 @@ describe("spellbook, subclass and multiclass choices in a draft", () => {
 		// Strength is 17 (15 and the background's 2). Swapped with Intelligence's 8, it no longer qualifies.
 		expect(activeChoices(draft, MIXED)["fig:asi:4"]).toEqual({ featId: "grappler" });
 		expect(activeChoices({ ...draft, assigned: { INT: 0, CHA: 1, CON: 2, WIS: 3, DEX: 4, STR: 5 } }, MIXED)["fig:asi:4"]).toBeUndefined();
+	});
+
+	it("clears a hand-set lower proficiency from a skill just picked, and nothing else", () => {
+		const slot = { key: "k", kind: "skills" as const, classId: "bard", level: 3, count: 3, featureId: null };
+		const base = { kind: "skill" as const, name: null, description: null };
+		const entries = [
+			{ ...base, id: "arcana", baseKey: "arcana", ability: "WIS" as const, proficiency: "none" as const },
+			{ ...base, id: "stealth", baseKey: "stealth", ability: "DEX" as const, proficiency: "half" as const },
+			{ ...base, id: "history", baseKey: "history", ability: "INT" as const, proficiency: "none" as const },
+		];
+		expect(withChosenSkills(entries, slot, { ids: ["Arcana", "Stealth"] })).toEqual([{ ...entries[0], proficiency: null }, { ...entries[1], proficiency: null }, entries[2]]);
+		expect(withChosenSkills(entries, slot, { ids: ["Insight"] })).toBe(entries);
+		expect(withChosenSkills(entries, { ...slot, kind: "spells" }, { ids: ["Arcana"] })).toBe(entries);
 	});
 
 	it("tells which skills a character has, by hand first", () => {

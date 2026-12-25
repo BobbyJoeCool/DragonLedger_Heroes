@@ -387,12 +387,13 @@ it("warns on Review about a multiclass without its 13s, and still creates it", a
  *
  * @param classIds - The draft's classes.
  * @param level - The level each starts at.
+ * @param extra - Other draft fields to set.
  * @returns Resolves when the step shows.
  */
-async function openDetails(classIds: string[], level = 1): Promise<void> {
+async function openDetails(classIds: string[], level = 1, extra: Partial<WizardState> = {}): Promise<void> {
 	const { loadBuilderContent } = jest.requireMock("../../data/builder") as { loadBuilderContent: jest.Mock };
 	loadBuilderContent.mockResolvedValueOnce({ ...CHOICE_CONTENT, races: mockContent.races, backgrounds: mockContent.backgrounds, features: { ...CHOICE_CONTENT.features, ...mockContent.features } });
-	mockDraft = { ...initialWizardState(), step: 5, reached: 6, classes: classIds.map((classId) => ({ classId, level, subclassId: null })), backgroundId: "soldier", raceId: "dwarf" };
+	mockDraft = { ...initialWizardState(), step: 5, reached: 6, classes: classIds.map((classId) => ({ classId, level, subclassId: null })), backgroundId: "soldier", raceId: "dwarf", ...extra };
 	renderBuilder({ characterId: "draft-1" });
 	await screen.findByTestId("builder-step-details");
 }
@@ -406,6 +407,22 @@ it("fills a Wizard's spellbook, then prepares from it, and Review lists both", a
 	fireEvent.press(screen.getByTestId("builder-next"));
 	expect(screen.getByText("6 of 6 picked")).toBeTruthy();
 	expect(screen.getByText("Alarm, Mage Armor, Magic Missile, Shield")).toBeTruthy();
+});
+
+it("keeps the spells of a Wizard draft saved before spellbooks had their own choice", async () => {
+	await openDetails(["wiz"], 1, { choices: { "wiz:spells:1": { ids: ["Alarm", "Mage Armor", "Shield", "Sleep"] } } });
+	fireEvent.press(screen.getByTestId("builder-next"));
+	expect(screen.getByText("4 of 6 picked")).toBeTruthy();
+	// Prepared too, as they were.
+	expect(screen.getByText("Alarm, Mage Armor, Shield, Sleep")).toBeTruthy();
+});
+
+it("offers an added Rogue a skill whose earlier class pick no longer counts", async () => {
+	await openDetails(["bard", "rogue"], 1, { skills: ["Insight"] });
+	fireEvent.press(screen.getByTestId("builder-choice-rogue-multiclassSkill-1-header"));
+	// The Bard here has no skill list, so the Insight left from another first class doesn't count.
+	fireEvent.press(screen.getByTestId("choice-rogue-multiclassSkill-1-list-Insight"));
+	expect(screen.getByTestId("choice-rogue-multiclassSkill-1")).toHaveTextContent(/1\/1 picked/);
 });
 
 it("asks an added Rogue for a skill", async () => {

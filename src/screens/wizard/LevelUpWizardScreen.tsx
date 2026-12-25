@@ -177,6 +177,8 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 		const owned = [...classes.map((c) => c.classId), ...classes.map((c) => c.subclassId).filter((id): id is string => !!id)];
 		// Their features count toward the hit points, even from a source that is switched off now.
 		for (const id of [character.raceId, character.subraceId, character.backgroundId]) if (id) owned.push(id);
+		// So do spells in a spellbook: they can still be prepared.
+		for (const k of state?.knownSpells ?? []) if (k.source === "class" && !k.isPrepared && !k.alwaysPrepared) owned.push(k.contentId);
 		let live = true;
 		loadBuilderContent(owned)
 			.then((c) => live && setContent(c))
@@ -276,10 +278,12 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 
 	/**
 	 * Ids the lists leave out: spells this class already has, weapons already
-	 * mastered, and feats already taken (unless the feat is repeatable).
+	 * mastered, feats already taken (unless the feat is repeatable), and spells
+	 * loaded only because the character has them (their source is switched off).
 	 */
 	const taken = useMemo(() => {
 		const out = state ? state.knownSpells.filter((k) => k.sourceClassId === cls?.id).map((k) => k.contentId) : [];
+		out.push(...(content?.ownedOnlySpells ?? []));
 		for (const f of features) {
 			const weapons = (f.chosenOptions as { weaponIds?: unknown } | null)?.weaponIds;
 			if (Array.isArray(weapons)) out.push(...weapons.filter((w): w is string => typeof w === "string"));

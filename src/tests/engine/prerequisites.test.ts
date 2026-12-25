@@ -33,7 +33,6 @@ describe("unmetPrerequisite", () => {
 		const warlock = { ...WEAK, level: 19, pactMagic: true };
 		expect(unmetPrerequisite("Level 19+, Spellcasting Feature", warlock)).toBe("Needs the Spellcasting feature");
 		expect(unmetPrerequisite("Spellcasting or Pact Magic Feature", warlock)).toBeNull();
-		expect(unmetPrerequisite("The ability to cast at least one spell", WEAK)).toBe("Needs the Spellcasting or Pact Magic feature");
 		expect(unmetPrerequisite("Spellcasting Feature", { ...WEAK, spellcasting: true })).toBeNull();
 	});
 
@@ -43,7 +42,7 @@ describe("unmetPrerequisite", () => {
 	});
 
 	it("never stops a pick over wording it can't read", () => {
-		for (const text of [null, "", "Heavy Armor Training", "Strength 13+ or Dwarf", "Strength 13+ or Dexterity 13+"]) expect(unmetPrerequisite(text, WEAK)).toBeNull();
+		for (const text of [null, "", "The ability to cast at least one spell", "Heavy Armor Training", "Strength 13+ or Dwarf", "Strength 13+ or Dexterity 13+"]) expect(unmetPrerequisite(text, WEAK)).toBeNull();
 		// A part it can read still counts next to one it can't.
 		expect(unmetPrerequisite("Level 4+, Member of the Harpers", WEAK)).toBe("Needs level 4");
 	});

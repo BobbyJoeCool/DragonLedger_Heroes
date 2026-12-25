@@ -32,6 +32,7 @@ import {
 	itemStackSize,
 	matchItem,
 	multiclassSkillSlot,
+	spellbookGains,
 	spellSlotsFor,
 	startingHp,
 	withBonuses,
@@ -58,6 +59,8 @@ export interface BuilderContent {
 	/** Class, subclass, species and background feature rows by id (progressions, tables, core traits). */
 	features: Record<string, ContentFeature>;
 	spells: ContentSpell[];
+	/** Ids of the spells above whose source is switched off: loaded because the character has them, not for new picks. */
+	ownedOnlySpells?: string[];
 	items: ContentItem[];
 	/** How many classes, species and backgrounds exist before the source switches (for empty messages). */
 	totals: { classes: number; races: number; backgrounds: number };
@@ -131,6 +134,7 @@ export async function loadBuilderContent(ownedIds: readonly string[] = []): Prom
 		const ids = new Set(shownRows(rows).map((r) => r.id));
 		return rows.filter((r) => ids.has(r.id) || owned.has(r.id));
 	};
+	const switchedOn = new Set(shownRows(spells).map((s) => s.id));
 	const shownClasses = shown(classes);
 	const shownSubclasses = shown(subclasses);
 	const shownRaces = shown(races);
@@ -155,6 +159,7 @@ export async function loadBuilderContent(ownedIds: readonly string[] = []): Prom
 		feats: shown(feats),
 		features,
 		spells: shown(spells),
+		ownedOnlySpells: spells.filter((s) => owned.has(s.id) && !switchedOn.has(s.id)).map((s) => s.id),
 		items: shown(items),
 		totals: { classes: classes.length, races: races.length, backgrounds: backgrounds.length },
 	};
@@ -208,6 +213,40 @@ export function draftChoices(state: WizardState, content: BuilderContent): Choic
 		out.push(...levelChoices(choiceClass(cls, subclass), content.features, 0, bc.level).filter((s) => s.kind !== "subclass"));
 	}
 	return out;
+}
+
+/**
+ * A draft saved before spellbooks had their own choices, brought up to date.
+ * It kept a Wizard's spells as one "spells" choice per level, all of them
+ * prepared: each becomes that level's spellbook pick, and all of them the
+ * prepared spells. Spellbook picks made since are left as they are.
+ *
+ * @param state - The draft.
+ * @param content - The builder content (to know which classes keep a spellbook).
+ * @returns The draft; the same one when there's nothing to move.
+ */
+export function withSpellbookChoices(state: WizardState, content: Pick<BuilderContent, "classes" | "features">): WizardState {
+	const choices = { ...state.choices };
+	let moved = false;
+	// Every class loaded, not just the draft's: picks for a class taken out again come back with it.
+	for (const cls of content.classes) {
+		if (!spellbookGains(choiceClass(cls), content.features)) continue;
+		const prefix = `${cls.id}:spells:`;
+		const old = Object.keys(choices)
+			.filter((key) => key.startsWith(prefix))
+			.sort((a, b) => Number(a.slice(prefix.length)) - Number(b.slice(prefix.length)));
+		if (!old.length) continue;
+		const prepared = old.flatMap((key) => choices[key].ids ?? []);
+		for (const key of old) {
+			const bookKey = `${cls.id}:spellbook:${key.slice(prefix.length)}`;
+			choices[bookKey] = choices[bookKey] ?? choices[key];
+			delete choices[key];
+		}
+		const preparedKey = `${cls.id}:prepared:1`;
+		choices[preparedKey] = choices[preparedKey] ?? { ids: prepared };
+		moved = true;
+	}
+	return moved ? { ...state, choices } : state;
 }
 
 /** Who is making a choice: what decides which weapons, spells and feats they can pick. */
@@ -769,6 +808,28 @@ export function withChosenSpells(known: KnownSpellEntry[], slot: ChoiceSlot, val
 		});
 	}
 	return out;
+}
+
+/**
+ * The skill entries with one choice's skills no longer set by hand to less
+ * than proficient. A proficiency set by hand hides what features give, so the
+ * skill just picked wouldn't count; the rest of the entry (its ability) stays.
+ *
+ * @param entries - The character's skill entries.
+ * @param slot - The choice.
+ * @param value - What was picked.
+ * @returns The new entries; the same ones when none of them changes.
+ */
+export function withChosenSkills(entries: SkillEntry[], slot: ChoiceSlot, value: ChoiceValue): SkillEntry[] {
+	if (slot.kind !== "skills") return entries;
+	/**
+	 * Whether an entry holds back a skill just picked.
+	 *
+	 * @param e - The entry.
+	 * @returns True when it does.
+	 */
+	const lowered = (e: SkillEntry) => e.kind === "skill" && (e.proficiency === "none" || e.proficiency === "half") && !!value.ids?.includes(SKILL_NAMES[e.id]);
+	return entries.some(lowered) ? entries.map((e) => (lowered(e) ? { ...e, proficiency: null } : e)) : entries;
 }
 
 /**

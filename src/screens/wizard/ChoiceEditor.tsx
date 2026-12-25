@@ -101,7 +101,8 @@ export function choiceOptions(slot: ChoiceSlot, content: BuilderContent, extra: 
 		case "spells":
 		case "spellbook": {
 			const top = slot.kind === "cantrips" ? 0 : Math.min(slot.spellLevelCap ?? 9, maxSpellLevel(extra.casterType ?? null, extra.classLevel ?? slot.level));
-			const listId = currentSpellList(slot.classId, content, extra.spellLists).id;
+			// A subclass's free spells of one school are the class's own ("two Wizard spells from the Evocation school"), whatever list is switched to.
+			const listId = currentSpellList(slot.classId, content, slot.school ? undefined : extra.spellLists).id;
 			return spellOptions(
 				content,
 				(s) =>
@@ -120,8 +121,10 @@ export function choiceOptions(slot: ChoiceSlot, content: BuilderContent, extra: 
 			return spellOptions(content, (s) => !taken.has(s.id) && s.level <= top && lists.some((id) => onSpellList(s, id)));
 		}
 		case "prepared": {
+			// A book can hold spells of a higher level (added on the sheet); they wait until the class has slots for them.
+			const top = maxSpellLevel(extra.casterType ?? null, extra.classLevel ?? slot.level);
 			const book = new Set(extra.book ?? []);
-			return spellOptions(content, (s) => book.has(s.id) && s.level > 0 && !taken.has(s.id));
+			return spellOptions(content, (s) => book.has(s.id) && s.level > 0 && s.level <= top && !taken.has(s.id));
 		}
 		case "skills":
 			return (slot.skillOptions ?? extra.skills ?? Object.values(SKILL_NAMES)).filter((n) => !taken.has(n)).map((n) => ({ id: n, label: n }));
@@ -287,7 +290,7 @@ export function ChoiceEditor({
 	};
 	// Only these follow the class's spell list, which can be switched; a feature that names its lists keeps to them.
 	const fromList = slot.kind === "cantrips" || slot.kind === "spells" || slot.kind === "spellbook";
-	const switchList = fromList ? onSpellList : undefined;
+	const switchList = fromList && !slot.school ? onSpellList : undefined;
 	const searchable = fromList || slot.kind === "bonusSpells";
 	const search = searchable ? query.trim() : "";
 	const matches = search ? options.filter((o) => o.label.toLowerCase().includes(search.toLowerCase())) : options;

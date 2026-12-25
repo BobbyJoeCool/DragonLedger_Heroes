@@ -134,7 +134,7 @@ export function DetailsStep({ state: draft, update, content }: StepProps) {
 			{slots.map((slot, i) => {
 				const cls = content.classes.find((c) => c.id === slot.classId);
 				const value = state.choices[slot.key];
-				const taken = [...unavailableIds(state, slot, content), ...pickedElsewhere(state, slot, content)];
+				const taken = [...unavailableIds({ ...state, skills: picked }, slot, content), ...pickedElsewhere(state, slot, content)];
 				const before = scoresBefore(i);
 				return (
 					<Section

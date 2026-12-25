@@ -388,6 +388,19 @@ it("lets a Wizard add two spells to the spellbook and prepare one from all of it
 	});
 });
 
+it("can prepare a book spell whose source is switched off, without offering it as new", async () => {
+	// Sleep is in the book, Mage Armor stands for a spell another class knows; both sources are off.
+	mockLoad.mockResolvedValueOnce({ ...CHOICE_CONTENT, ownedOnlySpells: ["Sleep", "Mage Armor"] });
+	renderLevelUp([fixtureClass("wiz", 1)], { activeState: { currentHp: 8, spellSlots: {}, knownSpells: [inBook("Shield", true), inBook("Sleep", false)] } });
+	await screen.findByText("Wizard 1 → 2");
+	expect(mockLoad.mock.calls[0][0]).toContain("Sleep");
+	expect(mockLoad.mock.calls[0][0]).not.toContain("Shield");
+	toChoices();
+	expect(screen.getByTestId("choice-wiz-prepared-2-list-Sleep")).toBeTruthy();
+	expect(screen.queryByTestId("choice-wiz-spellbook-2-list-Mage Armor")).toBeNull();
+	expect(screen.getByTestId("choice-wiz-spellbook-2-list-Alarm")).toBeTruthy();
+});
+
 it("shows a subclass's own choices once it's picked, without skills the character has", async () => {
 	mockLoad.mockResolvedValueOnce(CHOICE_CONTENT);
 	const stealth = { id: "stealth", kind: "skill", baseKey: "stealth", name: null, ability: "DEX", proficiency: "full", description: null };

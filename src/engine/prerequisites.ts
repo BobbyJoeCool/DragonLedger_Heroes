@@ -55,8 +55,8 @@ function missingPart(part: string, ctx: PrerequisiteContext): string | null {
 		const needed = parseInt(level[1] ?? level[2], 10);
 		return ctx.level >= needed ? null : `level ${needed}`;
 	}
-	// "Spellcasting or Pact Magic Feature" (2024) and "The ability to cast at least one spell" (2014) also take Pact Magic.
-	if (/^(?:the )?spellcasting or pact magic(?: feature)?$/i.test(part) || /^the ability to cast at least one spell$/i.test(part)) {
+	// The 2014 "ability to cast at least one spell" isn't read: a species or a feat can give a spell too, so no class feature settles it.
+	if (/^(?:the )?spellcasting or pact magic(?: feature)?$/i.test(part)) {
 		return ctx.spellcasting || ctx.pactMagic ? null : "the Spellcasting or Pact Magic feature";
 	}
 	if (/^(?:the )?spellcasting(?: feature)?$/i.test(part)) return ctx.spellcasting ? null : "the Spellcasting feature";

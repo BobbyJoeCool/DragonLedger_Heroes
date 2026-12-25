@@ -15,7 +15,7 @@ import { Touchable } from "../../components/gestures";
 import { PopupText } from "../../components/rolls/RollViews";
 import { useCharacterStore } from "../../store/characterStore";
 import { backgroundAbilities } from "../../engine/builder";
-import { activeChoices, createDraft, defaultPackages, DraftAlreadyFinished, draftContentIds, DraftContentMissing, DraftIncomplete, finishDraft, loadBuilderContent, loadDraft, saveDraft, type BuilderContent } from "../../data/builder";
+import { activeChoices, createDraft, defaultPackages, DraftAlreadyFinished, draftContentIds, DraftContentMissing, DraftIncomplete, finishDraft, loadBuilderContent, loadDraft, saveDraft, withSpellbookChoices, type BuilderContent } from "../../data/builder";
 import { useEntitlementStore } from "../../store/entitlementStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { canCreateCharacter } from "../../purchases/entitlements";
@@ -165,8 +165,9 @@ function CreateWizardScreenBody({ navigation, route }: RootStackProps<"CreateWiz
 		// The draft first: content it uses loads even when its source has been switched off since.
 		(id ? loadDraft(id) : Promise.resolve(initialWizardState()))
 			.then(async (draft) => [await loadBuilderContent(draftContentIds(draft)), draft] as const)
-			.then(([c, draft]) => {
+			.then(([c, saved]) => {
 				if (!live) return;
+				const draft = withSpellbookChoices(saved, c);
 				setContent(c);
 				setState(draft);
 				latest.current = draft;

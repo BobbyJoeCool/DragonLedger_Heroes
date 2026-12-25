@@ -293,3 +293,38 @@ describe("a Wizard's spellbook", () => {
 		expect(jest.mocked(charDb.saveCharacterState).mock.calls[1][1].knownSpells).toEqual([known("shield", true), known("alarm", false)]);
 	});
 });
+
+describe("a skill set by hand to not proficient", () => {
+	const arcana = { id: "arcana", kind: "skill" as const, baseKey: "arcana", name: null, ability: "INT" as const, proficiency: "none" as const, description: null };
+
+	/**
+	 * Levels Paladin 6 to 7 with Arcana picked.
+	 *
+	 * @returns The level-up's entry and the state it saved.
+	 */
+	const level = async () => {
+		jest.mocked(charDb.getCharacterClasses).mockResolvedValue(CLASSES);
+		jest.mocked(charDb.getCharacterState).mockResolvedValue({ ...STATE, skillEntries: [arcana] });
+		const slot = { key: "pal:skills:7:f", kind: "skills" as const, classId: "pal", level: 7, count: 1, featureId: "f" };
+		const record = await applyLevelUp("c1", { classId: "pal", hp: { method: "average", rollValue: 6, die: 10 }, conBefore: 2, conAfter: 2, choices: [{ slot, value: { ids: ["Arcana"] } }] }, CONTENT);
+		const entry = { id: "r1", rollType: LEVEL_UP_ROLL_TYPE, context: { levelUp: record } } as unknown as RollHistoryEntry;
+		jest.mocked(charDb.getCharacterClasses).mockResolvedValue([{ ...CLASSES[0], level: 7 }]);
+		jest.mocked(charDb.getRollHistory).mockResolvedValue([entry]);
+		return { entry, after: jest.mocked(charDb.saveCharacterState).mock.calls[0][1] };
+	};
+
+	it("counts once a level-up grants it, and goes back on undo", async () => {
+		const { entry, after } = await level();
+		expect(after.skillEntries).toEqual([{ ...arcana, proficiency: null }]);
+		jest.mocked(charDb.getCharacterState).mockResolvedValue(after);
+		expect(await undoLevelUp("c1", entry, CONTENT)).toBe(true);
+		expect(jest.mocked(charDb.saveCharacterState).mock.calls[1][1].skillEntries).toEqual([arcana]);
+	});
+
+	it("keeps a proficiency set by hand after the level-up when it's undone", async () => {
+		const { entry, after } = await level();
+		jest.mocked(charDb.getCharacterState).mockResolvedValue({ ...after, skillEntries: [{ ...arcana, proficiency: "expertise" }] });
+		await undoLevelUp("c1", entry, CONTENT);
+		expect(jest.mocked(charDb.saveCharacterState).mock.calls[1][1].skillEntries).toEqual([{ ...arcana, proficiency: "expertise" }]);
+	});
+});

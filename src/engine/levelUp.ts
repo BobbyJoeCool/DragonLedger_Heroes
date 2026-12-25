@@ -5,7 +5,7 @@
  * Pure functions, no side effects.
  */
 
-import type { RollHistoryEntry, SpellSlotLevel } from "../types/character";
+import type { ProficiencyChoice, RollHistoryEntry, SpellSlotLevel } from "../types/character";
 import { levelHp } from "./hp";
 
 /** The Roll history type of a level-up. */
@@ -35,6 +35,8 @@ export interface LevelUpRecord {
 	addedSpells: { contentId: string; sourceClassId: string }[];
 	/** Spells already in the spellbook that it prepared. Missing when there were none. */
 	preparedSpells?: { contentId: string; sourceClassId: string }[];
+	/** Skills it gave that were set by hand to less than proficient, and to what. Missing when there were none. */
+	skillsByHand?: { id: string; proficiency: ProficiencyChoice }[];
 	/** Spell slots before it. Missing on records from before they were kept; undo works the slots out from the classes then. */
 	slotsBefore?: Record<string, SpellSlotLevel>;
 	/** Set when a later level-up was undone: that later one already ended this one's undo, for good. */
