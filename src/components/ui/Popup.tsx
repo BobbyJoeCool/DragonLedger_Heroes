@@ -89,7 +89,8 @@ export function Popup({ title, subtitle, children, actions = [], onClose, testID
 								variant={a.variant ?? "primary"}
 								disabled={a.disabled}
 								highlighted={a.highlighted}
-								grow
+								// Not `grow` with ownWidth: its flex: 1 makes every width equal whatever the basis says.
+								grow={actions.length <= 2}
 								style={actions.length > 2 ? styles.ownWidth : undefined}
 								testID={testID ? `${testID}-action-${i}` : undefined}
 								onPress={() => {
@@ -293,5 +294,5 @@ const styles = StyleSheet.create({
 	// Three or more buttons: equal shares can be narrower than a word (a small phone, large text), which
 	// would break it over two lines. Starting from each label's own width instead, they still fill the row,
 	// and one that doesn't fit moves to the next row.
-	ownWidth: { flexGrow: 1, flexShrink: 1, flexBasis: "auto" },
+	ownWidth: { flexGrow: 1, flexShrink: 1, flexBasis: "auto", paddingHorizontal: spacing.sm },
 });

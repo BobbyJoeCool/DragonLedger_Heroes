@@ -32,11 +32,13 @@ describe("Popup", () => {
 		const styleOf = (name: string) => StyleSheet.flatten(screen.getByRole("button", { name }).props.style);
 		const three = render(<Popup title="Bless" onClose={jest.fn()} actions={[{ label: "Remove" }, { label: "Close" }, { label: "Cast" }]} />);
 		expect(styleOf("Remove")).toMatchObject({ flexBasis: "auto", flexGrow: 1 });
+		// flex: 1 would win over the basis and make the widths equal again.
+		expect(styleOf("Remove").flex).toBeUndefined();
 		expect(StyleSheet.flatten(screen.getByTestId("popup-actions").props.style).flexWrap).toBe("wrap");
 		three.unmount();
 		// Two buttons have room, so they keep equal widths.
 		render(<Popup title="Bless" onClose={jest.fn()} actions={[{ label: "Remove" }, { label: "Close" }]} />);
-		expect(styleOf("Remove").flexBasis).toBeUndefined();
+		expect(styleOf("Remove").flex).toBe(1);
 	});
 
 	it("runs an action and closes, unless the action says not to", () => {
