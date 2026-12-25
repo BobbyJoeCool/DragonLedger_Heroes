@@ -308,9 +308,23 @@ export function proficientSkills(entries: readonly SkillEntry[], proficiencies: 
 }
 
 /**
+ * Some tools' ids with those of the same tools from other sources, and with
+ * the price in or out of the name: they're all one proficiency.
+ *
+ * @param ids - Ids of tools; ones that aren't items are left out.
+ * @param items - Every item.
+ * @returns The ids of every item that is one of these tools.
+ */
+function sameTools(ids: readonly string[], items: readonly ContentItem[]): string[] {
+	const keys = new Set(items.filter((i) => ids.includes(i.id)).map(toolKey));
+	return items.filter((i) => keys.has(toolKey(i))).map((i) => i.id);
+}
+
+/**
  * The ids of the tools a character is proficient with: set by hand on the
- * Stats pane, from features, or from the background. A tool set by hand to
- * less than full proficiency can still be picked.
+ * Stats pane, from features, or from the background. The same tool from another
+ * source counts too. A tool set by hand to less than full proficiency can still
+ * be picked.
  *
  * @param entries - The character's skill entries.
  * @param proficiencies - Proficiencies from their features.
@@ -320,12 +334,13 @@ export function proficientSkills(entries: readonly SkillEntry[], proficiencies: 
  */
 export function proficientTools(entries: readonly SkillEntry[], proficiencies: ResolvedEffects["proficiencies"], background: ContentBackground | undefined, items: readonly ContentItem[]): string[] {
 	const all = { proficiencies: [...proficiencies, ...contentProficiencies(null, background ?? null)] };
-	return items
+	const proficient = items
 		.filter((i) => {
 			const level = entries.find((e) => e.kind === "tool" && e.id === i.id)?.proficiency ?? featureProficiency(all, "tool", [i.id, i.name, withoutPrice(i.name)], true);
 			return level === "full" || level === "expertise";
 		})
 		.map((i) => i.id);
+	return sameTools(proficient, items);
 }
 
 /**
@@ -517,8 +532,8 @@ export function withoutIds(value: ChoiceValue, blocked: readonly string[]): Choi
 
 /**
  * Ids a draft's other choices already use: the same class's cantrips and
- * spells, any class's mastered weapons, skills and tools, and any feat that can't be
- * repeated. Prepared spells are picked from the spellbook's, so those two
+ * spells, any class's mastered weapons, skills and tools (the same tool from
+ * another source too), and any feat that can't be repeated. Prepared spells are picked from the spellbook's, so those two
  * don't rule each other out.
  *
  * @param state - The draft.
@@ -534,6 +549,7 @@ export function pickedElsewhere(state: WizardState, slot: ChoiceSlot, content: B
 		const value = state.choices[other.key];
 		if (other.key === slot.key || other.kind === "prepared" || !value) continue;
 		if (other.classId === slot.classId || other.kind === "weaponMastery" || other.kind === "skills" || other.kind === "tools") out.push(...(value.ids ?? []));
+		if (other.kind === "tools") out.push(...sameTools(value.ids ?? [], content.items));
 		const feat = value.featId ? content.feats.find((f) => f.id === value.featId) : undefined;
 		if (feat && !isRepeatableFeat(feat)) out.push(feat.id);
 	}
@@ -900,16 +916,16 @@ export function withChosenSpells(known: KnownSpellEntry[], slot: ChoiceSlot, val
 export function withChosenSkills(entries: SkillEntry[], slot: ChoiceSlot, value: ChoiceValue, items: readonly ContentItem[]): SkillEntry[] {
 	if (slot.kind !== "skills" && slot.kind !== "tools") return entries;
 	// By name: the character can carry the same tool from another source than the one picked.
-	const picked = new Set(slot.kind === "tools" ? items.filter((i) => value.ids?.includes(i.id)).map(toolKey) : []);
-	const tools = new Set(items.filter((i) => picked.has(toolKey(i))).map((i) => i.id));
+	const tools = new Set(slot.kind === "tools" ? sameTools(value.ids ?? [], items) : []);
 	/**
 	 * Whether an entry holds back a skill or tool just picked. Skills are picked by name, tools by item id.
+	 * A copy made to use another ability has an id of its own, so what the player set on it stays.
 	 *
 	 * @param e - The entry.
 	 * @returns True when it does.
 	 */
 	const lowered = (e: SkillEntry) =>
-		(e.proficiency === "none" || e.proficiency === "half") && (slot.kind === "tools" ? e.kind === "tool" && tools.has(e.baseKey ?? e.id) : e.kind === "skill" && !!value.ids?.includes(SKILL_NAMES[e.id]));
+		(e.proficiency === "none" || e.proficiency === "half") && (slot.kind === "tools" ? e.kind === "tool" && tools.has(e.id) : e.kind === "skill" && !!value.ids?.includes(SKILL_NAMES[e.id]));
 	return entries.some(lowered) ? entries.map((e) => (lowered(e) ? { ...e, proficiency: null } : e)) : entries;
 }
 

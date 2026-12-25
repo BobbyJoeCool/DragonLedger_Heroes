@@ -729,6 +729,26 @@ describe("spellbook, subclass and multiclass choices in a draft", () => {
 			// The horn carried is another source's; the proficiency is saved by name, so it counts for both.
 			const other = { ...byHand("other-horn", "none") };
 			expect(withChosenSkills([other], slot, { ids: ["horn"] }, [...TOOLS.items, { ...TOOLS.items[0], id: "other-horn", name: "Musical Instrument, Horn" }])).toEqual([{ ...other, proficiency: null }]);
+			// A copy of the check that uses another ability keeps what the player set on it.
+			const copy = { ...byHand("horn", "none"), id: "copy-1", ability: "STR" as const, proficiency: "half" as const };
+			expect(withChosenSkills([byHand("horn", "none"), copy], slot, { ids: ["horn"] }, TOOLS.items)).toEqual([{ ...byHand("horn", "none"), proficiency: null }, copy]);
+		});
+
+		it("are the same tool from another source, with or without a price in the name", () => {
+			const priced = { ...TOOLS.items[0], id: "drum-6-gp", name: "Musical Instrument, Drum (6 GP)", type: "gear" };
+			const content: BuilderContent = {
+				...TOOLS,
+				items: [...TOOLS.items, priced],
+				// A first class that picks several, so both classes have a tools choice.
+				features: { ...TOOLS.features, "monk_core-traits": { ...TOOLS.features["monk_core-traits"], description: "|Tool Proficiencies|Choose 2 Musical Instruments|" } },
+			};
+			const byHand = { id: "drum-6-gp", kind: "tool" as const, baseKey: "drum-6-gp", name: null, ability: "CHA" as const, proficiency: "full" as const, description: null };
+			expect(proficientTools([byHand], [], undefined, content.items)).toEqual(["drum", "drum-6-gp"]);
+			const draft = draftOf(MONK_BARD, { "monk:tools:1": { ids: ["drum-6-gp", "horn"] }, "bard:multiclassTools:1": { ids: ["drum"] } });
+			const slot = draftChoices(draft, content).find((s) => s.key === "bard:multiclassTools:1")!;
+			expect(pickedElsewhere(draft, slot, content)).toEqual(expect.arrayContaining(["drum", "drum-6-gp", "horn"]));
+			// The first class keeps its pick; the Bard's drum would add nothing.
+			expect(activeChoices(draft, content)).toEqual({ "monk:tools:1": { ids: ["drum-6-gp", "horn"] } });
 		});
 	});
 

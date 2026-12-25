@@ -181,6 +181,8 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 		for (const id of [character.raceId, character.subraceId, character.backgroundId]) if (id) owned.push(id);
 		// So do spells in a spellbook: they can still be prepared.
 		for (const k of state?.knownSpells ?? []) if (k.source === "class" && !k.isPrepared && !k.alwaysPrepared) owned.push(k.contentId);
+		// And tools set by hand on the Stats pane: the same tool from another source would be a wasted pick.
+		for (const e of state?.skillEntries ?? []) if (e.kind === "tool") owned.push(e.baseKey ?? e.id);
 		let live = true;
 		loadBuilderContent(owned)
 			.then((c) => live && setContent(c))

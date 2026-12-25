@@ -484,3 +484,18 @@ it("offers a skill and an instrument when Bard is added, without one the charact
 	fireEvent.press(screen.getByText("Lute"));
 	expect(screen.getByText("Musical Instrument: 1/1 picked")).toBeTruthy();
 });
+
+it("leaves out an instrument set by hand whose own source is switched off", async () => {
+	const lute = EQUIPMENT_ITEMS.find((i) => i.id === "musical-instrument-lute")!;
+	mockLoad.mockResolvedValueOnce({ ...CHOICE_CONTENT, items: [...EQUIPMENT_ITEMS, { ...lute, id: "off-lute" }], ownedOnlyItems: ["off-lute"] });
+	const byHand = { id: "off-lute", kind: "tool", baseKey: "off-lute", name: null, ability: "CHA", proficiency: "full", description: null };
+	renderLevelUp([fixtureClass("fig", 1)], { activeState: { currentHp: 8, spellSlots: {}, knownSpells: [], skillEntries: [byHand] } });
+	await screen.findByText("Fighter 1 → 2");
+	// The hidden item is read too, so its name can be compared.
+	expect(mockLoad).toHaveBeenLastCalledWith(expect.arrayContaining(["off-lute"]));
+	fireEvent.press(screen.getByText("Another class"));
+	fireEvent.press(screen.getByTestId("level-up-other-bard"));
+	toChoices();
+	expect(screen.getByText("Flute")).toBeTruthy();
+	expect(screen.queryByText("Lute")).toBeNull();
+});
