@@ -72,7 +72,7 @@ export function CharacterCard({ id, name, text, classKey, color, marble, portrai
 
 	return (
 		<View style={{ width, paddingTop: badge / 2 }} testID={`home-card-${id}`}>
-			<Animated.View pointerEvents="none" style={[styles.glow, { top: badge / 2 - 6, opacity: glowAnim, shadowColor: CARD_GOLD, borderColor: CARD_GOLD }]} />
+			<Animated.View pointerEvents="none" style={[styles.glow, { top: badge / 2 - 6, opacity: glowAnim, borderColor: CARD_GOLD }]} />
 			<Touchable
 				onPress={reorder ? undefined : onOpen}
 				accessibilityLabel={label}
@@ -170,7 +170,7 @@ function MoveButton({ label, glyph, size, onPress, testID }: { label: string; gl
 
 const styles = StyleSheet.create({
 	frame: { borderWidth: 2, borderColor: BRONZE, borderRadius: 8, overflow: "hidden" },
-	glow: { position: "absolute", left: -6, right: -6, bottom: -6, borderWidth: 3, borderRadius: 12, shadowOpacity: 0.9, shadowRadius: 12, shadowOffset: { width: 0, height: 0 } },
+	glow: { position: "absolute", left: -6, right: -6, bottom: -6, borderWidth: 3, borderRadius: 12, boxShadow: `0 0 12px ${CARD_GOLD}` },
 	banner: { flexDirection: "row", alignItems: "center", backgroundColor: "#0D0D0D", borderWidth: 1, borderColor: "#3A3A3A" },
 	name: { flex: 1, color: "#FFFFFF", fontFamily: FONTS.bodySemiBold },
 	orb: { backgroundColor: FIXED_COLORS.levelOrb, borderWidth: 1.5, borderColor: CARD_GOLD, alignItems: "center", justifyContent: "center" },
