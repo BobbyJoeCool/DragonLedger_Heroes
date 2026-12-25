@@ -37,7 +37,7 @@ export interface PopupProps {
 	subtitle?: string;
 	/** Popup body. */
 	children?: React.ReactNode;
-	/** Buttons at the bottom, left to right. One button stretches full width. */
+	/** Buttons at the bottom, left to right, filling the width. Three or more move to a second row when they don't fit. */
 	actions?: PopupAction[];
 	/** Called by the close button, the backdrop, Android back, and actions that close. */
 	onClose: () => void;
@@ -81,7 +81,7 @@ export function Popup({ title, subtitle, children, actions = [], onClose, testID
 			<ScrollView style={styles.bodyScroll} contentContainerStyle={styles.body} bounces={false}>
 				{children}
 				{actions.length > 0 ? (
-					<View style={styles.actions}>
+					<View style={styles.actions} testID="popup-actions">
 						{actions.map((a, i) => (
 							<Button
 								key={`${a.label}-${i}`}
@@ -89,7 +89,9 @@ export function Popup({ title, subtitle, children, actions = [], onClose, testID
 								variant={a.variant ?? "primary"}
 								disabled={a.disabled}
 								highlighted={a.highlighted}
-								grow
+								// Not `grow` with ownWidth: its flex: 1 makes every width equal whatever the basis says.
+								grow={actions.length <= 2}
+								style={actions.length > 2 ? styles.ownWidth : undefined}
 								testID={testID ? `${testID}-action-${i}` : undefined}
 								onPress={() => {
 									a.onPress?.();
@@ -288,5 +290,9 @@ const styles = StyleSheet.create({
 	closeText: { fontFamily: FONTS.body, fontSize: 24, lineHeight: 26 },
 	bodyScroll: { flexGrow: 0 },
 	body: { padding: spacing.lg, gap: spacing.md },
-	actions: { flexDirection: "row", gap: spacing.md, marginTop: spacing.xs },
+	actions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md, marginTop: spacing.xs },
+	// Three or more buttons: equal shares can be narrower than a word (a small phone, large text), which
+	// would break it over two lines. Starting from each label's own width instead, they still fill the row,
+	// and one that doesn't fit moves to the next row.
+	ownWidth: { flexGrow: 1, flexShrink: 1, flexBasis: "auto", paddingHorizontal: spacing.sm },
 });

@@ -5,7 +5,7 @@
  */
 
 import React from "react";
-import { Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { Popup, PopupProvider, usePopup, type PopupController } from "../../../components/ui";
 
@@ -19,6 +19,26 @@ describe("Popup", () => {
 		expect(screen.getByRole("header", { name: "Greataxe" })).toBeTruthy();
 		expect(screen.getByText("ATTACK ROLL")).toBeTruthy();
 		expect(screen.getByText("17")).toBeTruthy();
+	});
+
+	it("gives three buttons their label's own width and lets them move to a second row", () => {
+		// Tests have no real layout, so this checks the rules that keep "Remove" from breaking in the middle.
+		/**
+		 * A button's combined style.
+		 *
+		 * @param name - Its label.
+		 * @returns The style.
+		 */
+		const styleOf = (name: string) => StyleSheet.flatten(screen.getByRole("button", { name }).props.style);
+		const three = render(<Popup title="Bless" onClose={jest.fn()} actions={[{ label: "Remove" }, { label: "Close" }, { label: "Cast" }]} />);
+		expect(styleOf("Remove")).toMatchObject({ flexBasis: "auto", flexGrow: 1 });
+		// flex: 1 would win over the basis and make the widths equal again.
+		expect(styleOf("Remove").flex).toBeUndefined();
+		expect(StyleSheet.flatten(screen.getByTestId("popup-actions").props.style).flexWrap).toBe("wrap");
+		three.unmount();
+		// Two buttons have room, so they keep equal widths.
+		render(<Popup title="Bless" onClose={jest.fn()} actions={[{ label: "Remove" }, { label: "Close" }]} />);
+		expect(styleOf("Remove").flex).toBe(1);
 	});
 
 	it("runs an action and closes, unless the action says not to", () => {
