@@ -21,16 +21,22 @@ describe("Popup", () => {
 		expect(screen.getByText("17")).toBeTruthy();
 	});
 
-	it("leaves room for \"Remove\" when three buttons share a phone's width", () => {
-		render(<Popup title="Bless" onClose={jest.fn()} actions={[{ label: "Remove" }, { label: "Close" }, { label: "Cast" }]} />);
-		// Tests have no real layout, so this adds up the space on the narrowest iPhone (375 points): the layer's and
-		// the body's side padding (16 each), the popup's borders (3), and two gaps (12) between the three buttons.
-		const buttonWidth = (375 - 2 * (16 + 3 + 16) - 2 * 12) / 3;
-		const button = StyleSheet.flatten(screen.getByRole("button", { name: "Remove" }).props.style);
-		// "Remove" is about 60 points wide in this font.
-		expect(buttonWidth - 2 * (button.paddingHorizontal + button.borderWidth)).toBeGreaterThan(65);
-		// A label that still needs two lines stays centered.
-		expect(StyleSheet.flatten(screen.getByText("Remove").props.style).textAlign).toBe("center");
+	it("gives three buttons their label's own width and lets them move to a second row", () => {
+		// Tests have no real layout, so this checks the rules that keep "Remove" from breaking in the middle.
+		/**
+		 * A button's combined style.
+		 *
+		 * @param name - Its label.
+		 * @returns The style.
+		 */
+		const styleOf = (name: string) => StyleSheet.flatten(screen.getByRole("button", { name }).props.style);
+		const three = render(<Popup title="Bless" onClose={jest.fn()} actions={[{ label: "Remove" }, { label: "Close" }, { label: "Cast" }]} />);
+		expect(styleOf("Remove")).toMatchObject({ flexBasis: "auto", flexGrow: 1 });
+		expect(StyleSheet.flatten(screen.getByTestId("popup-actions").props.style).flexWrap).toBe("wrap");
+		three.unmount();
+		// Two buttons have room, so they keep equal widths.
+		render(<Popup title="Bless" onClose={jest.fn()} actions={[{ label: "Remove" }, { label: "Close" }]} />);
+		expect(styleOf("Remove").flexBasis).toBeUndefined();
 	});
 
 	it("runs an action and closes, unless the action says not to", () => {
