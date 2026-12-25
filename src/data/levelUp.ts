@@ -13,7 +13,7 @@ import { loadRuleFeatures } from "./ruleFeatures";
 import { withEditedText } from "../engine/featureText";
 import { choiceFeatureRows, levelUpFeatureHp, type BuilderContent } from "./builder";
 import { spellSlotsFor, type ChoiceSlot } from "../engine/builder";
-import { LEVEL_UP_ROLL_TYPE, clampHitDiceUsed, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, savedHpAfterUndo, slotsAfterUndo, undoableLevelUp, type LevelUpRecord } from "../engine/levelUp";
+import { LEVEL_UP_ROLL_TYPE, clampHitDiceUsed, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, savedHpAfterUndo, slotsAfterUndo, undoableLevelUp, type HpLimit, type LevelUpRecord } from "../engine/levelUp";
 import { effectiveMaxHp } from "../engine/hp";
 import type { SpellLists } from "../engine/spellLists";
 import type { UndoPatch } from "../engine/undo";
@@ -255,9 +255,24 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 			const patch = (e.context as { undoPatch?: UndoPatch } | null)?.undoPatch;
 			return patch && (patch.currentHp !== undefined || patch.hitDiceUsed) ? [{ entry: e, patch }] : [];
 		});
-		// Oldest first, because a drop to 0 HP uses the gain up for everything after it.
+		// Oldest first, because a drop to 0 HP uses the gain up, and healing past the old maximum gets it back.
 		const hpChanges = changes.filter((c) => c.patch.currentHp !== undefined).reverse();
-		const { saved, gainLeft } = savedHpAfterUndo(hpChanges.map((c) => c.patch.currentHp ?? 0), currentGain);
+		/**
+		 * The maximum without the level-up when a change was made.
+		 *
+		 * @param e - The change's entry.
+		 * @returns The maximum set by hand then, or the computed one less the level-up's part. Infinity for entries that don't say.
+		 */
+		const maxWithout = (e: RollHistoryEntry) => {
+			const { maxHp } = (e.context ?? {}) as { maxHp?: HpLimit };
+			return maxHp && maxHp.computed > 0 ? effectiveMaxHp(maxHp.computed - record.hpGain, maxHp.byHand) : Infinity;
+		};
+		// A change saves the HP from before it, so each HP comes from the change before that one (the first from the level-up).
+		const saved = savedHpAfterUndo(
+			[...hpChanges.map((c) => c.patch.currentHp ?? 0), state.currentHp].map((hp, i) => ({ hp, maxWithout: i ? maxWithout(hpChanges[i - 1].entry) : Infinity })),
+			currentGain,
+			record.hpGain,
+		);
 		const savedHp = new Map(hpChanges.map((c, i) => [c.entry.id, saved[i]]));
 		const later = changes.map(({ entry: e, patch }) => {
 			const currentHp = savedHp.get(e.id);
@@ -276,7 +291,7 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 			for (const id of record.featureIds) await charDb.removeCharacterFeature(id, tx);
 			await charDb.saveCharacterState(characterId, {
 				...state,
-				currentHp: hpAfterUndo(state.currentHp, gainLeft, maxAfter),
+				currentHp: hpAfterUndo(saved[saved.length - 1], 0, maxAfter),
 				knownSpells: state.knownSpells.filter((k) => !removed.has(`${k.sourceClassId}|${k.contentId}`)),
 				spellSlots: record.slotsBefore ? slotsAfterUndo(state.spellSlots, record.slotsBefore) : slotsFor(after, content, state.spellSlots),
 				hitDiceUsed: keepDice(state.hitDiceUsed ?? {}),

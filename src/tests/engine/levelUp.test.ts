@@ -80,14 +80,42 @@ describe("hpAfterUndo", () => {
 });
 
 describe("savedHpAfterUndo", () => {
-	it("takes the gain off each saved HP without capping it", () => {
-		expect(savedHpAfterUndo([28, 13], 8)).toEqual({ saved: [20, 5], gainLeft: 8 });
-		expect(savedHpAfterUndo([20], 0)).toEqual({ saved: [20], gainLeft: 0 });
-		expect(savedHpAfterUndo([], 8)).toEqual({ saved: [], gainLeft: 8 });
+	/**
+	 * HP values after undoing a level-up that took the maximum from 20 to 28.
+	 *
+	 * @param hp - The values, HP now last.
+	 * @param currentGain - Current HP the level-up gained.
+	 * @param maxWithout - The maximum without it.
+	 * @returns The corrected values.
+	 */
+	const undone = (hp: number[], currentGain = 8, maxWithout = 20) => savedHpAfterUndo(hp.map((v) => ({ hp: v, maxWithout })), currentGain, 8);
+
+	it("takes the gain off each HP", () => {
+		expect(undone([28, 13])).toEqual([20, 5]);
+		expect(undone([20], 0)).toEqual([20]);
 	});
 
-	it("leaves HP healed after a drop to 0 alone", () => {
-		expect(savedHpAfterUndo([18, 0, 12], 8)).toEqual({ saved: [10, 0, 12], gainLeft: 0 });
+	it("leaves HP healed after a drop to 0 alone, up to the maximum without the level-up", () => {
+		expect(undone([18, 0, 12])).toEqual([10, 0, 12]);
+		expect(undone([18, 0, 20, 12])).toEqual([10, 0, 20, 12]);
+	});
+
+	it("takes off healing past that maximum, also after damage, until the next drop to 0", () => {
+		expect(undone([28, 0, 28, 18])).toEqual([20, 0, 20, 10]);
+		expect(undone([0, 23, 10, 22])).toEqual([0, 20, 7, 19]);
+		expect(undone([0, 28, 0, 12])).toEqual([0, 20, 0, 12]);
+		// The level-up gave no current HP (a maximum was set by hand), but healing used its maximum later.
+		expect(undone([20, 28, 18], 0)).toEqual([20, 20, 10]);
+	});
+
+	it("counts healing from 1 HP once the corrected HP can't go lower", () => {
+		expect(undone([0, 28, 2, 8])).toEqual([0, 20, 1, 7]);
+		expect(undone([28, 5, 15])).toEqual([20, 1, 11]);
+	});
+
+	it("leaves healing alone when the maximum is unknown, and never owes more than the level-up gave", () => {
+		expect(undone([0, 28, 18], 8, Infinity)).toEqual([0, 28, 18]);
+		expect(undone([0, 40, 35])).toEqual([0, 32, 27]);
 	});
 });
 

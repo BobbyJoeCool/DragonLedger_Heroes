@@ -12,6 +12,7 @@ import { PopupProvider } from "../../components/ui/Popup";
 import { Button, usePopup } from "../../components/ui";
 import { CombatBar, useCombatControls } from "../../components/play/CombatBar";
 import { openDiceRoller } from "../../components/play/diceRoller";
+import { recordStateChange } from "../../components/character/stateHistory";
 import { openRollHistory, rollDetail } from "../../components/play/rollHistory";
 import { useCharacterStore } from "../../store/characterStore";
 import { useSettingsStore } from "../../store/settingsStore";
@@ -323,6 +324,21 @@ function entry(id: string, rollType: string, label: string, extra: Partial<RollH
 }
 
 describe("roll history", () => {
+	it("logs the maximum with HP changes only", async () => {
+		useCharacterStore.setState({ activeCharacterId: "c1", computedMaxHp: 52 });
+		const entry = { rollType: "healing" as const, label: "Healed", components: [], grandTotal: null, advantageState: null, rawD20Rolls: null, modifiers: null };
+		const contexts = () => jest.mocked(charDb.addRollHistoryEntry).mock.calls.map(([e]) => e.context);
+		jest.mocked(charDb.addRollHistoryEntry).mockClear();
+		await recordStateChange(entry, makeState(), makeState({ currentHp: 45 }));
+		await recordStateChange(entry, makeState({ maxHpOverride: 50 }), makeState({ maxHpOverride: 50, currentHp: 45 }));
+		await recordStateChange(entry, makeState(), makeState({ tempHp: 5 }));
+		expect(contexts()).toEqual([
+			{ undoPatch: { currentHp: 40 }, maxHp: { computed: 52, byHand: null } },
+			{ undoPatch: { currentHp: 40 }, maxHp: { computed: 52, byHand: 50 } },
+			{ undoPatch: { tempHp: 0 } },
+		]);
+	});
+
 	it("shows each damage type's total for a roll of several types", () => {
 		const entry = {
 			rollType: "damage",
