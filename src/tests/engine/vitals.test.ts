@@ -22,7 +22,7 @@ import {
 	takeDamage,
 	toCombatState,
 } from "../../engine/vitals";
-import type { CharacterState } from "../../types/character";
+import type { CharacterState, KnownSpellEntry } from "../../types/character";
 
 const bless = { spellId: "bless", name: "Bless" };
 
@@ -233,15 +233,17 @@ describe("castSpell", () => {
 	});
 
 	it("spends a free cast", () => {
-		const knownSpells = [{ contentId: "rebuke", isPrepared: false, source: "racial" as const, usesSlot: false, freeCasts: { used: 0, max: 1 } }];
-		const r = castSpell(state({ knownSpells }), { slotKey: null, freeCastSpellId: "rebuke" });
-		expect(r?.knownSpells[0].freeCasts).toEqual({ used: 1, max: 1 });
+		const knownSpells = [{ contentId: "rebuke", isPrepared: false, source: "racial" as const, usesSlot: false, freeCasts: [{ used: 0, max: 1 }] }];
+		const r = castSpell(state({ knownSpells }), { slotKey: null, freeCast: { entry: knownSpells[0], index: 0 } });
+		expect(r?.knownSpells[0].freeCasts).toEqual([{ used: 1, max: 1 }]);
 	});
 
 	it("refuses an empty slot or a used free cast", () => {
 		expect(castSpell(state({ spellSlots: { "1": { current: 0, max: 2 } } }), { slotKey: "1" })).toBeNull();
-		const knownSpells = [{ contentId: "rebuke", isPrepared: false, source: "racial" as const, usesSlot: false, freeCasts: { used: 1, max: 1 } }];
-		expect(castSpell(state({ knownSpells }), { slotKey: null, freeCastSpellId: "rebuke" })).toBeNull();
+		const knownSpells = [{ contentId: "rebuke", isPrepared: false, source: "racial" as const, usesSlot: false, freeCasts: [{ used: 1, max: 1 }] }];
+		expect(castSpell(state({ knownSpells }), { slotKey: null, freeCast: { entry: knownSpells[0], index: 0 } })).toBeNull();
+		// The spell was removed after the option was made.
+		expect(castSpell(state(), { slotKey: null, freeCast: { entry: knownSpells[0], index: 0 } })).toBeNull();
 	});
 });
 
@@ -287,8 +289,37 @@ describe("castOptions", () => {
 	});
 
 	it("offers a species free cast first", () => {
-		const knownSpells = [{ contentId: "x", isPrepared: false, source: "racial" as const, usesSlot: false, freeCasts: { used: 0, max: 1 } }];
+		const knownSpells = [{ contentId: "x", isPrepared: false, source: "racial" as const, usesSlot: false, freeCasts: [{ used: 0, max: 1 }] }];
 		const o = castOptions(state({ knownSpells, spellSlots: slots }), { id: "x", level: 1, ritual: false }, { pactLevel: null, species: true });
-		expect(o[0]).toEqual({ label: "Free cast (1 left)", choice: { slotKey: null, freeCastSpellId: "x" }, available: true });
+		expect(o[0]).toEqual({ label: "Free cast (1 left)", choice: { slotKey: null, freeCast: { entry: knownSpells[0], index: 0 } }, available: true });
+	});
+
+	it("lists every free cast with what gives it, and spends only the chosen one", () => {
+		const knownSpells: KnownSpellEntry[] = [
+			{ contentId: "mark", isPrepared: true, source: "class", sourceClassId: "ranger", usesSlot: true, freeCasts: [{ name: "Favored Enemy", used: 0, max: 2 }, { name: "Hunter's Gift", used: 1, max: 1 }] },
+			{ contentId: "mark", isPrepared: true, source: "racial", sourceName: "Fey Touched", usesSlot: true, freeCasts: [{ used: 0, max: 1 }] },
+			{ contentId: "other", isPrepared: true, source: "racial", usesSlot: true, freeCasts: [{ used: 0, max: 1 }] },
+		];
+		const s = state({ knownSpells });
+		const o = castOptions(s, { id: "mark", level: 1, ritual: false }, { pactLevel: null, species: false });
+		expect(o.map((x) => [x.label, x.available])).toEqual([
+			["Free cast · Favored Enemy (2 left)", true],
+			["Free cast · Hunter's Gift (0 left)", false],
+			["Free cast · Fey Touched (1 left)", true],
+		]);
+		expect(castSpell(s, o[2].choice)!.knownSpells.map((k) => k.freeCasts!.map((c) => c.used))).toEqual([[0, 1], [1], [0]]);
+		expect(castSpell(s, o[1].choice)).toBeNull();
+	});
+
+	it("offers a feat's free cast from a class's unprepared copy, but no slots", () => {
+		const knownSpells: KnownSpellEntry[] = [{ contentId: "x", isPrepared: true, source: "racial", sourceName: "Fey Touched", usesSlot: true, freeCasts: [{ used: 0, max: 1 }] }];
+		const o = castOptions(state({ knownSpells, spellSlots: slots }), { id: "x", level: 1, ritual: true }, { pactLevel: null, species: false, prepared: false });
+		expect(o.map((x) => x.label)).toEqual(["Free cast · Fey Touched (1 left)"]);
+	});
+
+	it("names free casts saved without a name after their class or species", () => {
+		const knownSpells: KnownSpellEntry[] = [{ contentId: "x", isPrepared: true, source: "racial", usesSlot: true, freeCasts: [{ used: 0, max: 1 }] }];
+		const o = castOptions(state({ knownSpells }), { id: "x", level: 1, ritual: false }, { pactLevel: null, species: true, sourceNameOf: () => "Elf" });
+		expect(o[0].label).toBe("Free cast · Elf (1 left)");
 	});
 });

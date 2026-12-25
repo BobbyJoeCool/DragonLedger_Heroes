@@ -23,8 +23,11 @@ import type {
 /** Format name written into every export, so import can recognise the file. */
 export const EXPORT_FORMAT = "dragonledger-heroes";
 
-/** Format version; bump when the shape changes. */
-export const EXPORT_VERSION = 1;
+/**
+ * Format version; bump when the shape changes. Import still reads every older one.
+ * Version 2: a spell's free casts are a list with names, and a feat's spells name the feat.
+ */
+export const EXPORT_VERSION = 2;
 
 /** One character and everything that belongs to it. */
 export interface CharacterBundle {

@@ -13,9 +13,7 @@ import {
 	classTableValue,
 	componentsOf,
 	levelName,
-	recoverFreeCasts,
 	removeSpell,
-	setFreeCastsUsed,
 	slotLevelsFor,
 	subclassBadgeFor,
 	subclassTableSpells,
@@ -27,6 +25,7 @@ import {
 	type SpellbookInput,
 	type SourceSpells,
 } from "../../engine/spellbook";
+import { recoverFreeCasts, setFreeCastsUsed } from "../../engine/freeCasts";
 import { effectiveCasterLevel } from "../../engine/spells";
 import type { CharacterClass, KnownSpellEntry } from "../../types/character";
 import type { ContentClass, ContentFeature, ContentSpell, ContentSubclass } from "../../types/content";
@@ -292,12 +291,39 @@ describe("sources and states", () => {
 	it("adds a species source with the best mental ability, last", () => {
 		const entries: KnownSpellEntry[] = [
 			{ contentId: "srd-2024_thaumaturgy", isPrepared: false, source: "racial", usesSlot: false },
-			{ contentId: "srd-2024_hellish-rebuke", isPrepared: false, source: "racial", usesSlot: false, freeCasts: { used: 0, max: 1 } },
+			{ contentId: "srd-2024_hellish-rebuke", isPrepared: false, source: "racial", usesSlot: false, freeCasts: [{ used: 0, max: 1 }] },
 		];
 		const book = buildSpellbook(input(entries), "all");
 		const sp = book.at(-1)!;
 		expect(sp.source).toMatchObject({ id: "species", kind: "species", name: "Tiefling", ability: "CHA", saveDc: 14 });
 		expect(states(book, "species")).toEqual({ Thaumaturgy: "always", "Hellish Rebuke": "always" });
+	});
+
+	it("gives the species and each feat its own source, ability and save DC", () => {
+		const of = (id: string, fields: Partial<KnownSpellEntry>): KnownSpellEntry => ({ contentId: `srd-2024_${id}`, isPrepared: true, source: "racial", usesSlot: true, ...fields });
+		const book = buildSpellbook(
+			input([of("bless", { sourceName: "Fey Touched", castingAbility: "CHA" }), of("hellish-rebuke", { castingAbility: "WIS" }), of("hellish-rebuke", { sourceName: "Magic Initiate", castingAbility: "INT" })]),
+			"all",
+		).slice(-3);
+		expect(book.map((b) => [b.source.id, b.source.kind, b.source.name, b.source.ability])).toEqual([
+			["species", "species", "Tiefling", "WIS"],
+			["feat:Fey Touched", "feat", "Fey Touched", "CHA"],
+			["feat:Magic Initiate", "feat", "Magic Initiate", "INT"],
+		]);
+		expect(new Set(book.map((b) => b.source.saveDc)).size).toBeGreaterThan(1);
+		expect(book.flatMap((b) => b.levels.flatMap((l) => l.rows.map((r) => [b.source.id, r.casting])))).toEqual(book.map((b) => [b.source.id, null]));
+		expect(slotLevelsFor(book[1].source, { "1": { current: 1, max: 1 } })).toEqual([]);
+	});
+
+	it("shows a spell's own numbers when an older character mixes abilities in the species source", () => {
+		const of = (id: string, castingAbility: "WIS" | "CHA"): KnownSpellEntry => ({ contentId: `srd-2024_${id}`, isPrepared: true, source: "racial", usesSlot: true, castingAbility });
+		const entries = [of("bless", "WIS"), of("hellish-rebuke", "CHA")];
+		const source = buildSpellbook(input(entries), "all").at(-1)!;
+		const cha = buildSpellbook(input([entries[1]]), "all").at(-1)!.source;
+		const rows = source.levels.flatMap((l) => l.rows);
+		expect(source.source.ability).toBe("WIS");
+		expect(rows.find((r) => r.spell.name === "Bless")!.casting).toBeNull();
+		expect(rows.find((r) => r.spell.name === "Hellish Rebuke")!.casting).toEqual({ ability: "CHA", saveDc: cha.saveDc, attackBonus: cha.attackBonus });
 	});
 
 	it("puts everything in one list by level for All together", () => {
@@ -401,8 +427,8 @@ describe("preparing", () => {
 });
 
 describe("adding, removing and free casts", () => {
-	const source = { id: PALADIN, kind: "class" as const };
-	const species = { id: "species", kind: "species" as const };
+	const source = { id: PALADIN, kind: "class" as const, name: "Paladin" };
+	const species = { id: "species", kind: "species" as const, name: "Tiefling" };
 	const rebuke = SPELLS.find((s) => s.name === "Hellish Rebuke")!;
 
 	it("adds a spell once, and removes it from that source only", () => {
@@ -414,11 +440,20 @@ describe("adding, removing and free casts", () => {
 		expect(removeSpell(both, bless.id, source)).toEqual([both[1]]);
 	});
 
+	it("adds to and removes from a feat without touching the species' copy", () => {
+		const feat = { id: "feat:Fey Touched", kind: "feat" as const, name: "Fey Touched" };
+		const both = addSpell(addSpell([], rebuke, species), rebuke, feat);
+		expect(both.map((k) => k.sourceName)).toEqual([undefined, "Fey Touched"]);
+		expect(both[1]).toMatchObject({ source: "racial", usesSlot: false, freeCasts: [{ used: 0, max: 1 }] });
+		expect(setFreeCastsUsed(both, both[1], 0, 1).map((k) => k.freeCasts![0].used)).toEqual([0, 1]);
+		expect(removeSpell(both, rebuke.id, feat)).toEqual([both[0]]);
+	});
+
 	it("gives species spells one free cast, spends and recovers it", () => {
 		const added = addSpell([], rebuke, species);
-		expect(added[0]).toMatchObject({ source: "racial", usesSlot: false, freeCasts: { used: 0, max: 1 } });
-		const used = setFreeCastsUsed(added, added[0], 5);
-		expect(used[0].freeCasts).toEqual({ used: 1, max: 1 });
+		expect(added[0]).toMatchObject({ source: "racial", usesSlot: false, freeCasts: [{ used: 0, max: 1 }] });
+		const used = setFreeCastsUsed(added, added[0], 0, 5);
+		expect(used[0].freeCasts).toEqual([{ used: 1, max: 1 }]);
 		expect(recoverFreeCasts(used)).toEqual({ known: added, changed: true });
 		expect(recoverFreeCasts(added).changed).toBe(false);
 		expect(addSpell([], SPELLS.find((s) => s.level === 0 && s.classes === "[]")!, species)[0].freeCasts).toBeUndefined();

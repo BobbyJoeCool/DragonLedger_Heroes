@@ -1,6 +1,6 @@
 /**
  * The Spells pane's model (docs/UI_DESIGN.md, "Spells pane"): spell sources
- * (each class with its subclass merged in, and the species), each with its
+ * (each class with its subclass merged in, the species, and each feat), each with its
  * casting stats and prepared count, and the spells in each, grouped by level
  * with a state icon (not prepared, prepared, always prepared).
  *
@@ -15,6 +15,7 @@ import type { AbilityScores, CharacterClass, KnownSpellEntry, SpellSlotLevel } f
 import type { ContentClass, ContentFeature, ContentSpell, ContentSubclass } from "../types/content";
 import type { AbilityKey } from "../types/mechanicalEffects";
 import { abilityModifier, proficiencyBonus } from "./abilities";
+import { sameEntry } from "./freeCasts";
 import { effectiveCasterLevel, highestSpellLevelAvailable } from "./spells";
 
 /** Classes that prepare from their whole class list, so All shows that list (2024). */
@@ -44,20 +45,24 @@ export type SpellState = "unprepared" | "prepared" | "always";
 /** The list filter. */
 export type SpellFilter = "all" | "prepared" | "known";
 
-/** One place spells come from: a class (with its subclass) or the species. */
-export interface SpellSource {
-	/** The class id, or "species". */
+/** What spells of one source are cast with. */
+export interface CastingStats {
+	ability: AbilityKey;
+	saveDc: number;
+	attackBonus: number;
+}
+
+/** One place spells come from: a class (with its subclass), the species or a feat. */
+export interface SpellSource extends CastingStats {
+	/** The class id, "species", or a feat's {@link featSourceId}. */
 	id: string;
-	kind: "class" | "species";
-	/** "Paladin", or the species name. */
+	kind: "class" | "species" | "feat";
+	/** "Paladin", or the species' or feat's name. */
 	name: string;
 	/** The subclass name ("Oath of Devotion"), or null. */
 	subclassName: string | null;
 	/** Short badge for subclass spells ("Oath"), or null. */
 	subclassBadge: string | null;
-	ability: AbilityKey;
-	saveDc: number;
-	attackBonus: number;
 	/** Prepared count and limit for a class with a Prepared Spells column; null otherwise. */
 	prepared: { count: number; max: number } | null;
 	/** Prepares from the whole class list (Cleric, Druid, Paladin). */
@@ -83,6 +88,8 @@ export interface SpellRow {
 	fromSubclass: boolean;
 	/** The known-spell entry, when there is one. */
 	entry: KnownSpellEntry | null;
+	/** What this spell is cast with, when that isn't what its source's header says; null otherwise. */
+	casting: CastingStats | null;
 }
 
 /** Spells of one level within a source. */
@@ -275,11 +282,21 @@ function bestMental(scores: AbilityScores): AbilityKey {
 }
 
 /**
+ * The id of a feat's spell source.
+ *
+ * @param name - The feat's name.
+ * @returns The id.
+ */
+export function featSourceId(name: string): string {
+	return `feat:${name}`;
+}
+
+/**
  * Builds the spellbook: one entry per source with its spells by level, filtered.
  *
  * @param input - The character's spells, classes and content rows.
  * @param filter - All, Prepared or Known.
- * @returns The sources in class order, species last; sources with nothing to show are left out.
+ * @returns The sources in class order, then the species, then each feat; sources with nothing to show are left out.
  */
 export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): SourceSpells[] {
 	const { known, classes, classRows, subclassRows, features, spells, scores, level } = input;
@@ -316,7 +333,7 @@ export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): Sour
 
 		const rows = new Map<string, SpellRow>();
 		/**
-		 * Adds a species spell row (always on; free casts come from its entry).
+		 * Adds a row for one of the class's spells.
 		 *
 		 * @param spell - The spell.
 		 * @param entry - Its known-spell entry, or null.
@@ -333,6 +350,7 @@ export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): Sour
 				grantedBy: grant?.by ?? null,
 				fromSubclass: grant?.fromSubclass ?? false,
 				entry,
+				casting: null,
 			});
 		};
 		for (const e of entries) {
@@ -368,25 +386,42 @@ export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): Sour
 		if (levels.length || ability) out.push({ source, levels });
 	}
 
-	const species = known.filter((k) => k.source === "racial");
-	if (species.length) {
-		const ability = species.find((e) => e.castingAbility)?.castingAbility ?? bestMental(scores);
-		const mod = abilityModifier(scores[ability]);
+	/**
+	 * What a spell cast with an ability has.
+	 *
+	 * @param ability - The ability.
+	 * @returns Its save DC and attack bonus.
+	 */
+	const castingWith = (ability: AbilityKey): CastingStats => {
+		const bonus = prof + abilityModifier(scores[ability]);
+		return { ability, saveDc: 8 + bonus, attackBonus: bonus };
+	};
+	// The species' own spells first, then each feat's.
+	const others = new Map<string, KnownSpellEntry[]>([["species", []]]);
+	for (const k of known.filter((e) => e.source === "racial")) {
+		const id = k.sourceName ? featSourceId(k.sourceName) : "species";
+		others.set(id, [...(others.get(id) ?? []), k]);
+	}
+	for (const [id, entries] of others) {
+		if (entries.length === 0) continue;
+		const casting = castingWith(entries.find((e) => e.castingAbility)?.castingAbility ?? bestMental(scores));
 		const rows: SpellRow[] = [];
-		for (const e of species) {
+		for (const e of entries) {
 			const spell = byId.get(e.contentId);
-			if (spell) rows.push({ spell, sourceId: "species", state: "always", known: true, grantedBy: null, fromSubclass: false, entry: e });
+			// Characters saved before feats had their own source have every feat's spells with the species',
+			// so one group can still mix abilities. Such a spell shows its own numbers.
+			const own = e.castingAbility && e.castingAbility !== casting.ability ? castingWith(e.castingAbility) : null;
+			if (spell) rows.push({ spell, sourceId: id, state: "always", known: true, grantedBy: null, fromSubclass: false, entry: e, casting: own });
 		}
+		const feat = entries[0].sourceName;
 		out.push({
 			source: {
-				id: "species",
-				kind: "species",
-				name: input.speciesName ?? "Species",
+				id,
+				kind: feat ? "feat" : "species",
+				name: feat ?? input.speciesName ?? "Species",
 				subclassName: null,
 				subclassBadge: null,
-				ability,
-				saveDc: 8 + prof + mod,
-				attackBonus: prof + mod,
+				...casting,
 				prepared: null,
 				fullList: false,
 				maxLevel: Math.max(0, ...rows.map((r) => r.spell.level)),
@@ -484,7 +519,7 @@ export function togglePrepared(known: KnownSpellEntry[], row: SpellRow, source: 
  * @returns The new known spells (the same list when nothing changes).
  */
 export function toggleAlwaysPrepared(known: KnownSpellEntry[], row: SpellRow, source: SpellSource): KnownSpellEntry[] {
-	if (row.grantedBy || row.spell.level === 0 || source.kind === "species") return known;
+	if (row.grantedBy || row.spell.level === 0 || source.kind !== "class") return known;
 	if (row.state === "always") {
 		if (!row.entry) return known;
 		if (droppable(row, source)) return known.filter((k) => !sameEntry(k, row.entry));
@@ -519,33 +554,35 @@ function newEntry(row: SpellRow, source: SpellSource, fields: Partial<KnownSpell
 	return {
 		contentId: row.spell.id,
 		isPrepared: false,
-		source: source.kind === "species" ? "racial" : "class",
+		source: source.kind === "class" ? "class" : "racial",
 		sourceClassId: source.kind === "class" ? source.id : undefined,
+		...(source.kind === "feat" ? { sourceName: source.name } : {}),
 		usesSlot: row.spell.level > 0,
 		...fields,
 	};
 }
 
 /**
- * Adds a spell to a source (the Add spell picker). Species spells above cantrips get one free cast per long rest.
+ * Adds a spell to a source (the Add spell picker). Species and feat spells above cantrips get one free cast per long rest.
  *
  * @param known - Current known spells.
  * @param spell - The spell.
  * @param source - Where it goes.
  * @returns The new known spells (unchanged when it's already there).
  */
-export function addSpell(known: KnownSpellEntry[], spell: ContentSpell, source: Pick<SpellSource, "id" | "kind">): KnownSpellEntry[] {
+export function addSpell(known: KnownSpellEntry[], spell: ContentSpell, source: Pick<SpellSource, "id" | "kind" | "name">): KnownSpellEntry[] {
 	if (isKnownIn(known, spell.id, source)) return known;
-	const species = source.kind === "species";
+	const ofClass = source.kind === "class";
 	return [
 		...known,
 		{
 			contentId: spell.id,
 			isPrepared: false,
-			source: species ? "racial" : "class",
-			sourceClassId: species ? undefined : source.id,
-			usesSlot: !species && spell.level > 0,
-			...(species && spell.level > 0 ? { freeCasts: { used: 0, max: 1 } } : {}),
+			source: ofClass ? "class" : "racial",
+			sourceClassId: ofClass ? source.id : undefined,
+			...(source.kind === "feat" ? { sourceName: source.name } : {}),
+			usesSlot: ofClass && spell.level > 0,
+			...(!ofClass && spell.level > 0 ? { freeCasts: [{ used: 0, max: 1 }] } : {}),
 		},
 	];
 }
@@ -575,56 +612,15 @@ export function isKnownIn(known: KnownSpellEntry[], spellId: string, source: Pic
 }
 
 /**
- * Whether two known-spell entries are the same spell for the same source, so
- * a list re-read from the store still matches the row it was built from.
- *
- * @param a - An entry in the current list.
- * @param b - The row's entry, or null.
- * @returns True when they name the same spell, source kind and class.
- */
-function sameEntry(a: KnownSpellEntry, b: KnownSpellEntry | null): boolean {
-	return !!b && a.contentId === b.contentId && a.source === b.source && (a.sourceClassId ?? null) === (b.sourceClassId ?? null);
-}
-
-/**
  * Whether a known-spell entry belongs to a source.
  *
  * @param k - The entry.
  * @param source - The source.
- * @returns True for a racial entry and the species source, or a class entry of that class.
+ * @returns True for a class entry of that class, an entry of that feat, or a species entry (no feat) and the species source.
  */
 function matchesSource(k: KnownSpellEntry, source: Pick<SpellSource, "id" | "kind">): boolean {
-	return source.kind === "species" ? k.source === "racial" : k.source === "class" && k.sourceClassId === source.id;
-}
-
-/**
- * Sets how many free casts of a species spell are used.
- *
- * @param known - Current known spells.
- * @param entry - The spell's entry.
- * @param used - Uses spent (clamped to 0…max).
- * @returns The new known spells.
- */
-export function setFreeCastsUsed(known: KnownSpellEntry[], entry: KnownSpellEntry, used: number): KnownSpellEntry[] {
-	if (!entry.freeCasts) return known;
-	const n = Math.max(0, Math.min(entry.freeCasts.max, used));
-	return known.map((k) => (sameEntry(k, entry) ? { ...k, freeCasts: { ...entry.freeCasts!, used: n } } : k));
-}
-
-/**
- * Gives back every free cast (long rest).
- *
- * @param known - Current known spells.
- * @returns The new known spells, and whether any were used.
- */
-export function recoverFreeCasts(known: KnownSpellEntry[]): { known: KnownSpellEntry[]; changed: boolean } {
-	let changed = false;
-	const next = known.map((k) => {
-		if (!k.freeCasts?.used) return k;
-		changed = true;
-		return { ...k, freeCasts: { ...k.freeCasts, used: 0 } };
-	});
-	return { known: next, changed };
+	if (source.kind === "class") return k.source === "class" && k.sourceClassId === source.id;
+	return k.source === "racial" && source.id === (k.sourceName ? featSourceId(k.sourceName) : "species");
 }
 
 /**
@@ -682,10 +678,10 @@ export function usesPactSlots(source: Pick<SpellSource, "id" | "kind">): boolean
  * @param source - The source, or null for All together (every stored numbered slot level).
  * @param spellSlots - The character's slots.
  * @returns Levels 1–9 with slots, lowest first. A Warlock gets its pact slot level;
- *   a species source gets none.
+ *   a species or feat source gets none.
  */
 export function slotLevelsFor(source: SpellSource | null, spellSlots: Record<string, SpellSlotLevel>): number[] {
-	if (source?.kind === "species") return [];
+	if (source && source.kind !== "class") return [];
 	if (source && usesPactSlots(source)) return spellSlots.pact?.max ? [source.maxLevel] : [];
 	const levels: number[] = [];
 	for (let l = 1; l <= 9; l++) {

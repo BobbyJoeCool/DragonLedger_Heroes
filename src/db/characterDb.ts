@@ -17,6 +17,7 @@ import type {
 	NewCharacterInput,
 	RollHistoryEntry,
 } from "../types/character";
+import { withFreeCastLists } from "../engine/freeCasts";
 import { toPurse } from "../engine/money";
 import { toCombatState } from "../engine/vitals";
 import { inTransaction, queuedWriter, type Writer } from "./transaction";
@@ -92,7 +93,7 @@ function parseStateRow(row: Record<string, unknown>): CharacterState {
 		exhaustionLevel: row.exhaustionLevel as number,
 		inventory: parseJson(row.inventory, []),
 		spellSlots: parseJson(row.spellSlots, {}),
-		knownSpells: parseJson(row.knownSpells, []),
+		knownSpells: withFreeCastLists(parseJson(row.knownSpells, [])),
 		classResources: parseJson(row.classResources, {}),
 		conditions: parseJson(row.conditions, []),
 		loadouts: parseJson(row.loadouts, []),

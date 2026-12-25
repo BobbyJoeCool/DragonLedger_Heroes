@@ -102,12 +102,32 @@ export function fightClubSampleText(): string {
 /**
  * Builds a Character Craft export: Maestro Tinker, a level 2 Bard with a
  * species feature and an item that aren't in the SRD, and a spent slot,
- * hit die and use, and two conditions. It has no picture, so the flows don't need the internet.
+ * hit die and use, and two conditions. A class feature and a feat both give free casts of
+ * Detect Magic, and the species and the feat cast with different abilities.
+ * It has no picture, so the flows don't need the internet.
  *
  * @returns The JSON text.
  */
 export function characterCraftSampleText(): string {
 	const inspiration = { id: "Level 1: Bardic Inspiration_Bard", name: "Level 1: Bardic Inspiration", type: "Bard Class Feature", description: "You can inspire others.", customFields: { "Bardic Inspiration": { "1": "cha", recovery: { longRest: "all" } } } };
+	/**
+	 * A spell on a feature, with the counter that pays for casting it.
+	 *
+	 * @param title - The spell.
+	 * @param level - Its level.
+	 * @param ability - The ability it's cast with.
+	 * @returns The spell as the file has it.
+	 */
+	const attached = (title: string, level: number, ability: string) => ({ title, level, school: "Divination", prepared: true, spellcastingAttribute: ability, chargeCost: level ? { resourceName: `${title} Uses`, cost: 1 } : {} });
+	/**
+	 * A counter that comes back on a long rest.
+	 *
+	 * @param max - Its uses.
+	 * @returns The counter as the file has it.
+	 */
+	const daily = (max: number) => ({ "1": max, recovery: { longRest: "all" } });
+	const song = { id: "Level 2: Song of Seeking_Bard", name: "Level 2: Song of Seeking", type: "Bard Class Feature", description: "Your music finds magic.", customFields: { "Detect Magic Uses": daily(2) }, attachedSpells: [attached("Detect Magic", 1, "Charisma")] };
+	const feyTouched = { id: "fey", name: "Fey Touched", description: "The Feywild left its mark on you.", customFields: { "Detect Magic Uses": daily(1), "Misty Step Uses": daily(1) }, attachedSpells: [attached("Detect Magic", 1, "Charisma"), attached("Misty Step", 2, "Charisma")] };
 	return JSON.stringify({
 		id: "maestro",
 		name: "Maestro Tinker",
@@ -115,9 +135,9 @@ export function characterCraftSampleText(): string {
 			name: "Gnome, Rock [2024]",
 			spellAbility: "Intelligence",
 			traits: [{ name: "Creature Type", description: "Humanoid" }, { name: "Darkvision", description: "You see in the dark." }],
-			features: [{ id: "tinkering", name: "Gnome: Clockwork Tinkering", description: "You build a tiny clockwork frog." }],
+			features: [{ id: "tinkering", name: "Gnome: Clockwork Tinkering", description: "You build a tiny clockwork frog.", attachedSpells: [attached("Mending", 0, "Intelligence")] }],
 		},
-		class: [{ name: "Bard [2024]", hitPointDie: "1d8", level: 2, spellAbility: "Charisma", hpGainedPerLevel: { "1": 10, "2": 7 }, classFeatures: { "1": [inspiration] }, subClasses: {} }],
+		class: [{ name: "Bard [2024]", hitPointDie: "1d8", level: 2, spellAbility: "Charisma", hpGainedPerLevel: { "1": 10, "2": 7 }, classFeatures: { "1": [inspiration], "2": [song] }, subClasses: {} }],
 		attributes: { Strength: 8, Dexterity: 14, Constitution: 14, Intelligence: 12, Wisdom: 10, Charisma: 16 },
 		background: { name: "Criminal", features: [] },
 		maxHP: 17,
@@ -131,8 +151,8 @@ export function characterCraftSampleText(): string {
 			{ title: "Dagger", type: "Melee Weapon", quantity: 2, weight: 1, price: { GP: 2 }, equipped: true },
 			{ title: "Clockwork Frog", type: "Others", quantity: 1, weight: 0.5, price: { SP: 5 }, description: "It ribbits." },
 		],
-		featuresAndTraits: [{ ...inspiration, spentCustomFields: { "Bardic Inspiration": { "1": 1 } } }],
-		feats: [],
+		featuresAndTraits: [{ ...inspiration, spentCustomFields: { "Bardic Inspiration": { "1": 1 } } }, song],
+		feats: [feyTouched],
 		spells: [
 			{ title: "Vicious Mockery [2024]", level: 0, school: "Enchantment", prepared: true, preparingClass: "Bard [2024]" },
 			{ title: "Healing Word", level: 1, school: "Abjuration", prepared: true, preparingClass: "Bard [2024]" },
