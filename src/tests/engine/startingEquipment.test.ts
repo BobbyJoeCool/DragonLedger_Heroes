@@ -240,6 +240,11 @@ describe("tools a class lets the player pick", () => {
 		expect(classToolSlot(BARD, "Choose two different kinds of Artisan's Tools", ITEMS, true)?.toolOptions).toHaveLength(2);
 	});
 
+	it("lists the kinds even when an item has just the group's name", () => {
+		expect(classToolSlot(BARD, "Choose 2 Musical Instruments", [item("Musical Instrument"), ...ITEMS], true)).toMatchObject({ count: 2, toolOptions: INSTRUMENTS });
+		expect(classToolSlot(BARD, undefined, [item("Musical Instrument")], false)?.toolOptions).toEqual(["musical-instrument"]);
+	});
+
 	it("leaves named tools, a single choice and unknown kinds alone", () => {
 		expect(classToolSlot(BARD, "Thieves' Tools", ITEMS, true)).toBeNull();
 		// The Equipment step asks for this one.

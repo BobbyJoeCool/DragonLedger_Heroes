@@ -1,9 +1,25 @@
 # Level up into a new class (#76): Lyra (Rogue 5 / Warlock 3) takes a level of Bard, picks the skill
 # and the instrument it brings, and her Notes list the instrument. The level-up is undone from Roll
-# history at the end, so later runs still find her at level 8.
+# history at the end, or by the clean-up when a step before that fails, so later runs still find her
+# at level 8.
 # Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
 appId: host.exp.Exponent
 name: Level up into Bard
+onFlowComplete:
+  - runFlow: subflows/open-app.yaml
+  - runFlow:
+      when:
+        visible: "Lyra Shadowmere, .*level 9.*"
+      commands:
+        - tapOn: "Lyra Shadowmere, .*"
+        - tapOn:
+            id: "sheet-menu-button"
+        - tapOn:
+            id: "menu-roll-history"
+        - tapOn:
+            id: "roll-undo-level"
+        - tapOn:
+            id: "level-undo-confirm-action-1"
 ---
 - runFlow: subflows/open-app.yaml
 - tapOn: "Lyra Shadowmere.*"

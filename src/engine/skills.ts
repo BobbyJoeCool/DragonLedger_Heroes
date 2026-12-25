@@ -349,6 +349,16 @@ export function withoutPrice(name: string): string {
 }
 
 /**
+ * What tells tools apart: the name a proficiency is saved under, so the same tool from two sources is one.
+ *
+ * @param tool - The tool's item.
+ * @returns The name without its price, in lower case.
+ */
+export function toolKey(tool: { name: string }): string {
+	return withoutPrice(tool.name).toLowerCase();
+}
+
+/**
  * One row per distinct tool the character carries, plus copies of tool rows.
  *
  * @param ctx - The character's scores, level, effects and skill entries.

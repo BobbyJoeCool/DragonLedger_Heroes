@@ -10,7 +10,7 @@
 import type { ContentItem } from "../types/content";
 import { itemKey, matchItem, rowKey, wordNumber, type ChoiceSlot } from "./builder";
 import { isMagicItem } from "./compendium";
-import { withoutPrice } from "./skills";
+import { toolKey, withoutPrice } from "./skills";
 import { isRangedWeapon, isSimpleWeapon } from "./sheetStats";
 
 /** One option ("A"): items with quantities, and gold. */
@@ -422,7 +422,9 @@ export function classToolSlot(cls: { id: string; name: string }, line: string | 
 	const kind = first ? several?.[2] : MULTICLASS_TOOLS.get(cls.name.trim().toLowerCase());
 	const wanted = first ? wordNumber(several?.[1] ?? "") : 1;
 	if (!kind || (first && wanted < 2)) return null;
-	const tools = itemChoices(kind, items);
+	// "Musical Instruments" means the kinds of it, even when a source also has an item with just that name.
+	const kinds = itemChoices(kind, items.filter((i) => itemKey(i.name) !== itemKey(kind)));
+	const tools = kinds.length ? kinds : itemChoices(kind, items);
 	if (!tools.length) return null;
 	return {
 		key: `${cls.id}:${first ? "tools" : "multiclassTools"}:1`,
@@ -430,7 +432,7 @@ export function classToolSlot(cls: { id: string; name: string }, line: string | 
 		classId: cls.id,
 		level: 1,
 		// The same tool from two sources is one proficiency.
-		count: Math.min(wanted, new Set(tools.map((i) => itemKey(withoutPrice(i.name)))).size),
+		count: Math.min(wanted, new Set(tools.map(toolKey)).size),
 		featureId: null,
 		title: pickLabel(kind),
 		toolOptions: tools.map((i) => i.id),

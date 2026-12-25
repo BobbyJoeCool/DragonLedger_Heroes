@@ -725,7 +725,10 @@ describe("spellbook, subclass and multiclass choices in a draft", () => {
 			const background = { ...TOOLS.backgrounds[0], toolProficiencies: '["Smith\'s Tools"]' };
 			expect(proficientTools([byHand("horn", "none"), byHand("musical-instrument-lute", "full")], given, background, TOOLS.items)).toEqual(["musical-instrument-lute", "smith-s-tools-20-gp", "drum"]);
 			const slot = draftChoices(draftOf(BARD_1, {}), TOOLS)[0];
-			expect(withChosenSkills([byHand("horn", "none")], slot, { ids: ["horn"] })).toEqual([{ ...byHand("horn", "none"), proficiency: null }]);
+			expect(withChosenSkills([byHand("horn", "none")], slot, { ids: ["horn"] }, TOOLS.items)).toEqual([{ ...byHand("horn", "none"), proficiency: null }]);
+			// The horn carried is another source's; the proficiency is saved by name, so it counts for both.
+			const other = { ...byHand("other-horn", "none") };
+			expect(withChosenSkills([other], slot, { ids: ["horn"] }, [...TOOLS.items, { ...TOOLS.items[0], id: "other-horn", name: "Musical Instrument, Horn" }])).toEqual([{ ...other, proficiency: null }]);
 		});
 	});
 
@@ -748,9 +751,9 @@ describe("spellbook, subclass and multiclass choices in a draft", () => {
 			{ ...base, id: "stealth", baseKey: "stealth", ability: "DEX" as const, proficiency: "half" as const },
 			{ ...base, id: "history", baseKey: "history", ability: "INT" as const, proficiency: "none" as const },
 		];
-		expect(withChosenSkills(entries, slot, { ids: ["Arcana", "Stealth"] })).toEqual([{ ...entries[0], proficiency: null }, { ...entries[1], proficiency: null }, entries[2]]);
-		expect(withChosenSkills(entries, slot, { ids: ["Insight"] })).toBe(entries);
-		expect(withChosenSkills(entries, { ...slot, kind: "spells" }, { ids: ["Arcana"] })).toBe(entries);
+		expect(withChosenSkills(entries, slot, { ids: ["Arcana", "Stealth"] }, [])).toEqual([{ ...entries[0], proficiency: null }, { ...entries[1], proficiency: null }, entries[2]]);
+		expect(withChosenSkills(entries, slot, { ids: ["Insight"] }, [])).toBe(entries);
+		expect(withChosenSkills(entries, { ...slot, kind: "spells" }, { ids: ["Arcana"] }, [])).toBe(entries);
 	});
 
 	it("tells which skills a character has, by hand first", () => {

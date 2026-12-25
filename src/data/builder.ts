@@ -19,7 +19,7 @@ import { addItem, isPack, unpackPack } from "../engine/inventory";
 import { EMPTY_PURSE } from "../engine/money";
 import { EMPTY_COMBAT } from "../engine/vitals";
 import { jsonList } from "../engine/compendium";
-import { SKILL_NAMES, contentProficiencies, featureProficiency, withoutPrice } from "../engine/skills";
+import { SKILL_NAMES, contentProficiencies, featureProficiency, toolKey, withoutPrice } from "../engine/skills";
 import { featuresUpTo } from "../engine/features";
 import { unmetPrerequisite, type PrerequisiteContext } from "../engine/prerequisites";
 import {
@@ -894,10 +894,14 @@ export function withChosenSpells(known: KnownSpellEntry[], slot: ChoiceSlot, val
  * @param entries - The character's skill entries.
  * @param slot - The choice.
  * @param value - What was picked.
+ * @param items - Every item, for the names of the tools picked.
  * @returns The new entries; the same ones when none of them changes.
  */
-export function withChosenSkills(entries: SkillEntry[], slot: ChoiceSlot, value: ChoiceValue): SkillEntry[] {
+export function withChosenSkills(entries: SkillEntry[], slot: ChoiceSlot, value: ChoiceValue, items: readonly ContentItem[]): SkillEntry[] {
 	if (slot.kind !== "skills" && slot.kind !== "tools") return entries;
+	// By name: the character can carry the same tool from another source than the one picked.
+	const picked = new Set(slot.kind === "tools" ? items.filter((i) => value.ids?.includes(i.id)).map(toolKey) : []);
+	const tools = new Set(items.filter((i) => picked.has(toolKey(i))).map((i) => i.id));
 	/**
 	 * Whether an entry holds back a skill or tool just picked. Skills are picked by name, tools by item id.
 	 *
@@ -905,7 +909,7 @@ export function withChosenSkills(entries: SkillEntry[], slot: ChoiceSlot, value:
 	 * @returns True when it does.
 	 */
 	const lowered = (e: SkillEntry) =>
-		(e.proficiency === "none" || e.proficiency === "half") && (slot.kind === "tools" ? e.kind === "tool" && !!value.ids?.includes(e.id) : e.kind === "skill" && !!value.ids?.includes(SKILL_NAMES[e.id]));
+		(e.proficiency === "none" || e.proficiency === "half") && (slot.kind === "tools" ? e.kind === "tool" && tools.has(e.baseKey ?? e.id) : e.kind === "skill" && !!value.ids?.includes(SKILL_NAMES[e.id]));
 	return entries.some(lowered) ? entries.map((e) => (lowered(e) ? { ...e, proficiency: null } : e)) : entries;
 }
 

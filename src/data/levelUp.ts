@@ -125,7 +125,7 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 			.filter((k, i) => k.isPrepared && !had[i].isPrepared)
 			.map((k) => ({ contentId: k.contentId, sourceClassId: plan.classId }));
 		const skillsHad = state.skillEntries ?? [];
-		const skillEntries = plan.choices.reduce((list, { slot, value }) => withChosenSkills(list, slot, value), skillsHad);
+		const skillEntries = plan.choices.reduce((list, { slot, value }) => withChosenSkills(list, slot, value, content.items), skillsHad);
 		// Entries keep their order, so each one is compared with itself.
 		const skillsByHand = skillsHad.flatMap((e, i) => (e.proficiency && !skillEntries[i].proficiency ? [{ id: e.id, proficiency: e.proficiency }] : []));
 		const featureIds: string[] = [];
