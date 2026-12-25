@@ -102,11 +102,15 @@ onFlowComplete:
     timeout: 60000
 - tapOn:
     id: "builder-choice-srd-2024-fighter-asi-4-header"
+# The skills above close as this opens, which moves its buttons up behind the top bar.
 - scrollUntilVisible:
-    element: "Take a feat"
+    element:
+      id: "choice-srd-2024-fighter-asi-4-mode-feat"
+    direction: UP
     centerElement: true
     timeout: 60000
-- tapOn: "Take a feat"
+- tapOn:
+    id: "choice-srd-2024-fighter-asi-4-mode-feat"
 - scrollUntilVisible:
     element: "Grappler, Needs Strength or Dexterity 13"
     centerElement: true
@@ -125,6 +129,7 @@ onFlowComplete:
 - scrollUntilVisible:
     element:
       id: "choice-srd-2024-rogue-multiclassSkill-1-list-Stealth"
+    direction: UP
     centerElement: true
     timeout: 60000
 - tapOn:
