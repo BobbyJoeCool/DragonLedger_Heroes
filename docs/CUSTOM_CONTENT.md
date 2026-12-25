@@ -49,6 +49,8 @@ Put a number or a word (up to ten, and twenty) in front of the item. For ammunit
 • Two daggers, 6 Javelins, and arrows (20)
 ```
 
+Ammunition comes in whole stacks: `arrows (30)` gives two stacks of 20.
+
 ## A choice inside a package
 
 When the text fits several items, the builder shows a button that opens the list.

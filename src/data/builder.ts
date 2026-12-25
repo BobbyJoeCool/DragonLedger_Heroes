@@ -918,8 +918,9 @@ export function startingInventory(plans: readonly EquipmentPlan[], picked: Recor
 			for (let i = 0; i < quantity; i++) inventory = unpackPack(inventory, item, items, null).inventory;
 		} else if (item) {
 			// "20 Arrows" is one "Arrows (20)": count stacks, not pieces, unless the line named the stack itself.
+			// Part of a stack is a whole one, as in Import.
 			const stack = itemStackSize(item.name);
-			const stacks = stack > 1 && itemStackSize(name) === 1 ? Math.max(1, Math.round(quantity / stack)) : quantity;
+			const stacks = stack > 1 && itemStackSize(name) === 1 ? Math.ceil(quantity / stack) : quantity;
 			inventory = addItem(inventory, item.id, stacks, null);
 		} else {
 			inventory = [
@@ -947,19 +948,22 @@ export function startingInventory(plans: readonly EquipmentPlan[], picked: Recor
  * @returns The two plans; empty ones for a class or background not picked or without equipment.
  */
 export function draftEquipment(
-	state: Pick<WizardState, "classes" | "backgroundId" | "classEquipment" | "backgroundEquipment">,
-	content: Pick<BuilderContent, "classes" | "backgrounds" | "features" | "items">,
+	state: Pick<WizardState, "classes" | "backgroundId" | "classEquipment" | "backgroundEquipment" | "equipmentPicks">,
+	content: Pick<BuilderContent, "classes" | "backgrounds" | "features" | "items" | "ownedOnlyItems">,
 ): { cls: EquipmentPlan; background: EquipmentPlan } {
 	const cls = content.classes.find((c) => c.id === state.classes[0]?.classId);
 	const background = content.backgrounds.find((b) => b.id === state.backgroundId);
+	const context = { picked: state.equipmentPicks, hidden: content.ownedOnlyItems };
 	return {
 		cls: equipmentPlan(
 			{ id: cls?.id ?? "", text: classEquipmentText(cls, content.features), chosen: state.classEquipment, tools: cls ? [traitsOf(cls, content.features)["Tool Proficiencies"] ?? ""] : [] },
 			content.items,
+			context,
 		),
 		background: equipmentPlan(
 			{ id: background?.id ?? "", text: background?.equipment, chosen: state.backgroundEquipment, tools: jsonList(background?.toolProficiencies) },
 			content.items,
+			context,
 		),
 	};
 }

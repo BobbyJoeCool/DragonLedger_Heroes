@@ -679,21 +679,14 @@ export function hpTotal(levels: Pick<HpLevel, "rollValue">[], conMod: number): n
 	return levels.reduce((s, l) => s + Math.max(1, l.rollValue + conMod), 0);
 }
 
-/** Keys already worked out: matching a name compares it with every item, many times over. */
-const itemKeys = new Map<string, string>();
-
 /**
  * A name made comparable: lower case, no punctuation, no plural "s".
- *
- * Side effect: remembers the key.
  *
  * @param name - The name.
  * @returns The key.
  */
 export function itemKey(name: string): string {
-	const known = itemKeys.get(name);
-	if (known !== undefined) return known;
-	const key = name
+	return name
 		.toLowerCase()
 		.replace(/[’']/g, "")
 		.replace(/[^a-z0-9 ]+/g, " ")
@@ -702,7 +695,23 @@ export function itemKey(name: string): string {
 		// "torches" → "torch", but "handaxes" → "handaxe": an axe keeps its e.
 		.map((w) => (w.length > 3 && w.endsWith("es") && /(ch|sh|x|s)es$/.test(w) && !w.endsWith("axes") ? w.slice(0, -2) : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w))
 		.join(" ");
-	itemKeys.set(name, key);
+}
+
+/** Item rows' keys: matching a name compares it with every item, many times over. A row that's no longer used drops out by itself. */
+const rowKeys = new WeakMap<object, string>();
+
+/**
+ * An item row's name as a key (see {@link itemKey}), worked out once per row.
+ *
+ * @param item - The row.
+ * @returns The key.
+ */
+export function rowKey(item: { name: string }): string {
+	let key = rowKeys.get(item);
+	if (key === undefined) {
+		key = itemKey(item.name);
+		rowKeys.set(item, key);
+	}
 	return key;
 }
 
@@ -715,7 +724,7 @@ export function itemKey(name: string): string {
  */
 export function matchItem<T extends { name: string }>(name: string, items: readonly T[]): T | null {
 	const byKey = new Map<string, T>();
-	for (const item of items) if (!byKey.has(itemKey(item.name))) byKey.set(itemKey(item.name), item);
+	for (const item of items) if (!byKey.has(rowKey(item))) byKey.set(rowKey(item), item);
 	const inner = name.match(/\(([^)]+)\)/)?.[1];
 	const outer = name.replace(/\([^)]*\)/g, "").trim();
 	for (const candidate of [name, outer, inner]) {

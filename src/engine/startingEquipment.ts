@@ -8,7 +8,7 @@
  */
 
 import type { ContentItem } from "../types/content";
-import { itemKey, matchItem } from "./builder";
+import { itemKey, matchItem, rowKey } from "./builder";
 import { isMagicItem } from "./compendium";
 import { withoutPrice } from "./skills";
 import { isRangedWeapon, isSimpleWeapon } from "./sheetStats";
@@ -75,8 +75,16 @@ export interface EquipmentSource {
 	tools?: readonly string[];
 }
 
+/** What a draft already picked, and items not to offer. */
+export interface PickContext {
+	/** Item ids picked, by {@link EquipmentPick.key}. */
+	picked?: Record<string, string>;
+	/** Ids of items whose source is switched off: each counts only for the pick it was saved for. */
+	hidden?: readonly string[];
+}
+
 /** Numbers written as words, and articles. */
-const WORDS: Record<string, number> = { a: 1, an: 1, the: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twenty: 20 };
+const WORDS = new Map(Object.entries({ a: 1, an: 1, the: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twenty: 20 }));
 
 /** 2014 names for things the content calls something else, by item key. */
 const ALIASES: Record<string, string> = { "belt pouch": "Pouch", "wooden shield": "Shield", "crossbow bolt": "Bolts" };
@@ -121,6 +129,18 @@ export function toolLabel(name: string): string {
 }
 
 /**
+ * Takes the number off the front of an item ("two handaxes", "6 Javelins", "a shield").
+ *
+ * @param text - The text.
+ * @returns The number, or null when there's none, and the rest.
+ */
+function readCount(text: string): { count: number | null; rest: string } {
+	const m = text.match(/^(\d+|[a-z]+)\s+(.+)$/i);
+	const count = m ? (/^\d+$/.test(m[1]) ? parseInt(m[1], 10) : (WORDS.get(m[1].toLowerCase()) ?? null)) : null;
+	return { count, rest: m && count !== null ? m[2] : text };
+}
+
+/**
  * Reads one item or amount of gold ("two handaxe", "arrows (20)", "9 GP") into an option.
  *
  * Side effect: adds to `option`.
@@ -142,10 +162,9 @@ function readPart(raw: string, option: EquipmentOption): void {
 		option.gp += parseInt(coins[1], 10);
 		return;
 	}
-	const counted = part.match(/^(\d+|[a-z]+)\s+(.+)$/i);
-	const count = counted ? (/^\d+$/.test(counted[1]) ? parseInt(counted[1], 10) : WORDS[counted[1].toLowerCase()]) : undefined;
+	const { count, rest } = readCount(part);
 	let quantity = count ?? 1;
-	let name = (counted && count !== undefined ? counted[2] : part).replace(/^set of /i, "");
+	let name = rest.replace(/^set of /i, "");
 	// "arrows (20)" is twenty arrows. With a number in front as well, the brackets are the size of each stack.
 	const stack = name.match(/^(.+?)\s*\((\d+)\)$/);
 	if (stack && quantity === 1) {
@@ -170,7 +189,7 @@ function splitAnds(text: string, known: ReadonlySet<string>): string[] {
 	for (let i = 0; i < pieces.length; ) {
 		// The longest run of pieces that is one item's name; a single piece when none is.
 		let end = pieces.length;
-		while (end > i + 1 && !known.has(itemKey(pieces.slice(i, end).join(" and ").replace(/^(?:an?|the|\d+)\s+/i, "")))) end--;
+		while (end > i + 1 && !known.has(itemKey(readCount(pieces.slice(i, end).join(" and ")).rest))) end--;
 		out.push(pieces.slice(i, end).join(" and "));
 		i = end;
 	}
@@ -226,8 +245,10 @@ export function equipmentGroups(text: string | null | undefined, items: readonly
 		const first = body.match(/\(([a-z])\)/i)?.[1].toUpperCase();
 		const last = found[found.length - 1];
 		if (first) {
-			// "(B) …" on a line of its own goes on with the choice above it.
-			if (first !== "A" && last) last.text += ` ${body}`;
+			// "(B) …" on a line of its own goes on with the choice above it. A bullet with
+			// several letters is a whole choice, whatever letter it starts at ("• (c) … or (d) …").
+			const whole = bullet && (body.match(/\([a-z]\)/gi) ?? []).length > 1;
+			if (first !== "A" && last && !whole) last.text += ` ${body}`;
 			else found.push({ text: body, bullet });
 		} else if (bullet) {
 			const given = body.replace(/^equipment:\s*/i, "");
@@ -240,7 +261,7 @@ export function equipmentGroups(text: string | null | undefined, items: readonly
 			last.text += ` ${body}`;
 		}
 	}
-	const known = new Set(items.map((i) => itemKey(i.name)));
+	const known = new Set(items.map(rowKey));
 	return found.map((choice) => {
 		const options: EquipmentOption[] = [];
 		const re = /\(([a-z])\)\s*([\s\S]*?)(?=[;,]?\s*(?:or\s+)?\([a-z]\)|$)/gi;
@@ -341,15 +362,15 @@ export function pickLabel(name: string): string {
 /**
  * The tool proficiency a text lets the player pick ("Choose one kind of Gaming Set").
  *
- * @param sourceId - The class or background.
+ * @param key - The pick's key.
  * @param lines - Its tool proficiency lines.
  * @param items - Every item.
  * @returns The pick, or null when the lines name their tools or ask for more than one.
  */
-function toolPick(sourceId: string, lines: readonly string[], items: readonly ContentItem[]): EquipmentPick | null {
+function toolPick(key: string, lines: readonly string[], items: readonly ContentItem[]): EquipmentPick | null {
 	const kind = lines.map((line) => line.trim().match(/^choose (?:one|1)(?: (?:type|kind) of)? (.+)$/i)?.[1]).find(Boolean);
 	const choices = kind ? itemChoices(kind, items) : [];
-	return kind && choices.length ? { key: `${sourceId}:tool`, label: pickLabel(kind), items: choices, proficiency: true } : null;
+	return kind && choices.length ? { key, label: pickLabel(kind), items: choices, proficiency: true } : null;
 }
 
 /**
@@ -357,33 +378,56 @@ function toolPick(sourceId: string, lines: readonly string[], items: readonly Co
  *
  * @param source - The class or background.
  * @param items - Every item.
+ * @param context - What's picked already, and items not to offer.
  * @returns The plan.
  */
-export function equipmentPlan(source: EquipmentSource, items: readonly ContentItem[]): EquipmentPlan {
+export function equipmentPlan(source: EquipmentSource, items: readonly ContentItem[], { picked = {}, hidden = [] }: PickContext = {}): EquipmentPlan {
+	const off = new Set(hidden);
+	/**
+	 * The items one pick offers.
+	 *
+	 * @param key - The pick's key.
+	 * @param all - The items its text can mean.
+	 * @returns Those from sources switched on, and the one already picked.
+	 */
+	const offered = (key: string, all: ContentItem[]) => all.filter((i) => !off.has(i.id) || picked[key] === i.id);
 	const groups = equipmentGroups(source.text, items);
 	const keys = chosenKeys(source.chosen, groups);
-	const tool = toolPick(source.id, source.tools ?? [], items);
+	const toolKey = `${source.id}:tool`;
+	const anyTool = toolPick(toolKey, source.tools ?? [], items);
+	const toolItems = offered(toolKey, anyTool?.items ?? []);
+	const tool = anyTool && toolItems.length ? { ...anyTool, items: toolItems } : null;
 	let gp = 0;
 	let toolGiven = false;
 	const lines = groups.map((group, g) => {
 		const option = group.options.find((o) => o.key === keys[g])!;
 		gp += option.gp;
 		return option.items.flatMap(({ quantity, name }, i): EquipmentLine[] => {
-			const choices = itemChoices(name, items);
-			if (choices.length < 2) return [{ quantity, name, item: choices[0] ?? null, pick: null }];
+			const all = itemChoices(name, items);
+			const given: EquipmentLine = { quantity, name, item: null, pick: null };
+			if (!all.length) return [given];
+			if (all.length === 1 && !off.has(all[0].id)) return [{ ...given, item: all[0] }];
 			// The same pick as the proficiency, so the tool is only asked for once.
 			if (SAME_TOOL.test(name)) {
+				const choices = tool?.items ?? offered(toolKey, all);
+				if (!choices.length) return [given];
 				toolGiven = true;
-				return [{ quantity, name, item: null, pick: tool ?? { key: `${source.id}:tool`, label: pickLabel(name), items: choices, proficiency: true } }];
+				return [{ ...given, pick: tool ?? { key: toolKey, label: pickLabel(name), items: choices, proficiency: true } }];
 			}
 			// "Two martial weapons" can be two different ones.
 			const each = quantity <= MAX_SEPARATE ? quantity : 1;
-			return Array.from({ length: each }, (_, n) => ({
-				quantity: each === 1 ? quantity : 1,
-				name,
-				item: null,
-				pick: { key: [source.id, g, option.key, i, n].join(":"), label: pickLabel(name), items: choices, proficiency: false },
-			}));
+			const separate = Array.from({ length: each }, (_, n): EquipmentLine => {
+				const key = [source.id, g, option.key, i, n].join(":");
+				const choices = offered(key, all);
+				return {
+					quantity: each === 1 ? quantity : 1,
+					name,
+					item: choices.length === 1 ? choices[0] : null,
+					pick: choices.length > 1 ? { key, label: pickLabel(name), items: choices, proficiency: false } : null,
+				};
+			});
+			// Nothing on offer for any of them: one line, as for a name that matches nothing.
+			return separate.some((l) => l.item || l.pick) ? separate : [given];
 		});
 	});
 	return { groups, keys, lines, gp, tool: toolGiven ? null : tool };

@@ -85,6 +85,10 @@ describe("Fight Club style", () => {
 		expect(read("- (a) a greataxe or (b) a spear\n- a shield")).toEqual(choices);
 	});
 
+	it("keeps bullets with several letters apart, whatever letter they start at", () => {
+		expect(read("• (a) a dagger or (b) a spear\n• (c) a shield or (d) a quiver")).toEqual([["A: dagger", "B: spear"], ["C: shield", "D: quiver"]]);
+	});
+
 	it("reads a background's plain list with its gold", () => {
 		expect(read("• Equipment: A set of artisan's tools (one of your choice), a shovel, and a belt pouch containing 10 gp")).toEqual([["A: artisan's tools (one of your choice) + shovel + Pouch + 10 GP"]]);
 	});
@@ -92,6 +96,7 @@ describe("Fight Club style", () => {
 	it("keeps an item with \"and\" in its name whole", () => {
 		expect(read("• a block and tackle and a shield")).toEqual([["A: block and tackle + shield"]]);
 		expect(read("• a shield and a block and tackle and a quiver")).toEqual([["A: shield + block and tackle + quiver"]]);
+		expect(read("• two blocks and tackles and a shield")).toEqual([["A: 2 blocks and tackles + shield"]]);
 		expect(read("• a block and tackle, a shield")).toEqual([["A: block and tackle + shield"]]);
 	});
 });
@@ -168,6 +173,15 @@ describe("the plan", () => {
 		const plan = equipmentPlan({ id: "fig", text: "• a shield\n• (a) a spear or (b) two martial weapons", chosen: "A,B" }, ITEMS);
 		expect(planPicks(plan).map((p) => [p.key, p.label])).toEqual([["fig:1:B:0:0", "Martial weapon"], ["fig:1:B:0:1", "Martial weapon"]]);
 		expect(plan.lines[1].map((l) => l.quantity)).toEqual([1, 1]);
+	});
+
+	it("counts an item whose source is switched off only for the pick it was saved for", () => {
+		const items = ITEMS.filter((i) => !["Greataxe", "Longbow"].includes(i.name));
+		const source = { id: "fig", text: "• two martial weapons\n• a longsword", chosen: null };
+		const lines = equipmentPlan(source, items, { picked: { "fig:0:A:0:0": "longsword" }, hidden: ["longsword"] }).lines;
+		expect(lines.map((g) => g.map((l) => [l.quantity, l.item?.name ?? null, l.pick]))).toEqual([[[1, "Longsword", null], [1, null, null]], [[1, null, null]]]);
+		// Not picked anywhere: both are left as the text's own name.
+		expect(equipmentPlan(source, items, { hidden: ["longsword"] }).lines[0]).toEqual([{ quantity: 2, name: "martial weapons", item: null, pick: null }]);
 	});
 
 	it("ignores a picked item the choice doesn't offer", () => {

@@ -265,6 +265,8 @@ describe("choices and equipment", () => {
 		const items = [{ id: "arrows", name: "Arrows (20)", type: "gear" }] as unknown as ContentItem[];
 		const { inventory } = startingInventory([equipmentPlan({ id: "c", text: "Choose A or B: (A) Shortbow, 20 Arrows, and 5 GP; or (B) 50 GP", chosen: "A" }, items)], {}, items);
 		expect(inventory.filter((e) => e.itemContentId !== "custom").map((e) => [e.itemContentId, e.quantity])).toEqual([["arrows", 1]]);
+		const { inventory: more } = startingInventory([equipmentPlan({ id: "c", text: "• arrows (24)", chosen: null }, items)], {}, items);
+		expect(more.map((e) => e.quantity)).toEqual([2]);
 	});
 
 	it("unpacks starting equipment, adds unknown items as custom ones and sums the gold", () => {
