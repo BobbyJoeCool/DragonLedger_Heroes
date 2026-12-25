@@ -39,6 +39,7 @@ This is how Fight Club 5e files and the 2014 rules write it. Each choice is a li
 - A line without letters is always given.
 - Letters can be upper or lower case.
 - Between items, use commas or "and".
+- `(if proficient)` after an item is shown to the player, who decides; the app doesn't check it.
 
 ## How many
 

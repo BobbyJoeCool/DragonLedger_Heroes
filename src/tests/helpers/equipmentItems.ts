@@ -23,7 +23,7 @@ export function item(name: string, extra: Partial<ContentItem> = {}): ContentIte
  * @returns The row.
  */
 function weapon(name: string, simple: boolean, ranged = false, rarity: string | null = null): ContentItem {
-	return item(name, { type: "weapon", rarity, extraData: JSON.stringify({ isSimple: simple }), weaponProperties: JSON.stringify(ranged ? [{ property: { name: "Ammunition" } }] : []) });
+	return item(name, { type: "weapon", damageDice: "1d6", rarity, extraData: JSON.stringify({ isSimple: simple }), weaponProperties: JSON.stringify(ranged ? [{ property: { name: "Ammunition" } }] : []) });
 }
 
 /** Weapons, armor, ammunition, focuses and tools. */
@@ -38,6 +38,8 @@ export const EQUIPMENT_ITEMS: ContentItem[] = [
 	weapon("Spear", true),
 	weapon("Shortbow", true, true),
 	weapon("Vicious Longsword", false, false, "rare"),
+	// Filed under weapons by Open5e, without damage.
+	item("Net", { type: "weapon", extraData: '{"size":"tiny"}' }),
 	item("Shield", { type: "armor" }),
 	item("Leather Armor", { type: "armor" }),
 	item("Arrows (20)"),

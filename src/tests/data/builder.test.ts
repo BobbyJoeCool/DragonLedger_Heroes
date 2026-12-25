@@ -243,6 +243,7 @@ describe("loadBuilderContent's spells", () => {
 		const content = await loadBuilderContent(["shield", "hb-known"]);
 		expect(content.spells.map((s) => s.id)).toEqual(["shield", "hb-known"]);
 		expect(content.ownedOnlySpells).toEqual(["hb-known"]);
+		expect(content.ownedOnlyItems).toEqual([]);
 	});
 });
 
@@ -299,7 +300,7 @@ describe("choices and equipment", () => {
 		const content = { ...CONTENT, backgrounds: [soldier], items: [...CONTENT.items, ...EQUIPMENT_ITEMS.filter((i) => i.name.startsWith("Gaming Set"))] };
 		await finishDraft("c1", { ...fullDraft(), backgroundEquipment: chosen, equipmentPicks: { "soldier:tool": "gaming-set-dice" } }, content);
 		expect(charDb.addCharacterFeature).toHaveBeenCalledWith(
-			expect.objectContaining({ grantSource: "background", name: "Tool Proficiency", description: "Dice", mechanicalEffectsOverride: [{ type: "ProficiencyGrant", id: "soldier:tool", category: "tool", options: ["Dice"] }] }),
+			expect.objectContaining({ grantSource: "background", name: "Tool Proficiency", description: "Gaming Set, Dice", mechanicalEffectsOverride: [{ type: "ProficiencyGrant", id: "soldier:tool", category: "tool", options: ["Gaming Set, Dice"] }] }),
 			TX,
 		);
 		const saved = jest.mocked(charDb.saveCharacterState).mock.calls[0][1];

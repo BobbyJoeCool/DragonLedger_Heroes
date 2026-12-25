@@ -75,6 +75,7 @@ describe("Fight Club style", () => {
 		expect(read("• (a) a rapier, (b) a longsword, or (c) any simple weapon")).toEqual([["A: rapier", "B: longsword", "C: any simple weapon"]]);
 		expect(read("• (a) a shortbow and quiver of arrows (20) or (b) leather armor, longbow, and arrows (20)")).toEqual([["A: shortbow + quiver + 20 arrows", "B: leather armor + longbow + 20 arrows"]]);
 		expect(read("• (a) a warhammer (if proficient) or (b) crossbow bolts (20)")).toEqual([["A: warhammer", "B: 20 Bolts"]]);
+		expect(equipmentGroups("• (a) a warhammer (if proficient) or (b) a mace")[0].options[0].items).toEqual([{ quantity: 1, name: "warhammer", note: "if proficient" }]);
 	});
 
 	it("reads choices from one table cell, and dashes as bullets", () => {
@@ -89,7 +90,8 @@ describe("Fight Club style", () => {
 	});
 
 	it("keeps an item with \"and\" in its name whole", () => {
-		expect(read("• a block and tackle and a shield")).toEqual([["A: block + tackle + shield"]]);
+		expect(read("• a block and tackle and a shield")).toEqual([["A: block and tackle + shield"]]);
+		expect(read("• a shield and a block and tackle and a quiver")).toEqual([["A: shield + block and tackle + quiver"]]);
 		expect(read("• a block and tackle, a shield")).toEqual([["A: block and tackle + shield"]]);
 	});
 });
@@ -129,7 +131,7 @@ describe("items a name can mean", () => {
 });
 
 describe("the plan", () => {
-	const SOLDIER = { id: "soldier", text: "*Choose A or B:* (A) Spear, Gaming Set (same as above), 14 GP; or (B) 50 GP", tools: "Choose one kind of Gaming Set" };
+	const SOLDIER = { id: "soldier", text: "*Choose A or B:* (A) Spear, Gaming Set (same as above), 14 GP; or (B) 50 GP", tools: ["Choose one kind of Gaming Set"] };
 
 	it("takes the first option of each choice until others are picked", () => {
 		const groups = equipmentGroups("• (a) a spear or (b) a dagger\n• (a) a shield or (b) a quiver", ITEMS);
@@ -154,8 +156,12 @@ describe("the plan", () => {
 	});
 
 	it("doesn't ask for tools the text names or for several at once", () => {
-		expect(equipmentPlan({ ...SOLDIER, tools: "Thieves' Tools", chosen: "B" }, ITEMS).tool).toBeNull();
-		expect(equipmentPlan({ ...SOLDIER, tools: "Choose 3 Musical Instruments", chosen: "B" }, ITEMS).tool).toBeNull();
+		expect(equipmentPlan({ ...SOLDIER, tools: ["Thieves' Tools"], chosen: "B" }, ITEMS).tool).toBeNull();
+		expect(equipmentPlan({ ...SOLDIER, tools: ["Choose 3 Musical Instruments"], chosen: "B" }, ITEMS).tool).toBeNull();
+	});
+
+	it("finds the choice next to a tool the background names", () => {
+		expect(equipmentPlan({ ...SOLDIER, tools: ["Thieves' Tools", "Choose one kind of Gaming Set"], chosen: "B" }, ITEMS).tool?.label).toBe("Gaming Set");
 	});
 
 	it("asks for each of two weapons, with keys that name the choice", () => {

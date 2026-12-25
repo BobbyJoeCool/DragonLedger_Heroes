@@ -19,7 +19,7 @@ import { addItem, isPack, unpackPack } from "../engine/inventory";
 import { EMPTY_PURSE } from "../engine/money";
 import { EMPTY_COMBAT } from "../engine/vitals";
 import { jsonList } from "../engine/compendium";
-import { SKILL_NAMES, contentProficiencies } from "../engine/skills";
+import { SKILL_NAMES, contentProficiencies, withoutPrice } from "../engine/skills";
 import { featuresUpTo } from "../engine/features";
 import { unmetPrerequisite, type PrerequisiteContext } from "../engine/prerequisites";
 import {
@@ -37,7 +37,7 @@ import {
 	type ChoiceClass,
 	type ChoiceSlot,
 } from "../engine/builder";
-import { equipmentGroups, equipmentPlan, pickedItem, planPicks, toolLabel, type EquipmentPlan } from "../engine/startingEquipment";
+import { equipmentGroups, equipmentPlan, pickedItem, planPicks, type EquipmentPlan } from "../engine/startingEquipment";
 import { abilitiesDone, baseScores, choiceDone, finalScores, parseDraft, scoresWithBackground, type ChoiceValue, type WizardState } from "../screens/wizard/WizardState";
 import type { AbilityKey, AbilityScores, CharacterClass, CharacterFeature, CharacterState, InventoryEntry, KnownSpellEntry, SkillEntry } from "../types/character";
 import type { ResolvedEffects } from "../engine/mechanicalEffects";
@@ -60,6 +60,8 @@ export interface BuilderContent {
 	spells: ContentSpell[];
 	/** Ids of the spells above whose source is switched off: loaded because the character has them, not for new picks. */
 	ownedOnlySpells?: string[];
+	/** The same for the items above. */
+	ownedOnlyItems?: string[];
 	items: ContentItem[];
 	/** How many classes, species and backgrounds exist before the source switches (for empty messages). */
 	totals: { classes: number; races: number; backgrounds: number };
@@ -133,7 +135,16 @@ export async function loadBuilderContent(ownedIds: readonly string[] = []): Prom
 		const ids = new Set(shownRows(rows).map((r) => r.id));
 		return rows.filter((r) => ids.has(r.id) || owned.has(r.id));
 	};
-	const switchedOn = new Set(shownRows(spells).map((s) => s.id));
+	/**
+	 * Ids of rows loaded only because the character has them.
+	 *
+	 * @param rows - The rows.
+	 * @returns The ids.
+	 */
+	const ownedOnly = (rows: { id: string; sourceId: string }[]): string[] => {
+		const switchedOn = new Set(shownRows(rows).map((r) => r.id));
+		return rows.filter((r) => owned.has(r.id) && !switchedOn.has(r.id)).map((r) => r.id);
+	};
 	const shownClasses = shown(classes);
 	const shownSubclasses = shown(subclasses);
 	const shownRaces = shown(races);
@@ -158,7 +169,8 @@ export async function loadBuilderContent(ownedIds: readonly string[] = []): Prom
 		feats: shown(feats),
 		features,
 		spells: shown(spells),
-		ownedOnlySpells: spells.filter((s) => owned.has(s.id) && !switchedOn.has(s.id)).map((s) => s.id),
+		ownedOnlySpells: ownedOnly(spells),
+		ownedOnlyItems: ownedOnly(items),
 		items: shown(items),
 		totals: { classes: classes.length, races: races.length, backgrounds: backgrounds.length },
 	};
@@ -942,11 +954,11 @@ export function draftEquipment(
 	const background = content.backgrounds.find((b) => b.id === state.backgroundId);
 	return {
 		cls: equipmentPlan(
-			{ id: cls?.id ?? "", text: classEquipmentText(cls, content.features), chosen: state.classEquipment, tools: cls ? traitsOf(cls, content.features)["Tool Proficiencies"] : null },
+			{ id: cls?.id ?? "", text: classEquipmentText(cls, content.features), chosen: state.classEquipment, tools: cls ? [traitsOf(cls, content.features)["Tool Proficiencies"] ?? ""] : [] },
 			content.items,
 		),
 		background: equipmentPlan(
-			{ id: background?.id ?? "", text: background?.equipment, chosen: state.backgroundEquipment, tools: jsonList(background?.toolProficiencies).join(", ") },
+			{ id: background?.id ?? "", text: background?.equipment, chosen: state.backgroundEquipment, tools: jsonList(background?.toolProficiencies) },
 			content.items,
 		),
 	};
@@ -967,7 +979,8 @@ function toolProficiencyRows(characterId: string, plans: { cls: EquipmentPlan; b
 		return [...picks.values()].flatMap((pick) => {
 			const item = pickedItem(pick, picked);
 			if (!item) return [];
-			const name = toolLabel(item.name);
+			// The Stats pane finds a tool's proficiency by its name, so the name keeps its family ("Musical Instrument, Lute").
+			const name = withoutPrice(item.name);
 			const effect: ProficiencyGrantEffect = { type: "ProficiencyGrant", id: pick.key, category: "tool", options: [name] };
 			return [
 				{

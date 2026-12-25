@@ -22,7 +22,7 @@ import type { ContentItem } from "../../../types/content";
  * @returns The text.
  */
 export function optionText(option: EquipmentOption, items: ContentItem[]): string {
-	const parts = option.items.map(({ quantity, name }) => `${quantity > 1 ? `${quantity} ` : ""}${name}${itemChoices(name, items).length ? "" : " (custom)"}`);
+	const parts = option.items.map(({ quantity, name, note }) => `${quantity > 1 ? `${quantity} ` : ""}${name}${note ? ` (${note})` : ""}${itemChoices(name, items).length ? "" : " (custom)"}`);
 	if (option.gp) parts.push(`${option.gp} GP`);
 	return parts.join(", ");
 }
@@ -34,10 +34,11 @@ export function optionText(option: EquipmentOption, items: ContentItem[]): strin
  *
  * @param props.pick - The choice.
  * @param props.picked - Items picked, by pick key.
+ * @param props.hidden - Ids of items from sources switched off: not offered, except where already picked.
  * @param props.onPick - Called with the item's id.
  * @returns The button.
  */
-function PickButton({ pick, picked, onPick }: { pick: EquipmentPick; picked: Record<string, string>; onPick: (id: string) => void }) {
+function PickButton({ pick, picked, hidden, onPick }: { pick: EquipmentPick; picked: Record<string, string>; hidden: readonly string[]; onPick: (id: string) => void }) {
 	const popup = usePopup();
 	const item = pickedItem(pick, picked);
 	const testID = `builder-equipment-pick-${pick.key}`;
@@ -47,7 +48,7 @@ function PickButton({ pick, picked, onPick }: { pick: EquipmentPick; picked: Rec
 			title: "Choose an item",
 			subtitle: pick.label,
 			testID: "equipment-pick",
-			children: pick.items.map((i) => (
+			children: pick.items.filter((i) => i.id === item?.id || !hidden.includes(i.id)).map((i) => (
 				<RadioCard
 					key={i.id}
 					label={i.name}
@@ -74,15 +75,16 @@ function PickButton({ pick, picked, onPick }: { pick: EquipmentPick; picked: Rec
  *
  * @param props.picks - The picks; nulls are skipped.
  * @param props.picked - Items picked, by pick key.
+ * @param props.hidden - Ids of items from sources switched off: not offered, except where already picked.
  * @param props.onPick - Called with the pick's key and the item's id.
  * @returns The buttons.
  */
-function PickButtons({ picks, picked, onPick }: { picks: (EquipmentPick | null)[]; picked: Record<string, string>; onPick: (key: string, id: string) => void }) {
+function PickButtons({ picks, picked, hidden, onPick }: { picks: (EquipmentPick | null)[]; picked: Record<string, string>; hidden: readonly string[]; onPick: (key: string, id: string) => void }) {
 	const unique = new Map(picks.filter((p): p is EquipmentPick => !!p).map((p) => [p.key, p]));
 	return (
 		<>
 			{[...unique.values()].map((p) => (
-				<PickButton key={p.key} pick={p} picked={picked} onPick={(id) => onPick(p.key, id)} />
+				<PickButton key={p.key} pick={p} picked={picked} hidden={hidden} onPick={(id) => onPick(p.key, id)} />
 			))}
 		</>
 	);
@@ -95,6 +97,7 @@ function PickButtons({ picks, picked, onPick }: { picks: (EquipmentPick | null)[
  * @param props.text - The equipment text, shown when it can't be read.
  * @param props.plan - The text as read, with the options picked.
  * @param props.picked - Items picked, by pick key.
+ * @param props.hidden - Ids of items from sources switched off: not offered, except where already picked.
  * @param props.onOption - Called with the options picked: a letter per choice, joined by commas.
  * @param props.onItem - Called with a pick's key and the item's id.
  * @param props.items - Every item.
@@ -106,6 +109,7 @@ function Package({
 	text,
 	plan,
 	picked,
+	hidden,
 	onOption,
 	onItem,
 	items,
@@ -115,6 +119,7 @@ function Package({
 	text: string | null | undefined;
 	plan: EquipmentPlan;
 	picked: Record<string, string>;
+	hidden: readonly string[];
 	onOption: (keys: string) => void;
 	onItem: (key: string, id: string) => void;
 	items: ContentItem[];
@@ -142,10 +147,10 @@ function Package({
 							/>
 						))
 					)}
-					<PickButtons picks={plan.lines[g].map((l) => l.pick)} picked={picked} onPick={onItem} />
+					<PickButtons picks={plan.lines[g].map((l) => l.pick)} picked={picked} hidden={hidden} onPick={onItem} />
 				</View>
 			))}
-			<PickButtons picks={[plan.tool]} picked={picked} onPick={onItem} />
+			<PickButtons picks={[plan.tool]} picked={picked} hidden={hidden} onPick={onItem} />
 			{plan.groups.length ? null : <Hint>{text ? text : "No starting equipment listed."}</Hint>}
 		</View>
 	);
@@ -193,6 +198,7 @@ export function EquipmentStep({ state, update, content }: StepProps) {
 						text={classEquipmentText(cls, content.features)}
 						plan={plans.cls}
 						picked={state.equipmentPicks}
+						hidden={content.ownedOnlyItems ?? []}
 						onOption={(keys) => update({ classEquipment: keys })}
 						onItem={pickItem}
 						items={content.items}
@@ -205,6 +211,7 @@ export function EquipmentStep({ state, update, content }: StepProps) {
 						text={background?.equipment}
 						plan={plans.background}
 						picked={state.equipmentPicks}
+						hidden={content.ownedOnlyItems ?? []}
 						onOption={(keys) => update({ backgroundEquipment: keys })}
 						onItem={pickItem}
 						items={content.items}

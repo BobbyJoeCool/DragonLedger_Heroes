@@ -44,6 +44,7 @@ it("says so when a class lists no starting equipment", () => {
 
 it("writes an option's items with counts and gold", () => {
 	expect(optionText({ key: "A", items: [{ quantity: 2, name: "Spear" }], gp: 5 }, CONTENT.items)).toBe("2 Spear, 5 GP");
+	expect(optionText({ key: "A", items: [{ quantity: 1, name: "longsword", note: "if proficient" }], gp: 0 }, CONTENT.items)).toBe("longsword (if proficient)");
 });
 
 describe("picking items", () => {
@@ -76,6 +77,16 @@ describe("picking items", () => {
 		fireEvent.press(screen.getByTestId("builder-equipment-pick-pal:2:A:0:0-holy-symbol-emblem"));
 		expect(update).toHaveBeenLastCalledWith({ equipmentPicks: { "soldier:tool": "gaming-set-dice", "pal:2:A:0:0": "holy-symbol-emblem" } });
 		expect(screen.queryByTestId("equipment-pick")).toBeNull();
+	});
+
+	it("doesn't offer an item whose source is switched off, except where it's picked", () => {
+		const off = { ...content, ownedOnlyItems: ["gaming-set-dice", "holy-symbol-emblem"] };
+		render(<PopupProvider><EquipmentStep state={state} update={() => {}} content={off} /></PopupProvider>);
+		fireEvent.press(screen.getByText("Holy symbol: choose one"));
+		expect(screen.queryByText("Holy Symbol, Emblem")).toBeNull();
+		fireEvent.press(screen.getByTestId("builder-equipment-pick-pal:2:A:0:0-holy-symbol-amulet"));
+		fireEvent.press(screen.getByText("Gaming Set: Dice"));
+		expect(screen.getByText("Gaming Set, Dice")).toBeTruthy();
 	});
 
 	it("flags items not picked on Review, and lists the picked ones", () => {

@@ -10,13 +10,15 @@
 import type { ContentItem } from "../types/content";
 import { itemKey, matchItem } from "./builder";
 import { isMagicItem } from "./compendium";
+import { withoutPrice } from "./skills";
 import { isRangedWeapon, isSimpleWeapon } from "./sheetStats";
 
 /** One option ("A"): items with quantities, and gold. */
 export interface EquipmentOption {
 	/** Its letter, in upper case. */
 	key: string;
-	items: { quantity: number; name: string }[];
+	/** The items; `note` is a condition the player checks ("if proficient"). */
+	items: { quantity: number; name: string; note?: string }[];
 	/** Gold pieces. */
 	gp: number;
 }
@@ -69,8 +71,8 @@ export interface EquipmentSource {
 	text: string | null | undefined;
 	/** The options chosen: a letter per group, joined by commas ("A", "B,A"), or null. */
 	chosen: string | null;
-	/** Its tool proficiency text ("Choose one kind of Gaming Set"), or null. */
-	tools?: string | null;
+	/** Its tool proficiency lines ("Thieves' Tools", "Choose one kind of Gaming Set"). */
+	tools?: readonly string[];
 }
 
 /** Numbers written as words, and articles. */
@@ -115,7 +117,7 @@ const MAX_SEPARATE = 4;
  * @returns The short name.
  */
 export function toolLabel(name: string): string {
-	return name.replace(/\s*\(\d+ [CSEGP]P\)$/i, "").replace(/^[^,]+,\s*/, "");
+	return withoutPrice(name).replace(/^[^,]+,\s*/, "");
 }
 
 /**
@@ -127,9 +129,10 @@ export function toolLabel(name: string): string {
  * @param option - The option it belongs to.
  */
 function readPart(raw: string, option: EquipmentOption): void {
+	// A condition the player checks ("chain mail (if proficient)"), kept apart so the name still matches.
+	const note = raw.match(/\((if proficient)\)/i)?.[1];
 	const part = raw
 		.replace(/^\s*(?:and|or)\s+/i, "")
-		// A condition the player checks ("chain mail (if proficient)").
 		.replace(/\s*\(if proficient\)/i, "")
 		.trim()
 		.replace(/[;.]$/, "");
@@ -149,7 +152,29 @@ function readPart(raw: string, option: EquipmentOption): void {
 		name = stack[1];
 		quantity = parseInt(stack[2], 10);
 	}
-	option.items.push({ quantity, name: ALIASES[itemKey(name)] ?? name });
+	option.items.push({ quantity, name: ALIASES[itemKey(name)] ?? name, ...(note ? { note } : {}) });
+}
+
+/**
+ * Splits text at its "and"s, keeping an item with "and" in its name whole
+ * ("a block and tackle and a shield" → "a block and tackle", "a shield").
+ *
+ * @param text - The text between two commas.
+ * @param known - Every item's name, as a key.
+ * @returns The parts.
+ */
+function splitAnds(text: string, known: ReadonlySet<string>): string[] {
+	// An "and" inside brackets belongs to the item.
+	const pieces = text.split(/\s+and\s+(?![^()]*\))/i);
+	const out: string[] = [];
+	for (let i = 0; i < pieces.length; ) {
+		// The longest run of pieces that is one item's name; a single piece when none is.
+		let end = pieces.length;
+		while (end > i + 1 && !known.has(itemKey(pieces.slice(i, end).join(" and ").replace(/^(?:an?|the|\d+)\s+/i, "")))) end--;
+		out.push(pieces.slice(i, end).join(" and "));
+		i = end;
+	}
+	return out;
 }
 
 /**
@@ -157,10 +182,10 @@ function readPart(raw: string, option: EquipmentOption): void {
  *
  * @param key - The option's letter.
  * @param text - The text after it.
- * @param items - Every item, so a name with "and" in it ("Block and Tackle") stays whole.
+ * @param known - Every item's name, as a key, so a name with "and" in it ("Block and Tackle") stays whole.
  * @returns The option.
  */
-function readOption(key: string, text: string, items: readonly ContentItem[]): EquipmentOption {
+function readOption(key: string, text: string, known: ReadonlySet<string>): EquipmentOption {
 	const option: EquipmentOption = { key: key.toUpperCase(), items: [], gp: 0 };
 	const parts = text
 		// What a container holds is listed after it: "quiver of arrows (20)", "a belt pouch containing 15 gp".
@@ -168,9 +193,7 @@ function readOption(key: string, text: string, items: readonly ContentItem[]): E
 		// Commas outside brackets.
 		.split(/,\s*(?![^()]*\))/);
 	for (const part of parts) {
-		const whole = part.replace(/^\s*(?:and|or)\s+/i, "").trim();
-		if (matchItem(whole.replace(/^(?:an?|the|\d+)\s+/i, ""), items)) readPart(whole, option);
-		else for (const piece of whole.split(/\s+and\s+(?![^()]*\))/i)) readPart(piece, option);
+		for (const piece of splitAnds(part.replace(/^\s*(?:and|or)\s+/i, "").trim(), known)) readPart(piece, option);
 	}
 	return option;
 }
@@ -217,11 +240,12 @@ export function equipmentGroups(text: string | null | undefined, items: readonly
 			last.text += ` ${body}`;
 		}
 	}
+	const known = new Set(items.map((i) => itemKey(i.name)));
 	return found.map((choice) => {
 		const options: EquipmentOption[] = [];
 		const re = /\(([a-z])\)\s*([\s\S]*?)(?=[;,]?\s*(?:or\s+)?\([a-z]\)|$)/gi;
 		let m: RegExpExecArray | null;
-		while ((m = re.exec(choice.text))) options.push(readOption(m[1], m[2], items));
+		while ((m = re.exec(choice.text))) options.push(readOption(m[1], m[2], known));
 		return { options };
 	});
 }
@@ -254,6 +278,8 @@ function kindOf(phrase: string, items: readonly ContentItem[]): ContentItem[] {
 		return items.filter(
 			(i) =>
 				i.type === "weapon" &&
+				// Open5e files Acid, Net and Torch under weapons too, without damage.
+				!!i.damageDice &&
 				!isMagicItem(i) &&
 				(!training || isSimpleWeapon(i) === (training === "simple")) &&
 				(!reach || isRangedWeapon(i) === (reach === "ranged")),
@@ -316,12 +342,12 @@ export function pickLabel(name: string): string {
  * The tool proficiency a text lets the player pick ("Choose one kind of Gaming Set").
  *
  * @param sourceId - The class or background.
- * @param text - Its tool proficiency text.
+ * @param lines - Its tool proficiency lines.
  * @param items - Every item.
- * @returns The pick, or null when the text names its tools or asks for more than one.
+ * @returns The pick, or null when the lines name their tools or ask for more than one.
  */
-function toolPick(sourceId: string, text: string | null | undefined, items: readonly ContentItem[]): EquipmentPick | null {
-	const kind = text?.trim().match(/^choose (?:one|1)(?: (?:type|kind) of)? (.+)$/i)?.[1];
+function toolPick(sourceId: string, lines: readonly string[], items: readonly ContentItem[]): EquipmentPick | null {
+	const kind = lines.map((line) => line.trim().match(/^choose (?:one|1)(?: (?:type|kind) of)? (.+)$/i)?.[1]).find(Boolean);
 	const choices = kind ? itemChoices(kind, items) : [];
 	return kind && choices.length ? { key: `${sourceId}:tool`, label: pickLabel(kind), items: choices, proficiency: true } : null;
 }
@@ -336,7 +362,7 @@ function toolPick(sourceId: string, text: string | null | undefined, items: read
 export function equipmentPlan(source: EquipmentSource, items: readonly ContentItem[]): EquipmentPlan {
 	const groups = equipmentGroups(source.text, items);
 	const keys = chosenKeys(source.chosen, groups);
-	const tool = toolPick(source.id, source.tools, items);
+	const tool = toolPick(source.id, source.tools ?? [], items);
 	let gp = 0;
 	let toolGiven = false;
 	const lines = groups.map((group, g) => {

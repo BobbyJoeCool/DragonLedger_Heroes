@@ -339,6 +339,16 @@ export function skillRows(ctx: SkillContext): SkillRow[] {
 }
 
 /**
+ * An item's name without the price some tools have in it ("Smith's Tools (20 GP)" → "Smith's Tools").
+ *
+ * @param name - The item's name.
+ * @returns The name.
+ */
+export function withoutPrice(name: string): string {
+	return name.replace(/\s*\(\d+ [CSEGP]P\)$/i, "");
+}
+
+/**
  * One row per distinct tool the character carries, plus copies of tool rows.
  *
  * @param ctx - The character's scores, level, effects and skill entries.
@@ -352,7 +362,7 @@ export function toolRows(ctx: SkillContext, tools: ContentItem[]): SkillRow[] {
 	const build = (item: ContentItem, entry: SkillEntry | undefined): SkillRow => {
 		const defaultAbility = toolAbility(item.description);
 		const ability = entry?.ability ?? defaultAbility;
-		const featureProf = featureProficiency(resolved, "tool", [item.id, item.name], true);
+		const featureProf = featureProficiency(resolved, "tool", [item.id, item.name, withoutPrice(item.name)], true);
 		const proficiency = entry?.proficiency ?? featureProf;
 		return {
 			id: entry?.id ?? item.id,
