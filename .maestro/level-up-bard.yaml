@@ -62,7 +62,7 @@ onFlowComplete:
     id: "choice-srd-2024-bard-multiclassSkill-1-list-History"
 - assertVisible:
     id: "choice-srd-2024-bard-multiclassSkill-1-list-History"
-    checked: true
+    text: "checkbox, checked"
 - scrollUntilVisible:
     element:
       id: "choice-srd-2024-bard-multiclassTools-1-list-srd-2024_musical-instrument-lute"
@@ -74,7 +74,7 @@ onFlowComplete:
     id: "choice-srd-2024-bard-multiclassTools-1-list-srd-2024_musical-instrument-lute"
 - assertVisible:
     id: "choice-srd-2024-bard-multiclassTools-1-list-srd-2024_musical-instrument-lute"
-    checked: true
+    text: "checkbox, checked"
 - scrollUntilVisible:
     element:
       id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_light"
@@ -86,12 +86,12 @@ onFlowComplete:
     id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_dancing-lights"
 - assertVisible:
     id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_dancing-lights"
-    checked: true
+    text: "checkbox, checked"
 - tapOn:
     id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_light"
 - assertVisible:
     id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_light"
-    checked: true
+    text: "checkbox, checked"
 - scrollUntilVisible:
     element:
       id: "choice-srd-2024-bard-spells-1-list-srd-2024_bane"
@@ -103,22 +103,22 @@ onFlowComplete:
     id: "choice-srd-2024-bard-spells-1-list-srd-2024_animal-friendship"
 - assertVisible:
     id: "choice-srd-2024-bard-spells-1-list-srd-2024_animal-friendship"
-    checked: true
+    text: "checkbox, checked"
 - tapOn:
     id: "choice-srd-2024-bard-spells-1-list-srd-2024_bane"
 - assertVisible:
     id: "choice-srd-2024-bard-spells-1-list-srd-2024_bane"
-    checked: true
+    text: "checkbox, checked"
 - tapOn:
     id: "choice-srd-2024-bard-spells-1-list-srd-2024_charm-person"
 - assertVisible:
     id: "choice-srd-2024-bard-spells-1-list-srd-2024_charm-person"
-    checked: true
+    text: "checkbox, checked"
 - tapOn:
     id: "choice-srd-2024-bard-spells-1-list-srd-2024_color-spray"
 - assertVisible:
     id: "choice-srd-2024-bard-spells-1-list-srd-2024_color-spray"
-    checked: true
+    text: "checkbox, checked"
 - tapOn:
     id: "level-up-next"
 - assertVisible:

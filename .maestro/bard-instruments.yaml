@@ -98,17 +98,17 @@ onFlowComplete:
     id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-drum"
 - assertVisible:
     id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-drum"
-    checked: true
+    text: "checkbox, checked"
 - tapOn:
     id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-flute"
 - assertVisible:
     id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-flute"
-    checked: true
+    text: "checkbox, checked"
 - tapOn:
     id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-lute"
 - assertVisible:
     id: "choice-srd-2024-bard-tools-1-list-srd-2024_musical-instrument-lute"
-    checked: true
+    text: "checkbox, checked"
 - tapOn:
     id: "builder-next"
 
