@@ -38,6 +38,8 @@ import {
 import { baseScores, choiceDone, finalScores, initialWizardState, parseDraft, scoresComplete, type WizardState } from "../../screens/wizard/WizardState";
 import type { AppSettings } from "../../types/character";
 import type { ContentBackground, ContentClass, ContentFeature, ContentItem, ContentRace, ContentSpell } from "../../types/content";
+import { equipmentPlan } from "../../engine/startingEquipment";
+import { EQUIPMENT_ITEMS } from "../helpers/equipmentItems";
 import { CHOICE_CONTENT } from "../helpers/choiceFixtures";
 
 jest.mock("../../db/contentDb", () => ({
@@ -180,6 +182,8 @@ describe("WizardState", () => {
 		// Rolls saved as a plain list (one per character level from 2) move to their class levels.
 		const old = JSON.stringify({ classes: [{ classId: "pal", level: 2 }, { classId: "wiz", level: 1 }], hpRolls: [7, 4] });
 		expect(parseDraft(old).hpRolls).toEqual({ "pal:2": 7, "wiz:1": 4 });
+		// Drafts from before items could be picked have no picks.
+		expect(parseDraft('{"classEquipment":"A"}')).toMatchObject({ classEquipment: "A", equipmentPicks: {} });
 	});
 
 	it("works out scores from the array, with the bonus and ASIs", () => {
@@ -239,6 +243,7 @@ describe("loadBuilderContent's spells", () => {
 		const content = await loadBuilderContent(["shield", "hb-known"]);
 		expect(content.spells.map((s) => s.id)).toEqual(["shield", "hb-known"]);
 		expect(content.ownedOnlySpells).toEqual(["hb-known"]);
+		expect(content.ownedOnlyItems).toEqual([]);
 	});
 });
 
@@ -258,17 +263,20 @@ describe("choices and equipment", () => {
 
 	it("counts stacks for a line that names pieces (20 Arrows is one Arrows (20))", () => {
 		const items = [{ id: "arrows", name: "Arrows (20)", type: "gear" }] as unknown as ContentItem[];
-		const { inventory } = startingInventory([{ text: "Choose A or B: (A) Shortbow, 20 Arrows, and 5 GP; or (B) 50 GP", option: "A" }], items);
+		const { inventory } = startingInventory([equipmentPlan({ id: "c", text: "Choose A or B: (A) Shortbow, 20 Arrows, and 5 GP; or (B) 50 GP", chosen: "A" }, items)], {}, items);
 		expect(inventory.filter((e) => e.itemContentId !== "custom").map((e) => [e.itemContentId, e.quantity])).toEqual([["arrows", 1]]);
+		const { inventory: more } = startingInventory([equipmentPlan({ id: "c", text: "• arrows (24)", chosen: null }, items)], {}, items);
+		expect(more.map((e) => e.quantity)).toEqual([2]);
 	});
 
 	it("unpacks starting equipment, adds unknown items as custom ones and sums the gold", () => {
 		const { inventory, gp } = startingInventory(
 			[
-				{ text: "Choose A or B: (A) Longsword, 6 Javelins, Holy Symbol, and 9 GP; or (B) 150 GP", option: "A" },
-				{ text: "Choose A or B: (A) Spear, 14 GP; or (B) 50 GP", option: "B" },
-				{ text: null, option: "A" },
-			],
+				{ id: "pal", text: "Choose A or B: (A) Longsword, 6 Javelins, Holy Symbol, and 9 GP; or (B) 150 GP", chosen: "A" },
+				{ id: "soldier", text: "Choose A or B: (A) Spear, 14 GP; or (B) 50 GP", chosen: "B" },
+				{ id: "none", text: null, chosen: "A" },
+			].map((source) => equipmentPlan(source, CONTENT.items)),
+			{},
 			CONTENT.items,
 		);
 		expect(gp).toBe(59);
@@ -277,6 +285,45 @@ describe("choices and equipment", () => {
 			["javelin", 6, null],
 			["custom", 1, "Holy Symbol"],
 		]);
+	});
+
+	it("adds the items picked, and a custom one for a pick left open", () => {
+		const plan = equipmentPlan({ id: "c", text: "• a holy symbol\n• two martial weapons", chosen: "A,A" }, EQUIPMENT_ITEMS);
+		const { inventory } = startingInventory([plan], { "c:0:A:0:0": "holy-symbol-emblem", "c:1:A:0:0": "greataxe" }, EQUIPMENT_ITEMS);
+		expect(inventory.map((e) => [e.itemContentId, e.quantity, e.customName ?? null])).toEqual([
+			["holy-symbol-emblem", 1, null],
+			["greataxe", 1, null],
+			["custom", 1, "Martial weapon"],
+		]);
+	});
+
+	it.each(["A", "B"])("saves a picked tool's proficiency with option %s, and the item only with A", async (chosen) => {
+		const soldier = { ...CONTENT.backgrounds[0], toolProficiencies: '["Choose one kind of Gaming Set"]', equipment: "Choose A or B: (A) Spear, Gaming Set (same as above), 14 GP; or (B) 50 GP" };
+		const content = { ...CONTENT, backgrounds: [soldier], items: [...CONTENT.items, ...EQUIPMENT_ITEMS.filter((i) => i.name.startsWith("Gaming Set"))] };
+		await finishDraft("c1", { ...fullDraft(), backgroundEquipment: chosen, equipmentPicks: { "soldier:tool": "gaming-set-dice" } }, content);
+		expect(charDb.addCharacterFeature).toHaveBeenCalledWith(
+			expect.objectContaining({ grantSource: "background", name: "Tool Proficiency", description: "Gaming Set, Dice", mechanicalEffectsOverride: [{ type: "ProficiencyGrant", id: "soldier:tool", category: "tool", options: ["Gaming Set, Dice"] }] }),
+			TX,
+		);
+		const saved = jest.mocked(charDb.saveCharacterState).mock.calls[0][1];
+		expect(saved.inventory.some((e) => e.itemContentId === "gaming-set-dice")).toBe(chosen === "A");
+	});
+
+	it("unpacks a pack into items from switched-on sources only", async () => {
+		const rope = EQUIPMENT_ITEMS.find((i) => i.name === "Shield")!;
+		const pack = { ...rope, id: "test-pack", name: "Test Pack", type: "gear", description: "A Test Pack contains the following items: 1 Rope, and 2 Torches." };
+		const items = [{ ...rope, id: "off-rope", name: "Rope" }, { ...rope, id: "on-rope", name: "Rope" }, pack];
+		const soldier = { ...CONTENT.backgrounds[0], equipment: "• a Test Pack" };
+		await finishDraft("c1", { ...fullDraft(), backgroundEquipment: "A" }, { ...CONTENT, backgrounds: [soldier], items: [...items, ...CONTENT.items], ownedOnlyItems: ["off-rope"] });
+		const ids = jest.mocked(charDb.saveCharacterState).mock.calls[0][1].inventory.map((e) => e.itemContentId);
+		expect(ids).toContain("on-rope");
+		expect(ids).not.toContain("off-rope");
+	});
+
+	it("saves no tool proficiency while none is picked", async () => {
+		const soldier = { ...CONTENT.backgrounds[0], toolProficiencies: '["Choose one kind of Gaming Set"]' };
+		await finishDraft("c1", fullDraft(), { ...CONTENT, backgrounds: [soldier], items: [...CONTENT.items, ...EQUIPMENT_ITEMS] });
+		expect(jest.mocked(charDb.addCharacterFeature).mock.calls.some(([row]) => row.name === "Tool Proficiency")).toBe(false);
 	});
 
 	it("saves a feat, an ASI and weapons mastered as feature rows", () => {

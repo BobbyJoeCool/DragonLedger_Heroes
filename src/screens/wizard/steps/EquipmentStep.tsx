@@ -1,17 +1,17 @@
 /**
  * The Character Builder's Equipment step (docs/UI_DESIGN.md, "Builder, Level
  * up and Import"): the class's and the background's starting packages, or
- * their gold instead.
+ * their gold instead, and which item to take where the text fits several.
  */
 
-import React, { useEffect } from "react";
+import React, { useEffect, useMemo } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useTheme } from "../../../theme/ThemeContext";
 import { FONTS, spacing } from "../../../theme/tokens";
-import { RadioCard } from "../../../components/ui";
-import { equipmentOptions, matchItem, type EquipmentOption } from "../../../engine/builder";
-import { classEquipmentText, defaultPackages } from "../../../data/builder";
-import { Hint, StepTitle, useWide, type StepProps } from "../builderUi";
+import { RadioCard, usePopup } from "../../../components/ui";
+import { itemChoices, pickedItem, toolLabel, type EquipmentOption, type EquipmentPick, type EquipmentPlan } from "../../../engine/startingEquipment";
+import { classEquipmentText, defaultPackages, draftEquipment } from "../../../data/builder";
+import { Hint, ListButton, StepTitle, useWide, type StepProps } from "../builderUi";
 import type { ContentItem } from "../../../types/content";
 
 /**
@@ -22,56 +22,133 @@ import type { ContentItem } from "../../../types/content";
  * @returns The text.
  */
 export function optionText(option: EquipmentOption, items: ContentItem[]): string {
-	const parts = option.items.map(({ quantity, name }) => `${quantity > 1 ? `${quantity} ` : ""}${name}${matchItem(name, items) ? "" : " (custom)"}`);
+	const parts = option.items.map(({ quantity, name, note }) => `${quantity > 1 ? `${quantity} ` : ""}${name}${note ? ` (${note})` : ""}${itemChoices(name, items).length ? "" : " (custom)"}`);
 	if (option.gp) parts.push(`${option.gp} GP`);
 	return parts.join(", ");
 }
 
 /**
- * One package's options as radio cards.
+ * The button for an item the player picks; it opens a popup with the items.
+ *
+ * Side effect: opens a popup.
+ *
+ * @param props.pick - The choice.
+ * @param props.picked - Items picked, by pick key.
+ * @param props.onPick - Called with the item's id.
+ * @param props.withoutItem - Whether the pick gives only the proficiency, not the item.
+ * @returns The button.
+ */
+function PickButton({ pick, picked, onPick, withoutItem }: { pick: EquipmentPick; picked: Record<string, string>; onPick: (id: string) => void; withoutItem?: boolean }) {
+	const popup = usePopup();
+	const item = pickedItem(pick, picked);
+	const testID = `builder-equipment-pick-${pick.key}`;
+	/** Opens the list; picking an item closes it. */
+	const open = () => {
+		const close = popup.open({
+			title: "Choose an item",
+			subtitle: pick.label,
+			testID: "equipment-pick",
+			children: pick.items.map((i) => (
+				<RadioCard
+					key={i.id}
+					label={i.name}
+					selected={i.id === item?.id}
+					onPress={() => {
+						onPick(i.id);
+						close();
+					}}
+					testID={`${testID}-${i.id}`}
+				/>
+			)),
+		});
+	};
+	return (
+		<View style={styles.pick}>
+			<ListButton label={`${pick.label}: ${item ? toolLabel(item.name) : "choose one"}`} hint="Opens the list of items to choose from" onPress={open} testID={testID} />
+			{pick.proficiency ? <Hint>{withoutItem ? "This gives proficiency with it, not the item." : "This also gives proficiency with it."}</Hint> : null}
+		</View>
+	);
+}
+
+/**
+ * The buttons for some picks, each choice once.
+ *
+ * @param props.picks - The picks; nulls are skipped.
+ * @param props.picked - Items picked, by pick key.
+ * @param props.onPick - Called with the pick's key and the item's id.
+ * @param props.withoutItem - Whether the picks give only proficiencies, not the items.
+ * @returns The buttons.
+ */
+function PickButtons({ picks, picked, onPick, withoutItem }: { picks: (EquipmentPick | null)[]; picked: Record<string, string>; onPick: (key: string, id: string) => void; withoutItem?: boolean }) {
+	const unique = new Map(picks.filter((p): p is EquipmentPick => !!p).map((p) => [p.key, p]));
+	return (
+		<>
+			{[...unique.values()].map((p) => (
+				<PickButton key={p.key} pick={p} picked={picked} onPick={(id) => onPick(p.key, id)} withoutItem={withoutItem} />
+			))}
+		</>
+	);
+}
+
+/**
+ * What a class or background gives: each choice's options as radio cards, with a button for every item to pick.
  *
  * @param props.title - "Paladin", "Soldier".
- * @param props.text - The equipment line.
- * @param props.value - The option picked.
- * @param props.onPick - Picks an option.
+ * @param props.text - The equipment text, shown when it can't be read.
+ * @param props.plan - The text as read, with the options picked.
+ * @param props.picked - Items picked, by pick key.
+ * @param props.onOption - Called with the options picked: a letter per choice, joined by commas.
+ * @param props.onItem - Called with a pick's key and the item's id.
  * @param props.items - Every item.
- * @param props.testID - Test id prefix; cards are `<testID>-<key>`.
- * @returns The options, or a note when the line can't be read.
+ * @param props.testID - Test id prefix; cards are `<testID>-<key>`, and `<testID>-<n>-<key>` from the second choice on.
+ * @returns The options, or a note when the text can't be read.
  */
 function Package({
 	title,
 	text,
-	value,
-	onPick,
+	plan,
+	picked,
+	onOption,
+	onItem,
 	items,
 	testID,
 }: {
 	title: string;
 	text: string | null | undefined;
-	value: string | null;
-	onPick: (key: string) => void;
+	plan: EquipmentPlan;
+	picked: Record<string, string>;
+	onOption: (keys: string) => void;
+	onItem: (key: string, id: string) => void;
 	items: ContentItem[];
 	testID: string;
 }) {
 	const t = useTheme();
-	const options = equipmentOptions(text);
+	// One choice is between whole packages (the SRD's way); several are choices of their own (Fight Club's).
+	const single = plan.groups.length === 1;
 	return (
 		<View style={styles.package} testID={testID}>
 			<Text style={[styles.packageTitle, { color: t.accent, fontFamily: t.fontDisplay }]}>{title}</Text>
-			{options.length ? (
-				options.map((o) => (
-					<RadioCard
-						key={o.key}
-						label={o.items.length ? `Package ${o.key}` : `${o.gp} GP instead`}
-						description={optionText(o, items)}
-						selected={value === o.key}
-						onPress={() => onPick(o.key)}
-						testID={`${testID}-${o.key}`}
-					/>
-				))
-			) : (
-				<Hint>{text ? text : "No starting equipment listed."}</Hint>
-			)}
+			{plan.groups.map((group, g) => (
+				<View key={g} style={styles.group}>
+					{group.options.length === 1 ? (
+						<Text style={[styles.given, { color: t.ink }]}>{optionText(group.options[0], items)}</Text>
+					) : (
+						group.options.map((o) => (
+							<RadioCard
+								key={o.key}
+								label={o.items.length ? `${single ? "Package" : "Option"} ${o.key}` : `${o.gp} GP instead`}
+								description={optionText(o, items)}
+								selected={plan.keys[g] === o.key}
+								onPress={() => onOption(plan.keys.map((key, i) => (i === g ? o.key : key)).join(","))}
+								testID={`${testID}-${g ? `${g + 1}-` : ""}${o.key}`}
+							/>
+						))
+					)}
+					<PickButtons picks={plan.lines[g].map((l) => l.pick)} picked={picked} onPick={onItem} />
+				</View>
+			))}
+			<PickButtons picks={[plan.tool]} picked={picked} onPick={onItem} withoutItem />
+			{plan.groups.length ? null : <Hint>{text ? text : "No starting equipment listed."}</Hint>}
 		</View>
 	);
 }
@@ -79,7 +156,7 @@ function Package({
 /**
  * The builder's Equipment step.
  *
- * Side effect: picks package A for anything not picked yet when it opens (through `update`).
+ * Side effect: picks the first package for anything not picked yet when it opens (through `update`).
  *
  * @param props - See {@link StepProps}.
  * @returns The step.
@@ -88,14 +165,24 @@ export function EquipmentStep({ state, update, content }: StepProps) {
 	const wide = useWide();
 	const cls = content.classes.find((c) => c.id === state.classes[0]?.classId);
 	const background = content.backgrounds.find((b) => b.id === state.backgroundId);
-	const classText = classEquipmentText(cls, content.features);
+	const { classes, backgroundId, classEquipment, backgroundEquipment, equipmentPicks } = state;
+	// Reading the text compares its names with every item, so only when something it depends on changes.
+	const plans = useMemo(() => draftEquipment({ classes, backgroundId, classEquipment, backgroundEquipment, equipmentPicks }, content), [classes, backgroundId, classEquipment, backgroundEquipment, equipmentPicks, content]);
 
 	useEffect(() => {
 		const packages = defaultPackages(state, content);
 		if (packages.classEquipment !== state.classEquipment || packages.backgroundEquipment !== state.backgroundEquipment) update(packages);
 		// Only when the step opens or the class or background changes.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [classText, background?.equipment]);
+	}, [cls?.id, background?.id]);
+
+	/**
+	 * Saves the item picked for one choice.
+	 *
+	 * @param key - The pick's key.
+	 * @param id - The item's id.
+	 */
+	const pickItem = (key: string, id: string) => update({ equipmentPicks: { ...state.equipmentPicks, [key]: id } });
 
 	return (
 		<ScrollView contentContainerStyle={styles.pad} testID="builder-step-equipment">
@@ -105,9 +192,11 @@ export function EquipmentStep({ state, update, content }: StepProps) {
 				<View style={wide ? styles.grow : undefined}>
 					<Package
 						title={cls?.name ?? "Class"}
-						text={classText}
-						value={state.classEquipment}
-						onPick={(key) => update({ classEquipment: key })}
+						text={classEquipmentText(cls, content.features)}
+						plan={plans.cls}
+						picked={state.equipmentPicks}
+						onOption={(keys) => update({ classEquipment: keys })}
+						onItem={pickItem}
 						items={content.items}
 						testID="builder-equipment-class"
 					/>
@@ -116,8 +205,10 @@ export function EquipmentStep({ state, update, content }: StepProps) {
 					<Package
 						title={background?.name ?? "Background"}
 						text={background?.equipment}
-						value={state.backgroundEquipment}
-						onPick={(key) => update({ backgroundEquipment: key })}
+						plan={plans.background}
+						picked={state.equipmentPicks}
+						onOption={(keys) => update({ backgroundEquipment: keys })}
+						onItem={pickItem}
 						items={content.items}
 						testID="builder-equipment-background"
 					/>
@@ -131,7 +222,9 @@ const styles = StyleSheet.create({
 	pad: { padding: spacing.lg, paddingBottom: spacing.xl * 2 },
 	row: { flexDirection: "row", gap: spacing.lg, alignItems: "flex-start" },
 	grow: { flex: 1 },
-	package: { marginTop: spacing.md, gap: 2 },
+	package: { marginTop: spacing.md, gap: spacing.sm },
 	packageTitle: { fontSize: 20 },
-	desc: { fontFamily: FONTS.body },
+	group: { gap: 2 },
+	given: { fontFamily: FONTS.body, fontSize: 17 },
+	pick: { marginTop: spacing.xs, gap: 2 },
 });

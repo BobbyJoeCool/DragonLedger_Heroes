@@ -13,24 +13,22 @@ import { featText } from "./addToCharacter";
 import { ruleFeaturesFrom, type FeatureOwner } from "./ruleFeatures";
 import { featureHp } from "../engine/featureText";
 import { grantedSpells } from "../engine/spellbook";
-import { isWeaponProficient, weaponProperties } from "../engine/sheetStats";
+import { isRangedWeapon, isWeaponProficient } from "../engine/sheetStats";
 import { abilityModifier, SKILLS } from "../engine/abilities";
 import { addItem, isPack, unpackPack } from "../engine/inventory";
 import { EMPTY_PURSE } from "../engine/money";
 import { EMPTY_COMBAT } from "../engine/vitals";
 import { jsonList } from "../engine/compendium";
-import { SKILL_NAMES, contentProficiencies } from "../engine/skills";
+import { SKILL_NAMES, contentProficiencies, withoutPrice } from "../engine/skills";
 import { featuresUpTo } from "../engine/features";
 import { unmetPrerequisite, type PrerequisiteContext } from "../engine/prerequisites";
 import {
 	ABILITY_FULL,
 	backgroundAbilities,
 	coreTraits,
-	equipmentOptions,
 	hpTotal,
 	levelChoices,
 	itemStackSize,
-	matchItem,
 	multiclassSkillSlot,
 	spellbookGains,
 	spellSlotsFor,
@@ -39,6 +37,7 @@ import {
 	type ChoiceClass,
 	type ChoiceSlot,
 } from "../engine/builder";
+import { equipmentGroups, equipmentPlan, pickedItem, planPicks, type EquipmentPlan } from "../engine/startingEquipment";
 import { abilitiesDone, baseScores, choiceDone, finalScores, parseDraft, scoresWithBackground, type ChoiceValue, type WizardState } from "../screens/wizard/WizardState";
 import type { AbilityKey, AbilityScores, CharacterClass, CharacterFeature, CharacterState, InventoryEntry, KnownSpellEntry, SkillEntry } from "../types/character";
 import type { ResolvedEffects } from "../engine/mechanicalEffects";
@@ -61,6 +60,8 @@ export interface BuilderContent {
 	spells: ContentSpell[];
 	/** Ids of the spells above whose source is switched off: loaded because the character has them, not for new picks. */
 	ownedOnlySpells?: string[];
+	/** The same for the items above. */
+	ownedOnlyItems?: string[];
 	items: ContentItem[];
 	/** How many classes, species and backgrounds exist before the source switches (for empty messages). */
 	totals: { classes: number; races: number; backgrounds: number };
@@ -134,7 +135,16 @@ export async function loadBuilderContent(ownedIds: readonly string[] = []): Prom
 		const ids = new Set(shownRows(rows).map((r) => r.id));
 		return rows.filter((r) => ids.has(r.id) || owned.has(r.id));
 	};
-	const switchedOn = new Set(shownRows(spells).map((s) => s.id));
+	/**
+	 * Ids of rows loaded only because the character has them.
+	 *
+	 * @param rows - The rows.
+	 * @returns The ids.
+	 */
+	const ownedOnly = (rows: { id: string; sourceId: string }[]): string[] => {
+		const switchedOn = new Set(shownRows(rows).map((r) => r.id));
+		return rows.filter((r) => owned.has(r.id) && !switchedOn.has(r.id)).map((r) => r.id);
+	};
 	const shownClasses = shown(classes);
 	const shownSubclasses = shown(subclasses);
 	const shownRaces = shown(races);
@@ -159,7 +169,8 @@ export async function loadBuilderContent(ownedIds: readonly string[] = []): Prom
 		feats: shown(feats),
 		features,
 		spells: shown(spells),
-		ownedOnlySpells: spells.filter((s) => owned.has(s.id) && !switchedOn.has(s.id)).map((s) => s.id),
+		ownedOnlySpells: ownedOnly(spells),
+		ownedOnlyItems: ownedOnly(items),
 		items: shown(items),
 		totals: { classes: classes.length, races: races.length, backgrounds: backgrounds.length },
 	};
@@ -397,17 +408,6 @@ export function backgroundFeatIds(backgroundId: string | null, content: BuilderC
 }
 
 /**
- * Whether a weapon is a Ranged weapon: it uses ammunition, or it's a dart
- * (the one Ranged weapon that doesn't; the content has no melee or ranged field).
- *
- * @param item - The weapon.
- * @returns True for Ranged weapons.
- */
-function isRangedWeapon(item: ContentItem): boolean {
-	return weaponProperties(item).properties.some((p) => p.startsWith("Ammunition")) || /^dart\b/i.test(item.name);
-}
-
-/**
  * Ids a choice can't pick whatever else is picked: weapons the character isn't
  * proficient with (and Ranged ones when the feature says Melee, as the
  * Barbarian's does), spells their class or subclass already gives them,
@@ -561,7 +561,7 @@ export function draftProblemStep(state: WizardState, content: BuilderContent): n
 
 /**
  * Content ids a draft refers to (classes, subclasses, species, background,
- * picked feats, spells and weapons), so the builder still loads them when
+ * picked feats, spells, weapons and starting items), so the builder still loads them when
  * their source has been switched off since.
  *
  * @param state - The draft.
@@ -580,6 +580,7 @@ export function draftContentIds(state: WizardState): string[] {
 		if (v.subclassId) out.push(v.subclassId);
 		out.push(...(v.ids ?? []));
 	}
+	out.push(...Object.values(state.equipmentPicks));
 	return out;
 }
 
@@ -901,45 +902,107 @@ export function masteryOf(item: Pick<ContentItem, "weaponProperties">): string |
 
 /**
  * Inventory and gold from the starting equipment options picked. Packs are
- * unpacked into their contents; names that match no item become custom items.
+ * unpacked into their contents; names that match no item, and choices of an
+ * item not made, become custom items named as the text writes them.
  *
- * @param lines - The equipment lines (class, background) with the option picked in each.
- * @param items - Every item.
+ * @param plans - What the class and the background give.
+ * @param picked - Items picked, by pick key.
+ * @param items - The items packs unpack into: those from sources switched on.
  * @returns The inventory and gold pieces.
  */
-export function startingInventory(lines: { text: string | null | undefined; option: string | null }[], items: ContentItem[]): { inventory: InventoryEntry[]; gp: number } {
+export function startingInventory(plans: readonly EquipmentPlan[], picked: Record<string, string>, items: ContentItem[]): { inventory: InventoryEntry[]; gp: number } {
 	let inventory: InventoryEntry[] = [];
-	let gp = 0;
-	for (const line of lines) {
-		const option = equipmentOptions(line.text).find((o) => o.key === line.option);
-		if (!option) continue;
-		gp += option.gp;
-		for (const { quantity, name } of option.items) {
-			const item = matchItem(name, items);
-			if (item && isPack(item)) {
-				for (let i = 0; i < quantity; i++) inventory = unpackPack(inventory, item, items, null).inventory;
-			} else if (item) {
-				// "20 Arrows" is one "Arrows (20)": count stacks, not pieces, unless the line named the stack itself.
-				const stack = itemStackSize(item.name);
-				const stacks = stack > 1 && itemStackSize(name) === 1 ? Math.max(1, Math.round(quantity / stack)) : quantity;
-				inventory = addItem(inventory, item.id, stacks, null);
-			} else {
-				inventory = [
-					...inventory,
-					{
-						id: `custom-${inventory.length}-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
-						itemContentId: "custom",
-						quantity,
-						equipped: false,
-						attuned: false,
-						customName: name,
-						custom: { type: "Gear", weight: 0, costCp: 0, description: null },
-					},
-				];
-			}
+	for (const { quantity, name, item: named, pick } of plans.flatMap((p) => p.lines.flat())) {
+		const item = pick ? pickedItem(pick, picked) : named;
+		if (item && isPack(item)) {
+			for (let i = 0; i < quantity; i++) inventory = unpackPack(inventory, item, items, null).inventory;
+		} else if (item) {
+			// "20 Arrows" is one "Arrows (20)": count stacks, not pieces, unless the line named the stack itself.
+			// Part of a stack is a whole one, as in Import.
+			const stack = itemStackSize(item.name);
+			const stacks = stack > 1 && itemStackSize(name) === 1 ? Math.ceil(quantity / stack) : quantity;
+			inventory = addItem(inventory, item.id, stacks, null);
+		} else {
+			inventory = [
+				...inventory,
+				{
+					id: `custom-${inventory.length}-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+					itemContentId: "custom",
+					quantity,
+					equipped: false,
+					attuned: false,
+					customName: pick ? pick.label : name,
+					custom: { type: "Gear", weight: 0, costCp: 0, description: null },
+				},
+			];
 		}
 	}
-	return { inventory, gp };
+	return { inventory, gp: plans.reduce((sum, p) => sum + p.gp, 0) };
+}
+
+/**
+ * What a draft's first class and its background give as starting equipment.
+ *
+ * @param state - The draft.
+ * @param content - The builder content.
+ * @returns The two plans; empty ones for a class or background not picked or without equipment.
+ */
+export function draftEquipment(
+	state: Pick<WizardState, "classes" | "backgroundId" | "classEquipment" | "backgroundEquipment" | "equipmentPicks">,
+	content: Pick<BuilderContent, "classes" | "backgrounds" | "features" | "items" | "ownedOnlyItems">,
+): { cls: EquipmentPlan; background: EquipmentPlan } {
+	const cls = content.classes.find((c) => c.id === state.classes[0]?.classId);
+	const background = content.backgrounds.find((b) => b.id === state.backgroundId);
+	const context = { picked: state.equipmentPicks, hidden: content.ownedOnlyItems };
+	return {
+		cls: equipmentPlan(
+			{ id: cls?.id ?? "", text: classEquipmentText(cls, content.features), chosen: state.classEquipment, tools: cls ? [traitsOf(cls, content.features)["Tool Proficiencies"] ?? ""] : [] },
+			content.items,
+			context,
+		),
+		background: equipmentPlan(
+			{ id: background?.id ?? "", text: background?.equipment, chosen: state.backgroundEquipment, tools: jsonList(background?.toolProficiencies) },
+			content.items,
+			context,
+		),
+	};
+}
+
+/**
+ * The feature rows for tools picked with a proficiency (the Monk's tool, the Soldier's Gaming Set).
+ *
+ * @param characterId - The character.
+ * @param plans - What the class and the background give.
+ * @param picked - Items picked, by pick key.
+ * @returns A row per tool picked.
+ */
+function toolProficiencyRows(characterId: string, plans: { cls: EquipmentPlan; background: EquipmentPlan }, picked: Record<string, string>): Omit<CharacterFeature, "id">[] {
+	return (["cls", "background"] as const).flatMap((from) => {
+		// The same tool can be on two lines of the text; it's one proficiency.
+		const picks = new Map(planPicks(plans[from]).filter((p) => p.proficiency).map((p) => [p.key, p]));
+		return [...picks.values()].flatMap((pick) => {
+			const item = pickedItem(pick, picked);
+			if (!item) return [];
+			// The Stats pane finds a tool's proficiency by its name, so the name keeps its family ("Musical Instrument, Lute").
+			const name = withoutPrice(item.name);
+			const effect: ProficiencyGrantEffect = { type: "ProficiencyGrant", id: pick.key, category: "tool", options: [name] };
+			return [
+				{
+					characterId,
+					grantSource: from === "cls" ? ("class" as const) : ("background" as const),
+					sourceContentId: null,
+					grantedById: null,
+					grantedAtLevel: 1,
+					isAutomatic: true,
+					chosenOptions: { via: null, slotKey: pick.key, summary: name } satisfies ChoiceOptions,
+					mechanicalEffectsOverride: [effect],
+					snapshot: null,
+					name: "Tool Proficiency",
+					description: name,
+				},
+			];
+		});
+	});
 }
 
 /**
@@ -954,8 +1017,8 @@ export function classEquipmentText(cls: ContentClass | undefined, features: Reco
 }
 
 /**
- * Picks package A for a class or background with starting equipment and no
- * package picked yet, so changing either never leaves its equipment and gold out.
+ * Picks the first package for a class or background with starting equipment and no
+ * package picked yet ("A" stands for the first option of every choice), so changing either never leaves its equipment and gold out.
  *
  * @param state - The draft.
  * @param content - The builder content.
@@ -965,8 +1028,8 @@ export function defaultPackages(state: WizardState, content: BuilderContent): Pi
 	const cls = content.classes.find((c) => c.id === state.classes[0]?.classId);
 	const background = content.backgrounds.find((b) => b.id === state.backgroundId);
 	return {
-		classEquipment: state.classEquipment ?? (equipmentOptions(classEquipmentText(cls, content.features)).length ? "A" : null),
-		backgroundEquipment: state.backgroundEquipment ?? (equipmentOptions(background?.equipment).length ? "A" : null),
+		classEquipment: state.classEquipment ?? (equipmentGroups(classEquipmentText(cls, content.features)).length ? "A" : null),
+		backgroundEquipment: state.backgroundEquipment ?? (equipmentGroups(background?.equipment).length ? "A" : null),
 	};
 }
 
@@ -1068,7 +1131,7 @@ export class DraftContentMissing extends Error {
 /**
  * Turns a finished draft into a character: classes and subclasses, hit
  * points for every level, a feature row for the background bonus and each
- * choice, starting equipment and gold, cantrips and spells, spell slots and
+ * choice, starting equipment and gold, the tool proficiencies picked with it, cantrips and spells, spell slots and
  * class skills, and the spell lists switched to; then clears the draft flag. Missing choices are left for later.
  *
  * Side effects: writes the characters row, characterClasses, characterHpRolls,
@@ -1088,7 +1151,7 @@ export class DraftContentMissing extends Error {
 export async function finishDraft(id: string, draft: WizardState, content: BuilderContent): Promise<void> {
 	const existing = await charDb.getCharacter(id);
 	if (!existing.isDraft) throw new DraftAlreadyFinished(id);
-	const missing = draftContentIds({ ...draft, choices: {} }).filter(
+	const missing = draftContentIds({ ...draft, choices: {}, equipmentPicks: {} }).filter(
 		(cid) => ![content.classes, content.subclasses, content.races, content.backgrounds].some((rows) => rows.some((r) => r.id === cid)),
 	);
 	if (missing.length) throw new DraftContentMissing(missing);
@@ -1103,14 +1166,10 @@ export async function finishDraft(id: string, draft: WizardState, content: Build
 		.filter((x): x is { bc: WizardState["classes"][number]; cls: ContentClass } => !!x.cls);
 	const hp = startingHp(classRows.map(({ bc, cls }) => ({ classId: cls.id, hitDie: cls.hitDie, level: bc.level })), state.hpRolls);
 	const background = content.backgrounds.find((b) => b.id === state.backgroundId);
-	const firstClass = classRows[0]?.cls;
-	const { inventory, gp } = startingInventory(
-		[
-			{ text: classEquipmentText(firstClass, content.features), option: state.classEquipment },
-			{ text: background?.equipment, option: state.backgroundEquipment },
-		],
-		content.items,
-	);
+	const equipment = draftEquipment(state, content);
+	// A pack's contents are found by name, so items kept from a switched-off source stay out.
+	const switchedOff = new Set(content.ownedOnlyItems);
+	const { inventory, gp } = startingInventory([equipment.cls, equipment.background], state.equipmentPicks, content.items.filter((i) => !switchedOff.has(i.id)));
 	let known: KnownSpellEntry[] = [];
 	const rows: Omit<CharacterFeature, "id">[] = [];
 	if (background && Object.values(state.bonus).some((v) => (v ?? 0) > 0)) {
@@ -1130,6 +1189,7 @@ export async function finishDraft(id: string, draft: WizardState, content: Build
 			description: summary,
 		});
 	}
+	rows.push(...toolProficiencyRows(id, equipment, state.equipmentPicks));
 	for (const slot of draftChoices(state, content)) {
 		const value = state.choices[slot.key];
 		if (!value) continue;

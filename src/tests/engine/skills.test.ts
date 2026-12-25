@@ -294,6 +294,13 @@ describe("proficiencies from content", () => {
 		expect(row(skillRows(ctx([], r)), "arcana").proficiency).toBe("full");
 		const callig = tool("cal", "Calligrapher's Supplies", "Ability: Dexterity.");
 		expect(row(toolRows(ctx([], r), [callig]), "cal").proficiency).toBe("full");
+		// The content puts the price in the tool's name; a picked tool's proficiency names its family.
+		expect(row(toolRows(ctx([], r), [tool("cal", "Calligrapher's Supplies (10 GP)", "Ability: Dexterity.")]), "cal").proficiency).toBe("full");
+		const picked = { ...resolved(), proficiencies: [{ key: "Musical Instrument, Lute", category: "tool" as const, level: "full" as const }] };
+		const lute = row(toolRows(ctx([], picked), [tool("lute", "Musical Instrument, Lute", "Ability: Charisma.")]), "lute");
+		const flute = row(toolRows(ctx([], picked), [tool("flute", "Musical Instrument, Flute", "Ability: Charisma.")]), "flute");
+		expect([lute.proficiency, flute.proficiency]).toEqual(["full", "none"]);
+		expect(lute.breakdown.total - flute.breakdown.total).toBe(3);
 		expect(withContentProficiencies(resolved(), null, null).proficiencies).toEqual([]);
 	});
 });

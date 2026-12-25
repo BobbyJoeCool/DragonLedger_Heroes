@@ -346,7 +346,7 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 			<View style={styles.flex}>
 				{tab === "characters" ? charactersPage() : null}
 				{tab === "compendium" ? <CompendiumPage /> : null}
-				{tab === "settings" ? <SettingsPage onImport={handleImport} /> : null}
+				{tab === "settings" ? <SettingsPage onImport={handleImport} onContentHelp={() => navigation.navigate("CustomContentHelp")} /> : null}
 			</View>
 
 			<View style={[styles.bottomBar, { backgroundColor: t.chrome, paddingBottom: insets.bottom + 8, paddingLeft: insets.left + 12, paddingRight: insets.right + 12 }]}>

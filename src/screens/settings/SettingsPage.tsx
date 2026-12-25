@@ -64,9 +64,10 @@ export function sectionKey(section: string): string {
  * Side effects: reads which content sources are imported; changes write the appSettings row; Export all reads every character and opens the share sheet.
  *
  * @param props.onImport - Opens Import.
+ * @param props.onContentHelp - Opens the help for writing custom content.
  * @returns The page (a loading line until settings are read).
  */
-export function SettingsPage({ onImport }: { onImport: () => void }) {
+export function SettingsPage({ onImport, onContentHelp }: { onImport: () => void; onContentHelp: () => void }) {
 	const t = useTheme();
 	const popup = usePopup();
 	const { width, height } = useWindowDimensions();
@@ -295,6 +296,9 @@ export function SettingsPage({ onImport }: { onImport: () => void }) {
 					<Text style={[styles.note, { color: t.muted }]}>
 						A source switched off is hidden in pickers, the Compendium and the builder. Characters keep everything they already have.
 					</Text>
+					<View style={styles.buttons}>
+						<Button label="How to write your own" variant="secondary" size="sm" onPress={onContentHelp} testID="settings-content-help" />
+					</View>
 				</>,
 			)}
 			{section(

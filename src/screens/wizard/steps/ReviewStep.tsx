@@ -14,7 +14,8 @@ import { classIconKey } from "../../../components/sheet/SheetHeader";
 import { CARD_SWATCHES, DEFAULT_CARD_COLOR, cardText, normalizeHex, type CardText } from "../../../engine/home";
 import { abilityModifier } from "../../../engine/abilities";
 import { ABILITIES, SUBCLASS_LEVEL, backgroundAbilities, hpTotal, multiclassBlock, primaryAbilities, startingHp, withBonuses } from "../../../engine/builder";
-import { activeChoices, choiceSummary, draftChoices, draftFeatureHp, pickedSkills, skillChoice, traitsOf, type BuilderContent } from "../../../data/builder";
+import { activeChoices, choiceSummary, draftChoices, draftEquipment, draftFeatureHp, pickedSkills, skillChoice, traitsOf, type BuilderContent } from "../../../data/builder";
+import { pickedItem, planPicks, type EquipmentPlan } from "../../../engine/startingEquipment";
 import { backgroundFeatures, originFeat } from "./BackgroundStep";
 import { choiceTitle } from "../ChoiceEditor";
 import { abilitiesDone, choiceDone, countOf, finalScores, scoresWithBackground, type ReviewRow, type WizardState } from "../WizardState";
@@ -45,6 +46,21 @@ export function draftCardText(state: WizardState, content: BuilderContent): Card
 		},
 		{ classes: names(content.classes), subclasses: names(content.subclasses), races: names(content.races) },
 	);
+}
+
+/**
+ * Which starting equipment options are picked, for Review ("Class package A", "Class options B, A").
+ *
+ * @param from - "Class" or "Background".
+ * @param plan - What it gives, with the options picked.
+ * @returns The text; empty when there's no starting equipment.
+ */
+function packageText(from: string, plan: EquipmentPlan): string {
+	if (!plan.groups.length) return "";
+	// A choice with one option is simply given, so its letter says nothing.
+	const letters = plan.keys.filter((_, g) => plan.groups[g].options.length > 1);
+	if (!letters.length) return `${from} equipment`;
+	return plan.groups.length === 1 ? `${from} package ${letters[0]}` : `${from} options ${letters.join(", ")}`;
 }
 
 /**
@@ -125,8 +141,12 @@ export function reviewRows(draft: WizardState, content: BuilderContent): ReviewR
 		});
 	}
 
-	const equipment = [state.classEquipment && `Class package ${state.classEquipment}`, state.backgroundEquipment && `Background package ${state.backgroundEquipment}`].filter(Boolean).join(" · ");
-	rows.push({ label: "Equipment", value: equipment || "None", step: 4, missing: null });
+	const plans = draftEquipment(state, content);
+	const picks = [...new Map([...planPicks(plans.cls), ...planPicks(plans.background)].map((p) => [p.key, p])).values()];
+	const items = picks.map((p) => pickedItem(p, state.equipmentPicks)?.name).filter(Boolean);
+	const notPicked = picks.filter((p) => !pickedItem(p, state.equipmentPicks)).map((p) => p.label);
+	const equipment = [packageText("Class", plans.cls), packageText("Background", plans.background), ...items].filter(Boolean).join(" · ");
+	rows.push({ label: "Equipment", value: equipment || "None", step: 4, missing: notPicked.length ? `Choose ${notPicked.join(", ")}` : null });
 
 	if (spellsNeeded) {
 		rows.push({ label: "Spells", value: `${spellsPicked} of ${spellsNeeded} picked`, step: 5, missing: spellsPicked < spellsNeeded ? `Pick ${countOf(spellsNeeded - spellsPicked, "more", "more")}` : null });

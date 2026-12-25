@@ -19,7 +19,7 @@ import { SKILL_NAMES } from "../../engine/skills";
 import { firstSentence } from "../../engine/features";
 import { ABILITIES, ABILITY_FULL, ASI_CAP, maxSpellLevel, type ChoiceSlot } from "../../engine/builder";
 import { masteryOf, type BuilderContent } from "../../data/builder";
-import { Hint, PickList, type PickOption } from "./builderUi";
+import { Hint, ListButton, PickList, type PickOption } from "./builderUi";
 import type { ChoiceValue } from "./WizardState";
 import type { AbilityKey, AbilityScores } from "../../types/character";
 
@@ -362,7 +362,6 @@ function SpellListButton({
 	onPick: (listId: string) => void;
 	testID: string;
 }) {
-	const t = useTheme();
 	const popup = usePopup();
 	const current = currentSpellList(classId, content, spellLists);
 	/** Opens the popup with every list; picking one closes it. */
@@ -389,26 +388,13 @@ function SpellListButton({
 		});
 	};
 	return (
-		<Touchable
-			onPress={open}
-			accessibilityRole="button"
-			accessibilityLabel={`Spell list: ${current.label}`}
-			accessibilityHint="Picks spells from another list"
-			style={[styles.listButton, { borderColor: t.accent, backgroundColor: t.surface }]}
-			testID={testID}
-		>
-			<Text style={[styles.listLabel, { color: t.ink }]}>Spell list: {current.label}</Text>
-			<Text style={[styles.listArrow, { color: t.accent }]}>▾</Text>
-		</Touchable>
+		<ListButton label={`Spell list: ${current.label}`} hint="Picks spells from another list" onPress={open} testID={testID} />
 	);
 }
 
 const styles = StyleSheet.create({
 	box: { gap: 8 },
 	search: { borderWidth: 1, borderRadius: radii.sm, paddingHorizontal: 12, paddingVertical: 8, fontFamily: FONTS.body, fontSize: 17 },
-	listButton: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm, borderWidth: 1, borderRadius: radii.sm, paddingHorizontal: 12, paddingVertical: 10 },
-	listLabel: { flexShrink: 1, fontFamily: FONTS.bodySemiBold, fontSize: 17 },
-	listArrow: { fontSize: 17 },
 	scoreGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
 	scoreCell: { width: "31%", alignItems: "center", paddingVertical: 8, borderRadius: radii.sm },
 	scoreKey: { fontSize: 15 },

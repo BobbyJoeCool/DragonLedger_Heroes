@@ -2,6 +2,10 @@
 
 For the Dragon Ledger App
 
+## Custom content
+
+[Writing your own content](docs/CUSTOM_CONTENT.md) explains how to write a class's or background's starting equipment so the Character Builder can read it.
+
 ## Tests and CI
 
 Every change passes all of these locally before its pull request is opened, whatever CI runs afterwards. Run them from the repo root:

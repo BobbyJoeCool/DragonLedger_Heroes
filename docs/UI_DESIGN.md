@@ -398,6 +398,7 @@ Settings is one scrolling page with a section list on the left that jumps to eac
 | Money | Track coin weight (50 coins = 1 lb) | On / Off | Off |
 | Carrying | Over-capacity rule | On / Off | On |
 | Content sources | SRD 5.2, Open5e, Homebrew, Legacy 2014 | On / Off each | Legacy off, others on |
+| Content sources | How to write your own | Opens the custom content help page | — |
 | Backup & data | Export all, Import, Back up now | Buttons + last backup time and database status | — |
 | About | Version and content license | — | — |
 
@@ -423,7 +424,7 @@ All three are step-by-step flows with Back / Next and a draft saved automaticall
 2. **Background:** card grid + detail (skills, tool, origin feat, ability bonuses offered).
 3. **Species:** card grid + detail (traits, size, speed).
 4. **Abilities:** tabs Standard array / Point buy / Roll 4d6 / Manual. Six colorable ability frames show final score and modifier, with base + bonus underneath; array values are dragged onto abilities. Background bonus: +2 / +1 or +1 / +1 / +1.
-5. **Equipment:** starting package or gold.
+5. **Equipment:** starting package or gold. Text written as several choices (Fight Club’s “(a) … or (b) …” lines) shows each choice on its own. Where the text fits several items (Holy Symbol, “any simple weapon”), a button under the picked package opens a popup list to choose one. A tool tied to a proficiency gives both, and is still asked for with the gold option. Review flags items not chosen with ⚠. See [CUSTOM_CONTENT.md](CUSTOM_CONTENT.md) for the wording.
 6. **Details:** level-based choices (ASI or feat, Fighting Style, Weapon Mastery, spells), name, alignment, appearance. A chosen subclass’s features add theirs under their own name (Additional Fighting Style, Bonus Proficiencies, Magical Discoveries, Evocation Savant), and a Bard, Ranger or Rogue added to another class brings one Multiclass skill. A feat whose requirements aren’t met is greyed out with the reason (“Needs Strength or Dexterity 13”); requirements the app can’t read are only shown. A Wizard has two choices: **Spellbook** (6 spells at level 1, 2 more each level) and **Prepared spells**, picked from the spellbook. Cantrips and spells have a search box and a **Spell list** button, which opens a popup with every class’s list and All spells. A class starts on its own list; without one, on the class with the closest name (“Warlock” for “Warlock 2024”), else on All spells. The pick is remembered per class for that character. Spell levels stay limited to what the class can cast.
 7. **Review:** live Home card preview with card color swatches and Add art; summary rows with Edit links; missing choices flagged ⚠; Create character.
 

@@ -180,6 +180,32 @@ export function PickList({ options, picked, max, onChange, testID }: { options: 
 }
 
 /**
+ * A button that shows what's picked from a list and opens the list.
+ *
+ * @param props.label - What it picks and the current pick ("Spell list: Wizard").
+ * @param props.hint - What tapping it does, for screen readers.
+ * @param props.onPress - Opens the list.
+ * @param props.testID - Test id.
+ * @returns The button.
+ */
+export function ListButton({ label, hint, onPress, testID }: { label: string; hint: string; onPress: () => void; testID: string }) {
+	const t = useTheme();
+	return (
+		<Touchable
+			onPress={onPress}
+			accessibilityRole="button"
+			accessibilityLabel={label}
+			accessibilityHint={hint}
+			style={[styles.listButton, { borderColor: t.accent, backgroundColor: t.surface }]}
+			testID={testID}
+		>
+			<Text style={[styles.listLabel, { color: t.ink }]}>{label}</Text>
+			<Text style={[styles.listArrow, { color: t.accent }]}>▾</Text>
+		</Touchable>
+	);
+}
+
+/**
  * Muted italic help text.
  *
  * @param props.children - The text.
@@ -196,6 +222,9 @@ export function Hint({ children, testID }: { children: React.ReactNode; testID?:
 }
 
 const styles = StyleSheet.create({
+	listButton: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm, borderWidth: 1, borderRadius: radii.sm, paddingHorizontal: 12, paddingVertical: 10 },
+	listLabel: { flexShrink: 1, fontFamily: FONTS.bodySemiBold, fontSize: 17 },
+	listArrow: { fontSize: 17 },
 	titleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.md, marginBottom: spacing.md, flexWrap: "wrap" },
 	title: { fontSize: 24 },
 	tile: { alignItems: "center", justifyContent: "center", padding: spacing.sm, borderRadius: radii.sm, gap: 4, minHeight: 120 },

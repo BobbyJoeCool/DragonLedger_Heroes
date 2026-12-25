@@ -1,0 +1,145 @@
+# Starting equipment the player picks (#61): a Monk's tool and a Soldier's Gaming Set. The Monk
+# takes the package, so its instrument is an item and a proficiency; the Soldier takes the gold, so
+# the dice are only a proficiency. Then Settings → How to write your own. The character is deleted
+# at the end. The 4 samples fill the free tier, so the flow lifts the limit first, as builder.yaml does.
+# Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
+appId: host.exp.Exponent
+name: Starting equipment choices
+onFlowComplete:
+  - runFlow:
+      file: subflows/builder-cleanup.yaml
+      env:
+        CHARACTER: "Maestro Monk"
+---
+- runFlow: subflows/open-app.yaml
+
+# The help for writing equipment text, from Settings.
+- tapOn:
+    id: "home-tab-settings"
+- scrollUntilVisible:
+    element:
+      id: "settings-content-help"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "settings-content-help"
+- assertVisible:
+    id: "custom-content-help"
+- assertVisible: "Whole packages"
+- runFlow: subflows/open-app.yaml
+
+- runFlow:
+    file: subflows/character-limit.yaml
+    env:
+      NO_LIMIT: "true"
+- tapOn:
+    id: "home-create-new"
+- tapOn:
+    id: "create-new-builder"
+- scrollUntilVisible:
+    element:
+      id: "builder-class-srd-2024_monk"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "builder-class-srd-2024_monk"
+- tapOn:
+    id: "builder-next"
+- tapOn:
+    id: "builder-background-srd-2024_soldier"
+- tapOn:
+    id: "builder-next"
+- tapOn:
+    id: "builder-species-srd-2024_dwarf"
+- tapOn:
+    id: "builder-next"
+- tapOn:
+    id: "builder-value-0"
+- tapOn:
+    id: "builder-ability-DEX"
+- tapOn:
+    id: "builder-value-1"
+- tapOn:
+    id: "builder-ability-WIS"
+- tapOn:
+    id: "builder-value-2"
+- tapOn:
+    id: "builder-ability-CON"
+- tapOn:
+    id: "builder-value-3"
+- tapOn:
+    id: "builder-ability-STR"
+- tapOn:
+    id: "builder-value-4"
+- tapOn:
+    id: "builder-ability-INT"
+- tapOn:
+    id: "builder-value-5"
+- tapOn:
+    id: "builder-ability-CHA"
+- tapOn:
+    id: "builder-next"
+
+# The Monk's tool: the button opens one list of artisan's tools and instruments, by name.
+- assertVisible:
+    id: "builder-step-equipment"
+- tapOn: "Artisan's Tools or Musical Instrument: choose one"
+- scrollUntilVisible:
+    element: "Musical Instrument, Lute.*"
+    centerElement: true
+    timeout: 60000
+- tapOn: "Musical Instrument, Lute.*"
+- assertVisible: "Artisan's Tools or Musical Instrument: Lute"
+
+# The Soldier's gold still asks for the Gaming Set, for the proficiency.
+- scrollUntilVisible:
+    element:
+      id: "builder-equipment-background-B"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "builder-equipment-background-B"
+- scrollUntilVisible:
+    element: "Gaming Set: choose one"
+    centerElement: true
+    timeout: 60000
+- tapOn: "Gaming Set: choose one"
+- tapOn: "Gaming Set, Dice.*"
+- assertVisible: "Gaming Set: Dice"
+- tapOn:
+    id: "builder-next"
+- tapOn:
+    id: "builder-next"
+
+# Review: skills are left for later; the equipment row lists the picks.
+- assertVisible:
+    id: "builder-step-review"
+- tapOn:
+    id: "builder-name"
+- inputText: "Maestro Monk"
+# Return closes the keyboard, which otherwise covers the footer.
+- pressKey: Enter
+- scrollUntilVisible:
+    element: ".*Class package A · Background package B · Musical Instrument, Lute · Gaming Set, Dice.*"
+    timeout: 60000
+- tapOn:
+    id: "builder-create"
+- assertVisible: "Maestro Monk, level 1"
+
+# 11 gp from the Monk's package and 50 from the Soldier's gold. The lute is an item, the dice aren't.
+- tapOn:
+    id: "sheet-tab-inventory"
+- assertVisible:
+    id: "money-count-gp"
+    text: "61"
+- scrollUntilVisible:
+    element: "Musical Instrument, Lute.*"
+    timeout: 60000
+- assertNotVisible: "Gaming Set, Dice.*"
+
+# Both tools are proficiencies.
+- tapOn:
+    id: "sheet-tab-notes"
+- scrollUntilVisible:
+    element: "Tools: .*Lute.*Dice.*"
+    timeout: 60000
