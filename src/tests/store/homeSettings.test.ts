@@ -241,7 +241,7 @@ describe("Dragon Ledger JSON export", () => {
 		const arg = share.mock.calls[0][0] as { title: string; message: string };
 		expect(arg.title).toBe("Drake.dragonledger.json");
 		const file = JSON.parse(arg.message);
-		expect(file).toMatchObject({ format: "dragonledger-heroes", version: 1, characters: [{ character: { id: "d" } }] });
+		expect(file).toMatchObject({ format: "dragonledger-heroes", version: 2, characters: [{ character: { id: "d" } }] });
 		share.mockRestore();
 		Platform.OS = realOS;
 	});

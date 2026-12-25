@@ -4,6 +4,7 @@
  * broken entries are dropped and missing fields get the app's defaults.
  */
 
+import { toFreeCasts } from "../../engine/freeCasts";
 import { readSpellLists } from "../../engine/spellLists";
 import { EXPORT_FORMAT, EXPORT_VERSION, buildExportFile, type CharacterBundle } from "../characterExport";
 import { EMPTY_COMBAT, toCombatState } from "../../engine/vitals";
@@ -187,15 +188,16 @@ function knownSpells(v: unknown): KnownSpellEntry[] {
 	return objects(v)
 		.filter((k) => text(k.contentId))
 		.map((k) => {
-			const free = isObject(k.freeCasts) && typeof k.freeCasts.max === "number" ? k.freeCasts : null;
+			const freeCasts = toFreeCasts(k.freeCasts);
 			return {
 				contentId: k.contentId as string,
 				isPrepared: k.isPrepared === true,
 				source: k.source === "racial" ? "racial" : "class",
+				...(k.source === "racial" && text(k.sourceName) ? { sourceName: k.sourceName as string } : {}),
 				...(text(k.sourceClassId) ? { sourceClassId: k.sourceClassId as string } : {}),
 				usesSlot: k.usesSlot !== false,
 				...(k.alwaysPrepared === true ? { alwaysPrepared: true } : {}),
-				...(free ? { freeCasts: { used: int(free.used, 0), max: int(free.max, 0) } } : {}),
+				...(freeCasts ? { freeCasts } : {}),
 				...(ABILITY_KEYS.includes(k.castingAbility as never) ? { castingAbility: k.castingAbility as KnownSpellEntry["castingAbility"] } : {}),
 			};
 		});

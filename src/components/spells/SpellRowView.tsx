@@ -14,6 +14,7 @@ import { Touchable } from "../gestures";
 import { Pips } from "../ui";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS, radii } from "../../theme/tokens";
+import { signed } from "../../engine/rolls";
 import { componentsOf, schoolName, type SpellRow, type SpellState } from "../../engine/spellbook";
 
 /** Screen-reader words for each state. */
@@ -76,7 +77,7 @@ export function SpellTag({ label, filled = false, round = false }: { label: stri
  * @param props.onToggle - Tap the state icon.
  * @param props.onLongToggle - Long press the state icon.
  * @param props.onDetail - Tap the name.
- * @param props.onFreeCasts - Called with uses left when a free-cast pip is tapped; omit for none.
+ * @param props.onFreeCasts - Called when a free-cast pip is tapped, with which of the spell's free casts and its uses left; omit for none.
  * @returns The row.
  */
 export function SpellRowView({
@@ -92,14 +93,38 @@ export function SpellRowView({
 	onToggle: () => void;
 	onLongToggle: () => void;
 	onDetail: () => void;
-	onFreeCasts?: (left: number) => void;
+	onFreeCasts?: (index: number, left: number) => void;
 }) {
 	const t = useTheme();
 	const { spell } = row;
 	const comps = componentsOf(spell.components);
-	const sub = [schoolName(spell.school), comps.short, row.grantedBy && !row.fromSubclass ? row.grantedBy : null].filter(Boolean).join(" · ");
-	const free = row.entry?.freeCasts;
+	const sub = [
+		schoolName(spell.school),
+		comps.short,
+		row.grantedBy && !row.fromSubclass ? row.grantedBy : null,
+		// Only when they aren't the ones in the source's header.
+		row.casting ? `${row.casting.ability} DC ${row.casting.saveDc}, ${signed(row.casting.attackBonus)}` : null,
+	]
+		.filter(Boolean)
+		.join(" · ");
+	const free = row.entry?.freeCasts ?? [];
 	const id = `spell-${row.sourceId}-${spell.id}`;
+	/**
+	 * The pips of one of the spell's free casts.
+	 *
+	 * @param i - Which one.
+	 * @returns The pips.
+	 */
+	const pips = (i: number) => (
+		<Pips
+			current={free[i].max - free[i].used}
+			max={free[i].max}
+			onChange={onFreeCasts && ((left) => onFreeCasts(i, left))}
+			size={16}
+			label={free.length > 1 && free[i].name ? `${spell.name} free casts, ${free[i].name}` : `${spell.name} free casts`}
+			testID={i === 0 ? `${id}-free` : `${id}-free-${i}`}
+		/>
+	);
 	return (
 		<View style={[styles.row, { borderBottomColor: t.border }]} testID={id}>
 			<Touchable
@@ -113,32 +138,35 @@ export function SpellRowView({
 			>
 				<SpellStateIcon state={row.state} />
 			</Touchable>
-			<Touchable
-				testID={`${id}-name`}
-				accessibilityLabel={`${spell.name}, ${sub}`}
-				accessibilityHint="Shows the spell"
-				onPress={onDetail}
-				style={styles.text}
-			>
-				<Text style={[styles.name, { color: t.ink }]}>{spell.name}</Text>
-				<Text style={[styles.sub, { color: t.muted }]} numberOfLines={1}>
-					{sub}
-				</Text>
-			</Touchable>
-			<View style={styles.tags}>
+			<View style={styles.text}>
+				<Touchable
+					testID={`${id}-name`}
+					accessibilityLabel={`${spell.name}, ${sub}`}
+					accessibilityHint="Shows the spell"
+					onPress={onDetail}
+				>
+					<Text style={[styles.name, { color: t.ink }]}>{spell.name}</Text>
+					<Text style={[styles.sub, { color: t.muted }]} numberOfLines={1}>
+						{sub}
+					</Text>
+				</Touchable>
+				{/* Several free casts go under the name, each named. Beside it they could leave the name no room on a narrow phone. */}
+				{free.length > 1
+					? free.map((casts, i) => (
+							<View key={i} style={styles.freeCast}>
+								<Text style={[styles.freeCastName, { color: t.muted }]} numberOfLines={1}>
+									{casts.name}
+								</Text>
+								{pips(i)}
+							</View>
+						))
+					: null}
+			</View>
+			<View style={styles.tags} testID={`${id}-tags`}>
 				{spell.concentration ? <SpellTag label="C" round /> : null}
 				{spell.ritual ? <SpellTag label="R" round /> : null}
 				{badge ? <SpellTag label={badge} filled /> : null}
-				{free ? (
-					<Pips
-						current={free.max - free.used}
-						max={free.max}
-						onChange={onFreeCasts}
-						size={16}
-						label={`${spell.name} free casts`}
-						testID={`${id}-free`}
-					/>
-				) : null}
+				{free.length === 1 ? pips(0) : null}
 			</View>
 		</View>
 	);
@@ -182,6 +210,8 @@ const styles = StyleSheet.create({
 	name: { fontFamily: FONTS.bodySemiBold, fontSize: 18 },
 	sub: { fontFamily: FONTS.bodyItalic, fontSize: 14 },
 	tags: { flexDirection: "row", alignItems: "center", gap: 6 },
+	freeCast: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 },
+	freeCastName: { fontFamily: FONTS.body, fontSize: 13, flexShrink: 1 },
 	tag: { borderWidth: 1, borderRadius: radii.full, paddingHorizontal: 8, paddingVertical: 1 },
 	round: { borderWidth: 1, borderRadius: 6, width: 20, height: 20, alignItems: "center", justifyContent: "center" },
 	tagText: { fontFamily: FONTS.bodyBold, fontSize: 11 },

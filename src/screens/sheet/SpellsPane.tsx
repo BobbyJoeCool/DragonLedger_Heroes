@@ -21,7 +21,6 @@ import {
 	buildSpellbook,
 	levelName,
 	removeSpell,
-	setFreeCastsUsed,
 	slotLevelsFor,
 	usesPactSlots,
 	withSlotLevels,
@@ -33,7 +32,9 @@ import {
 	type SpellRow,
 	type SpellSource,
 } from "../../engine/spellbook";
+import { setFreeCastsUsed } from "../../engine/freeCasts";
 import { signed } from "../../engine/rolls";
+import type { KnownSpellEntry } from "../../types/character";
 
 /** The view switch. */
 const VIEW_OPTIONS: SegmentOption<"bySource" | "together">[] = [
@@ -58,7 +59,7 @@ const FILTER_OPTIONS: SegmentOption<SpellFilter>[] = [
 function SourceHeader({ source, speciesName }: { source: SpellSource; speciesName: string | null }) {
 	const t = useTheme();
 	const title = source.subclassName ? `${source.name} · ${source.subclassName}` : source.name;
-	const kind = source.kind === "class" ? "CLASS" : `SPECIES${speciesName ? ` · ${speciesName.toUpperCase()}` : ""}`;
+	const kind = source.kind !== "species" ? source.kind.toUpperCase() : `SPECIES${speciesName ? ` · ${speciesName.toUpperCase()}` : ""}`;
 	/**
 	 * One outlined stat chip.
 	 *
@@ -147,6 +148,14 @@ export function SpellsPane() {
 		? sources
 		: [...sources, { ...speciesSourceStub(speciesName) }];
 	/**
+	 * What to call the source of free casts saved without a name.
+	 *
+	 * @param entry - The spell's entry.
+	 * @returns The class or species name.
+	 */
+	const sourceNameOf = (entry: KnownSpellEntry) =>
+		entry.source === "class" ? (content.classes[entry.sourceClassId ?? ""]?.name ?? null) : (speciesName ?? "Species");
+	/**
 	 * The latest known spells from the store (not the render-time copy, so quick taps don't undo each other).
 	 *
 	 * @returns The known spells.
@@ -194,7 +203,8 @@ export function SpellsPane() {
 				// The character's pact slot level, whichever source the spell is from (2024 multiclassing).
 				pactLevel: sources.find((s) => usesPactSlots(s))?.maxLevel ?? null,
 				pactFirst: usesPactSlots(source),
-				species: source.kind === "species",
+				species: source.kind !== "class",
+				sourceNameOf,
 				prepared: row.state !== "unprepared",
 				// 2024 Wizards cast rituals from their spellbook without preparing them.
 				unpreparedRitual: row.known && /wizard$/i.test(source.id),
@@ -228,22 +238,26 @@ export function SpellsPane() {
 				onLongToggle={() => longToggle(row, source)}
 				onDetail={() => detail(row, source)}
 				onFreeCasts={
-					entry?.freeCasts ? (left) => void updateKnownSpells(setFreeCastsUsed(known(), entry, entry.freeCasts!.max - left)) : undefined
+					entry?.freeCasts ? (index, left) => void updateKnownSpells(setFreeCastsUsed(known(), entry, index, entry.freeCasts![index].max - left)) : undefined
 				}
 			/>
 		);
 	};
 
 	/**
-	 * The right side of a level line: slot pips for class spells, or a note for species spells.
+	 * The right side of a level line: slot pips for class spells, or a note for species and feat spells.
 	 *
 	 * @param source - The source (null in All together, where slots are shared).
 	 * @param group - The level.
 	 * @returns The element, or null.
 	 */
 	const levelRight = (source: SpellSource | null, group: SpellLevelGroup) => {
-		if (source?.kind === "species") {
-			const text = group.level === 0 ? "at will" : "1 free cast per long rest";
+		if (source && source.kind !== "class") {
+			// How many free casts each spell of this level has; a note is only right when they all have the same.
+			const counts = new Set([...group.rows, ...group.hidden].map((r) => (r.entry?.freeCasts ?? []).reduce((sum, c) => sum + c.max, 0)));
+			const [each] = counts;
+			if (group.level > 0 && (counts.size !== 1 || each === 0)) return null;
+			const text = group.level === 0 ? "at will" : `${each} free cast${each === 1 ? "" : "s"} per long rest`;
 			return <Text style={[styles.levelNote, { color: t.muted }]}>{text}</Text>;
 		}
 		if (group.level === 0) return <Text style={[styles.levelNote, { color: t.muted }]}>at will</Text>;
@@ -417,7 +431,7 @@ function PinnedBar({ book, pactPips }: { book: SourceSpells[]; pactPips: (source
 					`DC ${source.saveDc}`,
 					signed(source.attackBonus),
 					source.prepared ? `Prepared ${source.prepared.count}/${source.prepared.max}` : null,
-					source.kind === "species" ? "free casts" : source.subclassName,
+					source.kind !== "class" ? "free casts" : source.subclassName,
 				].filter(Boolean);
 				return (
 					<View key={source.id} style={styles.pinnedLine}>

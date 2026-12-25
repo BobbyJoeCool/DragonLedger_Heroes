@@ -9,7 +9,8 @@
  * incapacitating condition ends concentration.
  */
 
-import type { CharacterState, CombatState, Concentration, ConditionEntry } from "../types/character";
+import type { CharacterState, CombatState, Concentration, ConditionEntry, KnownSpellEntry } from "../types/character";
+import { sameEntry, setFreeCastsUsed } from "./freeCasts";
 import { conditionKey } from "./rolls";
 
 /** The condition added at 0 HP. */
@@ -272,8 +273,8 @@ export function dropConcentration(state: CharacterState): CharacterState {
 export interface CastChoice {
 	/** The slot pool spent ("1"…"9" or "pact"), or null for none (cantrip, ritual, free cast). */
 	slotKey: string | null;
-	/** The known-spell entry whose free cast is used, or null. */
-	freeCastSpellId?: string | null;
+	/** The free cast used: the known-spell entry it's on, and its place in that entry's list. */
+	freeCast?: { entry: KnownSpellEntry; index: number } | null;
 	/** Concentration to start (concentration spells), or null. */
 	concentration?: Concentration | null;
 }
@@ -292,22 +293,19 @@ export function castSpell(state: CharacterState, choice: CastChoice): CharacterS
 		if (!slot || slot.current <= 0) return null;
 		next = { ...next, spellSlots: { ...next.spellSlots, [choice.slotKey]: { ...slot, current: slot.current - 1 } } };
 	}
-	if (choice.freeCastSpellId) {
-		const entry = next.knownSpells.find((k) => k.contentId === choice.freeCastSpellId && k.freeCasts);
-		if (!entry?.freeCasts || entry.freeCasts.used >= entry.freeCasts.max) return null;
-		next = {
-			...next,
-			knownSpells: next.knownSpells.map((k) =>
-				k === entry ? { ...k, freeCasts: { used: entry.freeCasts!.used + 1, max: entry.freeCasts!.max } } : k,
-			),
-		};
+	if (choice.freeCast) {
+		const { entry, index } = choice.freeCast;
+		// Looked up again: the state can have changed since the option was made.
+		const casts = next.knownSpells.find((k) => sameEntry(k, entry))?.freeCasts?.[index];
+		if (!casts || casts.used >= casts.max) return null;
+		next = { ...next, knownSpells: setFreeCastsUsed(next.knownSpells, entry, index, casts.used + 1) };
 	}
 	return choice.concentration ? startConcentration(next, choice.concentration) : next;
 }
 
 /** One way to cast a spell, for the Cast picker. */
 export interface CastOption {
-	/** Shown on the button ("1st-level slot (2 left)", "Free cast", "Ritual"). */
+	/** Shown on the button ("1st-level slot (2 left)", "Free cast · Fey Touched (1 left)", "As a ritual (no slot)"). */
 	label: string;
 	choice: Omit<CastChoice, "concentration">;
 	/** Available now. */
@@ -315,35 +313,37 @@ export interface CastOption {
 }
 
 /**
- * The ways a spell can be cast: a cantrip needs nothing; a species spell may have a free cast;
- * otherwise each slot level at or above the spell's, numbered and pact alike (2024 multiclassing
+ * The ways a spell can be cast: a cantrip needs nothing; each feature that gives free
+ * casts of it is listed on its own, whichever source the spell was opened from; then each slot level at or above the spell's, numbered and pact alike (2024 multiclassing
  * lets either pool cast spells from either class; the source's own pool comes first); a ritual
- * can also be cast without a slot. An unprepared spell can't be cast, except as a ritual when
- * the source allows that (a Wizard's spellbook).
+ * can also be cast without a slot. An unprepared spell can only be cast with a feature's
+ * free cast, or as a ritual when the source allows that (a Wizard's spellbook).
  *
  * @param state - The state.
  * @param spell - The spell's id, level and whether it's a ritual.
  * @param opts - The character's pact slot level (null without Pact Magic), whether the spell's
- *   source uses pact slots (listed first), whether it's a species
- *   source, whether the spell is prepared (default true), and whether an unprepared ritual can
- *   still be cast as one.
+ *   source uses pact slots (listed first), whether it's a species or feat
+ *   source, whether the spell is prepared (default true), whether an unprepared ritual can
+ *   still be cast as one, and what names free casts that were saved without one.
  * @returns The options, in order; empty when the spell can't be cast.
  */
 export function castOptions(
 	state: Pick<CharacterState, "spellSlots" | "knownSpells">,
 	spell: { id: string; level: number; ritual: boolean },
-	opts: { pactLevel: number | null; species: boolean; prepared?: boolean; unpreparedRitual?: boolean; pactFirst?: boolean },
+	opts: { pactLevel: number | null; species: boolean; prepared?: boolean; unpreparedRitual?: boolean; pactFirst?: boolean; sourceNameOf?: (entry: KnownSpellEntry) => string | null },
 ): CastOption[] {
-	if (opts.prepared === false) {
-		return spell.ritual && opts.unpreparedRitual ? [{ label: "As a ritual (no slot)", choice: { slotKey: null }, available: true }] : [];
-	}
-	if (spell.level === 0) return [{ label: "Cast (cantrip)", choice: { slotKey: null }, available: true }];
+	if (spell.level === 0) return opts.prepared === false ? [] : [{ label: "Cast (cantrip)", choice: { slotKey: null }, available: true }];
 	const options: CastOption[] = [];
-	const free = state.knownSpells.find((k) => k.contentId === spell.id && k.freeCasts);
-	if (free?.freeCasts) {
-		const left = free.freeCasts.max - free.freeCasts.used;
-		options.push({ label: `Free cast (${left} left)`, choice: { slotKey: null, freeCastSpellId: spell.id }, available: left > 0 });
+	for (const entry of state.knownSpells.filter((k) => k.contentId === spell.id)) {
+		(entry.freeCasts ?? []).forEach((casts, index) => {
+			const left = casts.max - casts.used;
+			const from = casts.name ?? entry.sourceName ?? opts.sourceNameOf?.(entry);
+			options.push({ label: `Free cast${from ? ` · ${from}` : ""} (${left} left)`, choice: { slotKey: null, freeCast: { entry, index } }, available: left > 0 });
+		});
 	}
+	const ritual: CastOption = { label: "As a ritual (no slot)", choice: { slotKey: null }, available: true };
+	// A feature's free cast doesn't need the class's copy to be prepared, so those stay.
+	if (opts.prepared === false) return spell.ritual && opts.unpreparedRitual ? [...options, ritual] : options;
 	// 2024 multiclassing: either pool casts prepared spells from either feature.
 	const numbered: CastOption[] = [];
 	for (let l = spell.level; l <= 9; l++) {
@@ -357,8 +357,8 @@ export function castOptions(
 			? [{ label: `${ordinal(opts.pactLevel)}-level pact slot (${pactSlot.current} left)`, choice: { slotKey: "pact" }, available: pactSlot.current > 0 }]
 			: [];
 	options.push(...(opts.pactFirst ? [...pact, ...numbered] : [...numbered, ...pact]));
-	if (spell.ritual) options.push({ label: "As a ritual (no slot)", choice: { slotKey: null }, available: true });
-	if (opts.species && !free && options.length === 0) options.push({ label: "Cast", choice: { slotKey: null }, available: true });
+	if (spell.ritual) options.push(ritual);
+	if (opts.species && options.length === 0) options.push({ label: "Cast", choice: { slotKey: null }, available: true });
 	return options;
 }
 

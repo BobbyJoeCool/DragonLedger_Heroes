@@ -1,5 +1,6 @@
 /** Unit tests for reading Dragon Ledger JSON: good files round-trip, broken ones give a clear message or lose only the broken part. */
 
+import { EXPORT_VERSION } from "../../data/characterExport";
 import { readDragonLedger } from "../../data/import/dragonLedger";
 import { sampleFileText } from "../../data/import/sampleFile";
 import { ImportError } from "../../data/import/types";
@@ -60,7 +61,7 @@ it.each([
 	["a cut-short file", fileText(bundle()).slice(0, 200), "cut short"],
 	["another app's JSON", '{"name":"Drake"}', "isn't a Dragon Ledger character export"],
 	["JSON null", "null", "isn't a Dragon Ledger character export"],
-	["a newer version", fileText(bundle()).replace('"version":1', '"version":2'), "newer version"],
+	["a newer version", fileText(bundle()).replace(`"version":${EXPORT_VERSION}`, `"version":${EXPORT_VERSION + 1}`), "newer version"],
 	["no characters", fileText(), "no finished characters"],
 ])("rejects %s with a message for the player", (_name, text, message) => {
 	expect(() => readDragonLedger(text)).toThrow(ImportError);
@@ -117,6 +118,27 @@ it("drops broken names, settings and pins the sheet would trip over", () => {
 	expect(read.state.knownSpells[0]).toEqual({ contentId: "srd_bless", isPrepared: false, source: "class", usesSlot: true });
 	expect(read.state.quickAccessPins).toEqual([]);
 	expect(read.settings).toEqual({ featureOverrides: { b: { pinned: true }, c: { uses: { name: "Luck", max: 3, resetOn: "longRest" } } } });
+});
+
+it("reads free casts with names, and from files made before they had them", () => {
+	const mark = { contentId: "srd_mark", isPrepared: true, usesSlot: true };
+	const read = readChanged((r) => {
+		r.state.knownSpells = [
+			{ ...mark, source: "racial", freeCasts: { used: 1, max: 1 } },
+			{ ...mark, source: "racial", sourceName: "Fey Touched", freeCasts: [{ name: "Fey Touched", used: 0, max: 1 }] },
+			{ ...mark, source: "class", sourceName: "Not a feat", freeCasts: [{ max: "many" }] },
+		];
+	});
+	expect(read.state.knownSpells).toEqual([
+		{ ...mark, source: "racial", freeCasts: [{ used: 1, max: 1 }] },
+		{ ...mark, source: "racial", sourceName: "Fey Touched", freeCasts: [{ name: "Fey Touched", used: 0, max: 1 }] },
+		{ ...mark, source: "class" },
+	]);
+});
+
+it("opens files of the version before this one", () => {
+	const file = JSON.parse(sampleFileText());
+	expect(readDragonLedger(JSON.stringify({ ...file, version: 1 })).characters).toHaveLength(1);
 });
 
 it("keeps nested containers, and frees items in a loop of containers or with a repeated id", () => {

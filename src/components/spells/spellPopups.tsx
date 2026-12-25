@@ -122,11 +122,11 @@ export function openSpellDetail(popup: PopupController, spell: ContentSpell, opt
 }
 
 /** How a spell's source casts it, for the Cast picker (see `castOptions`). */
-export type CastSource = { pactLevel: number | null; species: boolean; prepared?: boolean; unpreparedRitual?: boolean; pactFirst?: boolean };
+export type CastSource = Parameters<typeof castOptions>[2];
 
 /**
- * Opens the Cast picker: each way to cast the spell (a slot level, a pact slot, a free cast,
- * as a ritual). Casting spends it; a concentration spell also starts concentration, ending
+ * Opens the Cast picker: each way to cast the spell (a slot level, a pact slot, each
+ * feature's free cast, as a ritual). Casting spends it; a concentration spell also starts concentration, ending
  * the one held.
  *
  * Side effects: opens a popup; choosing saves the character's state and adds a Roll history row.
@@ -150,14 +150,15 @@ export function openCastSpell(popup: PopupController, spell: ContentSpell, sourc
 				{spell.concentration && held && held.spellId !== spell.id ? (
 					<PopupText testID="spell-cast-replaces">Casting this ends your concentration on {held.name}.</PopupText>
 				) : null}
-				{options.length === 0 ? (
+				{/* Spent free casts are still listed, but don't say how to cast an unprepared spell. */}
+				{options.length === 0 || (source.prepared === false && !options.some((o) => o.available)) ? (
 					<PopupText testID="spell-cast-none">
 						{source.prepared === false ? "Prepare this spell to cast it." : "No slots of this level or higher."}
 					</PopupText>
 				) : null}
 				{options.map((o, i) => (
 					<Button
-						key={o.label}
+						key={i}
 						label={o.label}
 						variant={i === 0 ? "primary" : "secondary"}
 						disabled={!o.available}
@@ -187,13 +188,14 @@ function castWith(spell: ContentSpell, choice: CastOption["choice"], how: string
 	const store = useCharacterStore.getState();
 	const state = store.activeState;
 	if (!state) return;
+	// Only the count at the end of the label is left out of the log: a feature's name can have brackets too.
 	const next = castSpell(state, { ...choice, concentration: spell.concentration ? { spellId: spell.id, name: spell.name } : null });
 	if (!next) return;
 	void store.saveState(next);
 	void recordStateChange(
 		{
 			rollType: "cast",
-			label: `Cast ${spell.name} (${how.replace(/\s*\(.*\)$/, "")})`,
+			label: `Cast ${spell.name} (${how.replace(/\s*\([^()]*\)$/, "")})`,
 			components: [],
 			grandTotal: null,
 			advantageState: null,

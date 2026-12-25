@@ -254,11 +254,11 @@ The Spellbook groups spells by where they come from, each source with its own st
 
 **Top controls:** title + **+** (Add spell picker); view switch **By source | All together**; filter **All | Prepared | Known**.
 
-**Sources:** class (subclass spells merge into their class with an **Oath**-style badge), species, feats. Each source header shows name + kind (CLASS, SPECIES) and chips: casting ability, Save DC, Attack bonus, and for prepared casters **Prepared n / max**. Headers are sticky; the next source’s header pushes the previous one off.
+**Sources:** class (subclass spells merge into their class with an **Oath**-style badge), species, then each feat on its own. Each source header shows name + kind (CLASS, SPECIES, FEAT) and chips: casting ability, Save DC, Attack bonus, and for prepared casters **Prepared n / max**. Headers are sticky; the next source’s header pushes the previous one off.
 
-**Inside a source:** spell levels with slot pips on the level line (“Paladin slots” for subclass spells; “1 free cast per long rest” for species spells). Unprepared spells beyond the first few collapse into “+ 12 more 1st-level Paladin spells”.
+**Inside a source:** spell levels with slot pips on the level line (“Paladin slots” for subclass spells; “1 free cast per long rest” for species and feat spells, when every spell on the line has the same number). A spell cast with another ability than its header says shows its own numbers on its row (“CHA DC 13, +5”); that only happens on characters imported before feats had their own source. Unprepared spells beyond the first few collapse into “+ 12 more 1st-level Paladin spells”.
 
-**Spell row:** state icon · name + school and components · C (concentration) / R (ritual) tags · source badge (All together view) · use pips for limited casts.
+**Spell row:** state icon · name + school and components · C (concentration) / R (ritual) tags · source badge (All together view) · use pips for limited casts (under the spell’s name, each with its feature’s, when a row has several).
 
 | State icon | Meaning | Tap | Long press |
 | --- | --- | --- | --- |
@@ -267,6 +267,8 @@ The Spellbook groups spells by where they come from, each source with its own st
 | Star | Always prepared, doesn’t count | — | Back to circle |
 
 Spells granted by features (Divine Smite, Find Steed, subclass spells) arrive as stars automatically. Tap a spell name for its detail card.
+
+**Casting:** Cast on the detail card lists every way to cast the spell. Each feature that gives free casts of it has its own line with its name and what’s left (“Free cast · Favored Enemy (2 left)”, “Free cast · Fey Touched (1 left)”), whichever source the spell was opened from and even when the class’s own copy isn’t prepared, and only the chosen one is spent. Free casts saved without a name show the class or species instead.
 
 **All together view:** one list by spell level, each spell with a source badge; a pinned bar on top holds one stats line per source.
 
