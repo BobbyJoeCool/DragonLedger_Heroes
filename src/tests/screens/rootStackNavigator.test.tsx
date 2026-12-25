@@ -10,6 +10,12 @@ import { RootStackNavigator } from "../../navigation/RootStackNavigator";
 let mockExpoGo = false;
 jest.mock("expo", () => ({ ...jest.requireActual("expo"), isRunningInExpoGo: () => mockExpoGo }));
 
+/**
+ * Stands in for the stack's Navigator: keeps the props it gets and draws nothing, so no screen is mounted.
+ *
+ * @param _props - The navigator's props; the tests read `screenOptions` from the call.
+ * @returns Nothing to draw.
+ */
 const mockNavigator = jest.fn((_props: { screenOptions: { statusBarStyle?: string } }) => null);
 jest.mock("@react-navigation/native-stack", () => ({
 	createNativeStackNavigator: () => ({ Navigator: (props: { screenOptions: object }) => mockNavigator(props), Screen: () => null }),
