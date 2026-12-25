@@ -7,7 +7,7 @@ import { exportTitle, shareCharacters } from "../../data/characterExport";
 
 jest.mock("expo-document-picker", () => ({ getDocumentAsync: jest.fn() }));
 
-const mockFile = { size: 10, text: jest.fn(async () => "{}"), delete: jest.fn(), create: jest.fn(), write: jest.fn(), uri: "file:///cache/x.json" };
+const mockFile = { size: 10, text: jest.fn(async () => "{}"), delete: jest.fn(), create: jest.fn(), writeSync: jest.fn(), uri: "file:///cache/x.json" };
 jest.mock("expo-file-system", () => ({ File: jest.fn(() => mockFile), Paths: { cache: "cache" } }));
 jest.mock("../../db/characterDb", () => new Proxy({}, { get: () => jest.fn(async () => ({})) }));
 
@@ -53,7 +53,7 @@ it("explains a file that can't be read, and ignores a failed clean-up", async ()
 it("shares a file on iOS and text on Android", async () => {
 	Platform.OS = "ios";
 	await shareCharacters(["d"], "Drake.dragonledger.json");
-	expect(mockFile.write).toHaveBeenCalledWith(expect.stringContaining('"format": "dragonledger-heroes"'));
+	expect(mockFile.writeSync).toHaveBeenCalledWith(expect.stringContaining('"format": "dragonledger-heroes"'));
 	expect(Share.share).toHaveBeenLastCalledWith({ url: mockFile.uri });
 	Platform.OS = "android";
 	await shareCharacters(["d"], "Drake.dragonledger.json");

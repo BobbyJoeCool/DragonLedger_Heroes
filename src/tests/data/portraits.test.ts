@@ -12,7 +12,7 @@ jest.mock("expo-file-system", () => ({
 	Directory: jest.fn((...parts: string[]) => ({ create: (options: unknown) => mockFolder(parts.join("/"), options) })),
 	File: jest.fn((...parts: string[]) => {
 		const uri = parts.join("/");
-		return { uri, exists: mockExists, write: (...args: unknown[]) => mockWrite(uri, ...args), delete: () => mockDelete(uri) };
+		return { uri, exists: mockExists, writeSync: (...args: unknown[]) => mockWrite(uri, ...args), delete: () => mockDelete(uri) };
 	}),
 }));
 

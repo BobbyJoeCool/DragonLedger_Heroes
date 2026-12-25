@@ -8,7 +8,7 @@
  */
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { View, type StyleProp, type ViewStyle } from "react-native";
+import { View, type StyleProp, type ViewStyle, type ViewInstance } from "react-native";
 import { findDropZone, type Point, type Rect } from "./drag";
 
 /** A drop zone as registered with the provider. */
@@ -185,7 +185,7 @@ export interface DropZoneProps<P> {
  */
 export function DropZone<P>({ id, onDrop, accepts, children, style, testID }: DropZoneProps<P>) {
 	const drag = useDrag();
-	const ref = useRef<View>(null);
+	const ref = useRef<ViewInstance>(null);
 	// Latest callbacks, so the registration doesn't change on every render.
 	const latest = useRef({ onDrop, accepts });
 	latest.current = { onDrop, accepts };
