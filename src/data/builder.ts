@@ -338,13 +338,14 @@ export function proficientTools(entries: readonly SkillEntry[], proficiencies: R
  */
 export function draftChooser(state: WizardState, content: BuilderContent): Chooser {
 	const plans = draftEquipment(state, content);
-	const picked = [...planPicks(plans.cls), ...planPicks(plans.background)].filter((p) => p.proficiency).map((p) => pickedItem(p, state.equipmentPicks)?.id);
+	const picked = [...planPicks(plans.cls), ...planPicks(plans.background)].filter((p) => p.proficiency).flatMap((p) => pickedItem(p, state.equipmentPicks) ?? []);
 	const background = content.backgrounds.find((b) => b.id === state.backgroundId);
 	return {
 		classes: state.classes,
 		backgroundId: state.backgroundId,
 		skills: pickedSkills(state, content),
-		tools: [...picked.filter((id): id is string => !!id), ...proficientTools([], [], background, content.items)],
+		// By name, so the same tool from another source counts too.
+		tools: proficientTools([], picked.map((i) => ({ key: withoutPrice(i.name), category: "tool", level: "full" })), background, content.items),
 	};
 }
 

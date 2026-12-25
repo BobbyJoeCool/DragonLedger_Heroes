@@ -1,0 +1,120 @@
+# Level up into a new class (#76): Lyra (Rogue 5 / Warlock 3) takes a level of Bard, picks the skill
+# and the instrument it brings, and her Notes list the instrument. The level-up is undone from Roll
+# history at the end, so later runs still find her at level 8.
+# Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
+appId: host.exp.Exponent
+name: Level up into Bard
+---
+- runFlow: subflows/open-app.yaml
+- tapOn: "Lyra Shadowmere.*"
+- assertVisible: "Lyra Shadowmere, level 8"
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-level-up"
+- assertVisible: "Level up to 9"
+- tapOn: "Another class"
+- scrollUntilVisible:
+    element:
+      id: "level-up-other-srd-2024_bard"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "level-up-other-srd-2024_bard"
+- scrollUntilVisible:
+    element:
+      id: "level-up-hp-fixed"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "level-up-hp-fixed"
+- tapOn:
+    id: "level-up-next"
+- assertVisible: "New at level 9"
+- tapOn:
+    id: "level-up-next"
+
+# A skill, the instrument, two cantrips and four spells.
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-bard-multiclassSkill-1-list-History"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "choice-srd-2024-bard-multiclassSkill-1-list-History"
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-bard-multiclassTools-1-list-srd-2024_musical-instrument-lute"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "choice-srd-2024-bard-multiclassTools-1-list-srd-2024_musical-instrument-lute"
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_dancing-lights"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_dancing-lights"
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_light"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_light"
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-bard-spells-1-list-srd-2024_animal-friendship"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "choice-srd-2024-bard-spells-1-list-srd-2024_animal-friendship"
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-bard-spells-1-list-srd-2024_bane"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "choice-srd-2024-bard-spells-1-list-srd-2024_bane"
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-bard-spells-1-list-srd-2024_charm-person"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "choice-srd-2024-bard-spells-1-list-srd-2024_charm-person"
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-bard-spells-1-list-srd-2024_color-spray"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "choice-srd-2024-bard-spells-1-list-srd-2024_color-spray"
+- tapOn:
+    id: "level-up-next"
+- assertVisible:
+    id: "level-up-summary"
+- tapOn:
+    id: "level-up-confirm"
+- assertVisible: "Lyra Shadowmere, level 9"
+
+- tapOn:
+    id: "sheet-tab-notes"
+- scrollUntilVisible:
+    element: "Tools: .*Lute.*"
+    timeout: 60000
+
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-roll-history"
+- tapOn:
+    id: "roll-undo-level"
+- tapOn:
+    id: "level-undo-confirm-action-1"
+- assertNotVisible:
+    id: "roll-undo-level"
+- tapOn:
+    id: "roll-history-close"
+- assertVisible: "Lyra Shadowmere, level 8"

@@ -15,7 +15,7 @@ import { RadioCard, SegmentedControl, usePopup } from "../../components/ui";
 import { Touchable } from "../../components/gestures";
 import { isMagicItem } from "../../engine/compendium";
 import { currentSpellList, onSpellList, spellListOptions, type SpellLists } from "../../engine/spellLists";
-import { SKILL_NAMES } from "../../engine/skills";
+import { SKILL_NAMES, withoutPrice } from "../../engine/skills";
 import { firstSentence } from "../../engine/features";
 import { toolLabel } from "../../engine/startingEquipment";
 import { ABILITIES, ABILITY_FULL, ASI_CAP, maxSpellLevel, type ChoiceSlot } from "../../engine/builder";
@@ -136,12 +136,36 @@ export function choiceOptions(slot: ChoiceSlot, content: BuilderContent, extra: 
 		case "tools": {
 			// A tool whose source is switched off is only there because it was picked before; it can still be unpicked.
 			const off = new Set(content.ownedOnlyItems);
-			return content.items
-				.filter((i) => slot.toolOptions?.includes(i.id) && !taken.has(i.id) && (!off.has(i.id) || picked.has(i.id)))
+			const tools = content.items.filter((i) => slot.toolOptions?.includes(i.id));
+			/**
+			 * A tool's name, which is what its proficiency is saved under.
+			 *
+			 * @param i - The tool.
+			 * @returns The name without its price, in lower case.
+			 */
+			const nameOf = (i: { name: string }) => withoutPrice(i.name).toLowerCase();
+			// Two sources can have the same tool; it's one proficiency, so it's listed once, as the one picked if any.
+			const seen = new Set(tools.filter((i) => taken.has(i.id)).map(nameOf));
+			return [...tools.filter((i) => picked.has(i.id)), ...tools.filter((i) => !picked.has(i.id) && !off.has(i.id))]
+				.filter((i) => !seen.has(nameOf(i)) && !!seen.add(nameOf(i)))
 				.map((i) => ({ id: i.id, label: toolLabel(i.name) }))
 				.sort((a, b) => a.label.localeCompare(b.label));
 		}
 	}
+}
+
+/**
+ * How many a tools choice can really bring: fewer than its count when the
+ * character already has some of the tools and too few others are left.
+ *
+ * @param slot - The choice.
+ * @param content - The builder content.
+ * @param taken - Ids left out: known already, or picked elsewhere.
+ * @param value - What's picked so far, or undefined.
+ * @returns How many options it has; no limit for other kinds of choice.
+ */
+export function toolsOnOffer(slot: ChoiceSlot, content: BuilderContent, taken: string[], value: ChoiceValue | undefined): number {
+	return slot.kind === "tools" ? choiceOptions(slot, content, { taken, picked: value?.ids }).length : Infinity;
 }
 
 /**
@@ -315,10 +339,12 @@ export function ChoiceEditor({
 			? "This list has nothing to pick here. Try another spell list."
 			: slot.kind === "prepared"
 				? "Pick spells for the spellbook first."
+				: slot.kind === "tools"
+					? "Nothing left to pick: the character already has these proficiencies, or the content sources that have more are switched off."
 				: slot.school
 					? SCHOOL_USED_UP
 				: "Nothing to pick from. The content sources that have them may be switched off.";
-	const max = slot.kind === "subclass" || slot.kind === "fightingStyle" ? 1 : slot.count;
+	const max = slot.kind === "subclass" || slot.kind === "fightingStyle" ? 1 : slot.kind === "tools" ? Math.min(slot.count, options.length) : slot.count;
 	// Everything on the list is picked and there are picks left, which Level up may be waiting for.
 	const usedUp = (!!switchList || !!slot.school) && !search && options.length > 0 && picked.length < max && options.every((o) => picked.includes(o.id));
 	return (

@@ -29,14 +29,16 @@ let latest: WizardState;
 /**
  * The Details step with a level 1 Bard, keeping its own draft.
  *
+ * @param props.content - The builder content.
+ * @param props.start - Draft fields to start with.
  * @returns The step.
  */
-function Harness() {
-	const [state, setState] = useState<WizardState>({ ...initialWizardState(), classes: [{ classId: "bard", level: 1, subclassId: null }] });
+function Harness({ content = CONTENT, start = {} }: { content?: BuilderContent; start?: Partial<WizardState> }) {
+	const [state, setState] = useState<WizardState>({ ...initialWizardState(), classes: [{ classId: "bard", level: 1, subclassId: null }], ...start });
 	latest = state;
 	return (
 		<PopupProvider>
-			<DetailsStep state={state} update={(change) => setState((s) => ({ ...s, ...change }))} content={CONTENT} />
+			<DetailsStep state={state} update={(change) => setState((s) => ({ ...s, ...change }))} content={content} />
 		</PopupProvider>
 	);
 }
@@ -44,9 +46,10 @@ function Harness() {
 /**
  * Review's row for the instruments.
  *
+ * @param content - The builder content.
  * @returns The row.
  */
-const row = () => reviewRows(latest, CONTENT).find((r) => r.label === "Bard 1 · Musical Instruments");
+const row = (content = CONTENT) => reviewRows(latest, content).find((r) => r.label === "Bard 1 · Musical Instruments");
 
 it("picks a Bard's three instruments under the class skills, and flags them on Review until done", () => {
 	render(<Harness />);
@@ -64,4 +67,23 @@ it("picks a Bard's three instruments under the class skills, and flags them on R
 	// Full: a fourth doesn't count.
 	fireEvent.press(screen.getByText("Flute"));
 	expect(latest.choices["bard:tools:1"].ids).toHaveLength(3);
+});
+
+it("asks for no more than the character can still learn", () => {
+	const background = { id: "minstrel", name: "Minstrel", featureIds: "[]", skillProficiencies: "[]", toolProficiencies: '["Musical Instrument, Lute"]', equipment: null } as unknown as BuilderContent["backgrounds"][number];
+	const content = { ...CONTENT, backgrounds: [background], items: CONTENT.items.filter((i) => !/Drum/.test(i.name)) };
+	render(<Harness content={content} start={{ backgroundId: "minstrel" }} />);
+	fireEvent.press(screen.getByText("Class tools · choose 2"));
+	expect(screen.queryByText("Lute")).toBeNull();
+	fireEvent.press(screen.getByText("Flute"));
+	fireEvent.press(screen.getByText("Horn"));
+	expect(screen.getByText("Musical Instruments: 2/2 picked")).toBeTruthy();
+	expect(row(content)).toMatchObject({ value: "Flute, Horn", missing: null });
+});
+
+it("lists an instrument two sources have only once", () => {
+	const content = { ...CONTENT, items: [...CONTENT.items, item("Musical Instrument, Lute", { id: "other-lute" })] };
+	render(<Harness content={content} />);
+	fireEvent.press(screen.getByText("Class tools · choose 3"));
+	expect(screen.getAllByText("Lute")).toHaveLength(1);
 });

@@ -422,17 +422,18 @@ export function classToolSlot(cls: { id: string; name: string }, line: string | 
 	const kind = first ? several?.[2] : MULTICLASS_TOOLS.get(cls.name.trim().toLowerCase());
 	const wanted = first ? wordNumber(several?.[1] ?? "") : 1;
 	if (!kind || (first && wanted < 2)) return null;
-	const toolOptions = itemChoices(kind, items).map((i) => i.id);
-	if (!toolOptions.length) return null;
+	const tools = itemChoices(kind, items);
+	if (!tools.length) return null;
 	return {
 		key: `${cls.id}:${first ? "tools" : "multiclassTools"}:1`,
 		kind: "tools",
 		classId: cls.id,
 		level: 1,
-		count: Math.min(wanted, toolOptions.length),
+		// The same tool from two sources is one proficiency.
+		count: Math.min(wanted, new Set(tools.map((i) => itemKey(withoutPrice(i.name)))).size),
 		featureId: null,
 		title: pickLabel(kind),
-		toolOptions,
+		toolOptions: tools.map((i) => i.id),
 	};
 }
 

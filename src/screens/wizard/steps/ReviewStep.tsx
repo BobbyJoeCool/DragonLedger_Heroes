@@ -14,10 +14,10 @@ import { classIconKey } from "../../../components/sheet/SheetHeader";
 import { CARD_SWATCHES, DEFAULT_CARD_COLOR, cardText, normalizeHex, type CardText } from "../../../engine/home";
 import { abilityModifier } from "../../../engine/abilities";
 import { ABILITIES, SUBCLASS_LEVEL, backgroundAbilities, hpTotal, multiclassBlock, primaryAbilities, startingHp, withBonuses } from "../../../engine/builder";
-import { activeChoices, choiceSummary, draftChoices, draftEquipment, draftFeatureHp, pickedSkills, skillChoice, traitsOf, type BuilderContent } from "../../../data/builder";
+import { activeChoices, choiceSummary, draftChoices, draftChooser, draftEquipment, draftFeatureHp, pickedElsewhere, pickedSkills, skillChoice, traitsOf, unavailableIds, type BuilderContent } from "../../../data/builder";
 import { pickedItem, planPicks, toolLabel, type EquipmentPlan } from "../../../engine/startingEquipment";
 import { backgroundFeatures, originFeat } from "./BackgroundStep";
-import { choiceTitle } from "../ChoiceEditor";
+import { choiceTitle, toolsOnOffer } from "../ChoiceEditor";
 import { abilitiesDone, choiceDone, countOf, finalScores, scoresWithBackground, type ReviewRow, type WizardState } from "../WizardState";
 import { useWide, type StepProps } from "../builderUi";
 
@@ -119,12 +119,14 @@ export function reviewRows(draft: WizardState, content: BuilderContent): ReviewR
 	for (const i of content.items) names[i.id] = i.name;
 	for (const s of content.spells) names[s.id] = s.name;
 	const slots = draftChoices(state, content);
+	const chooser = draftChooser(state, content);
 	let before = scoresWithBackground(state);
 	let spellsPicked = 0;
 	let spellsNeeded = 0;
 	for (const slot of slots) {
 		const value = state.choices[slot.key];
-		const done = choiceDone(slot, value, before);
+		const onOffer = toolsOnOffer(slot, content, [...unavailableIds(chooser, slot, content), ...pickedElsewhere(state, slot, content, slots)], value);
+		const done = choiceDone(slot, value, before, onOffer);
 		if (value?.scores) before = withBonuses(before, value.scores);
 		// Learned spells are counted together; which are prepared gets its own row.
 		if (slot.kind === "cantrips" || slot.kind === "spells" || slot.kind === "spellbook" || slot.kind === "bonusSpells") {
@@ -135,7 +137,7 @@ export function reviewRows(draft: WizardState, content: BuilderContent): ReviewR
 		const cls = content.classes.find((c) => c.id === slot.classId);
 		rows.push({
 			label: `${cls?.name ?? ""} ${slot.level} · ${choiceTitle(slot)}`,
-			value: value && done ? (slot.kind === "tools" ? (value.ids ?? []).map((id) => toolLabel(names[id] ?? id)).join(", ") : choiceSummary(value, names)) : "Not chosen",
+			value: value && done ? (slot.kind === "tools" ? (value.ids ?? []).map((id) => toolLabel(names[id] ?? id)).join(", ") : choiceSummary(value, names)) : onOffer <= 0 ? "Nothing left to pick" : "Not chosen",
 			step: 5,
 			missing: done ? null : "Choose",
 		});
