@@ -12,6 +12,7 @@ import { useCharacterStore } from "../../store/characterStore";
 import type { BuilderContent } from "../../data/builder";
 import type { Character, CharacterClass, CharacterState } from "../../types/character";
 import type { ContentClass, ContentFeature } from "../../types/content";
+import { CHOICE_CONTENT } from "../helpers/choiceFixtures";
 
 /**
  * A content feature row.
@@ -323,5 +324,147 @@ it("lets a caster who knows their whole list level up without learning another c
 	fireEvent.press(screen.getByTestId("choice-wiz-spells-2-spell-list"));
 	fireEvent.press(screen.getByTestId("choice-wiz-spells-2-spell-list-bard"));
 	expect(screen.getByText("Bane")).toBeTruthy();
+	expect(screen.getByTestId("level-up-next")).toBeEnabled();
+});
+
+/**
+ * One of the character's classes from the shared fixtures.
+ *
+ * @param classId - The class.
+ * @param level - Its level.
+ * @param subclassId - Its subclass, or null.
+ * @returns The row.
+ */
+function fixtureClass(classId: string, level: number, subclassId: string | null = null): CharacterClass {
+	return { id: "k1", characterId: "c1", classId, subclassId, level, order: 0 };
+}
+
+/**
+ * A spell in the Wizard's spellbook.
+ *
+ * @param contentId - The spell.
+ * @param isPrepared - Whether it's prepared.
+ * @returns The entry.
+ */
+function inBook(contentId: string, isPrepared: boolean) {
+	return { contentId, isPrepared, source: "class", sourceClassId: "wiz", usesSlot: true };
+}
+
+/** Goes from the class step to the choices. */
+function toChoices() {
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	fireEvent.press(screen.getByTestId("level-up-next"));
+}
+
+it("lets a Wizard add two spells to the spellbook and prepare one from all of it", async () => {
+	mockLoad.mockResolvedValueOnce(CHOICE_CONTENT);
+	renderLevelUp([fixtureClass("wiz", 1)], { activeState: { currentHp: 8, spellSlots: {}, knownSpells: [inBook("Shield", true), inBook("Alarm", false)] } });
+	await screen.findByText("Wizard 1 → 2");
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	expect(screen.getByText("2 new spells · pick in the next step")).toBeTruthy();
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	// Already in the book: not offered again, and only the unprepared one can be prepared.
+	expect(screen.queryByTestId("choice-wiz-spellbook-2-list-Alarm")).toBeNull();
+	expect(screen.getByTestId("choice-wiz-prepared-2-list-Alarm")).toBeTruthy();
+	expect(screen.queryByTestId("choice-wiz-prepared-2-list-Shield")).toBeNull();
+	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-2-list-Sleep"));
+	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-2-list-Mage Armor"));
+	fireEvent.press(screen.getByTestId("choice-wiz-prepared-2-list-Sleep"));
+	expect(screen.getByTestId("level-up-next")).toBeEnabled();
+	// Swapping the prepared spell out of the book takes its prepared pick along.
+	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-2-list-Sleep"));
+	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-2-list-Detect Magic"));
+	expect(screen.getByTestId("level-up-next")).toBeDisabled();
+	fireEvent.press(screen.getByTestId("choice-wiz-prepared-2-list-Alarm"));
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	await act(async () => {
+		fireEvent.press(screen.getByTestId("level-up-confirm"));
+	});
+	expect(mockApply.mock.calls[0][1]).toMatchObject({
+		choices: [
+			{ slot: { kind: "spellbook" }, value: { ids: ["Mage Armor", "Detect Magic"] } },
+			{ slot: { kind: "prepared" }, value: { ids: ["Alarm"] } },
+		],
+	});
+});
+
+it("can prepare a book spell whose source is switched off, without offering it as new", async () => {
+	// Sleep is in the book, Mage Armor stands for a spell another class knows; both sources are off.
+	mockLoad.mockResolvedValueOnce({ ...CHOICE_CONTENT, ownedOnlySpells: ["Sleep", "Mage Armor"] });
+	renderLevelUp([fixtureClass("wiz", 1)], { activeState: { currentHp: 8, spellSlots: {}, knownSpells: [inBook("Shield", true), inBook("Sleep", false)] } });
+	await screen.findByText("Wizard 1 → 2");
+	expect(mockLoad.mock.calls[0][0]).toContain("Sleep");
+	expect(mockLoad.mock.calls[0][0]).not.toContain("Shield");
+	toChoices();
+	expect(screen.getByTestId("choice-wiz-prepared-2-list-Sleep")).toBeTruthy();
+	expect(screen.queryByTestId("choice-wiz-spellbook-2-list-Mage Armor")).toBeNull();
+	expect(screen.getByTestId("choice-wiz-spellbook-2-list-Alarm")).toBeTruthy();
+});
+
+it("doesn't let ordinary spellbook picks use up the Evoker's free spells", async () => {
+	mockLoad.mockResolvedValueOnce(CHOICE_CONTENT);
+	// Every evocation but Fireball is known, so it's the only free spell left at Wizard 5.
+	const book = ["Burning Hands", "Magic Missile", "Shatter"].map((id) => inBook(id, true));
+	renderLevelUp([fixtureClass("wiz", 4, "evoker")], { activeState: { currentHp: 20, spellSlots: {}, knownSpells: book } });
+	await screen.findByText("Wizard 4 → 5");
+	toChoices();
+	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-5-list-Fireball"));
+	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-5-list-Alarm"));
+	fireEvent.press(screen.getByTestId("choice-wiz-prepared-5-list-Fireball"));
+	fireEvent.press(screen.getByTestId("choice-wiz-prepared-5-list-Alarm"));
+	// The free spell is still owed, and the empty list says how to pick it.
+	expect(screen.getByTestId("choice-wiz-spellbook-5-savant-empty")).toHaveTextContent(/take it out there to pick it here/);
+	expect(screen.getByTestId("level-up-next")).toBeDisabled();
+	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-5-list-Fireball"));
+	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-5-list-Shield"));
+	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-5-savant-list-Fireball"));
+	// Prepared Fireball dropped with the book pick and counts again now that it's back.
+	expect(screen.getByTestId("level-up-next")).toBeEnabled();
+});
+
+it("shows a subclass's own choices once it's picked, without skills the character has", async () => {
+	mockLoad.mockResolvedValueOnce(CHOICE_CONTENT);
+	const stealth = { id: "stealth", kind: "skill", baseKey: "stealth", name: null, ability: "DEX", proficiency: "full", description: null };
+	renderLevelUp([fixtureClass("bard", 2)], { activeState: { currentHp: 8, spellSlots: {}, knownSpells: [], skillEntries: [stealth] } });
+	await screen.findByText("Bard 2 → 3");
+	toChoices();
+	expect(screen.queryByText("Bonus Proficiencies")).toBeNull();
+	fireEvent.press(screen.getByTestId("choice-bard-subclass-3-list-lore"));
+	expect(screen.getByText("Bonus Proficiencies")).toBeTruthy();
+	expect(screen.getByTestId("choice-bard-skills-3-lore-skills-list-Arcana")).toBeTruthy();
+	expect(screen.queryByTestId("choice-bard-skills-3-lore-skills-list-Stealth")).toBeNull();
+});
+
+it("offers a Champion another Fighting Style at Fighter 7", async () => {
+	mockLoad.mockResolvedValueOnce(CHOICE_CONTENT);
+	renderLevelUp([fixtureClass("fig", 6, "champion")], { activeFeatures: [{ id: "f1", name: "Defense", description: null, grantSource: "feat", sourceContentId: "defense", chosenOptions: {} }] });
+	await screen.findByText("Fighter 6 → 7");
+	toChoices();
+	expect(screen.getByTestId("level-up-title").props.children).toBe("Additional Fighting Style");
+	expect(screen.queryByText("Defense")).toBeNull();
+	fireEvent.press(screen.getByText("Archery"));
+	expect(screen.getByTestId("level-up-next")).toBeEnabled();
+});
+
+it("greys out a feat the character doesn't qualify for", async () => {
+	mockLoad.mockResolvedValueOnce(CHOICE_CONTENT);
+	renderLevelUp([fixtureClass("fig", 3)], { effectiveScores: { STR: 10, DEX: 10, CON: 14, INT: 8, WIS: 12, CHA: 14 } });
+	await screen.findByText("Fighter 3 → 4");
+	toChoices();
+	fireEvent.press(screen.getByText("Take a feat"));
+	expect(screen.getByTestId("choice-fig-asi-4-feats-grappler")).toBeDisabled();
+	expect(screen.getByText("Needs Strength or Dexterity 13")).toBeTruthy();
+});
+
+it("offers a skill when Rogue is added to another class", async () => {
+	mockLoad.mockResolvedValueOnce(CHOICE_CONTENT);
+	renderLevelUp([fixtureClass("fig", 1)], { effectiveScores: { STR: 16, DEX: 14, CON: 14, INT: 8, WIS: 12, CHA: 14 } });
+	await screen.findByText("Fighter 1 → 2");
+	fireEvent.press(screen.getByText("Another class"));
+	fireEvent.press(screen.getByTestId("level-up-other-rogue"));
+	toChoices();
+	expect(screen.getByTestId("level-up-title").props.children).toBe("Multiclass skill");
+	expect(screen.getByTestId("level-up-next")).toBeDisabled();
+	fireEvent.press(screen.getByTestId("choice-rogue-multiclassSkill-1-list-Stealth"));
 	expect(screen.getByTestId("level-up-next")).toBeEnabled();
 });

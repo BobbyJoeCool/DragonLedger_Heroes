@@ -1,8 +1,8 @@
 /**
  * The Character Builder's Details step (docs/UI_DESIGN.md, "Builder, Level up
  * and Import"): every choice up to the starting level (class skills, Ability
- * Score Improvements or feats, Fighting Style, Weapon Mastery, cantrips and
- * spells), hit points (fixed or rolled), then name, alignment and appearance.
+ * Score Improvements or feats, Fighting Style, Weapon Mastery, cantrips,
+ * spells, spellbook, and what a subclass or added class brings), hit points (fixed or rolled), then name, alignment and appearance.
  */
 
 import React, { useMemo, useState } from "react";
@@ -14,8 +14,8 @@ import { Touchable } from "../../../components/gestures";
 import { rollDie } from "../../../engine/dice";
 import { abilityModifier } from "../../../engine/abilities";
 import { hpRollKey, hpTotal, startingHp, withBonuses } from "../../../engine/builder";
-import { draftChoices, draftFeatureHp, pickedElsewhere, pickedSkills, skillChoice, unavailableIds } from "../../../data/builder";
-import { ChoiceEditor, CHOICE_TITLES } from "../ChoiceEditor";
+import { activeChoices, draftChoices, draftFeatBlocks, draftFeatureHp, pickedElsewhere, pickedSkills, skillChoice, spellbookPicks, unavailableIds } from "../../../data/builder";
+import { ChoiceEditor, choiceTitle } from "../ChoiceEditor";
 import { choiceDone, finalScores, scoresWithBackground, type ChoiceValue } from "../WizardState";
 import { Hint, StepTitle, type StepProps } from "../builderUi";
 import type { AbilityScores } from "../../../types/character";
@@ -56,8 +56,11 @@ function Section({ title, done, open, onToggle, children, testID }: { title: str
  * @param props - See {@link StepProps}.
  * @returns The step.
  */
-export function DetailsStep({ state, update, content }: StepProps) {
+export function DetailsStep({ state: draft, update, content }: StepProps) {
 	const t = useTheme();
+	// Only picks that still count are shown: a score lowered since, or a spell taken out of the
+	// spellbook, can rule one out. The draft keeps it, so undoing the change brings the pick back.
+	const state = useMemo(() => ({ ...draft, choices: activeChoices(draft, content) }), [draft, content]);
 	const slots = useMemo(() => draftChoices(state, content), [state, content]);
 	const skills = useMemo(() => skillChoice(state, content), [state, content]);
 	const picked = useMemo(() => pickedSkills(state, content), [state, content]);
@@ -131,12 +134,12 @@ export function DetailsStep({ state, update, content }: StepProps) {
 			{slots.map((slot, i) => {
 				const cls = content.classes.find((c) => c.id === slot.classId);
 				const value = state.choices[slot.key];
-				const taken = [...unavailableIds(state, slot, content), ...pickedElsewhere(state, slot, content)];
+				const taken = [...unavailableIds({ ...state, skills: picked }, slot, content), ...pickedElsewhere(state, slot, content)];
 				const before = scoresBefore(i);
 				return (
 					<Section
 						key={slot.key}
-						title={`${cls?.name ?? ""} ${slot.level} · ${CHOICE_TITLES[slot.kind]}${slot.count > 1 ? ` (${slot.count})` : ""}`}
+						title={`${cls?.name ?? ""} ${slot.level} · ${choiceTitle(slot)}${slot.count > 1 ? ` (${slot.count})` : ""}`}
 						done={choiceDone(slot, value, before)}
 						open={firstOpen === slot.key}
 						onToggle={() => toggle(slot.key)}
@@ -145,12 +148,14 @@ export function DetailsStep({ state, update, content }: StepProps) {
 						<ChoiceEditor
 							slot={slot}
 							value={value}
-							onChange={(v) => update({ choices: { ...state.choices, [slot.key]: v } })}
+							onChange={(v) => update({ choices: { ...draft.choices, [slot.key]: v } })}
 							content={content}
 							scores={before}
 							casterType={cls?.casterType}
 							classLevel={slot.level}
 							taken={taken}
+							featBlocks={draftFeatBlocks(state, slot, before, content)}
+							book={spellbookPicks(slot.classId, slots, state.choices)}
 							spellLists={state.spellLists}
 							onSpellList={(listId) => update({ spellLists: { ...state.spellLists, [slot.classId]: listId } })}
 						/>

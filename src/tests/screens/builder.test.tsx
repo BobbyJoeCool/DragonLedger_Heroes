@@ -16,6 +16,7 @@ import { useCharacterStore } from "../../store/characterStore";
 import { initialWizardState, type WizardState } from "../../screens/wizard/WizardState";
 import type { BuilderContent } from "../../data/builder";
 import type { ContentBackground, ContentClass, ContentFeature, ContentRace } from "../../types/content";
+import { CHOICE_CONTENT } from "../helpers/choiceFixtures";
 
 /**
  * A content feature row.
@@ -379,4 +380,65 @@ it("warns on Review about a multiclass without its 13s, and still creates it", a
 	});
 	expect(mockFinish).toHaveBeenCalledTimes(1);
 	expect(navigation.replace).toHaveBeenCalledWith("CharacterSheet", { characterId: "draft-1" });
+});
+
+/**
+ * Opens a draft at Details, with the shared choice fixtures as content.
+ *
+ * @param classIds - The draft's classes.
+ * @param level - The level each starts at.
+ * @param extra - Other draft fields to set.
+ * @returns Resolves when the step shows.
+ */
+async function openDetails(classIds: string[], level = 1, extra: Partial<WizardState> = {}): Promise<void> {
+	const { loadBuilderContent } = jest.requireMock("../../data/builder") as { loadBuilderContent: jest.Mock };
+	loadBuilderContent.mockResolvedValueOnce({ ...CHOICE_CONTENT, races: mockContent.races, backgrounds: mockContent.backgrounds, features: { ...CHOICE_CONTENT.features, ...mockContent.features } });
+	mockDraft = { ...initialWizardState(), step: 5, reached: 6, classes: classIds.map((classId) => ({ classId, level, subclassId: null })), backgroundId: "soldier", raceId: "dwarf", ...extra };
+	renderBuilder({ characterId: "draft-1" });
+	await screen.findByTestId("builder-step-details");
+}
+
+it("fills a Wizard's spellbook, then prepares from it, and Review lists both", async () => {
+	await openDetails(["wiz"]);
+	for (const name of ["Alarm", "Burning Hands", "Detect Magic", "Mage Armor", "Magic Missile", "Shield"]) fireEvent.press(screen.getByTestId(`choice-wiz-spellbook-1-list-${name}`));
+	// The finished spellbook closes and the prepared spells open, with only the book's spells.
+	expect(screen.queryByTestId("choice-wiz-prepared-1-list-Sleep")).toBeNull();
+	for (const name of ["Alarm", "Mage Armor", "Magic Missile", "Shield"]) fireEvent.press(screen.getByTestId(`choice-wiz-prepared-1-list-${name}`));
+	fireEvent.press(screen.getByTestId("builder-next"));
+	expect(screen.getByText("6 of 6 picked")).toBeTruthy();
+	expect(screen.getByText("Alarm, Mage Armor, Magic Missile, Shield")).toBeTruthy();
+});
+
+it("keeps the spells of a Wizard draft saved before spellbooks had their own choice", async () => {
+	await openDetails(["wiz"], 1, { choices: { "wiz:spells:1": { ids: ["Alarm", "Mage Armor", "Shield", "Sleep"] } } });
+	fireEvent.press(screen.getByTestId("builder-next"));
+	expect(screen.getByText("4 of 6 picked")).toBeTruthy();
+	// Prepared too, as they were.
+	expect(screen.getByText("Alarm, Mage Armor, Shield, Sleep")).toBeTruthy();
+});
+
+it("offers an added Rogue a skill whose earlier class pick no longer counts", async () => {
+	await openDetails(["bard", "rogue"], 1, { skills: ["Insight"] });
+	fireEvent.press(screen.getByTestId("builder-choice-rogue-multiclassSkill-1-header"));
+	// The Bard here has no skill list, so the Insight left from another first class doesn't count.
+	fireEvent.press(screen.getByTestId("choice-rogue-multiclassSkill-1-list-Insight"));
+	expect(screen.getByTestId("choice-rogue-multiclassSkill-1")).toHaveTextContent(/1\/1 picked/);
+});
+
+it("asks an added Rogue for a skill", async () => {
+	await openDetails(["fig", "rogue"]);
+	fireEvent.press(screen.getByTestId("builder-choice-rogue-multiclassSkill-1-header"));
+	fireEvent.press(screen.getByTestId("choice-rogue-multiclassSkill-1-list-Stealth"));
+	fireEvent.press(screen.getByTestId("builder-next"));
+	expect(screen.getByText("Rogue 1 · Multiclass skill")).toBeTruthy();
+	expect(screen.getByText("Stealth")).toBeTruthy();
+});
+
+it("greys out a feat the draft doesn't qualify for, with the reason", async () => {
+	// No scores are placed yet, so every ability counts as 8.
+	await openDetails(["fig"], 4);
+	fireEvent.press(screen.getByTestId("builder-choice-fig-asi-4-header"));
+	fireEvent.press(screen.getByText("Take a feat"));
+	expect(screen.getByLabelText("Grappler, Needs Strength or Dexterity 13")).toBeDisabled();
+	expect(screen.getByTestId("choice-fig-asi-4-feats-alert")).toBeEnabled();
 });

@@ -42,14 +42,14 @@ export interface BuilderClass {
 /**
  * What was picked for one choice slot: the scores of an Ability Score
  * Improvement, a feat (in place of an ASI, Fighting Style, Epic Boon), or a
- * list (weapons mastered, cantrips, spells).
+ * list (weapons mastered, cantrips, spells, skills).
  */
 export interface ChoiceValue {
 	/** +2 / +1 to scores (an ASI taken as scores). */
 	scores?: Partial<Record<AbilityKey, number>>;
 	/** A feat's content id. */
 	featId?: string;
-	/** Picked ids (weapon items, spells). */
+	/** Picked ids (weapon items, spells) or skill names. */
 	ids?: string[];
 	/** A subclass's content id (Level up's subclass choice). */
 	subclassId?: string;
@@ -269,7 +269,8 @@ export function abilitiesDone(state: WizardState, allowed: AbilityKey[]): boolea
  * @returns True when complete.
  */
 export function choiceDone(slot: ChoiceSlot, value: ChoiceValue | undefined, scoresBefore: AbilityScores, available = Infinity): boolean {
-	const listKind = slot.kind === "weaponMastery" || slot.kind === "cantrips" || slot.kind === "spells" || slot.kind === "skills";
+	// Everything but a subclass, scores or a feat picks a number of things from a list.
+	const listKind = !["subclass", "asi", "epicBoon", "fightingStyle"].includes(slot.kind);
 	// Nothing left to pick from (all already known, or the sources are off): nothing to do.
 	if (listKind && available <= 0) return true;
 	if (!value) return false;
@@ -282,6 +283,9 @@ export function choiceDone(slot: ChoiceSlot, value: ChoiceValue | undefined, sco
 		case "weaponMastery":
 		case "cantrips":
 		case "spells":
+		case "spellbook":
+		case "prepared":
+		case "bonusSpells":
 		case "skills":
 			return (value.ids?.length ?? 0) >= Math.min(slot.count, available);
 		case "subclass":

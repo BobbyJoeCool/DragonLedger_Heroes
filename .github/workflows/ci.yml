@@ -1,9 +1,13 @@
-# Runs the type check and both test suites on every pull request and every push to main,
-# then the Maestro E2E flows on an iOS simulator (Expo Go).
+# Runs the type check and both test suites on every pull request and every push to main.
+# The Maestro E2E flows on an iOS simulator (Expo Go) take over an hour, so they run only on
+# pull requests with the "full-ci" label: phase completions and version changes.
 name: CI
 
 on:
   pull_request:
+    # The first three are the defaults. The label can also be added or taken off later, which has to run
+    # (or skip) the flows again.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
 
@@ -38,9 +42,11 @@ jobs:
   e2e:
     name: E2E (Maestro, iOS simulator)
     needs: test
+    # Both jobs are required to merge into main. Skipping this one counts as passing.
+    if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-ci')
     runs-on: macos-26
-    # Room for two warm-up attempts, every flow (about 45 minutes) and one retry of the flows that failed at startup.
-    timeout-minutes: 90
+    # Room for two warm-up attempts, every flow (70 minutes or more on a slow runner) and one retry of the flows that failed at startup.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 

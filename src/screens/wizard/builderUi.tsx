@@ -134,10 +134,12 @@ export interface PickOption {
 	label: string;
 	/** A line under the label, or nothing. */
 	sub?: string;
+	/** Listed but can't be picked; `sub` says why. */
+	disabled?: boolean;
 }
 
 /**
- * A list to pick up to a number of options from; picking more than allowed does nothing.
+ * A list to pick up to a number of options from; picking more than allowed, or a disabled option, does nothing.
  *
  * @param props.options - The options.
  * @param props.picked - Ids picked.
@@ -152,15 +154,17 @@ export function PickList({ options, picked, max, onChange, testID }: { options: 
 		<View style={styles.pickList} testID={testID}>
 			{options.map((o) => {
 				const on = picked.includes(o.id);
-				const full = !on && picked.length >= max;
+				// A disabled option that's already picked can still be unpicked.
+				const off = !on && (picked.length >= max || !!o.disabled);
 				return (
 					<Touchable
 						key={o.id}
-						onPress={() => (on ? onChange(picked.filter((id) => id !== o.id)) : full ? undefined : onChange([...picked, o.id]))}
+						onPress={() => onChange(on ? picked.filter((id) => id !== o.id) : [...picked, o.id])}
+						disabled={off}
 						accessibilityRole="checkbox"
-						accessibilityState={{ checked: on, disabled: full }}
-						accessibilityLabel={o.label}
-						style={[styles.pick, { borderColor: on ? t.accent : t.border, backgroundColor: on ? t.card : t.surface, opacity: full ? 0.5 : 1 }]}
+						accessibilityState={{ checked: on }}
+						accessibilityLabel={o.disabled && o.sub ? `${o.label}, ${o.sub}` : o.label}
+						style={[styles.pick, { borderColor: on ? t.accent : t.border, backgroundColor: on ? t.card : t.surface, opacity: off ? 0.5 : 1 }]}
 						testID={`${testID}-${o.id}`}
 					>
 						<Text style={[styles.check, { color: t.accent }]}>{on ? "✓" : ""}</Text>

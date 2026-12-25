@@ -23,19 +23,23 @@ import {
 	maxSpellLevel,
 	meetsMulticlass,
 	multiclassBlock,
+	multiclassSkillSlot,
 	pointBuyCost,
 	preparedCount,
 	primaryAbilities,
 	primaryShort,
 	roll4d6,
+	spellbookGains,
 	spellSlotsFor,
 	startingHp,
 	weaponMasteryCount,
 	withBonuses,
 	type ChoiceClass,
 } from "../../engine/builder";
+import { choiceClass } from "../../data/builder";
 import type { AbilityScores } from "../../types/character";
 import type { ContentFeature } from "../../types/content";
+import { CHOICE_CONTENT } from "../helpers/choiceFixtures";
 
 /**
  * A content feature row for tests.
@@ -351,5 +355,74 @@ describe("spell slots", () => {
 		expect(maxSpellLevel("PACT", 7)).toBe(4);
 		expect(maxSpellLevel("NONE", 10)).toBe(0);
 		expect(maxSpellLevel("FULL", 0)).toBe(0);
+	});
+});
+
+describe("choices from a spellbook, a subclass and an added class", () => {
+	/**
+	 * The choices a fixture class brings.
+	 *
+	 * @param classId - The class.
+	 * @param subclassId - Its subclass, or null.
+	 * @param from - The class level before.
+	 * @param to - The class level after.
+	 * @returns The choices.
+	 */
+	const slots = (classId: string, subclassId: string | null, from: number, to: number) =>
+		levelChoices(choiceClass(CHOICE_CONTENT.classes.find((c) => c.id === classId)!, CHOICE_CONTENT.subclasses.find((s) => s.id === subclassId)), CHOICE_CONTENT.features, from, to);
+	/**
+	 * The same choices as short text.
+	 *
+	 * @param args - See `slots`.
+	 * @returns "kind:level:count" per choice.
+	 */
+	const kinds = (...args: Parameters<typeof slots>) => slots(...args).map((s) => `${s.kind}:${s.level}:${s.count}`);
+
+	it("fills a Wizard's spellbook apart from the prepared spells", () => {
+		expect(kinds("wiz", null, 0, 1)).toEqual(["spellbook:1:6", "prepared:1:4"]);
+		expect(kinds("wiz", null, 1, 2)).toEqual(["spellbook:2:2", "prepared:2:1"]);
+		// Several levels at once: the book fills level by level, and the prepared spells come last, together.
+		expect(kinds("wiz", null, 0, 3)).toEqual(["spellbook:1:6", "spellbook:2:2", "subclass:3:1", "spellbook:3:2", "prepared:3:6"]);
+		// The starting level can change without losing the prepared picks.
+		expect(slots("wiz", null, 0, 1).pop()?.key).toBe(slots("wiz", null, 0, 3).pop()?.key);
+	});
+
+	it("reads the 2014 spellbook wording, and finds none for other casters", () => {
+		const description =
+			"At 1st level, you have a spellbook containing six 1st-level wizard spells of your choice. Each time you gain a wizard level, you can add two wizard spells of your choice to your spellbook for free.";
+		const old = { classId: "w", caster: true, progression: JSON.stringify([{ level: 1, featureId: "f" }]) };
+		expect(spellbookGains(old, { f: feature("f", "Spellbook", { description }) })).toEqual({ first: 6, later: 2 });
+		expect(kinds("bard", null, 0, 1)).toEqual(["spells:1:4"]);
+	});
+
+	it("adds an Evoker's free spells at 3 and at each new spell level", () => {
+		expect(slots("wiz", "evoker", 2, 3).filter((s) => s.featureId === "savant")).toEqual([
+			expect.objectContaining({ kind: "spellbook", count: 2, school: "evocation", spellLevelCap: 2, title: "Evocation Savant" }),
+		]);
+		// Wizard 4 opens no new spell level; Wizard 5 opens level 3.
+		expect(slots("wiz", "evoker", 3, 4).some((s) => s.featureId === "savant")).toBe(false);
+		expect(slots("wiz", "evoker", 4, 5).filter((s) => s.featureId === "savant")).toEqual([expect.objectContaining({ kind: "spellbook", level: 5, count: 1, school: "evocation" })]);
+	});
+
+	it("adds a College of Lore Bard's skills and spells, and nothing for text that only sounds like a choice", () => {
+		expect(slots("bard", "lore", 2, 3).filter((s) => s.title)).toEqual([expect.objectContaining({ kind: "skills", count: 3, featureId: "lore_skills", key: "bard:skills:3:lore_skills" })]);
+		expect(slots("bard", "lore", 5, 6).filter((s) => s.title)).toEqual([
+			expect.objectContaining({ kind: "bonusSpells", count: 2, featureId: "lore_magic", spellListNames: ["Cleric", "Druid", "Wizard"] }),
+		]);
+	});
+
+	it("adds a Champion's second Fighting Style at 7", () => {
+		expect(slots("fig", "champion", 6, 7)).toEqual([expect.objectContaining({ kind: "fightingStyle", level: 7, featureId: "champion_style" })]);
+		expect(kinds("fig", null, 6, 7)).toEqual([]);
+	});
+
+	it("gives an added Bard any skill, a Rogue one of theirs, and other classes none", () => {
+		const all = ["Acrobatics", "Arcana", "Insight", "Stealth"];
+		const traits = coreTraits(CHOICE_CONTENT.features["rogue_core-traits"].description);
+		expect(multiclassSkillSlot({ id: "rogue", name: "Rogue" }, traits, all)).toMatchObject({ kind: "skills", count: 1, skillOptions: ["Acrobatics", "Insight", "Stealth"], featureId: null });
+		expect(multiclassSkillSlot({ id: "bard", name: "Bard" }, {}, all)?.skillOptions).toEqual(all);
+		// A list that can't be read offers every skill instead of none.
+		expect(multiclassSkillSlot({ id: "ranger", name: "Ranger" }, {}, all)?.skillOptions).toEqual(all);
+		expect(multiclassSkillSlot({ id: "fig", name: "Fighter" }, traits, all)).toBeNull();
 	});
 });

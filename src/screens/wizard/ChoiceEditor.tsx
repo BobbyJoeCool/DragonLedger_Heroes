@@ -2,8 +2,9 @@
  * One level-based choice, edited the same way in the Character Builder's
  * Details step and in Level up: an Ability Score Improvement (+2 / +1 to
  * scores, or a feat), Epic Boon, Fighting Style, Weapon Mastery, new cantrips
- * or spells (with a search box and a choice of spell list), class skills, or a
- * subclass.
+ * or spells (with a search box and a choice of spell list), a Wizard's
+ * spellbook and which of its spells are prepared, skills, or a subclass. Feats
+ * whose requirements aren't met are greyed out with the reason.
  */
 
 import React, { useState } from "react";
@@ -14,6 +15,7 @@ import { RadioCard, SegmentedControl, usePopup } from "../../components/ui";
 import { Touchable } from "../../components/gestures";
 import { isMagicItem } from "../../engine/compendium";
 import { currentSpellList, onSpellList, spellListOptions, type SpellLists } from "../../engine/spellLists";
+import { SKILL_NAMES } from "../../engine/skills";
 import { firstSentence } from "../../engine/features";
 import { ABILITIES, ABILITY_FULL, ASI_CAP, maxSpellLevel, type ChoiceSlot } from "../../engine/builder";
 import { masteryOf, type BuilderContent } from "../../data/builder";
@@ -30,33 +32,67 @@ export const CHOICE_TITLES: Record<ChoiceSlot["kind"], string> = {
 	weaponMastery: "Weapon Mastery",
 	cantrips: "Cantrips",
 	spells: "Spells",
+	spellbook: "Spellbook",
+	prepared: "Prepared spells",
+	bonusSpells: "Extra spells",
 	skills: "Skills",
 };
+
+/** Shown when a subclass's free spells of one school have none left: this level's ordinary picks may have the last ones. */
+const SCHOOL_USED_UP = "No more spells of this school to add. If one is in your other spellbook picks, take it out there to pick it here.";
+
+/**
+ * A choice's own heading: the subclass feature it comes from ("Magical
+ * Discoveries"), or its kind.
+ *
+ * @param slot - The choice.
+ * @returns The heading.
+ */
+export function choiceTitle(slot: ChoiceSlot): string {
+	return slot.title ?? CHOICE_TITLES[slot.kind];
+}
+
+/** What a list choice's options depend on, besides the choice and the content. */
+export interface ChoiceOptionsExtra {
+	/** The class's caster type (for spell levels). */
+	casterType?: string | null;
+	/** The class level the choice is made at (for spell levels). */
+	classLevel?: number;
+	/** Skill names to pick from, for a skills choice that doesn't list its own. */
+	skills?: string[];
+	/** Ids left out: taken by other choices, or ruled out. */
+	taken?: string[];
+	/** Ids this choice already picked. */
+	picked?: string[];
+	/** The spell lists switched to, by class id. */
+	spellLists?: SpellLists;
+	/** Why feats can't be taken ("Needs level 4"), by feat id. */
+	featBlocks?: Record<string, string>;
+	/** Ids of the unprepared spells in the spellbook, for a prepared spells choice. */
+	book?: string[];
+}
 
 /**
  * The options a list choice picks from.
  *
  * @param slot - The choice.
  * @param content - The builder content.
- * @param extra - The class's caster type, the class level for spell levels, skill names, ids taken by other choices, ids this choice already picked, and the spell lists switched to.
+ * @param extra - What else they depend on ({@link ChoiceOptionsExtra}).
  * @returns The options.
  */
-export function choiceOptions(
-	slot: ChoiceSlot,
-	content: BuilderContent,
-	extra: { casterType?: string | null; classLevel?: number; skills?: string[]; taken?: string[]; picked?: string[]; spellLists?: SpellLists },
-): PickOption[] {
+export function choiceOptions(slot: ChoiceSlot, content: BuilderContent, extra: ChoiceOptionsExtra): PickOption[] {
 	const taken = new Set(extra.taken ?? []);
 	const picked = new Set(extra.picked ?? []);
+	const blocks = extra.featBlocks ?? {};
 	switch (slot.kind) {
 		case "subclass":
 			return content.subclasses.filter((s) => s.classId === slot.classId).map((s) => ({ id: s.id, label: s.name, sub: firstSentence(s.description, 90) }));
 		case "fightingStyle":
-			return feats(content, ["FEAT_FIGHTING_STYLE"], taken);
+			return feats(content, ["FEAT_FIGHTING_STYLE"], taken, blocks);
 		case "asi":
-			return feats(content, ["FEAT", "FEAT_ORIGIN"], taken);
+			return feats(content, ["FEAT", "FEAT_ORIGIN"], taken, blocks);
 		case "epicBoon":
-			return feats(content, ["FEAT_EPIC_BOON", "FEAT", "FEAT_ORIGIN"], taken);
+			return feats(content, ["FEAT_EPIC_BOON", "FEAT", "FEAT_ORIGIN"], taken, blocks);
 		case "weaponMastery":
 			// Mastery is about kinds of weapon, so magic ones are left out: "Longsword", not
 			// "Longsword (+1)". One already picked in an older draft stays listed, so it can still be unpicked.
@@ -65,18 +101,51 @@ export function choiceOptions(
 				.sort((a, b) => a.name.localeCompare(b.name))
 				.map((i) => ({ id: i.id, label: i.name, sub: masteryOf(i) ?? undefined }));
 		case "cantrips":
-		case "spells": {
-			const top = slot.kind === "cantrips" ? 0 : maxSpellLevel(extra.casterType ?? null, extra.classLevel ?? slot.level);
-			const listId = currentSpellList(slot.classId, content, extra.spellLists).id;
-			return content.spells
-				// A spell picked from another list stays, so it can still be unpicked.
-				.filter((s) => (onSpellList(s, listId) || picked.has(s.id)) && !taken.has(s.id) && (slot.kind === "cantrips" ? s.level === 0 : s.level >= 1 && s.level <= top))
-				.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
-				.map((s) => ({ id: s.id, label: s.name, sub: s.level === 0 ? "Cantrip" : `Level ${s.level}` }));
+		case "spells":
+		case "spellbook": {
+			const top = slot.kind === "cantrips" ? 0 : Math.min(slot.spellLevelCap ?? 9, maxSpellLevel(extra.casterType ?? null, extra.classLevel ?? slot.level));
+			// A subclass's free spells of one school are the class's own ("two Wizard spells from the Evocation school"), whatever list is switched to.
+			const listId = currentSpellList(slot.classId, content, slot.school ? undefined : extra.spellLists).id;
+			return spellOptions(
+				content,
+				(s) =>
+					// A spell picked from another list stays, so it can still be unpicked.
+					(onSpellList(s, listId) || picked.has(s.id)) &&
+					!taken.has(s.id) &&
+					(!slot.school || s.school?.toLowerCase() === slot.school) &&
+					(slot.kind === "cantrips" ? s.level === 0 : s.level >= 1 && s.level <= top),
+			);
+		}
+		case "bonusSpells": {
+			// Cantrips or spells of a level the class has slots for, from the lists the feature names.
+			const top = maxSpellLevel(extra.casterType ?? null, extra.classLevel ?? slot.level);
+			const names = (slot.spellListNames ?? []).map((n) => n.toLowerCase());
+			const lists = content.classes.filter((c) => names.includes(c.name.toLowerCase())).map((c) => c.id);
+			return spellOptions(content, (s) => !taken.has(s.id) && s.level <= top && lists.some((id) => onSpellList(s, id)));
+		}
+		case "prepared": {
+			// A book can hold spells of a higher level (added on the sheet); they wait until the class has slots for them.
+			const top = maxSpellLevel(extra.casterType ?? null, extra.classLevel ?? slot.level);
+			const book = new Set(extra.book ?? []);
+			return spellOptions(content, (s) => book.has(s.id) && s.level > 0 && s.level <= top && !taken.has(s.id));
 		}
 		case "skills":
-			return (extra.skills ?? []).filter((n) => !taken.has(n)).map((n) => ({ id: n, label: n }));
+			return (slot.skillOptions ?? extra.skills ?? Object.values(SKILL_NAMES)).filter((n) => !taken.has(n)).map((n) => ({ id: n, label: n }));
 	}
+}
+
+/**
+ * Spells as options, by level and then name.
+ *
+ * @param content - The builder content.
+ * @param keep - Whether a spell is offered.
+ * @returns The options.
+ */
+function spellOptions(content: BuilderContent, keep: (spell: BuilderContent["spells"][number]) => boolean): PickOption[] {
+	return content.spells
+		.filter(keep)
+		.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
+		.map((s) => ({ id: s.id, label: s.name, sub: s.level === 0 ? "Cantrip" : `Level ${s.level}` }));
 }
 
 /**
@@ -85,13 +154,18 @@ export function choiceOptions(
  * @param content - The builder content.
  * @param types - The featureType values to include.
  * @param taken - Ids picked elsewhere (left out).
+ * @param blocks - Why feats can't be taken, by id (listed, but disabled).
  * @returns The options.
  */
-function feats(content: BuilderContent, types: string[], taken: Set<string>): PickOption[] {
+function feats(content: BuilderContent, types: string[], taken: Set<string>, blocks: Record<string, string>): PickOption[] {
 	return content.feats
 		.filter((f) => types.includes(f.featureType) && !taken.has(f.id) && !/^ability score improvement$/i.test(f.name))
 		.sort((a, b) => types.indexOf(a.featureType) - types.indexOf(b.featureType) || a.name.localeCompare(b.name))
-		.map((f) => ({ id: f.id, label: f.name, sub: f.prerequisite ? `Prerequisite: ${f.prerequisite}` : firstSentence(f.description, 90) }));
+		.map((f) =>
+			blocks[f.id]
+				? { id: f.id, label: f.name, sub: blocks[f.id], disabled: true }
+				: { id: f.id, label: f.name, sub: f.prerequisite ? `Prerequisite: ${f.prerequisite}` : firstSentence(f.description, 90) },
+		);
 }
 
 /**
@@ -106,6 +180,8 @@ function feats(content: BuilderContent, types: string[], taken: Set<string>): Pi
  * @param props.classLevel - The class level the choice is made at.
  * @param props.skills - Skill names a skills choice picks from.
  * @param props.taken - Ids picked by other choices (left out of the lists).
+ * @param props.featBlocks - Why feats can't be taken, by id (shown greyed out).
+ * @param props.book - Unprepared spells in the spellbook, for a prepared spells choice.
  * @param props.spellLists - The spell lists switched to, by class id.
  * @param props.onSpellList - Called with the list picked for the slot's class; without it the list can't be switched.
  * @returns The editor.
@@ -120,6 +196,8 @@ export function ChoiceEditor({
 	classLevel,
 	skills,
 	taken,
+	featBlocks,
+	book,
 	spellLists,
 	onSpellList,
 }: {
@@ -132,12 +210,14 @@ export function ChoiceEditor({
 	classLevel?: number;
 	skills?: string[];
 	taken?: string[];
+	featBlocks?: Record<string, string>;
+	book?: string[];
 	spellLists?: SpellLists;
 	onSpellList?: (listId: string) => void;
 }) {
 	const t = useTheme();
 	const testID = `choice-${slot.key.replace(/[^a-zA-Z0-9-]+/g, "-")}`;
-	const options = choiceOptions(slot, content, { casterType, classLevel, skills, taken, picked: value?.ids, spellLists });
+	const options = choiceOptions(slot, content, { casterType, classLevel, skills, taken, picked: value?.ids, spellLists, featBlocks, book });
 	const [query, setQuery] = useState("");
 
 	if (slot.kind === "asi" || slot.kind === "epicBoon") {
@@ -211,26 +291,33 @@ export function ChoiceEditor({
 		else if (slot.kind === "fightingStyle") onChange({ featId: ids[0] });
 		else onChange({ ids });
 	};
-	const isSpells = slot.kind === "cantrips" || slot.kind === "spells";
-	const search = isSpells ? query.trim() : "";
+	// Only these follow the class's spell list, which can be switched; a feature that names its lists keeps to them.
+	const fromList = slot.kind === "cantrips" || slot.kind === "spells" || slot.kind === "spellbook";
+	const switchList = fromList && !slot.school ? onSpellList : undefined;
+	const searchable = fromList || slot.kind === "bonusSpells";
+	const search = searchable ? query.trim() : "";
 	const matches = search ? options.filter((o) => o.label.toLowerCase().includes(search.toLowerCase())) : options;
 	// What's picked stays in sight during a search, so it can be swapped for a match.
 	const shown = options.filter((o) => matches.includes(o) || picked.includes(o.id));
 	const emptyText = search
 		? `No match for “${search}”.`
-		: isSpells && onSpellList
+		: switchList
 			? "This list has nothing to pick here. Try another spell list."
-			: "Nothing to pick from. The content sources that have them may be switched off.";
+			: slot.kind === "prepared"
+				? "Pick spells for the spellbook first."
+				: slot.school
+					? SCHOOL_USED_UP
+				: "Nothing to pick from. The content sources that have them may be switched off.";
 	const max = slot.kind === "subclass" || slot.kind === "fightingStyle" ? 1 : slot.count;
 	// Everything on the list is picked and there are picks left, which Level up may be waiting for.
-	const usedUp = isSpells && !!onSpellList && !search && options.length > 0 && picked.length < max && options.every((o) => picked.includes(o.id));
+	const usedUp = (!!switchList || !!slot.school) && !search && options.length > 0 && picked.length < max && options.every((o) => picked.includes(o.id));
 	return (
 		<View style={styles.box} testID={testID}>
 			<Hint>
 				{picked.length}/{max} picked
 			</Hint>
-			{isSpells && onSpellList ? <SpellListButton classId={slot.classId} content={content} spellLists={spellLists} onPick={onSpellList} testID={`${testID}-spell-list`} /> : null}
-			{isSpells ? (
+			{switchList ? <SpellListButton classId={slot.classId} content={content} spellLists={spellLists} onPick={switchList} testID={`${testID}-spell-list`} /> : null}
+			{searchable ? (
 				<TextInput
 					value={query}
 					onChangeText={setQuery}
@@ -245,7 +332,7 @@ export function ChoiceEditor({
 			) : null}
 			{matches.length ? null : <Hint testID={`${testID}-empty`}>{emptyText}</Hint>}
 			{shown.length ? <PickList options={shown} picked={picked} max={max} onChange={set} testID={`${testID}-list`} /> : null}
-			{usedUp ? <Hint testID={`${testID}-used-up`}>This list has nothing more to pick. Try another spell list.</Hint> : null}
+			{usedUp ? <Hint testID={`${testID}-used-up`}>{slot.school ? SCHOOL_USED_UP : "This list has nothing more to pick. Try another spell list."}</Hint> : null}
 		</View>
 	);
 }
