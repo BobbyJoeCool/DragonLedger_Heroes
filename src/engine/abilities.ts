@@ -38,6 +38,17 @@ export function proficiencyBonus(characterLevel: number): number {
 }
 
 /**
+ * Increases in the order they count: the lowest maximum first. Otherwise a
+ * "+4, to a maximum of 24" counted early would leave a "+2, to a maximum of 20" nothing to add.
+ *
+ * @param increases - The increases, in any order.
+ * @returns A new list; equal maximums keep their order.
+ */
+function lowestMaximumFirst(increases: readonly ScoreIncrease[]): ScoreIncrease[] {
+	return [...increases].sort((a, b) => a.max - b.max);
+}
+
+/**
  * Scores with increases that stop at a maximum. A score already past the
  * maximum (from a magic item, say) stays as it is.
  *
@@ -47,7 +58,7 @@ export function proficiencyBonus(characterLevel: number): number {
  */
 export function withScoreIncreases(scores: AbilityScores, increases: readonly ScoreIncrease[]): AbilityScores {
 	const out = { ...scores };
-	for (const { ability, amount, max } of increases) out[ability] = Math.max(out[ability], Math.min(max, out[ability] + amount));
+	for (const { ability, amount, max } of lowestMaximumFirst(increases)) out[ability] = Math.max(out[ability], Math.min(max, out[ability] + amount));
 	return out;
 }
 
@@ -58,17 +69,17 @@ export function withScoreIncreases(scores: AbilityScores, increases: readonly Sc
  * @param base - The base scores, with the increases in them.
  * @param final - The final scores they make: the base scores with every other bonus.
  * @param increases - The increases.
- * @returns The base scores without them.
+ * @returns The base scores without them. None is taken below 1, the lowest score there is.
  */
 export function withoutScoreIncreases(base: AbilityScores, final: AbilityScores, increases: readonly ScoreIncrease[]): AbilityScores {
 	const out = { ...base };
 	const left = { ...final };
 	// Last one first, since each maximum was for the score as it was at that point.
-	for (const { ability, amount, max } of [...increases].reverse()) {
+	for (const { ability, amount, max } of lowestMaximumFirst(increases).reverse()) {
 		// Past the maximum an increase adds nothing, so there is nothing to take off.
 		if (left[ability] > max) continue;
 		left[ability] -= amount;
-		out[ability] -= amount;
+		out[ability] = Math.max(1, out[ability] - amount);
 	}
 	return out;
 }

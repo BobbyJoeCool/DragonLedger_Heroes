@@ -181,6 +181,13 @@ describe("ability scores", () => {
 		expect(read(text, { level: 19 })).toEqual([]);
 	});
 
+	it.each(["\n", "\n\n"])("reads the 2014 maximum on a line of its own (%j)", (gap) => {
+		const text = `Your Strength and Constitution scores increase by 4.${gap}Your maximum for those scores is now 24.`;
+		expect(read(text)).toMatchObject([{ ability: "STR", max: 24 }, { ability: "CON", max: 24 }]);
+		// With nothing before it, it changes nothing.
+		expect(read("Your maximum for those scores is now 24.")).toEqual([]);
+	});
+
 	it.each([
 		// A 2014 species' increase, and picks the builder already saved.
 		"Your Dexterity score increases by 2.",
@@ -207,6 +214,13 @@ describe("climb and swim speeds", () => {
 		expect(read("As a Bonus Action, you sprout wings that last for 10 minutes. During that time, you have a Fly Speed equal to your Speed.")).toEqual([]);
 		expect(read("You have a Climb Speed and a hover speed equal to your Speed.")).toEqual([]);
 	});
+
+	it.each([
+		["While transformed, you gain the following benefits. You have a Fly Speed equal to your Speed.", 0],
+		["You gain these benefits while you're transformed:\n\n**Wings.** You have a Fly Speed equal to your Speed.", 0],
+		["When you gain this feat, you gain the following benefits. You have a Fly Speed equal to your Speed.", 1],
+		["You gain the following benefits. You have a Fly Speed equal to your Speed.", 1],
+	])("only counts a listed speed that's always there: %s", (text, count) => expect(read(text)).toHaveLength(count));
 });
 
 describe("initiative and speed", () => {

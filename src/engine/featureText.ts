@@ -27,7 +27,8 @@
  *   maximum of M." The maximum has to be there.
  *
  * A whole sentence has to match. Anything else, such as a bonus that lasts for
- * a minute, is left as text. Pure functions, no side effects.
+ * a minute or comes after "While transformed, you gain the following benefits",
+ * is left as text. Pure functions, no side effects.
  */
 
 import type { CharacterClass, CharacterFeature, FeatureOverride } from "../types/character";
@@ -126,6 +127,14 @@ const EQUAL_SPEED_MODE = /^a (climb|swim|fly|burrow)(?:m?ing)? speed$/;
 const SCORES = /^your (.+?) scores? (?:each )?increases? by (\d+),? to a maximum of (\d+)$/;
 /** After one of these, the rest of a text describes something that ends or has to be turned on. */
 const TEMPORARY = /\b(?:(?:bonus|magic) action|as an action|reaction|until|duration|(?:for|lasts?) (?:up to )?(?:\d+|one|an?) (?:rounds?|turns?|minutes?|hours?|days?))\b/;
+/**
+ * "While transformed, you gain the following benefits": what comes after only counts some of the time.
+ * "When you gain this feat" and "when you reach 10th level" stay true, so those don't stop anything.
+ */
+const CONDITIONAL_LIST =
+	/^(?!when you (?:reach|gain|take|choose|select)\b)(?=.*\b(?:while|when|whenever|if|as long as)\b).*\b(?:the following|these) (?:benefits?|effects?|traits?|bonus(?:es)?)\b/;
+/** The 2014 rules give an increase's maximum in a sentence of its own. */
+const SCORE_MAXIMUM = /^your maximum for (?:those scores|that score) is now (\d+)$/;
 /** Text that lists options describes ones the player didn't take as well, so none of it can be counted. */
 const OFFERS_OPTIONS = /^#{1,6} |\b(?:choose|pick|select|gain) (?:one|two|three|four) (?:of the following|options?\b)/im;
 
@@ -157,7 +166,7 @@ function joinWrapped(text: string): string {
  * @returns The sentences in lower case, in order.
  */
 function sentencesOf(text: string): string[] {
-	return joinWrapped(text)
+	const sentences = joinWrapped(text)
 		.split("\n")
 		.filter((line) => !/^\s*\|/.test(line))
 		.flatMap((line) =>
@@ -173,12 +182,18 @@ function sentencesOf(text: string): string[] {
 				// One spelling each, so the patterns stay readable.
 				.replace(/\b(are|do|is) not\b(?! wielding| using)/g, "$1n't")
 				.replace(/\byou are wearing (?!no\b)/g, "you're wearing ")
-				// The 2014 rules give the maximum in a sentence of its own.
-				.replace(/\. your maximum for (?:those scores|that score) is now (\d+)/g, ", to a maximum of $1")
 				.split(/\.(?:\s+|$)/),
 		)
 		.map((s) => s.replace(/\s+/g, " ").trim())
 		.filter(Boolean);
+	const out: string[] = [];
+	for (const s of sentences) {
+		// Joined after splitting, since the maximum can also be on a line of its own.
+		const max = SCORE_MAXIMUM.exec(s)?.[1];
+		if (max && out.length) out[out.length - 1] += `, to a maximum of ${max}`;
+		else out.push(s);
+	}
+	return out;
 }
 
 /**
@@ -279,7 +294,7 @@ export function readFeatureText(name: string, text: string | null, ctx: TextCont
 	// "At 20th level, you embody the power of the wilds. Your Strength…": a level the text opens with is for all of it.
 	const opening = FROM_LEVEL.exec(sentences[0] ?? "");
 	if (opening && (ctx.classLevel ?? ctx.level) < Number(opening[1])) return [];
-	const temporary = sentences.findIndex((s) => TEMPORARY.test(s));
+	const temporary = sentences.findIndex((s) => TEMPORARY.test(s) || CONDITIONAL_LIST.test(s));
 	const found = (temporary < 0 ? sentences : sentences.slice(0, temporary)).flatMap((s, i) => readSentence(s, i === 0, name, ctx) ?? []);
 	// Open5e can give the same sentence as the description and as a benefit.
 	const seen = new Set<string>();

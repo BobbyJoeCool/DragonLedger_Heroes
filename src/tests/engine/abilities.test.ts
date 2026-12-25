@@ -46,6 +46,24 @@ describe("increases with a maximum", () => {
 		const final = { ...scores, STR };
 		expect(withScoreIncreases(withoutScoreIncreases(final, final, two), two)).toEqual(final);
 	});
+
+	it("count the lowest maximum first, whatever order they come in", () => {
+		const champion = { ability: "STR" as const, amount: 4, max: 24 };
+		const feat = { ability: "STR" as const, amount: 2, max: 20 };
+		for (const both of [[champion, feat], [feat, champion]]) {
+			expect(withScoreIncreases({ ...scores, STR: 18 }, both).STR).toBe(24);
+			const final = { ...scores, STR: 23 };
+			expect(withScoreIncreases(withoutScoreIncreases(final, final, both), both)).toEqual(final);
+		}
+	});
+
+	it("never leave a base score below 1", () => {
+		const low = { ...scores, STR: 4 };
+		const toFour = [{ ability: "STR" as const, amount: 4, max: 4 }];
+		const base = withoutScoreIncreases(low, low, toFour);
+		expect(base.STR).toBe(1);
+		expect(withScoreIncreases(base, toFour)).toEqual(low);
+	});
 });
 
 describe("proficiencyBonus", () => {
