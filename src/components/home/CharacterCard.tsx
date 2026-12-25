@@ -72,7 +72,7 @@ export function CharacterCard({ id, name, text, classKey, color, marble, portrai
 
 	return (
 		<View style={{ width, paddingTop: badge / 2 }} testID={`home-card-${id}`}>
-			<Animated.View pointerEvents="none" style={[styles.glow, { top: badge / 2 - 6, opacity: glowAnim, borderColor: CARD_GOLD }]} />
+			<Animated.View testID="home-card-glow" pointerEvents="none" style={[styles.glow, { top: badge / 2 - 6, opacity: glowAnim, borderColor: CARD_GOLD }]} />
 			<Touchable
 				onPress={reorder ? undefined : onOpen}
 				accessibilityLabel={label}
