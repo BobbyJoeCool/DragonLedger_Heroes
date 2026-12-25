@@ -38,6 +38,9 @@ export const CHOICE_TITLES: Record<ChoiceSlot["kind"], string> = {
 	skills: "Skills",
 };
 
+/** Shown when a subclass's free spells of one school have none left: this level's ordinary picks may have the last ones. */
+const SCHOOL_USED_UP = "No more spells of this school to add. If one is in your other spellbook picks, take it out there to pick it here.";
+
 /**
  * A choice's own heading: the subclass feature it comes from ("Magical
  * Discoveries"), or its kind.
@@ -302,10 +305,12 @@ export function ChoiceEditor({
 			? "This list has nothing to pick here. Try another spell list."
 			: slot.kind === "prepared"
 				? "Pick spells for the spellbook first."
+				: slot.school
+					? SCHOOL_USED_UP
 				: "Nothing to pick from. The content sources that have them may be switched off.";
 	const max = slot.kind === "subclass" || slot.kind === "fightingStyle" ? 1 : slot.count;
 	// Everything on the list is picked and there are picks left, which Level up may be waiting for.
-	const usedUp = !!switchList && !search && options.length > 0 && picked.length < max && options.every((o) => picked.includes(o.id));
+	const usedUp = (!!switchList || !!slot.school) && !search && options.length > 0 && picked.length < max && options.every((o) => picked.includes(o.id));
 	return (
 		<View style={styles.box} testID={testID}>
 			<Hint>
@@ -327,7 +332,7 @@ export function ChoiceEditor({
 			) : null}
 			{matches.length ? null : <Hint testID={`${testID}-empty`}>{emptyText}</Hint>}
 			{shown.length ? <PickList options={shown} picked={picked} max={max} onChange={set} testID={`${testID}-list`} /> : null}
-			{usedUp ? <Hint testID={`${testID}-used-up`}>This list has nothing more to pick. Try another spell list.</Hint> : null}
+			{usedUp ? <Hint testID={`${testID}-used-up`}>{slot.school ? SCHOOL_USED_UP : "This list has nothing more to pick. Try another spell list."}</Hint> : null}
 		</View>
 	);
 }

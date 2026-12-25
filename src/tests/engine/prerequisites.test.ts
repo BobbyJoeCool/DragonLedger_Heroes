@@ -42,7 +42,7 @@ describe("unmetPrerequisite", () => {
 	});
 
 	it("never stops a pick over wording it can't read", () => {
-		for (const text of [null, "", "The ability to cast at least one spell", "Heavy Armor Training", "Strength 13+ or Dwarf", "Strength 13+ or Dexterity 13+"]) expect(unmetPrerequisite(text, WEAK)).toBeNull();
+		for (const text of [null, "", "The ability to cast at least one spell", "Heavy Armor Training", "Strength 13+ or Dwarf", "Level 4+, Strength 13+, or Dexterity 13+", "Strength 13+ or Dexterity 13+"]) expect(unmetPrerequisite(text, WEAK)).toBeNull();
 		// A part it can read still counts next to one it can't.
 		expect(unmetPrerequisite("Level 4+, Member of the Harpers", WEAK)).toBe("Needs level 4");
 	});

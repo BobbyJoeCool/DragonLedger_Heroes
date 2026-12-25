@@ -76,6 +76,8 @@ export function unmetPrerequisite(prerequisite: string | null | undefined, ctx: 
 	// Score requirements can have commas inside ("Strength, Dexterity, or Constitution 13+"), so
 	// each is swapped for a mark ("§0") before the text is split at its commas.
 	const marked = (prerequisite ?? "").replace(SCORE_CLAUSE, (clause) => `§${clauses.push(clause) - 1}`);
+	// "Strength 13+, or Dexterity 13+" is a list of ways in, and where the list starts can't be told, so none of it stops a pick.
+	if (/[,;]\s*or\b/i.test(marked)) return null;
 	const missing = marked
 		.split(/[,;]/)
 		.map((part) => part.trim().replace(/\.$/, ""))

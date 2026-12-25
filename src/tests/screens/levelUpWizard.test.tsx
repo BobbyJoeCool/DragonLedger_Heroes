@@ -401,6 +401,27 @@ it("can prepare a book spell whose source is switched off, without offering it a
 	expect(screen.getByTestId("choice-wiz-spellbook-2-list-Alarm")).toBeTruthy();
 });
 
+it("doesn't let ordinary spellbook picks use up the Evoker's free spells", async () => {
+	mockLoad.mockResolvedValueOnce(CHOICE_CONTENT);
+	// Every evocation but Fireball is known, so it's the only free spell left at Wizard 5.
+	const book = ["Burning Hands", "Magic Missile", "Shatter"].map((id) => inBook(id, true));
+	renderLevelUp([fixtureClass("wiz", 4, "evoker")], { activeState: { currentHp: 20, spellSlots: {}, knownSpells: book } });
+	await screen.findByText("Wizard 4 → 5");
+	toChoices();
+	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-5-list-Fireball"));
+	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-5-list-Alarm"));
+	fireEvent.press(screen.getByTestId("choice-wiz-prepared-5-list-Fireball"));
+	fireEvent.press(screen.getByTestId("choice-wiz-prepared-5-list-Alarm"));
+	// The free spell is still owed, and the empty list says how to pick it.
+	expect(screen.getByTestId("choice-wiz-spellbook-5-savant-empty")).toHaveTextContent(/take it out there to pick it here/);
+	expect(screen.getByTestId("level-up-next")).toBeDisabled();
+	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-5-list-Fireball"));
+	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-5-list-Shield"));
+	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-5-savant-list-Fireball"));
+	// Prepared Fireball dropped with the book pick and counts again now that it's back.
+	expect(screen.getByTestId("level-up-next")).toBeEnabled();
+});
+
 it("shows a subclass's own choices once it's picked, without skills the character has", async () => {
 	mockLoad.mockResolvedValueOnce(CHOICE_CONTENT);
 	const stealth = { id: "stealth", kind: "skill", baseKey: "stealth", name: null, ability: "DEX", proficiency: "full", description: null };

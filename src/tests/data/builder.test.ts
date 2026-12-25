@@ -566,6 +566,17 @@ describe("spellbook, subclass and multiclass choices in a draft", () => {
 		expect(withSpellbookChoices(draft, MIXED).choices).toEqual({ "wiz:spellbook:1": { ids: ["Shield"] }, "wiz:prepared:1": { ids: ["Shield"] } });
 	});
 
+	it("counts a pick once when it was made again while an earlier one didn't count", () => {
+		const fighter = draftOf([{ classId: "fig", level: 4, subclassId: null }], { "fig:asi:4": { featId: "grappler" } });
+		// A second improvement, for a second place to take the feat.
+		const twice = { ...MIXED, classes: MIXED.classes.map((c) => (c.id === "fig" ? { ...c, progression: JSON.stringify([{ level: 3, featureId: "fig_asi" }, { level: 4, featureId: "fig_asi" }]) } : c)) };
+		const feats = { ...MIXED.feats[0], prerequisite: null };
+		const both = { ...fighter, choices: { "fig:asi:3": { featId: "grappler" }, "fig:asi:4": { featId: "grappler" } } };
+		expect(activeChoices(both, { ...twice, feats: [feats] })).toEqual({ "fig:asi:3": { featId: "grappler" } });
+		const spells = draftOf([{ classId: "wiz", level: 2, subclassId: null }], { "wiz:spellbook:1": { ids: ["Alarm"] }, "wiz:spellbook:2": { ids: ["Alarm", "Shield"] }, "wiz:prepared:1": { ids: ["Alarm"] } });
+		expect(activeChoices(spells, MIXED)).toEqual({ "wiz:spellbook:1": { ids: ["Alarm"] }, "wiz:spellbook:2": { ids: ["Shield"] }, "wiz:prepared:1": { ids: ["Alarm"] } });
+	});
+
 	it("doesn't let the spellbook and its prepared spells rule each other out", () => {
 		const draft = draftOf([{ classId: "wiz", level: 2, subclassId: null }], { "wiz:spellbook:1": { ids: ["Alarm"] }, "wiz:prepared:1": { ids: ["Alarm"] } });
 		/**

@@ -322,6 +322,7 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 		return {
 			// Prepared spells are picked from spells the class has, which every other list leaves out.
 			taken: slot.kind === "prepared" ? blocked[slot.key] : [...taken, ...blocked[slot.key], ...elsewhere],
+			elsewhere,
 			featBlocks: content ? featBlocks(slot, prerequisiteContext(chooser.classes, newLevel, scoresBefore(index), content), content) : {},
 			book: [...unpreparedBook, ...spellbookPicks(slot.classId, slots, picks)],
 		};
@@ -331,7 +332,11 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 	const choicesReady = slots.every((s, i) => {
 		// Without the list switched to, so spells are counted on the class's starting list: switching to
 		// an empty list can't skip a spell, and a class whose list is used up needn't learn another's.
-		const options = content ? choiceOptions(s, content, { casterType: cls?.casterType, classLevel: toLevel, ...limits(s, i) }).filter((o) => !o.disabled) : [];
+		const { elsewhere, ...limit } = limits(s, i);
+		// A subclass's free spells of one school are few: ones this level's ordinary spellbook picks took
+		// still count, so a free spell isn't skipped while swapping those picks would allow it.
+		if (s.school) limit.taken = limit.taken.filter((id) => !elsewhere.includes(id));
+		const options = content ? choiceOptions(s, content, { casterType: cls?.casterType, classLevel: toLevel, ...limit }).filter((o) => !o.disabled) : [];
 		return choiceDone(s, picks[s.key], scoresBefore(i), options.length) || (options.length === 0 && s.kind !== "asi" && s.kind !== "epicBoon");
 	});
 	const ready = stepName === "Class" ? !!cls && hpGain !== null && !multiBlock && !atMax : stepName === "Choose" ? choicesReady : true;

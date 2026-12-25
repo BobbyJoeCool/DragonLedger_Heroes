@@ -475,12 +475,13 @@ export function withoutIds(value: ChoiceValue, blocked: readonly string[]): Choi
  * @param state - The draft.
  * @param slot - The choice being made.
  * @param content - The builder content.
+ * @param slots - The draft's choices, when the caller has them already.
  * @returns The ids to leave out.
  */
-export function pickedElsewhere(state: WizardState, slot: ChoiceSlot, content: BuilderContent): string[] {
+export function pickedElsewhere(state: WizardState, slot: ChoiceSlot, content: BuilderContent, slots: readonly ChoiceSlot[] = draftChoices(state, content)): string[] {
 	const out: string[] = [];
 	if (slot.kind === "prepared") return out;
-	for (const other of draftChoices(state, content)) {
+	for (const other of slots) {
 		const value = state.choices[other.key];
 		if (other.key === slot.key || other.kind === "prepared" || !value) continue;
 		if (other.classId === slot.classId || other.kind === "weaponMastery" || other.kind === "skills") out.push(...(value.ids ?? []));
@@ -495,8 +496,9 @@ export function pickedElsewhere(state: WizardState, slot: ChoiceSlot, content: B
  * for a slot that's gone (the level was lowered, or the class removed) is
  * dropped, so it can't count toward scores or hit points; so is a weapon,
  * spell, skill or feat a later class, subclass, background or score change
- * rules out, a prepared spell taken out of the spellbook, and any pick past
- * the number a lower level allows.
+ * rules out, a prepared spell taken out of the spellbook, a second copy of
+ * something an earlier choice has, and any pick past the number a lower level
+ * allows.
  *
  * @param state - The draft.
  * @param content - The builder content.
@@ -512,6 +514,8 @@ export function activeChoices(state: WizardState, content: BuilderContent): Wiza
 		const value = state.choices[slot.key];
 		if (!value) continue;
 		const blocked = [...unavailableIds(who, slot, content), ...(value.featId ? Object.keys(draftFeatBlocks(state, slot, scores, content)) : [])];
+		// A pick that stopped counting can be made again elsewhere, and then count once more: the earlier choice keeps it.
+		blocked.push(...pickedElsewhere({ ...state, choices: out }, slot, content, slots));
 		if (slot.kind === "prepared") {
 			const book = spellbookPicks(slot.classId, slots, out);
 			blocked.push(...(value.ids ?? []).filter((id) => !book.includes(id)));
