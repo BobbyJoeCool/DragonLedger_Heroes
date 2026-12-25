@@ -309,6 +309,17 @@ describe("choices and equipment", () => {
 		expect(saved.inventory.some((e) => e.itemContentId === "gaming-set-dice")).toBe(chosen === "A");
 	});
 
+	it("unpacks a pack into items from switched-on sources only", async () => {
+		const rope = EQUIPMENT_ITEMS.find((i) => i.name === "Shield")!;
+		const pack = { ...rope, id: "test-pack", name: "Test Pack", type: "gear", description: "A Test Pack contains the following items: 1 Rope, and 2 Torches." };
+		const items = [{ ...rope, id: "off-rope", name: "Rope" }, { ...rope, id: "on-rope", name: "Rope" }, pack];
+		const soldier = { ...CONTENT.backgrounds[0], equipment: "• a Test Pack" };
+		await finishDraft("c1", { ...fullDraft(), backgroundEquipment: "A" }, { ...CONTENT, backgrounds: [soldier], items: [...items, ...CONTENT.items], ownedOnlyItems: ["off-rope"] });
+		const ids = jest.mocked(charDb.saveCharacterState).mock.calls[0][1].inventory.map((e) => e.itemContentId);
+		expect(ids).toContain("on-rope");
+		expect(ids).not.toContain("off-rope");
+	});
+
 	it("saves no tool proficiency while none is picked", async () => {
 		const soldier = { ...CONTENT.backgrounds[0], toolProficiencies: '["Choose one kind of Gaming Set"]' };
 		await finishDraft("c1", fullDraft(), { ...CONTENT, backgrounds: [soldier], items: [...CONTENT.items, ...EQUIPMENT_ITEMS] });

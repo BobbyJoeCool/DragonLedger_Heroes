@@ -907,7 +907,7 @@ export function masteryOf(item: Pick<ContentItem, "weaponProperties">): string |
  *
  * @param plans - What the class and the background give.
  * @param picked - Items picked, by pick key.
- * @param items - Every item.
+ * @param items - The items packs unpack into: those from sources switched on.
  * @returns The inventory and gold pieces.
  */
 export function startingInventory(plans: readonly EquipmentPlan[], picked: Record<string, string>, items: ContentItem[]): { inventory: InventoryEntry[]; gp: number } {
@@ -1167,7 +1167,9 @@ export async function finishDraft(id: string, draft: WizardState, content: Build
 	const hp = startingHp(classRows.map(({ bc, cls }) => ({ classId: cls.id, hitDie: cls.hitDie, level: bc.level })), state.hpRolls);
 	const background = content.backgrounds.find((b) => b.id === state.backgroundId);
 	const equipment = draftEquipment(state, content);
-	const { inventory, gp } = startingInventory([equipment.cls, equipment.background], state.equipmentPicks, content.items);
+	// A pack's contents are found by name, so items kept from a switched-off source stay out.
+	const switchedOff = new Set(content.ownedOnlyItems);
+	const { inventory, gp } = startingInventory([equipment.cls, equipment.background], state.equipmentPicks, content.items.filter((i) => !switchedOff.has(i.id)));
 	let known: KnownSpellEntry[] = [];
 	const rows: Omit<CharacterFeature, "id">[] = [];
 	if (background && Object.values(state.bonus).some((v) => (v ?? 0) > 0)) {

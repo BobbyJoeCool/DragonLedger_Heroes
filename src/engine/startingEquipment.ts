@@ -87,7 +87,7 @@ export interface PickContext {
 const WORDS = new Map(Object.entries({ a: 1, an: 1, the: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twenty: 20 }));
 
 /** 2014 names for things the content calls something else, by item key. */
-const ALIASES: Record<string, string> = { "belt pouch": "Pouch", "wooden shield": "Shield", "crossbow bolt": "Bolts" };
+const ALIASES = new Map([["belt pouch", "Pouch"], ["wooden shield", "Shield"], ["crossbow bolt", "Bolts"]]);
 
 /** The artisan's tools (2024), by item key; the content lists them among all other tools. */
 const ARTISAN_TOOLS = new Set(
@@ -171,7 +171,7 @@ function readPart(raw: string, option: EquipmentOption): void {
 		name = stack[1];
 		quantity = parseInt(stack[2], 10);
 	}
-	option.items.push({ quantity, name: ALIASES[itemKey(name)] ?? name, ...(note ? { note } : {}) });
+	option.items.push({ quantity, name: ALIASES.get(itemKey(name)) ?? name, ...(note ? { note } : {}) });
 }
 
 /**
@@ -218,6 +218,34 @@ function readOption(key: string, text: string, known: ReadonlySet<string>): Equi
 }
 
 /**
+ * Makes each part of a line with `<br>` in it a bullet, because `<br>` separates choices in a table cell.
+ *
+ * @param line - One line of the text.
+ * @returns The line, or its parts on lines of their own.
+ */
+function splitBreaks(line: string): string {
+	const parts = line.split(/<br\s*\/?>/i);
+	if (parts.length === 1) return line;
+	const out: string[] = [];
+	for (const part of parts.map((p) => p.trim()).filter(Boolean)) {
+		const last = out.length - 1;
+		if (/\([a-z]\)/i.test(part) || /^(?:•|[-*]\s)/.test(part)) {
+			// Letters are read the same with or without a bullet; a part with its own bullet has one already.
+			out.push(part);
+		} else if (last >= 0 && (/(?:,|\b(?:and|or))$/i.test(out[last]) || /^(?:and|or)\b/i.test(part))) {
+			// A sentence broken over lines ("Spear,<br>and 5 GP") goes on with the part before it.
+			out[last] += ` ${part}`;
+		} else if (/^[*_]*(?:choose|you|alternatively)\b|:[*_]*$/i.test(part)) {
+			// Introductions ("Choose A or B:", "You start with the following.") aren't items.
+			out.push(part);
+		} else {
+			out.push(`• ${part}`);
+		}
+	}
+	return out.join("\n");
+}
+
+/**
  * Reads starting equipment text into its choices, in the SRD's style or Fight Club's.
  *
  * @param text - The text.
@@ -226,7 +254,9 @@ function readOption(key: string, text: string, known: ReadonlySet<string>): Equi
  */
 export function equipmentGroups(text: string | null | undefined, items: readonly ContentItem[] = []): EquipmentGroup[] {
 	const lines = (text ?? "")
-		.replace(/<br\s*\/?>/gi, "\n")
+		.split("\n")
+		.map(splitBreaks)
+		.join("\n")
 		// Every bullet starts its own line, also inside a one-line table cell. "- " and "* " count at the start of a line.
 		.replace(/•/g, "\n•")
 		.replace(/^[ \t]*[-*][ \t]+/gm, "• ")
@@ -364,12 +394,12 @@ export function pickLabel(name: string): string {
  *
  * @param key - The pick's key.
  * @param lines - Its tool proficiency lines.
- * @param items - Every item.
+ * @param offered - Finds the items to offer for a pick's key and a name.
  * @returns The pick, or null when the lines name their tools or ask for more than one.
  */
-function toolPick(key: string, lines: readonly string[], items: readonly ContentItem[]): EquipmentPick | null {
+function toolPick(key: string, lines: readonly string[], offered: (key: string, name: string) => ContentItem[]): EquipmentPick | null {
 	const kind = lines.map((line) => line.trim().match(/^choose (?:one|1)(?: (?:type|kind) of)? (.+)$/i)?.[1]).find(Boolean);
-	const choices = kind ? itemChoices(kind, items) : [];
+	const choices = kind ? offered(key, kind) : [];
 	return kind && choices.length ? { key, label: pickLabel(kind), items: choices, proficiency: true } : null;
 }
 
@@ -383,42 +413,49 @@ function toolPick(key: string, lines: readonly string[], items: readonly Content
  */
 export function equipmentPlan(source: EquipmentSource, items: readonly ContentItem[], { picked = {}, hidden = [] }: PickContext = {}): EquipmentPlan {
 	const off = new Set(hidden);
+	// Switched-off items are left out before names are compared, so one can't stand in for a switched-on item of the same name.
+	const on = items.filter((i) => !off.has(i.id));
 	/**
 	 * The items one pick offers.
 	 *
 	 * @param key - The pick's key.
-	 * @param all - The items its text can mean.
-	 * @returns Those from sources switched on, and the one already picked.
+	 * @param name - The name in the text.
+	 * @returns Those from sources switched on that the name can mean, and the one already picked.
 	 */
-	const offered = (key: string, all: ContentItem[]) => all.filter((i) => !off.has(i.id) || picked[key] === i.id);
+	const offered = (key: string, name: string): ContentItem[] => {
+		const kept = items.filter((i) => off.has(i.id) && picked[key] === i.id);
+		return [...itemChoices(name, on), ...itemChoices(name, kept)].sort((a, b) => a.name.localeCompare(b.name));
+	};
 	const groups = equipmentGroups(source.text, items);
 	const keys = chosenKeys(source.chosen, groups);
 	const toolKey = `${source.id}:tool`;
-	const anyTool = toolPick(toolKey, source.tools ?? [], items);
-	const toolItems = offered(toolKey, anyTool?.items ?? []);
-	const tool = anyTool && toolItems.length ? { ...anyTool, items: toolItems } : null;
+	const tool = toolPick(toolKey, source.tools ?? [], offered);
 	let gp = 0;
 	let toolGiven = false;
 	const lines = groups.map((group, g) => {
 		const option = group.options.find((o) => o.key === keys[g])!;
 		gp += option.gp;
 		return option.items.flatMap(({ quantity, name }, i): EquipmentLine[] => {
-			const all = itemChoices(name, items);
 			const given: EquipmentLine = { quantity, name, item: null, pick: null };
-			if (!all.length) return [given];
-			if (all.length === 1 && !off.has(all[0].id)) return [{ ...given, item: all[0] }];
-			// The same pick as the proficiency, so the tool is only asked for once.
+			// The same pick as the proficiency, so the tool is only asked for once. It offers what both lines
+			// allow: "Gaming Set (Dice) (same as above)" leaves only the dice of "one kind of Gaming Set".
 			if (SAME_TOOL.test(name)) {
-				const choices = tool?.items ?? offered(toolKey, all);
-				if (!choices.length) return [given];
-				toolGiven = true;
-				return [{ ...given, pick: tool ?? { key: toolKey, label: pickLabel(name), items: choices, proficiency: true } }];
+				const fits = offered(toolKey, name);
+				const choices = tool ? tool.items.filter((i) => fits.includes(i)) : fits;
+				// Without a proficiency to pick, a single item is simply given (below).
+				if (tool ? choices.length : choices.length > 1) {
+					toolGiven = true;
+					const label = tool && choices.length === tool.items.length ? tool.label : pickLabel(name);
+					return [{ ...given, pick: { key: toolKey, label, items: choices, proficiency: true } }];
+				}
 			}
+			const all = itemChoices(name, on);
+			if (all.length === 1) return [{ ...given, item: all[0] }];
 			// "Two martial weapons" can be two different ones.
 			const each = quantity <= MAX_SEPARATE ? quantity : 1;
 			const separate = Array.from({ length: each }, (_, n): EquipmentLine => {
 				const key = [source.id, g, option.key, i, n].join(":");
-				const choices = offered(key, all);
+				const choices = offered(key, name);
 				return {
 					quantity: each === 1 ? quantity : 1,
 					name,
@@ -444,12 +481,13 @@ export function planPicks(plan: EquipmentPlan): EquipmentPick[] {
 }
 
 /**
- * The item picked for a choice.
+ * The item picked for a choice. With a single item to pick from, it's that one.
  *
  * @param pick - The choice.
  * @param picked - Item ids by {@link EquipmentPick.key}.
  * @returns The item, or null when nothing it still offers is picked.
  */
 export function pickedItem(pick: EquipmentPick, picked: Record<string, string>): ContentItem | null {
+	if (pick.items.length === 1) return pick.items[0];
 	return pick.items.find((i) => i.id === picked[pick.key]) ?? null;
 }

@@ -35,9 +35,10 @@ export function optionText(option: EquipmentOption, items: ContentItem[]): strin
  * @param props.pick - The choice.
  * @param props.picked - Items picked, by pick key.
  * @param props.onPick - Called with the item's id.
+ * @param props.withoutItem - Whether the pick gives only the proficiency, not the item.
  * @returns The button.
  */
-function PickButton({ pick, picked, onPick }: { pick: EquipmentPick; picked: Record<string, string>; onPick: (id: string) => void }) {
+function PickButton({ pick, picked, onPick, withoutItem }: { pick: EquipmentPick; picked: Record<string, string>; onPick: (id: string) => void; withoutItem?: boolean }) {
 	const popup = usePopup();
 	const item = pickedItem(pick, picked);
 	const testID = `builder-equipment-pick-${pick.key}`;
@@ -64,7 +65,7 @@ function PickButton({ pick, picked, onPick }: { pick: EquipmentPick; picked: Rec
 	return (
 		<View style={styles.pick}>
 			<ListButton label={`${pick.label}: ${item ? toolLabel(item.name) : "choose one"}`} hint="Opens the list of items to choose from" onPress={open} testID={testID} />
-			{pick.proficiency ? <Hint>This also gives proficiency with it.</Hint> : null}
+			{pick.proficiency ? <Hint>{withoutItem ? "This gives proficiency with it, not the item." : "This also gives proficiency with it."}</Hint> : null}
 		</View>
 	);
 }
@@ -75,14 +76,15 @@ function PickButton({ pick, picked, onPick }: { pick: EquipmentPick; picked: Rec
  * @param props.picks - The picks; nulls are skipped.
  * @param props.picked - Items picked, by pick key.
  * @param props.onPick - Called with the pick's key and the item's id.
+ * @param props.withoutItem - Whether the picks give only proficiencies, not the items.
  * @returns The buttons.
  */
-function PickButtons({ picks, picked, onPick }: { picks: (EquipmentPick | null)[]; picked: Record<string, string>; onPick: (key: string, id: string) => void }) {
+function PickButtons({ picks, picked, onPick, withoutItem }: { picks: (EquipmentPick | null)[]; picked: Record<string, string>; onPick: (key: string, id: string) => void; withoutItem?: boolean }) {
 	const unique = new Map(picks.filter((p): p is EquipmentPick => !!p).map((p) => [p.key, p]));
 	return (
 		<>
 			{[...unique.values()].map((p) => (
-				<PickButton key={p.key} pick={p} picked={picked} onPick={(id) => onPick(p.key, id)} />
+				<PickButton key={p.key} pick={p} picked={picked} onPick={(id) => onPick(p.key, id)} withoutItem={withoutItem} />
 			))}
 		</>
 	);
@@ -145,7 +147,7 @@ function Package({
 					<PickButtons picks={plan.lines[g].map((l) => l.pick)} picked={picked} onPick={onItem} />
 				</View>
 			))}
-			<PickButtons picks={[plan.tool]} picked={picked} onPick={onItem} />
+			<PickButtons picks={[plan.tool]} picked={picked} onPick={onItem} withoutItem />
 			{plan.groups.length ? null : <Hint>{text ? text : "No starting equipment listed."}</Hint>}
 		</View>
 	);

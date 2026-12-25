@@ -80,7 +80,7 @@ onFlowComplete:
 - tapOn:
     id: "builder-next"
 
-# The Monk's tool: the button opens a list with the artisan's tools, then the instruments.
+# The Monk's tool: the button opens one list of artisan's tools and instruments, by name.
 - assertVisible:
     id: "builder-step-equipment"
 - tapOn: "Artisan's Tools or Musical Instrument: choose one"

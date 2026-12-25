@@ -85,6 +85,24 @@ describe("Fight Club style", () => {
 		expect(read("- (a) a greataxe or (b) a spear\n- a shield")).toEqual(choices);
 	});
 
+	it("starts a new choice at a line break in a table cell", () => {
+		expect(read("(a) a greataxe or (b) a spear<br>a shield")).toEqual([["A: greataxe", "B: spear"], ["A: shield"]]);
+		expect(read("a shield<br/>(a) a greataxe or (b) a spear<br>a quiver")).toEqual([["A: shield"], ["A: greataxe", "B: spear"], ["A: quiver"]]);
+		expect(read("• a shield<br>- a quiver")).toEqual([["A: shield"], ["A: quiver"]]);
+		// A list broken over lines stays one choice.
+		expect(read("• a shield,<br>a quiver<br>and a spear")).toEqual([["A: shield + quiver + spear"]]);
+	});
+
+	it("keeps one package together over line breaks, without its introduction", () => {
+		const choice = [["A: Spear + Shield + 5 GP", "B: 50 GP"]];
+		expect(read("*Choose A or B:*<br>(A) Spear, Shield,<br>and 5 GP; or<br>(B) 50 GP")).toEqual(choice);
+		expect(read("You start with the following.<br>(A) Spear,<br>Shield<br>and 5 GP; or (B) 50 GP<br>")).toEqual(choice);
+	});
+
+	it("reads an item named like a built-in of the language", () => {
+		expect(read("• Constructor")).toEqual([["A: Constructor"]]);
+	});
+
 	it("keeps bullets with several letters apart, whatever letter they start at", () => {
 		expect(read("• (a) a dagger or (b) a spear\n• (c) a shield or (d) a quiver")).toEqual([["A: dagger", "B: spear"], ["C: shield", "D: quiver"]]);
 	});
@@ -182,6 +200,26 @@ describe("the plan", () => {
 		expect(lines.map((g) => g.map((l) => [l.quantity, l.item?.name ?? null, l.pick]))).toEqual([[[1, "Longsword", null], [1, null, null]], [[1, null, null]]]);
 		// Not picked anywhere: both are left as the text's own name.
 		expect(equipmentPlan(source, items, { hidden: ["longsword"] }).lines[0]).toEqual([{ quantity: 2, name: "martial weapons", item: null, pick: null }]);
+	});
+
+	it("takes the kind of tool the text names, for the item and the proficiency", () => {
+		const plan = equipmentPlan({ ...SOLDIER, text: "• Gaming Set (Dice) (same as above)", chosen: null }, ITEMS);
+		expect(plan.tool).toBeNull();
+		const [pick] = planPicks(plan);
+		expect(pick).toMatchObject({ key: "soldier:tool", proficiency: true });
+		// Whatever was picked before, only the dice fit.
+		expect(pickedItem(pick, { "soldier:tool": "gaming-set-playing-cards" })?.name).toBe("Gaming Set, Dice");
+	});
+
+	it("asks for the proficiency apart when the item isn't one it allows", () => {
+		const plan = equipmentPlan({ ...SOLDIER, text: "• Smith's Tools (same as above)", chosen: null }, ITEMS);
+		expect(plan.lines[0][0]).toMatchObject({ item: { name: "Smith's Tools (20 GP)" }, pick: null });
+		expect(plan.tool?.items.length).toBe(2);
+	});
+
+	it("finds the switched-on item when a switched-off one has the same name", () => {
+		const items = [item("Longsword", { id: "off-longsword" }), ...ITEMS];
+		expect(equipmentPlan({ id: "fig", text: "• a longsword", chosen: null }, items, { hidden: ["off-longsword"] }).lines[0][0].item?.id).toBe("longsword");
 	});
 
 	it("ignores a picked item the choice doesn't offer", () => {

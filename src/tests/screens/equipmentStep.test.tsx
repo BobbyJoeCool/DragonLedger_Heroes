@@ -79,6 +79,13 @@ describe("picking items", () => {
 		expect(screen.queryByTestId("equipment-pick")).toBeNull();
 	});
 
+	it("says the gold gives only the tool's proficiency, and the package both", () => {
+		const { rerender } = render(<PopupProvider><EquipmentStep state={state} update={() => {}} content={content} /></PopupProvider>);
+		expect(screen.getByText("This gives proficiency with it, not the item.")).toBeTruthy();
+		rerender(<PopupProvider><EquipmentStep state={{ ...state, backgroundEquipment: "A" }} update={() => {}} content={content} /></PopupProvider>);
+		expect(screen.getByText("This also gives proficiency with it.")).toBeTruthy();
+	});
+
 	it("doesn't offer an item whose source is switched off, except where it's picked", () => {
 		const off = { ...content, ownedOnlyItems: ["gaming-set-dice", "holy-symbol-emblem"] };
 		render(<PopupProvider><EquipmentStep state={state} update={() => {}} content={off} /></PopupProvider>);
