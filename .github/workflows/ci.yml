@@ -95,6 +95,12 @@ jobs:
             if grep -q "Waiting on" metro.log; then echo "Metro is staying up"; break; fi
             sleep 5
           done
+          # Without Metro or Expo Go every flow would fail, over an hour later. Stop here instead and show why.
+          if ! curl -fs http://127.0.0.1:8081/status | grep -q running || ! xcrun simctl listapps booted | grep -q host.exp.Exponent; then
+            echo "::error::Metro isn't running or Expo Go isn't installed"
+            cat metro.log
+            exit 1
+          fi
 
       - name: Run Maestro flows
         env:
