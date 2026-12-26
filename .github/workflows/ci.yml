@@ -89,6 +89,12 @@ jobs:
             if xcrun simctl listapps booted | grep -q host.exp.Exponent; then echo "Expo Go installed"; break; fi
             sleep 5
           done
+          # Expo writes "Waiting on ..." once it is done opening the app, or once the second Metro runs. Before
+          # that, Metro could still stop for a few seconds, just when the flows start.
+          for i in $(seq 1 60); do
+            if grep -q "Waiting on" metro.log; then echo "Metro is staying up"; break; fi
+            sleep 5
+          done
 
       - name: Run Maestro flows
         env:
