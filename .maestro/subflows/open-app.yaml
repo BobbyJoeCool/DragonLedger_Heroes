@@ -9,6 +9,16 @@
 appId: host.exp.Exponent
 ---
 - stopApp
+# Wait until iOS shows its own home screen. Opening the app while the old one is still closing can leave
+# it running behind a black screen that takes no taps (seen on GitHub's runner). Optional, because
+# iOS shows another app instead when a flow left one open underneath.
+- extendedWaitUntil:
+    visible:
+      id: "Home screen icons"
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 5000
 - openLink: "exp://127.0.0.1:8081/?__expo_disable_onboarding=1&__expo_disable_fab=1&__expo_disable_auto_launch=1"
 - runFlow:
     when:
