@@ -17,6 +17,13 @@ jest.mock("expo", () => ({ ...jest.requireActual("expo"), isRunningInExpoGo: () 
  * @returns Nothing to draw.
  */
 const mockNavigator = jest.fn((_props: { screenOptions: { statusBarStyle?: string } }) => null);
+
+/**
+ * Replaces the native stack library. Its Navigator passes its props to `mockNavigator`, and its Screen draws
+ * nothing. Only the options are recorded: these tests say nothing about real navigation or what a screen shows.
+ *
+ * @returns The library's stand-in, with the one function the app uses.
+ */
 jest.mock("@react-navigation/native-stack", () => ({
 	createNativeStackNavigator: () => ({ Navigator: (props: { screenOptions: object }) => mockNavigator(props), Screen: () => null }),
 }));
