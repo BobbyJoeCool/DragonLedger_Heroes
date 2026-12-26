@@ -78,7 +78,8 @@ name: Stats pane
 - tapOn:
     id: "custom-skill-name"
 - inputText: "Carousing"
-- hideKeyboard
+# Return closes the keyboard. (hideKeyboard fails now and then.)
+- pressKey: Enter
 - tapOn:
     id: "custom-skill-ability-CON"
 - tapOn: "Add skill"
