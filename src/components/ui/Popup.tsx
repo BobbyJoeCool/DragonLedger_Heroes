@@ -265,7 +265,7 @@ export function usePopup(): PopupController {
 const styles = StyleSheet.create({
 	fill: { flex: 1 },
 	backdrop: { backgroundColor: "rgba(0,0,0,0.45)" },
-	center: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", padding: spacing.lg },
+	center: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", padding: spacing.lg },
 	popup: {
 		width: "100%",
 		maxWidth: 520,

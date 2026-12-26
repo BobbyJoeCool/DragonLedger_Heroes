@@ -1,5 +1,7 @@
 # Opens the app in Expo Go from the local Metro server and waits for Home.
 # Stops Expo Go first, so every flow starts clean even if the one before failed midway.
+# The link's parameters are Expo's own: no first-run screen, no developer menu, and no floating
+# tools button, which would cover the app's buttons at the top right.
 # Dismisses the iOS "Open in Expo Go?" prompt and Expo Go's developer menu.
 # On a fresh install the sample characters appear after part of the Open5e import; CI waits
 # for that once in subflows/warm-up.yaml, so here Home gets OPEN_TIMEOUT ms (2 minutes by default).
@@ -7,7 +9,17 @@
 appId: host.exp.Exponent
 ---
 - stopApp
-- openLink: exp://127.0.0.1:8081
+# Wait until iOS shows its own home screen. Opening the app while the old one is still closing can leave
+# it running behind a black screen that takes no taps (seen on GitHub's runner). Optional, because
+# iOS shows another app instead when a flow left one open underneath.
+- extendedWaitUntil:
+    visible:
+      id: "Home screen icons"
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 5000
+- openLink: "exp://127.0.0.1:8081/?__expo_disable_onboarding=1&__expo_disable_fab=1&__expo_disable_auto_launch=1"
 - runFlow:
     when:
       visible: "Open"

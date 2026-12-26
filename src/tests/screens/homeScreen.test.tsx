@@ -6,7 +6,8 @@
  */
 
 import React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
 import { PopupProvider } from "../../components/ui/Popup";
 import { HomeScreen } from "../../screens/home/HomeScreen";
 import { useCharacterStore } from "../../store/characterStore";
@@ -251,6 +252,9 @@ describe("Home cards", () => {
 			useCharacterStore.setState({ characters: [...useCharacterStore.getState().characters, char("z", "Zed", { sortOrder: 9 })] });
 		});
 		expect(cardNames()).toContain("Zed");
+		// The glow is always there; only its opacity shows it.
+		const glow = within(screen.getByTestId("home-card-z")).getByTestId("home-card-glow", { includeHiddenElements: true });
+		expect(StyleSheet.flatten(glow.props.style)).toMatchObject({ opacity: 1, boxShadow: expect.stringContaining("12px") });
 	});
 });
 

@@ -50,7 +50,9 @@ onFlowComplete:
 - tapOn:
     id: "level-up-next"
 
-# A skill, the instrument, two cantrips and four spells.
+# A skill, the instrument, two cantrips and four spells. In each list, only the row scrolled to and rows
+# below it are tapped: a long swipe can leave the row above it behind the window's title bar, where a
+# tap hits the bar instead (seen on GitHub's runner).
 - scrollUntilVisible:
     element:
       id: "choice-srd-2024-bard-multiclassSkill-1-list-History"
@@ -83,14 +85,14 @@ onFlowComplete:
 # A tap while the list is still moving misses its row.
 - waitForAnimationToEnd
 - tapOn:
-    id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_dancing-lights"
+    id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_light"
 - assertVisible:
-    id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_dancing-lights"
+    id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_light"
     text: "checkbox, checked"
 - tapOn:
-    id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_light"
+    id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_mending"
 - assertVisible:
-    id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_light"
+    id: "choice-srd-2024-bard-cantrips-1-list-srd-2024_mending"
     text: "checkbox, checked"
 - scrollUntilVisible:
     element:
@@ -100,11 +102,6 @@ onFlowComplete:
 # A tap while the list is still moving misses its row.
 - waitForAnimationToEnd
 - tapOn:
-    id: "choice-srd-2024-bard-spells-1-list-srd-2024_animal-friendship"
-- assertVisible:
-    id: "choice-srd-2024-bard-spells-1-list-srd-2024_animal-friendship"
-    text: "checkbox, checked"
-- tapOn:
     id: "choice-srd-2024-bard-spells-1-list-srd-2024_bane"
 - assertVisible:
     id: "choice-srd-2024-bard-spells-1-list-srd-2024_bane"
@@ -118,6 +115,11 @@ onFlowComplete:
     id: "choice-srd-2024-bard-spells-1-list-srd-2024_color-spray"
 - assertVisible:
     id: "choice-srd-2024-bard-spells-1-list-srd-2024_color-spray"
+    text: "checkbox, checked"
+- tapOn:
+    id: "choice-srd-2024-bard-spells-1-list-srd-2024_command"
+- assertVisible:
+    id: "choice-srd-2024-bard-spells-1-list-srd-2024_command"
     text: "checkbox, checked"
 - tapOn:
     id: "level-up-next"

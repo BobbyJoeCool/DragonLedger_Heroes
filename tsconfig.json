@@ -4,6 +4,8 @@
 		"strict": true,
 		"forceConsistentCasingInFileNames": true,
 		"module": "ESNext",
+		// TypeScript 6 only loads the global types named here: Jest's for the tests, Node's for the tests and scripts.
+		"types": ["jest", "node"],
 		"paths": {
 			"@engine/*": ["./src/engine/*"],
 			"@store/*": ["./src/store/*"],

@@ -79,7 +79,7 @@ const styles = StyleSheet.create({
 		alignItems: "center",
 	},
 	fill: { position: "absolute", left: 0, top: 0, bottom: 0 },
-	grain: { ...StyleSheet.absoluteFillObject, width: "100%", height: "100%", opacity: 0.6 },
+	grain: { ...StyleSheet.absoluteFill, width: "100%", height: "100%", opacity: 0.6 },
 	text: {
 		fontFamily: FONTS.bodyBold,
 		fontSize: 22,

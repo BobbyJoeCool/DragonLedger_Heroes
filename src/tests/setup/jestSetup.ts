@@ -33,6 +33,16 @@ jest.mock("expo-sqlite", () => ({
 
 // Gesture handler and Reanimated ship their own Jest setups for running without native code.
 require("react-native-gesture-handler/jestSetup");
+// Connecting gestures to the UI thread needs native code, and the library's own setup leaves it in.
+jest.mock("react-native-gesture-handler/lib/module/handlers/gestures/installUIRuntimeBindings", () => ({
+	/** Stands in for connecting gestures to the UI thread, and does nothing. Tests don't check that connection. */
+	installUIRuntimeBindings: () => {},
+}));
+// App.tsx puts GestureHandlerRootView around the whole app. Tests render one screen at a time, without it.
+jest.mock("react-native-gesture-handler/lib/module/v3/detectors/useEnsureGestureHandlerRootView", () => ({
+	/** Stands in for the check that a GestureHandlerRootView is around the screen, and does nothing. Tests won't notice a missing one. */
+	useEnsureGestureHandlerRootView: () => {},
+}));
 jest.mock("react-native-reanimated", () => require("react-native-reanimated/mock"));
 
 // Haptics have no native module in tests; individual tests spy on impactAsync.
