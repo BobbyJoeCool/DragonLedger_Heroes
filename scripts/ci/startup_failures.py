@@ -18,12 +18,17 @@ from pathlib import Path
 def opens_app(command: dict) -> bool:
     """Says whether a command, or any command nested in it, opens a link (launches the app).
 
+    The flow's own settings don't count: they list the commands of its onFlowComplete cleanup, which
+    can open the app too, but Maestro marks the settings as completed before the flow has opened anything.
+
     Args:
         command: One Maestro command object, e.g. {"runFlowCommand": {...}}.
 
     Returns:
-        True when an openLinkCommand is inside it.
+        True when an openLinkCommand is inside it and it isn't the flow's settings.
     """
+    if "applyConfigurationCommand" in command:
+        return False
     text = json.dumps(command)
     return '"openLinkCommand"' in text
 

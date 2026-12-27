@@ -1,6 +1,7 @@
 /**
- * App root: opens the database, loads settings, fonts and purchases, then
- * shows the navigation tree under the active theme with its page texture.
+ * App root: opens the database, loads settings and fonts, then shows the
+ * navigation tree under the active theme with its page texture. Purchases are
+ * checked in the background.
  */
 
 import React, { useEffect, useState } from "react";
@@ -17,8 +18,7 @@ import {
 import { seedCharactersIfEmpty } from "./src/data/seedCharacters";
 import { useSettingsStore } from "./src/store/settingsStore";
 import { useCharacterStore } from "./src/store/characterStore";
-import { useEntitlementStore } from "./src/store/entitlementStore";
-import { initialize as initializePurchases } from "./src/purchases/purchaseManager";
+import { usePurchaseCheck } from "./src/purchases/usePurchaseCheck";
 import { ThemeProvider, useTheme } from "./src/theme/ThemeContext";
 import { RootStackNavigator } from "./src/navigation/RootStackNavigator";
 import { useAppFonts } from "./src/theme/fonts";
@@ -56,14 +56,15 @@ async function seedStartupData(): Promise<void> {
 }
 
 /**
- * Runs startup (database, settings, purchases, seeding) and font loading, then
- * renders the app. Shows a spinner until both are done and an error screen if
- * startup fails. A font that fails to load does not block the app; text falls
+ * Runs startup (database and settings) and font loading, then renders the
+ * app. Shows a spinner until both are done and an error screen if startup
+ * fails. Purchases and seeding need the internet, so they run in the background
+ * and never block the app. Neither does a font that fails to load; text falls
  * back to the system font.
  *
  * Side effects: creates or migrates the SQLite database, seeds content and
- * sample characters when empty (see seedStartupData), initializes RevenueCat, registers fonts,
- * and locks phones to portrait.
+ * sample characters when empty (see seedStartupData), checks purchases (see usePurchaseCheck),
+ * registers fonts, and locks phones to portrait.
  *
  * @returns The startup screen or the navigation tree.
  */
@@ -73,7 +74,8 @@ function AppContent() {
 	const [ready, setReady] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const hydrateSettings = useSettingsStore((s) => s.hydrate);
-	const refreshEntitlements = useEntitlementStore((s) => s.refreshEntitlements);
+
+	usePurchaseCheck(ready);
 
 	useEffect(() => {
 		void lockPhoneToPortrait();
@@ -81,8 +83,6 @@ function AppContent() {
 			try {
 				await initializeDatabase();
 				await hydrateSettings();
-				initializePurchases();
-				await refreshEntitlements();
 				void seedStartupData();
 				setReady(true);
 			} catch (e: unknown) {
