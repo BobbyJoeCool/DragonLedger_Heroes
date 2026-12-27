@@ -45,7 +45,7 @@ describe("sample characters", () => {
 
 describe("seedCharactersIfEmpty", () => {
 	it("marks every sample complete so Home opens its sheet, not the wizard", async () => {
-		await seedCharactersIfEmpty();
+		expect(await seedCharactersIfEmpty()).toBe(true);
 		// Jest runs as a development build, so every sample is seeded.
 		expect(charDb.updateCharacterIdentity).toHaveBeenCalledTimes(SEEDS.length);
 		for (const seed of SEEDS) {
@@ -56,7 +56,7 @@ describe("seedCharactersIfEmpty", () => {
 	it("adds nothing when characters already exist", async () => {
 		(charDb.getAllCharacters as jest.Mock).mockResolvedValueOnce([{ id: "x" }]);
 		(charDb.createCharacter as jest.Mock).mockClear();
-		await seedCharactersIfEmpty();
+		expect(await seedCharactersIfEmpty()).toBe(false);
 		expect(charDb.createCharacter).not.toHaveBeenCalled();
 	});
 });

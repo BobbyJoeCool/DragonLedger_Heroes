@@ -44,8 +44,10 @@ export interface CharacterCardProps {
 	onMenu?: () => void;
 	/** Reorder mode: shows ← → in place of ⋮. */
 	reorder?: { onEarlier?: () => void; onLater?: () => void };
-	/** Glows briefly when it appears (a new or imported card). */
+	/** Turning this on makes the card glow briefly (a new or imported character). */
 	glow?: boolean;
+	/** Called when the glow starts. Turning `glow` off after that doesn't cut it short. */
+	onGlow?: () => void;
 }
 
 /**
@@ -55,7 +57,7 @@ export interface CharacterCardProps {
  * @returns The card. Its open target reads "<name>, level <n>, <type line>[, draft][, <tagline>]"; the
  *   ⋮ button is `home-card-menu-<id>`, the move buttons `home-card-earlier-<id>` and `home-card-later-<id>`.
  */
-export function CharacterCard({ id, name, text, classKey, color, marble, portraitUri, width, isDraft, onOpen, onMenu, reorder, glow }: CharacterCardProps) {
+export function CharacterCard({ id, name, text, classKey, color, marble, portraitUri, width, isDraft, onOpen, onMenu, reorder, glow, onGlow }: CharacterCardProps) {
 	const k = width / 240;
 	const badge = Math.round(52 * k);
 	const seed = hashSeed(id);
@@ -65,7 +67,8 @@ export function CharacterCard({ id, name, text, classKey, color, marble, portrai
 		if (!glow) return;
 		glowAnim.setValue(1);
 		Animated.timing(glowAnim, { toValue: 0, duration: 2200, delay: 400, useNativeDriver: true }).start();
-	}, [glow, glowAnim]);
+		onGlow?.();
+	}, [glow, glowAnim, onGlow]);
 
 	const label = `${name}, level ${text.level}, ${text.typeLine}${isDraft ? ", draft" : ""}${text.tagline ? `, ${text.tagline}` : ""}`;
 	const fontSize = nameFontSize(name) * Math.min(1.3, Math.max(0.8, k));

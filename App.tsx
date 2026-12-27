@@ -46,8 +46,9 @@ async function seedStartupData(): Promise<void> {
 	await seedTypesIfEmpty(SHEET_CONTENT_TYPES);
 	if (ready) {
 		try {
-			await seedCharactersIfEmpty();
-			await useCharacterStore.getState().loadCharacterList();
+			const addedSamples = await seedCharactersIfEmpty();
+			// The samples aren't the player's new characters, so Home shouldn't light one up.
+			await useCharacterStore.getState().loadCharacterList({ startOver: addedSamples });
 		} catch (e) {
 			console.warn("Seeding sample characters failed:", e instanceof Error ? e.message : e);
 		}

@@ -92,6 +92,7 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 	const popup = usePopup();
 	const { width, height } = useWindowDimensions();
 	const characters = useCharacterStore((s) => s.characters);
+	const listStarts = useCharacterStore((s) => s.listStarts);
 	const loadList = useCharacterStore((s) => s.loadCharacterList);
 	const purchaseState = useEntitlementStore((s) => s.purchaseState);
 	const capOverride = useSettingsStore((s) => s.settings?.characterCapOverride ?? null);
@@ -102,16 +103,23 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 	const [reordering, setReordering] = useState(false);
 	const [glowId, setGlowId] = useState<string | null>(null);
 	const [importedIds, setImportedIds] = useState<string[]>([]);
-	const known = useRef<Set<string> | null>(null);
+	const [inView, setInView] = useState(true);
+	const known = useRef<{ ids: Set<string>; starts: number }>({ ids: new Set(), starts: 0 });
 	const wide = Math.min(width, height) >= 600;
 
 	// Load the list now, and again whenever Home comes back into view: play on a
 	// sheet (HP, inventory, slots…) changes a character's Last updated time.
 	useEffect(() => {
 		void loadList();
-		return navigation.addListener("focus", () => {
+		const stopFocus = navigation.addListener("focus", () => {
+			setInView(true);
 			void loadList();
 		});
+		const stopBlur = navigation.addListener("blur", () => setInView(false));
+		return () => {
+			stopFocus();
+			stopBlur();
+		};
 	}, [loadList, navigation]);
 
 	// Follows the params object, not just its tab: asking twice for the same tab must work after the player switched away.
@@ -119,15 +127,19 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 		if (route.params?.tab) setTab(route.params.tab);
 	}, [route.params]);
 
-	// A card that wasn't there before (new or imported) glows once.
+	// A character that wasn't there before (new or imported) gets a glowing card. A list that just
+	// started over (the app's first load, or the samples being added) has no new characters in it.
 	useEffect(() => {
-		const ids = new Set(characters.map((c) => c.id));
-		if (known.current) {
-			const added = characters.filter((c) => !known.current!.has(c.id));
+		const before = known.current;
+		if (listStarts === before.starts) {
+			const added = characters.filter((c) => !before.ids.has(c.id));
 			if (added.length) setGlowId(added[added.length - 1].id);
 		}
-		known.current = ids;
-	}, [characters]);
+		known.current = { ids: new Set(characters.map((c) => c.id)), starts: listStarts };
+	}, [characters, listStarts]);
+
+	/** Forgets the new card once it glows. Otherwise it would glow again whenever its card is drawn anew, as when the player comes back from Settings. */
+	const handleGlow = useCallback(() => setGlowId(null), []);
 
 	// Which characters have a kept file, for the card menu's Import again. Without the list the row is just missing.
 	useEffect(() => {
@@ -285,7 +297,9 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 							portraitUri={portraitAddress(c.portraitUri)}
 							width={cardWidth}
 							isDraft={c.isDraft}
-							glow={c.id === glowId}
+							// Characters are added while the builder or Import covers Home, so the glow waits until the player can see it.
+							glow={inView && c.id === glowId}
+							onGlow={handleGlow}
 							onOpen={() => handleOpen(c)}
 							onMenu={() => openMenu(c)}
 							reorder={
