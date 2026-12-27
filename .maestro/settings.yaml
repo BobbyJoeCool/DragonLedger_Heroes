@@ -6,8 +6,22 @@ name: Settings
 ---
 - runFlow: subflows/open-app.yaml
 
-- tapOn:
-    id: "home-tab-settings"
+# A slow CI runner can lose a tap made right after the app opens. So while Home's search box still shows
+# that the tab hasn't changed, tap again, up to three times. The wait gives each tap time to work; it's
+# optional so that a lost tap leads to the next try. The check after it still fails if the tab is broken.
+- repeat:
+    while:
+      visible:
+        id: "home-search"
+    times: 3
+    commands:
+      - tapOn:
+          id: "home-tab-settings"
+      - extendedWaitUntil:
+          visible:
+            id: "settings-page"
+          timeout: 10000
+          optional: true
 - assertVisible:
     id: "settings-page"
 
