@@ -27,7 +27,7 @@ RevenueCat (`react-native-purchases`) stays on version 11. Version 12 needs Swif
 
 ## Tests and CI
 
-Every change passes all of these locally before its pull request is opened, whatever CI runs afterwards. Run them from the repo root:
+Every change passes the first three of these locally before its pull request is opened, whatever CI runs afterwards. The full set of end-to-end flows takes about 50 minutes, so it runs locally only at the end of a phase and for the v1.0.0 release. Run them from the repo root:
 
 | Command | What it checks |
 |---|---|
@@ -43,6 +43,6 @@ GitHub Actions ([ci.yml](.github/workflows/ci.yml)) has two jobs:
 | **Type check and tests** (about 2 minutes) | Every pull request and every push to `main` |
 | **E2E (Maestro, iOS simulator)** (over an hour) | Only pull requests with the `full-ci` label |
 
-A pull request that **completes a phase** or **changes the version** must have the `full-ci` label, so the end-to-end flows have to pass before it merges. Other pull requests skip that job on GitHub. CI comes on top of the local run and never replaces it.
+A pull request that **completes a phase** or **changes the version** must have the `full-ci` label, so the end-to-end flows have to pass before it merges. Other pull requests skip that job on GitHub. CI comes on top of the local checks and never replaces them.
 
 Both jobs are required to merge into `main`; GitHub counts a skipped job as passed. Adding the label to an open pull request starts the flows.
