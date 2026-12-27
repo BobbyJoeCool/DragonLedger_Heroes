@@ -96,10 +96,13 @@ let mockWindow = { width: 390, height: 844, scale: 2, fontScale: 1 };
 
 const navigate = jest.fn();
 let focusListener: (() => void) | null = null;
+let blurListener: (() => void) | null = null;
 const addListener = jest.fn((event: string, cb: () => void) => {
 	if (event === "focus") focusListener = cb;
+	if (event === "blur") blurListener = cb;
 	return () => {
-		focusListener = null;
+		if (event === "focus") focusListener = null;
+		if (event === "blur") blurListener = null;
 	};
 });
 
@@ -135,6 +138,28 @@ function cardNames(): string[] {
 	return screen.getAllByLabelText(/, level \d+, /).map((el) => String(el.props.accessibilityLabel).split(",")[0]);
 }
 
+/**
+ * How bright a card's glow is.
+ *
+ * @param id - The character.
+ * @returns The glow's opacity: 1 when it starts, 0 without one.
+ */
+function glowOf(id: string): number {
+	// The glow is always there; only its opacity shows it.
+	const glow = within(screen.getByTestId(`home-card-${id}`)).getByTestId("home-card-glow", { includeHiddenElements: true });
+	return StyleSheet.flatten(glow.props.style).opacity;
+}
+
+/**
+ * Adds a character to the database and reads the list again, as the builder and Import do.
+ *
+ * @param id - Its id.
+ */
+async function addCharacter(id: string): Promise<void> {
+	mockList = [...mockList, char(id, `New ${id}`, { sortOrder: 9 })];
+	await act(async () => useCharacterStore.getState().loadCharacterList());
+}
+
 beforeEach(() => {
 	seed();
 	mockWindow = { width: 390, height: 844, scale: 2, fontScale: 1 };
@@ -142,7 +167,7 @@ beforeEach(() => {
 	mockShare.mockClear();
 	jest.mocked(charDb.updateCharacterIdentity).mockClear();
 	jest.mocked(charDb.saveCharacterOrder).mockClear();
-	useCharacterStore.setState({ characters: [], activeCharacter: null, activeCharacterId: null } as never);
+	useCharacterStore.setState({ characters: [], listStarts: 0, activeCharacter: null, activeCharacterId: null } as never);
 	useEntitlementStore.setState({ purchaseState: { oneTime: ["adventurer_unlock"], subscription: null, proTrialActive: false } } as never);
 	useSettingsStore.setState({
 		settings: {
@@ -246,15 +271,54 @@ describe("Home cards", () => {
 		expect(cardNames()).toEqual(["Drake", "Noah Glowstorm", "Vigo"]);
 	});
 
-	it("glows a card that appears after the first load", async () => {
+	it("glows no card when the app starts, or when the player comes back to Characters or Home", async () => {
 		await renderHome();
-		await act(async () => {
-			useCharacterStore.setState({ characters: [...useCharacterStore.getState().characters, char("z", "Zed", { sortOrder: 9 })] });
-		});
-		expect(cardNames()).toContain("Zed");
-		// The glow is always there; only its opacity shows it.
+		expect(["d", "n", "v"].map(glowOf)).toEqual([0, 0, 0]);
+		await act(async () => fireEvent.press(screen.getByTestId("home-tab-settings")));
+		await act(async () => fireEvent.press(screen.getByTestId("home-tab-characters")));
+		expect(["d", "n", "v"].map(glowOf)).toEqual([0, 0, 0]);
+		await act(async () => blurListener?.());
+		await act(async () => focusListener?.());
+		expect(["d", "n", "v"].map(glowOf)).toEqual([0, 0, 0]);
+	});
+
+	it("glows no card when the sample characters are added to a new install", async () => {
+		const samples = mockList;
+		mockList = [];
+		await renderHome();
+		expect(screen.getByText("No heroes yet")).toBeTruthy();
+		mockList = samples;
+		await act(async () => useCharacterStore.getState().loadCharacterList({ startOver: true }));
+		expect(["d", "n", "v"].map(glowOf)).toEqual([0, 0, 0]);
+	});
+
+	it("glows a new character's card, but not again after another tab", async () => {
+		await renderHome();
+		await addCharacter("z");
+		expect(["d", "n", "v", "z"].map(glowOf)).toEqual([0, 0, 0, 1]);
 		const glow = within(screen.getByTestId("home-card-z")).getByTestId("home-card-glow", { includeHiddenElements: true });
-		expect(StyleSheet.flatten(glow.props.style)).toMatchObject({ opacity: 1, boxShadow: expect.stringContaining("12px") });
+		expect(StyleSheet.flatten(glow.props.style)).toMatchObject({ boxShadow: expect.stringContaining("12px") });
+		await act(async () => fireEvent.press(screen.getByTestId("home-tab-settings")));
+		await act(async () => fireEvent.press(screen.getByTestId("home-tab-characters")));
+		expect(glowOf("z")).toBe(0);
+	});
+
+	it("glows the first character of an empty list", async () => {
+		mockList = [];
+		await renderHome();
+		await addCharacter("z");
+		expect(glowOf("z")).toBe(1);
+	});
+
+	it("waits to glow until the player is back on Home and its Characters tab", async () => {
+		await renderHome();
+		await act(async () => fireEvent.press(screen.getByTestId("home-tab-settings")));
+		await act(async () => blurListener?.());
+		await addCharacter("z");
+		await act(async () => fireEvent.press(screen.getByTestId("home-tab-characters")));
+		expect(glowOf("z")).toBe(0);
+		await act(async () => focusListener?.());
+		expect(glowOf("z")).toBe(1);
 	});
 });
 

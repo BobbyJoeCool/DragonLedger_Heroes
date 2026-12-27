@@ -215,12 +215,12 @@ export const SEEDS: SeedDef[] = [
  * Side effect: writes characters, their classes, HP rolls and state to the database,
  * and marks each one complete (not a draft).
  *
- * @returns Resolves when done (or nothing was needed).
+ * @returns True when it added them, false when there were characters already.
  * @throws When a write fails, e.g. a foreign key to content not yet imported.
  */
-export async function seedCharactersIfEmpty(): Promise<void> {
+export async function seedCharactersIfEmpty(): Promise<boolean> {
 	const existing = await charDb.getAllCharacters();
-	if (existing.length > 0) return;
+	if (existing.length > 0) return false;
 
 	for (const seed of samplesFor(__DEV__)) {
 		const character = await charDb.createCharacter({
@@ -254,4 +254,5 @@ export async function seedCharactersIfEmpty(): Promise<void> {
 		// Characters start as drafts (for the wizard); samples are complete, so Home opens their sheet.
 		await charDb.updateCharacterIdentity(character.id, { isDraft: false });
 	}
+	return true;
 }

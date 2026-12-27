@@ -9,6 +9,8 @@ import React from "react";
 import { AppState, Text } from "react-native";
 import { act, render, screen, waitFor } from "@testing-library/react-native";
 import App from "../../../App";
+import { seedTypesIfEmpty } from "../../data/importManager";
+import { seedCharactersIfEmpty } from "../../data/seedCharacters";
 import { useEntitlementStore } from "../../store/entitlementStore";
 import type { PurchaseState } from "../../types/purchases";
 
@@ -18,9 +20,10 @@ jest.mock("../../store/settingsStore", () => {
 	const state = { settings: null, hydrate: jest.fn(async () => {}) };
 	return { useSettingsStore: (select: (s: typeof state) => unknown) => select(state) };
 });
-jest.mock("../../store/characterStore", () => ({ useCharacterStore: { getState: () => ({ loadCharacterList: jest.fn(async () => {}) }) } }));
+const mockLoadCharacterList = jest.fn(async (_options?: { startOver?: boolean }) => {});
+jest.mock("../../store/characterStore", () => ({ useCharacterStore: { getState: () => ({ loadCharacterList: mockLoadCharacterList }) } }));
 jest.mock("../../data/importManager", () => ({ seedTypesIfEmpty: jest.fn(async () => false) }));
-jest.mock("../../data/seedCharacters", () => ({ seedCharactersIfEmpty: jest.fn(async () => {}) }));
+jest.mock("../../data/seedCharacters", () => ({ seedCharactersIfEmpty: jest.fn(async () => false) }));
 jest.mock("../../theme/fonts", () => ({ ...jest.requireActual("../../theme/fonts"), useAppFonts: () => ({ loaded: true, error: null }) }));
 jest.mock("../../components/shared/PageTexture", () => ({ PageTexture: () => null }));
 jest.mock("../../navigation/RootStackNavigator", () => ({ RootStackNavigator: () => mockHome() }));
@@ -129,4 +132,11 @@ it("stops listening when the app is removed", async () => {
 	removeListener.mockClear();
 	unmount();
 	expect(removeListener).toHaveBeenCalled();
+});
+
+it.each([true, false])("starts Home's list over only when the samples were added (%s)", async (added) => {
+	jest.mocked(seedTypesIfEmpty).mockResolvedValueOnce(true);
+	jest.mocked(seedCharactersIfEmpty).mockResolvedValueOnce(added);
+	render(<App />);
+	await waitFor(() => expect(mockLoadCharacterList).toHaveBeenCalledWith({ startOver: added }));
 });

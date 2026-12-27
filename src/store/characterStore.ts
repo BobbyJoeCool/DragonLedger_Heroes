@@ -39,6 +39,11 @@ import { queueSettled } from "../data/characterQueue";
 
 interface CharacterStore {
 	characters: Character[];
+	/**
+	 * Goes up each time the list starts over: 0 before the first load, then 1, and one more when the samples are added.
+	 * Home only counts a character as new when it joins a list that didn't just start over.
+	 */
+	listStarts: number;
 	activeCharacterId: string | null;
 	activeCharacter: Character | null;
 	activeState: CharacterState | null;
@@ -56,7 +61,16 @@ interface CharacterStore {
 	computedMaxHp: number;
 	characterLevel: number;
 
-	loadCharacterList: () => Promise<void>;
+	/**
+	 * Reads every character from the database into `characters`.
+	 *
+	 * Side effect: raises `listStarts` on the first load, and when asked to.
+	 *
+	 * @param options.startOver - Counts everyone in the list as already there, so Home lights up no card.
+	 * @returns Resolves when the list is in the store.
+	 * @throws When the database can't be read.
+	 */
+	loadCharacterList: (options?: { startOver?: boolean }) => Promise<void>;
 	loadCharacter: (id: string) => Promise<void>;
 	/**
 	 * Reads the active character's rules features again and works its numbers
@@ -267,6 +281,7 @@ async function capCurrentHp(id: string, computedMax: number, tx: Writer): Promis
 
 export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	characters: [],
+	listStarts: 0,
 	activeCharacterId: null,
 	activeCharacter: null,
 	activeState: null,
@@ -283,9 +298,9 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	computedMaxHp: 0,
 	characterLevel: 0,
 
-	loadCharacterList: async () => {
+	loadCharacterList: async ({ startOver = false } = {}) => {
 		const characters = await charDb.getAllCharacters();
-		set({ characters });
+		set((s) => ({ characters, listStarts: startOver || s.listStarts === 0 ? s.listStarts + 1 : s.listStarts }));
 	},
 
 	loadCharacter: async (id) => {

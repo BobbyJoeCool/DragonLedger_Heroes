@@ -6,6 +6,7 @@
  */
 
 import React from "react";
+import { StyleSheet } from "react-native";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import {
 	Button,
@@ -97,6 +98,15 @@ describe("SegmentedControl", () => {
 		render(<SegmentedControl options={[...options]} value="az" onChange={onChange} />);
 		fireEvent.press(screen.getByRole("tab", { name: "A–Z" }));
 		expect(onChange).not.toHaveBeenCalled();
+	});
+
+	it("keeps little space beside the labels of equal segments, so short words don't break on a phone", () => {
+		const padding = () => StyleSheet.flatten(screen.getByRole("tab", { name: "A–Z" }).props.style).paddingHorizontal;
+		render(<SegmentedControl options={[...options]} value="az" onChange={jest.fn()} grow />);
+		expect(padding()).toBe(4);
+		// Segments as wide as their words don't need it.
+		screen.rerender(<SegmentedControl options={[...options]} value="az" onChange={jest.fn()} />);
+		expect(padding()).toBe(12);
 	});
 });
 

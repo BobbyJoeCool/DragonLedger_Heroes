@@ -9,6 +9,9 @@ Prints one line per failed flow: "startup<TAB>file" or "real<TAB>file<TAB>messag
 Side effects: none (reads the report and Maestro's commands.json files).
 """
 
+# Lets Python 3.9, which comes with Xcode, read type hints like "list | None".
+from __future__ import annotations
+
 import json
 import sys
 import xml.etree.ElementTree as ET

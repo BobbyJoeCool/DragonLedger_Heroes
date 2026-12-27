@@ -74,6 +74,7 @@ const styles = StyleSheet.create({
 	fit: { alignSelf: "flex-start" },
 	grow: { alignSelf: "stretch" },
 	segment: { minHeight: 36, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
-	segmentGrow: { flex: 1 },
+	// Equal segments can be narrow (six abilities on a phone), so they keep little space at the sides or words would break.
+	segmentGrow: { flex: 1, paddingHorizontal: 4 },
 	label: { fontFamily: FONTS.bodySemiBold, fontSize: 15 },
 });
