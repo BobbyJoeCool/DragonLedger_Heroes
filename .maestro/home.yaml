@@ -39,8 +39,10 @@ name: Home
 - tapOn:
     id: "edit-card-tagline"
 - inputText: "Keeper of the flame"
-- tapOn:
-    id: "edit-card-tagline-label"
+- runFlow:
+    file: subflows/close-keyboard.yaml
+    env:
+      LABEL: "edit-card-tagline-label"
 - tapOn:
     id: "edit-card-save"
 # The card reads as one element whose label ends with the tagline.

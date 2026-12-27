@@ -1,0 +1,17 @@
+# Closes the keyboard by tapping a field's label (the popup's scroll view closes it for taps outside a
+# field). For fields where Return adds a line instead of closing it, and hideKeyboard can't be used.
+# iOS sometimes ignores a tap made right after typing, so this looks for the keyboard's space bar before
+# each tap and taps again while it's still there.
+# Set LABEL to the label's id.
+appId: host.exp.Exponent
+---
+- repeat:
+    while:
+      visible:
+        id: "space"
+    times: 4
+    commands:
+      - tapOn:
+          id: ${LABEL}
+- assertNotVisible:
+    id: "space"

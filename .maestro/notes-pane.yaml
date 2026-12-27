@@ -59,9 +59,10 @@ name: Notes pane
 - tapOn:
     id: "card-editor-text"
 - inputText: "The library of Candlekeep"
-# Tapping the field's label closes the keyboard (hideKeyboard can't here).
-- tapOn:
-    id: "card-editor-text-label"
+- runFlow:
+    file: subflows/close-keyboard.yaml
+    env:
+      LABEL: "card-editor-text-label"
 - tapOn:
     id: "card-editor-save"
 - assertVisible: ".*The library of Candlekeep.*"
@@ -83,8 +84,10 @@ name: Notes pane
 - tapOn:
     id: "note-body"
 - inputText: "Goblins on the Triboar Trail"
-- tapOn:
-    id: "note-body-label"
+- runFlow:
+    file: subflows/close-keyboard.yaml
+    env:
+      LABEL: "note-body-label"
 - tapOn:
     id: "note-save"
 - assertNotVisible:
