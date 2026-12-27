@@ -60,9 +60,10 @@ onFlowComplete:
 - tapOn:
     id: "feature-new-description"
 - inputText: "You have a Climb Speed and a Swim Speed equal to your Speed. Your Strength score increases by 4, to a maximum of 10."
-# Tapping the field's label closes the keyboard (hideKeyboard can't here).
-- tapOn:
-    id: "feature-new-description-label"
+- runFlow:
+    file: subflows/close-keyboard.yaml
+    env:
+      LABEL: "feature-new-description-label"
 - tapOn:
     id: "feature-new-add"
 - assertNotVisible:

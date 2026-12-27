@@ -6,7 +6,7 @@
  */
 
 import React, { useRef, useState } from "react";
-import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { ScrollView, StyleSheet, Text, View, useWindowDimensions, type ScrollViewInstance } from "react-native";
 import { useSettingsStore } from "../../store/settingsStore";
 import { useCharacterStore } from "../../store/characterStore";
 import { ThemeScope, useTheme } from "../../theme/ThemeContext";
@@ -76,7 +76,7 @@ export function SettingsPage({ onImport, onContentHelp }: { onImport: () => void
 	const setSettings = useSettingsStore((s) => s.setSettings);
 	const characters = useCharacterStore((s) => s.characters);
 	const withContent = useSourcesWithContent();
-	const scroll = useRef<ScrollView>(null);
+	const scroll = useRef<ScrollViewInstance>(null);
 	const offsets = useRef<Partial<Record<SettingsSection, number>>>({});
 	const [current, setCurrent] = useState<SettingsSection>("Appearance");
 

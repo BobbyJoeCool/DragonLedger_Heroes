@@ -31,10 +31,8 @@ expo-env.d.ts
 # Metro bundler
 .metro-health-check*
 
-# iOS
-ios/Pods/
-ios/build/
-ios/.xcode.env.local
+# iOS: `npx expo prebuild` makes the whole folder from app.json, so changes made in it are lost
+/ios/
 *.xcworkspace
 *.xcuserdata/
 DerivedData/

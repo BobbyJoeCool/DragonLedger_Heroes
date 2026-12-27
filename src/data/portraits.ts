@@ -26,7 +26,7 @@ const FOLDER = "portraits";
 export function savePortrait(characterId: string, { base64, type }: Portrait): string {
 	new Directory(Paths.document, FOLDER).create({ intermediates: true, idempotent: true });
 	const stored = `${FOLDER}/${characterId}.${type}`;
-	new File(Paths.document, stored).write(base64, { encoding: "base64" });
+	new File(Paths.document, stored).writeSync(base64, { encoding: "base64" });
 	return stored;
 }
 

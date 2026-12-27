@@ -120,7 +120,7 @@ export async function shareCharacters(ids: string[], title: string): Promise<voi
 		const file = new File(Paths.cache, title);
 		// Replaces the file left by an earlier export with the same name.
 		file.create({ overwrite: true });
-		file.write(json);
+		file.writeSync(json);
 		await Share.share({ url: file.uri });
 		return;
 	}

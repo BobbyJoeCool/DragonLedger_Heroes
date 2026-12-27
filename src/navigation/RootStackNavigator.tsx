@@ -1,4 +1,5 @@
 import React from "react";
+import { isRunningInExpoGo } from "expo";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "./types";
 import { HomeScreen } from "../screens/home/HomeScreen";
@@ -32,6 +33,9 @@ export function RootStackNavigator() {
 				headerStyle: { backgroundColor: t.chrome },
 				headerTintColor: t.chromeInk,
 				headerTitleStyle: { color: t.chromeInk, fontFamily: t.fontDisplay },
+				// On iOS each screen sets the clock's color itself; App.tsx's StatusBar doesn't reach it. The chrome is
+				// always dark, so it's always light. Expo Go doesn't allow this and would show an error.
+				...(isRunningInExpoGo() ? {} : { statusBarStyle: "light" as const }),
 			}}
 		>
 			<Stack.Screen

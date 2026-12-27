@@ -76,7 +76,10 @@ jobs:
         env:
           CI: "1"
         run: |
-          npx expo start --ios > metro.log 2>&1 &
+          # Metro is the server the app loads from. With --ios, Expo also installs Expo Go and opens the app,
+          # and on a slow runner opening it can time out. Expo then quits and takes Metro with it, so every
+          # flow would fail. When that happens, start Metro again without opening anything.
+          (npx expo start --ios || npx expo start) > metro.log 2>&1 &
           for i in $(seq 1 90); do
             if curl -fs http://127.0.0.1:8081/status | grep -q running; then echo "Metro is up"; break; fi
             sleep 5
@@ -86,6 +89,18 @@ jobs:
             if xcrun simctl listapps booted | grep -q host.exp.Exponent; then echo "Expo Go installed"; break; fi
             sleep 5
           done
+          # Expo writes "Waiting on ..." once it is done opening the app, or once the second Metro runs. Before
+          # that, Metro could still stop for a few seconds, just when the flows start.
+          for i in $(seq 1 60); do
+            if grep -q "Waiting on" metro.log; then echo "Metro is staying up"; break; fi
+            sleep 5
+          done
+          # Without Metro or Expo Go every flow would fail, over an hour later. Stop here instead and show why.
+          if ! curl -fs http://127.0.0.1:8081/status | grep -q running || ! xcrun simctl listapps booted | grep -q host.exp.Exponent; then
+            echo "::error::Metro isn't running or Expo Go isn't installed"
+            cat metro.log
+            exit 1
+          fi
 
       - name: Run Maestro flows
         env:
