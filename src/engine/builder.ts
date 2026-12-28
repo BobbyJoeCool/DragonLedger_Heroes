@@ -222,6 +222,19 @@ export function wordNumber(text: string): number {
 }
 
 /**
+ * Reads a feature that teaches spells of the player's choice from other classes' lists ("You learn two spells of
+ * your choice. These spells can come from the Cleric, Druid, or Wizard spell list", Magical Discoveries).
+ *
+ * @param text - The feature's text.
+ * @returns How many spells, and the names of the classes whose lists they come from; null when it's another kind of feature.
+ */
+export function learnedSpells(text: string | null | undefined): { count: number; listNames: string[] } | null {
+	const m = (text ?? "").match(/you learn (\w+) spells? of your choice\. (?:these|the) spells? can come from the ([^.]+?) spell lists?\b/i);
+	// The names are written as a list: "Cleric, Druid, or Wizard".
+	return m ? { count: wordNumber(m[1]), listNames: m[2].split(/\s*,\s*(?:(?:or|and)\s+)?|\s+(?:or|and)\s+/i).filter(Boolean) } : null;
+}
+
+/**
  * The class features gained at exactly one class level.
  *
  * @param progression - Progression JSON.
@@ -346,8 +359,8 @@ function subclassChoices(cls: ChoiceClass, features: Record<string, ContentFeatu
 		// "…of your choice from the following list" names skills the app would have to read, so it stays text.
 		const skills = text.match(/proficiency (?:with|in) (\w+) skills? of your choice(?! from)/i);
 		if (skills) add(feature, "skills", wordNumber(skills[1]));
-		const learned = text.match(/you learn (\w+) spells? of your choice\. (?:these|the) spells? can come from the ([^.]+?) spell lists?\b/i);
-		if (learned) add(feature, "bonusSpells", wordNumber(learned[1]), { spellListNames: learned[2].split(/\s*,\s*(?:(?:or|and)\s+)?|\s+(?:or|and)\s+/i).filter(Boolean) });
+		const learned = learnedSpells(text);
+		if (learned) add(feature, "bonusSpells", learned.count, { spellListNames: learned.listNames });
 		const free = text.match(/choose (\w+) (?:\S+ ){0,4}?spells from the (\w+) school[^.]*?no higher than level (\d+)[^.]*?spellbook/i);
 		if (free && hasBook) add(feature, "spellbook", wordNumber(free[1]), { school: free[2].toLowerCase(), spellLevelCap: parseInt(free[3], 10) });
 	}

@@ -130,6 +130,11 @@ export interface KnownSpellEntry {
 	usesSlot: boolean;
 	/** Starred by hand (long press): always prepared, not counted toward the limit. */
 	alwaysPrepared?: boolean;
+	/**
+	 * The class or subclass feature the player picked the spell for (Magical Discoveries). It keeps the spell prepared,
+	 * and the sheet offers to swap it. Unset for spells picked before the app kept track of this. The name still shows when the feature isn't in the content.
+	 */
+	pickedFor?: { featureId: string; name: string };
 	/** Free casts, each feature's counted on its own. Saved data can have an older form: see engine/freeCasts. */
 	freeCasts?: FreeCasts[];
 	/** Casting ability for a species' or feat's spell (chosen with it); unset uses the best of INT, WIS and CHA. */

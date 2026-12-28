@@ -7,19 +7,20 @@
 import { buildExportFile, type CharacterBundle } from "../characterExport";
 import { EMPTY_COMBAT } from "../../engine/vitals";
 import { EMPTY_PURSE } from "../../engine/money";
+import type { KnownSpellEntry } from "../../types/character";
 import type { ImportSource } from "./types";
 
 /** The sample file's name. */
 export const SAMPLE_FILE_NAME = "Maestro Import.dragonledger.json";
 
 /**
- * Builds the sample file's text: Maestro Import, a level 2 Fighter carrying a longsword and a Lucky Coin.
+ * The sample character: Maestro Import, a level 2 Fighter carrying a longsword and a Lucky Coin.
  *
- * @returns The JSON text.
+ * @returns The character with its state.
  */
-export function sampleFileText(): string {
+function sampleBundle(): CharacterBundle {
 	const fighter = "srd-2024_fighter";
-	const bundle: CharacterBundle = {
+	return {
 		character: {
 			id: "sample",
 			name: "Maestro Import",
@@ -70,6 +71,52 @@ export function sampleFileText(): string {
 		transforms: [],
 		notes: [],
 		settings: {},
+	};
+}
+
+/**
+ * Builds the sample file's text.
+ *
+ * @returns The JSON text, with Maestro Import in it.
+ */
+export function sampleFileText(): string {
+	return JSON.stringify(buildExportFile([sampleBundle()], 0));
+}
+
+/**
+ * Builds a second sample: Maestro Lore, a level 6 College of Lore Bard who picked Bless and Shield for
+ * Magical Discoveries. Making one in the Character Builder would take a flow several minutes.
+ *
+ * @returns The JSON text.
+ */
+export function loreBardSampleText(): string {
+	const base = sampleBundle();
+	const bard = "srd-2024_bard";
+	/**
+	 * A spell picked for Magical Discoveries.
+	 *
+	 * @param contentId - The spell.
+	 * @returns Its entry.
+	 */
+	const picked = (contentId: string): KnownSpellEntry => ({
+		contentId,
+		isPrepared: false,
+		alwaysPrepared: true,
+		source: "class",
+		sourceClassId: bard,
+		usesSlot: true,
+		pickedFor: { featureId: "srd-2024_college-of-lore_magical-discoveries", name: "Magical Discoveries" },
+	});
+	const bundle: CharacterBundle = {
+		...base,
+		character: { ...base.character, name: "Maestro Lore", classes: [{ ...base.character.classes[0], classId: bard, subclassId: "srd-2024_college-of-lore", level: 6 }] },
+		state: {
+			...base.state,
+			inventory: [],
+			spellSlots: { "1": { current: 4, max: 4 }, "2": { current: 3, max: 3 }, "3": { current: 3, max: 3 } },
+			knownSpells: [picked("srd-2024_bless"), picked("srd-2024_shield")],
+		},
+		hpRolls: [1, 2, 3, 4, 5, 6].map((level) => ({ id: `h${level}`, characterId: "sample", classId: bard, characterLevel: level, method: level === 1 ? "max" : "average", rollValue: level === 1 ? 8 : 5, conModifierSnapshot: 2 })),
 	};
 	return JSON.stringify(buildExportFile([bundle], 0));
 }

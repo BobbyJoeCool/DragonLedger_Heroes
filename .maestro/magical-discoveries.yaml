@@ -1,0 +1,62 @@
+# Magical Discoveries (#71): a College of Lore Bard's two picked spells say which feature gives them,
+# a long press doesn't drop their star, and one can be swapped for another spell.
+# The Bard is a development-only sample file (Maestro Lore, level 6), deleted at the end.
+# The 4 samples fill the free tier, so the flow lifts the character limit first.
+appId: host.exp.Exponent
+name: Magical Discoveries
+onFlowComplete:
+  - runFlow:
+      file: subflows/import-cleanup.yaml
+      env:
+        NAME: "Maestro Lore"
+---
+- runFlow: subflows/open-app.yaml
+- runFlow:
+    file: subflows/character-limit.yaml
+    env:
+      NO_LIMIT: "true"
+- tapOn:
+    id: "home-create-new"
+- tapOn:
+    id: "create-new-import"
+- tapOn:
+    id: "import-sample-lore"
+- assertVisible: "Maestro Lore, .*"
+# The compendium has everything in the file, so there is no Fix step.
+- tapOn:
+    id: "import-confirm"
+- assertVisible: "Maestro Lore is ready"
+- tapOn:
+    id: "import-open"
+- tapOn:
+    id: "sheet-tab-spells"
+
+# A long press opens the card, which names the feature and has no Remove button.
+- scrollUntilVisible:
+    element:
+      id: "spell-srd-2024_bard-srd-2024_shield-state"
+    centerElement: true
+    timeout: 60000
+- longPressOn:
+    id: "spell-srd-2024_bard-srd-2024_shield-state"
+- assertVisible:
+    id: "spell-detail"
+- assertVisible: ".*ALWAYS PREPARED: MAGICAL DISCOVERIES.*"
+- assertNotVisible: "Remove"
+
+# Swap Shield for Sleep, from the Wizard's list.
+- tapOn: "Swap"
+- assertVisible:
+    id: "swap-spell"
+- tapOn:
+    id: "add-spell-search"
+- inputText: "Sleep"
+- pressKey: Enter
+- tapOn:
+    id: "add-spell-row-srd-2024_sleep-add"
+- assertNotVisible:
+    id: "swap-spell"
+- scrollUntilVisible:
+    element: "Sleep, always prepared"
+    timeout: 60000
+- assertNotVisible: "Shield, always prepared"

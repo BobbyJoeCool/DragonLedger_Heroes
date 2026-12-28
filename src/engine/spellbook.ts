@@ -82,9 +82,9 @@ export interface SpellRow {
 	state: SpellState;
 	/** In the character's known spells (learned or added). */
 	known: boolean;
-	/** The feature that grants it ("Paladin's Smite"), or null. */
+	/** The feature that grants it ("Paladin's Smite") or that the player picked it for ("Magical Discoveries"), or null. */
 	grantedBy: string | null;
-	/** Granted by the subclass spell table (shows the subclass badge). */
+	/** Comes from a subclass feature (shows the subclass badge). */
 	fromSubclass: boolean;
 	/** The known-spell entry, when there is one. */
 	entry: KnownSpellEntry | null;
@@ -331,6 +331,8 @@ export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): Sour
 		const fullList = FULL_LIST_CLASSES.has(classKey(cc.classId));
 		const mod = ability ? abilityModifier(scores[ability]) : 0;
 
+		const subclassFeatures = new Set(featuresUpTo(sub?.progression, cc.level));
+
 		const rows = new Map<string, SpellRow>();
 		/**
 		 * Adds a row for one of the class's spells.
@@ -341,14 +343,14 @@ export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): Sour
 		const add = (spell: ContentSpell, entry: KnownSpellEntry | null) => {
 			const grant = grants.get(spell.id) ?? null;
 			const state: SpellState =
-				spell.level === 0 || grant || entry?.alwaysPrepared ? "always" : entry?.isPrepared ? "prepared" : "unprepared";
+				spell.level === 0 || grant || entry?.pickedFor || entry?.alwaysPrepared ? "always" : entry?.isPrepared ? "prepared" : "unprepared";
 			rows.set(spell.id, {
 				spell,
 				sourceId: cc.classId,
 				state,
 				known: !!entry,
-				grantedBy: grant?.by ?? null,
-				fromSubclass: grant?.fromSubclass ?? false,
+				grantedBy: grant?.by ?? entry?.pickedFor?.name ?? null,
+				fromSubclass: grant?.fromSubclass ?? subclassFeatures.has(entry?.pickedFor?.featureId ?? ""),
 				entry,
 				casting: null,
 			});
@@ -597,6 +599,34 @@ export function addSpell(known: KnownSpellEntry[], spell: ContentSpell, source: 
  */
 export function removeSpell(known: KnownSpellEntry[], spellId: string, source: Pick<SpellSource, "id" | "kind">): KnownSpellEntry[] {
 	return known.filter((k) => !(k.contentId === spellId && matchesSource(k, source)));
+}
+
+/**
+ * Puts another spell in the place of one picked for a feature (Magical Discoveries). It stays picked for that feature.
+ *
+ * @param known - Current known spells.
+ * @param entry - The spell to replace.
+ * @param spell - The new spell.
+ * @returns The new known spells; the same list when the class has the new spell already.
+ */
+export function swapSpell(known: KnownSpellEntry[], entry: KnownSpellEntry, spell: ContentSpell): KnownSpellEntry[] {
+	const { alwaysPrepared: _star, freeCasts: _casts, ...kept } = entry;
+	// Cantrips are always ready; only leveled spells can be always prepared.
+	const next: KnownSpellEntry = { ...kept, contentId: spell.id, isPrepared: spell.level === 0, usesSlot: spell.level > 0, ...(spell.level > 0 ? { alwaysPrepared: true } : {}) };
+	if (known.some((k) => sameEntry(k, next))) return known;
+	return known.map((k) => (sameEntry(k, entry) ? next : k));
+}
+
+/**
+ * Tells whether a spell is on the list of a class with one of these names, whichever source the class is from.
+ *
+ * @param spell - The spell.
+ * @param names - Class names, as a feature writes them ("Cleric").
+ * @returns True when it is.
+ */
+export function onNamedList(spell: ContentSpell, names: string[]): boolean {
+	const wanted = names.map((n) => n.toLowerCase());
+	return list(spell.classes).some((id) => wanted.includes(classKey(id)));
 }
 
 /**

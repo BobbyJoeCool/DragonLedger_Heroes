@@ -32,7 +32,7 @@ import type { CharacterBundle } from "../../data/characterExport";
 import { pickFile } from "../../data/import/file";
 import { linkSite } from "../../data/import/shared";
 import { applyFixes, candidates, changeFix, checkRows, dropCovered, findUnmatched, fixProblem, keepSkills, matchNames, suggestFixes, type Fixes, type Unmatched } from "../../data/import/match";
-import { SAMPLES } from "../../data/import/sampleFile";
+import { SAMPLES, loreBardSampleText } from "../../data/import/sampleFile";
 import { loadCatalog, pendingKinds, saveImports, withFeatures } from "../../data/import/save";
 import { ImportError, type Catalog, type ImportSource, type ImportedCharacter, type ReadFile, type RefKind } from "../../data/import/types";
 import type { RootStackProps } from "../../navigation/types";
@@ -319,6 +319,16 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 					disabled={busy}
 					onPress={() => void run(() => readText(source, SAMPLES[source].fileName, SAMPLES[source].text()), "The sample file couldn't be read.")}
 					testID="import-sample"
+				/>
+			) : null}
+			{__DEV__ && source === "dragonLedger" ? (
+				<Button
+					label="Use the Lore Bard sample (development)"
+					variant="secondary"
+					size="sm"
+					disabled={busy}
+					onPress={() => void run(() => readText(source, "Maestro Lore.dragonledger.json", loreBardSampleText()), "The sample file couldn't be read.")}
+					testID="import-sample-lore"
 				/>
 			) : null}
 		</>

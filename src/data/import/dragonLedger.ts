@@ -189,6 +189,7 @@ function knownSpells(v: unknown): KnownSpellEntry[] {
 		.filter((k) => text(k.contentId))
 		.map((k) => {
 			const freeCasts = toFreeCasts(k.freeCasts);
+			const picked: Raw = isObject(k.pickedFor) ? k.pickedFor : {};
 			return {
 				contentId: k.contentId as string,
 				isPrepared: k.isPrepared === true,
@@ -197,6 +198,7 @@ function knownSpells(v: unknown): KnownSpellEntry[] {
 				...(text(k.sourceClassId) ? { sourceClassId: k.sourceClassId as string } : {}),
 				usesSlot: k.usesSlot !== false,
 				...(k.alwaysPrepared === true ? { alwaysPrepared: true } : {}),
+				...(text(picked.featureId) && text(picked.name) ? { pickedFor: { featureId: picked.featureId as string, name: picked.name as string } } : {}),
 				...(freeCasts ? { freeCasts } : {}),
 				...(ABILITY_KEYS.includes(k.castingAbility as never) ? { castingAbility: k.castingAbility as KnownSpellEntry["castingAbility"] } : {}),
 			};

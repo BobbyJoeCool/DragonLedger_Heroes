@@ -15,7 +15,7 @@ import { useCharacterStore } from "../../store/characterStore";
 import { useCharacterContent } from "../../components/character/useCharacterContent";
 import { useSpellContent } from "../../components/spells/useSpellContent";
 import { SpellLegend, SpellRowView } from "../../components/spells/SpellRowView";
-import { openAddSpellPicker, openPrepareLimit, openSpellDetail } from "../../components/spells/spellPopups";
+import { openAddSpellPicker, openPrepareLimit, openSpellDetail, openSwapSpell } from "../../components/spells/spellPopups";
 import {
 	allTogether,
 	buildSpellbook,
@@ -32,6 +32,7 @@ import {
 	type SpellRow,
 	type SpellSource,
 } from "../../engine/spellbook";
+import { learnedSpells } from "../../engine/builder";
 import { setFreeCastsUsed } from "../../engine/freeCasts";
 import { signed } from "../../engine/rolls";
 import type { KnownSpellEntry } from "../../types/character";
@@ -99,7 +100,7 @@ function SourceHeader({ source, speciesName }: { source: SpellSource; speciesNam
 /**
  * Renders the Spells pane for the active character.
  *
- * Side effects: loads content rows; preparing, starring, adding, removing and
+ * Side effects: loads content rows; preparing, starring, adding, swapping, removing and
  * spending slots or free casts save the character's state.
  *
  * @returns The pane, or a spinner until the character and its content load.
@@ -182,6 +183,10 @@ export function SpellsPane() {
 	 * @param source - Its source.
 	 */
 	const longToggle = (row: SpellRow, source: SpellSource) => {
+		if (row.entry?.pickedFor) {
+			detail(row, source);
+			return;
+		}
 		if (row.grantedBy) {
 			openSpellDetail(popup, row.spell, { note: `Always prepared: ${row.grantedBy}` });
 			return;
@@ -190,9 +195,21 @@ export function SpellsPane() {
 		if (next !== known()) void updateKnownSpells(next);
 	};
 	/**
-	 * Opens a spell's detail card, with Cast, and Remove for spells the character added.
+	 * Opens the Swap window for a spell the player picked for a feature.
 	 *
-	 * Side effects: opens a popup; Remove saves the known spells; Cast opens the Cast picker.
+	 * Side effects: opens a popup, which saves the known spells.
+	 * @param row - The row.
+	 * @param source - Its source.
+	 * @param entry - The row's entry, picked for a feature.
+	 */
+	const swap = (row: SpellRow, source: SpellSource, entry: KnownSpellEntry) => {
+		const feature = spellContent.features[entry.pickedFor?.featureId ?? ""];
+		openSwapSpell(popup, spellContent.spells, source, row.spell, entry, learnedSpells(feature?.description)?.listNames ?? null);
+	};
+	/**
+	 * Opens a spell's detail card, with Cast, Remove for spells the character added, and Swap for ones picked for a feature.
+	 *
+	 * Side effects: opens a popup; Remove saves the known spells; Swap and Cast open their own windows.
 	 * @param row - The row.
 	 * @param source - Its source.
 	 */
@@ -210,6 +227,7 @@ export function SpellsPane() {
 				unpreparedRitual: row.known && /wizard$/i.test(source.id),
 			},
 			onRemove: row.entry && !row.grantedBy ? () => void updateKnownSpells(removeSpell(known(), row.spell.id, source)) : undefined,
+			onSwap: row.entry?.pickedFor ? () => swap(row, source, row.entry!) : undefined,
 		});
 	/**
 	 * The source a row belongs to.

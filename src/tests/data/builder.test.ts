@@ -662,9 +662,10 @@ describe("spellbook, subclass and multiclass choices in a draft", () => {
 			expect.objectContaining({ type: "ProficiencyGrant", category: "skill", options: ["arcana"] }),
 		]);
 		const { knownSpells } = jest.mocked(charDb.saveCharacterState).mock.calls[0][1];
+		const pickedFor = { featureId: "lore_magic", name: "Magical Discoveries" };
 		expect(knownSpells).toEqual([
-			{ contentId: "Light", isPrepared: true, source: "class", sourceClassId: "bard", usesSlot: false },
-			{ contentId: "Bless", isPrepared: false, alwaysPrepared: true, source: "class", sourceClassId: "bard", usesSlot: true },
+			{ contentId: "Light", isPrepared: true, source: "class", sourceClassId: "bard", usesSlot: false, pickedFor },
+			{ contentId: "Bless", isPrepared: false, alwaysPrepared: true, source: "class", sourceClassId: "bard", usesSlot: true, pickedFor },
 		]);
 	});
 

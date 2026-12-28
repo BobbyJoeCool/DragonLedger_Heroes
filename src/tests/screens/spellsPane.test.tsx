@@ -63,6 +63,8 @@ const mockSpells = [
 	mockSpell("aid", "Aid", 2),
 	mockSpell("fire-bolt", "Fire Bolt", 0, ["srd-2024_wizard"]),
 	mockSpell("hellish-rebuke", "Hellish Rebuke", 1, []),
+	mockSpell("fireball", "Fireball", 3, ["srd-2024_wizard"]),
+	mockSpell("wish", "Wish", 9, ["srd-2024_wizard"]),
 ];
 
 const mockPaladin = {
@@ -74,6 +76,12 @@ const mockPaladin = {
 };
 
 const mockFeatures: Record<string, unknown> = {
+	discoveries: {
+		id: "discoveries",
+		name: "Magical Discoveries",
+		description: "You learn two spells of your choice. These spells can come from the Cleric, Druid, or Wizard spell list or any combination thereof.",
+		extraData: null,
+	},
 	smite: { id: "smite", name: "Paladin's Smite", description: "You always have the *Divine Smite* spell prepared.", extraData: null },
 	"srd-2024_paladin_prepared-spells": {
 		id: "srd-2024_paladin_prepared-spells",
@@ -83,11 +91,15 @@ const mockFeatures: Record<string, unknown> = {
 	},
 };
 
+const mockBard = { id: "srd-2024_bard", name: "Bard", casterType: "FULL", savingThrowProficiencies: "[]", progression: "[]" };
+const mockLore = { id: "lore", name: "College of Lore", classId: "srd-2024_bard", progression: JSON.stringify([{ level: 6, featureId: "discoveries" }]) };
+
 const mockWarlock = { id: "srd-2024_warlock", name: "Warlock", casterType: "PACT", savingThrowProficiencies: "[]", progression: "[]" };
 
 jest.mock("../../db/contentDb", () => ({
 	getById: jest.fn(async (table: string, id: string) => {
-		if (table === "contentClasses") return id === mockPaladin.id ? mockPaladin : id === mockWarlock.id ? mockWarlock : null;
+		if (table === "contentClasses") return id === mockPaladin.id ? mockPaladin : id === mockWarlock.id ? mockWarlock : id === mockBard.id ? mockBard : null;
+		if (table === "contentSubclasses") return id === mockLore.id ? mockLore : null;
 		if (table === "contentFeatures") return mockFeatures[id] ?? null;
 		if (table === "contentRaces") return id === "tiefling" ? { id, name: "Tiefling" } : null;
 		return null;
@@ -458,5 +470,91 @@ describe("empty and adding", () => {
 		fireEvent.press(screen.getByTestId("add-spell-close"));
 		await waitFor(() => expect(screen.queryByTestId("add-spell")).toBeNull());
 		expect(screen.getByTestId(`spell-${PALADIN}-heroism`, hidden)).toBeTruthy();
+	});
+});
+
+describe("spells picked for Magical Discoveries", () => {
+	const BARD = "srd-2024_bard";
+	const LORE_BARD: CharacterClass = { id: "k2", characterId: "c1", classId: BARD, subclassId: "lore", level: 6, order: 0 };
+
+	/**
+	 * A spell the Bard picked for the feature.
+	 *
+	 * @param contentId - The spell.
+	 * @param featureId - The feature.
+	 * @returns The entry.
+	 */
+	const picked = (contentId: string, featureId = "discoveries"): KnownSpellEntry => ({
+		contentId,
+		isPrepared: false,
+		alwaysPrepared: true,
+		source: "class",
+		sourceClassId: BARD,
+		usesSlot: true,
+		pickedFor: { featureId, name: "Magical Discoveries" },
+	});
+
+	/** Opens the Swap window from a spell's card. */
+	const openSwap = async () => {
+		fireEvent.press(screen.getByTestId(`spell-${BARD}-hellish-rebuke-name`));
+		fireEvent.press(await screen.findByLabelText("Swap"));
+		await screen.findByTestId("swap-spell");
+	};
+
+	it("says where the spell comes from, and a long press opens its card instead of dropping the star", async () => {
+		seed({ knownSpells: [picked("hellish-rebuke")] }, [LORE_BARD]);
+		await renderPane();
+		fireEvent(screen.getByTestId(`spell-${BARD}-hellish-rebuke-state`), "longPress");
+		expect(await screen.findByTestId("spell-detail")).toBeTruthy();
+		expect(screen.getByText(/ALWAYS PREPARED: MAGICAL DISCOVERIES/)).toBeTruthy();
+		expect(screen.queryByLabelText("Remove")).toBeNull();
+		expect(known()).toEqual([picked("hellish-rebuke")]);
+	});
+
+	it("swaps it for a spell from the feature's lists, of a level the Bard can cast", async () => {
+		seed({ knownSpells: [picked("hellish-rebuke"), picked("fire-bolt")] }, [LORE_BARD]);
+		await renderPane();
+		await openSwap();
+		// Bless is only on the Paladin's list here, and Wish needs level 9 slots.
+		expect(screen.queryByTestId("add-spell-row-bless")).toBeNull();
+		expect(screen.queryByTestId("add-spell-row-wish")).toBeNull();
+		expect(screen.getByTestId("add-spell-row-fire-bolt-known")).toBeTruthy();
+		fireEvent.press(screen.getByTestId("add-spell-row-fireball-add"));
+		await waitFor(() => expect(known()).toEqual([picked("fireball"), picked("fire-bolt")]));
+		await waitFor(() => expect(screen.queryByTestId("swap-spell")).toBeNull());
+		expect(screen.getByLabelText("Fireball, always prepared")).toBeTruthy();
+	});
+
+	it("lets the player go past the feature's lists with All spells", async () => {
+		seed({ knownSpells: [picked("hellish-rebuke")] }, [LORE_BARD]);
+		await renderPane();
+		await openSwap();
+		fireEvent.press(screen.getByTestId("add-spell-scope-all"));
+		expect(within(screen.getByTestId("add-spell-row-wish")).getByText("off-list")).toBeTruthy();
+		// From the new spell's own card too.
+		fireEvent.press(screen.getByTestId("add-spell-row-bless-name"));
+		fireEvent.press(within(await screen.findByTestId("spell-detail")).getByLabelText("Swap in"));
+		await waitFor(() => expect(known()).toEqual([picked("bless")]));
+	});
+
+	it("can remove it, and Cancel changes nothing", async () => {
+		seed({ knownSpells: [picked("hellish-rebuke")] }, [LORE_BARD]);
+		await renderPane();
+		await openSwap();
+		fireEvent.press(screen.getByLabelText("Cancel"));
+		expect(known()).toEqual([picked("hellish-rebuke")]);
+		await waitFor(() => expect(screen.queryByTestId("swap-spell")).toBeNull());
+		await openSwap();
+		fireEvent.press(screen.getByLabelText("Remove"));
+		await waitFor(() => expect(known()).toEqual([]));
+	});
+
+	it("offers every spell when the feature isn't in the content", async () => {
+		seed({ knownSpells: [picked("hellish-rebuke", "gone")] }, [LORE_BARD]);
+		await renderPane();
+		await openSwap();
+		expect(screen.queryByTestId("add-spell-scope-list")).toBeNull();
+		expect(screen.getByTestId("add-spell-row-wish-add")).toBeTruthy();
+		expect(screen.queryByText("off-list")).toBeNull();
 	});
 });
