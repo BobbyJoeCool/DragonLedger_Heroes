@@ -57,7 +57,9 @@ async function showSpell(popup: PopupController, spellId: string): Promise<void>
 
 /**
  * Lists the conditions the picker offers: every condition except Exhaustion
- * (it has its own capsule), one per name, the 2024 version first.
+ * (it has its own capsule), one per name, the 2024 version first. The Settings
+ * source switches don't apply: conditions are basic rules any character can need
+ * in play, whichever books are on, and Settings says so.
  *
  * @param all - Every condition row.
  * @returns Picker rows sorted by name.

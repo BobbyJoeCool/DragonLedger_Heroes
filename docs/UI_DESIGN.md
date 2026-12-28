@@ -363,7 +363,7 @@ All “add” flows use pickers that share one detail card with the Compendium. 
 
 **Pickers**
 
-- **Conditions:** 2-column grid of the 14 conditions, active ones filled with ✓; Exhaustion −/+; Lasts (until removed, a number of rounds counted down by End turn, until end of next turn).
+- **Conditions:** 2-column grid of the 14 conditions, active ones filled with ✓; Exhaustion −/+; Lasts (until removed, a number of rounds counted down by End turn, until end of next turn). Always lists every condition, also when its source is switched off in Settings.
 - **Add spell:** search; chips for the source’s list vs All classes, level, Ritual, Concentration; rows with + Add or ✓ Known (also for a spell the class or subclass always has prepared); Add to (source). Off-list spells get a small badge.
 - **Add item:** search; category chips (Weapons, Armor, Gear, Tools, Magic, Packs); rows with weight and cost; Into (container) and Qty; Pay for it switch; + Custom item. Packs unpack into their items.
 - **Detail card:** stat lines (casting time, range, components, duration), text, then Back / + Add to \[source\].

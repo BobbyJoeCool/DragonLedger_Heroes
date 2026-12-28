@@ -776,6 +776,16 @@ describe("conditions and exhaustion", () => {
 		expect(current().conditions).toEqual([]);
 	});
 
+	it("lists the conditions also when every content source is switched off", async () => {
+		seed({}, { contentSources: { srd: false, open5e: false, homebrew: false, legacy2014: false } });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("conditions-add"));
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("condition-pick-poisoned"));
+		});
+		expect(current().conditions).toEqual([{ conditionContentId: "srd-2024_poisoned" }]);
+	});
+
 	it("sets Exhaustion from the capsule, slowing Speed", async () => {
 		await renderPane();
 		await act(async () => {

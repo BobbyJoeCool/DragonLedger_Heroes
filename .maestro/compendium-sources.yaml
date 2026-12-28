@@ -1,6 +1,7 @@
 # Content sources (Phase 9.8b): switching the SRD 5.2 off in Settings hides
 # its entries everywhere (the Compendium says every source is off, and the
-# spell picker has nothing to add), then switching it back on restores them.
+# spell picker has nothing to add), except conditions, which can always be
+# added (#37), then switching it back on restores them.
 # Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
 # If a step fails, onFlowComplete still switches the SRD back on, so the flows after this one keep their content.
 appId: host.exp.Exponent
@@ -53,6 +54,22 @@ onFlowComplete:
     id: "add-spell-row-srd-2024_sleep"
 - tapOn:
     id: "add-spell-close"
+
+# Conditions can still be added.
+- tapOn:
+    id: "sheet-tab-character"
+- scrollUntilVisible:
+    element:
+      id: "conditions-add"
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: "conditions-add"
+- assertVisible:
+    id: "condition-pick-blinded"
+- tapOn:
+    id: "condition-picker-close"
 
 # Switch the SRD 5.2 on again, and the Compendium has entries.
 - runFlow: subflows/srd-on.yaml
