@@ -19,7 +19,7 @@ import { FONTS, radii } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
 import type { KnownSpellEntry } from "../../types/character";
 import type { ContentSpell } from "../../types/content";
-import { addSpell, componentsOf, isKnownIn, levelName, onClassList, onNamedList, removeSpell, schoolName, swapSpell, type SpellSource } from "../../engine/spellbook";
+import { addSpell, componentsOf, grantOf, isKnownIn, levelName, onClassList, onNamedList, removeSpell, schoolName, swapSpell, type SpellSource } from "../../engine/spellbook";
 import { PopupText } from "../rolls/RollViews";
 import { shownRows } from "../../data/shownContent";
 import { SpellTag } from "./SpellRowView";
@@ -442,7 +442,7 @@ export function AddSpellPanel({
 				</Text>
 			) : null}
 			{matches.slice(0, PICKER_LIMIT).map((sp) => {
-				const isKnown = isKnownIn(known, sp.id, source);
+				const isKnown = isKnownIn(known, sp.id, source) || !!grantOf(source.granted ?? [], sp);
 				const offList = isClass && !(swap && !listNames) && !allowed(sp);
 				return (
 					<View key={sp.id} style={[styles.pickRow, { borderBottomColor: t.border }]} testID={`add-spell-row-${sp.id}`}>

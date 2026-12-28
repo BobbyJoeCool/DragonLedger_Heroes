@@ -4,16 +4,18 @@
  * time, so quick repeated adds don't overwrite each other, and an item past
  * the character's drag limit is refused while the over-capacity rule is on.
  * A sheet that loads during an addition loads after it's saved, and a feat
- * the background grants isn't added again.
+ * the background grants isn't added again. Neither is a spell the class or
+ * subclass always has prepared.
  */
 
-import { addFeatTo, addItemTo, oneAtATime } from "../../data/addToCharacter";
+import { getById, getByIds } from "../../db/contentDb";
+import { addFeatTo, addItemTo, addSpellTo, oneAtATime } from "../../data/addToCharacter";
 import { useCharacterStore } from "../../store/characterStore";
 import * as charDb from "../../db/characterDb";
 import { useSettingsStore } from "../../store/settingsStore";
 import { loadRuleFeatures } from "../../data/ruleFeatures";
 import type { CharacterState } from "../../types/character";
-import type { ContentItem } from "../../types/content";
+import type { ContentItem, ContentSpell } from "../../types/content";
 
 let mockSaved: CharacterState;
 
@@ -96,6 +98,53 @@ describe("a sheet opened during an addition", () => {
 		await Promise.all([adding, loading]);
 		expect(useCharacterStore.getState().activeState?.inventory.some((e) => e.itemContentId === "rope")).toBe(true);
 		useCharacterStore.getState().clearActiveCharacter();
+	});
+});
+
+describe("addSpellTo and spells the class grants", () => {
+	const PALADIN = { id: "pal", kind: "class" as const, name: "Paladin" };
+	const SMITE = { id: "smite", name: "Divine Smite", level: 1 } as ContentSpell;
+	const SHIELD = { id: "shield", name: "Shield of Faith", level: 1 } as ContentSpell;
+
+	/**
+	 * Makes the character a Paladin (Oath of Devotion) of a level, with Paladin's Smite at 2 and an oath spell at 3.
+	 *
+	 * @param level - The level.
+	 */
+	function paladin(level: number): void {
+		jest.mocked(charDb.getCharacterClasses).mockResolvedValueOnce([{ id: "k", characterId: "c1", classId: "pal", subclassId: "devotion", level, order: 0 }]);
+		jest.mocked(getById)
+			.mockResolvedValueOnce({ id: "pal", progression: '[{"level":2,"featureId":"f_smite"}]' } as never)
+			.mockResolvedValueOnce({ id: "devotion", progression: '[{"level":3,"featureId":"f_oath"}]' } as never);
+		const rows = [
+			{ id: "f_smite", name: "Paladin's Smite", description: "You always have the *Divine Smite* spell prepared." },
+			{ id: "f_oath", name: "Oath Spells", description: "You always have the *Shield of Faith* spell prepared." },
+		];
+		// Once per read: at level 1 there are no features to read.
+		if (level > 1) jest.mocked(getByIds).mockImplementationOnce(async (_table, ids) => rows.filter((r) => ids.includes(r.id)) as never);
+	}
+
+	it("says a class feature already gives it, and saves nothing", async () => {
+		paladin(2);
+		expect(await addSpellTo("c1", "Theron", SMITE, PALADIN)).toBe("Divine Smite is already in Theron's Paladin spells, always prepared through Paladin's Smite.");
+		expect(charDb.saveCharacterState).not.toHaveBeenCalled();
+	});
+
+	it("checks the subclass too", async () => {
+		paladin(3);
+		expect(await addSpellTo("c1", "Theron", SHIELD, PALADIN)).toMatch(/always prepared through Oath Spells/);
+		expect(charDb.saveCharacterState).not.toHaveBeenCalled();
+	});
+
+	it("adds it before the level that grants it", async () => {
+		paladin(1);
+		expect(await addSpellTo("c1", "Theron", SMITE, PALADIN)).toBe("Added Divine Smite to Theron's Paladin spells.");
+		expect(mockSaved.knownSpells).toEqual([expect.objectContaining({ contentId: "smite", sourceClassId: "pal" })]);
+	});
+
+	it("still adds it to the species, which has its own free cast", async () => {
+		expect(await addSpellTo("c1", "Theron", SMITE, { id: "species", kind: "species", name: "Human" })).toBe("Added Divine Smite to Theron's species spells.");
+		expect(mockSaved.knownSpells).toHaveLength(1);
 	});
 });
 
