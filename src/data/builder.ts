@@ -19,6 +19,8 @@ import { addItem, isPack, unpackPack } from "../engine/inventory";
 import { EMPTY_PURSE } from "../engine/money";
 import { EMPTY_COMBAT } from "../engine/vitals";
 import { jsonList } from "../engine/compendium";
+import { withOpenChoices, type OpenChoice } from "../engine/openChoices";
+import { choiceOptions, leftOpen, masteryOf, usablePick } from "./choiceOptions";
 import { SKILL_NAMES, contentProficiencies, featureProficiency, toolKey, withoutPrice } from "../engine/skills";
 import { featuresUpTo } from "../engine/features";
 import { unmetPrerequisite, type PrerequisiteContext } from "../engine/prerequisites";
@@ -38,8 +40,8 @@ import {
 	type ChoiceSlot,
 } from "../engine/builder";
 import { classToolSlot, equipmentGroups, equipmentPlan, pickedItem, planPicks, toolLabel, type EquipmentPlan } from "../engine/startingEquipment";
-import { abilitiesDone, baseScores, choiceDone, finalScores, parseDraft, scoresWithBackground, type ChoiceValue, type WizardState } from "../screens/wizard/WizardState";
-import type { AbilityKey, AbilityScores, CharacterClass, CharacterFeature, CharacterState, InventoryEntry, KnownSpellEntry, SkillEntry } from "../types/character";
+import { DEFAULT_SCORES, abilitiesDone, baseScores, choiceDone, finalScores, parseDraft, scoresWithBackground, type ChoiceValue, type WizardState } from "../screens/wizard/WizardState";
+import type { AbilityKey, AbilityScores, Character, CharacterClass, CharacterFeature, CharacterState, InventoryEntry, KnownSpellEntry, SkillEntry } from "../types/character";
 import { resolveMechanicalEffects, type ResolvedEffects } from "../engine/mechanicalEffects";
 import type { AbilityScoreBonusEffect, ProficiencyGrantEffect } from "../types/mechanicalEffects";
 import type { ContentBackground, ContentClass, ContentFeature, ContentItem, ContentRace, ContentSpell, ContentSubclass } from "../types/content";
@@ -531,6 +533,63 @@ export function withoutIds(value: ChoiceValue, blocked: readonly string[]): Choi
 }
 
 /**
+ * Ids a character's lists leave out because they have them already: the
+ * class's spells, weapons mastered, and feats (unless the feat is repeatable);
+ * and spells loaded only because the character has them (their source is
+ * switched off).
+ *
+ * @param features - The character's feature rows.
+ * @param known - Their spells.
+ * @param classId - The class choosing, or undefined.
+ * @param content - The builder content.
+ * @returns The ids.
+ */
+export function alreadyTaken(features: readonly CharacterFeature[], known: readonly KnownSpellEntry[], classId: string | undefined, content: Pick<BuilderContent, "feats" | "ownedOnlySpells"> | null): string[] {
+	const out = known.filter((k) => k.sourceClassId === classId).map((k) => k.contentId);
+	out.push(...(content?.ownedOnlySpells ?? []));
+	for (const f of features) {
+		const weapons = (f.chosenOptions as { weaponIds?: unknown } | null)?.weaponIds;
+		if (Array.isArray(weapons)) out.push(...weapons.filter((w): w is string => typeof w === "string"));
+		if (f.grantSource === "feat" && f.sourceContentId) {
+			const feat = content?.feats.find((x) => x.id === f.sourceContentId);
+			if (!feat || !isRepeatableFeat(feat)) out.push(f.sourceContentId);
+		}
+	}
+	return out;
+}
+
+/**
+ * The spells in a class's spellbook that aren't prepared; ones always prepared don't need it.
+ *
+ * @param known - The character's spells.
+ * @param classId - The class, or null.
+ * @returns The spell ids.
+ */
+export function unpreparedSpells(known: readonly KnownSpellEntry[], classId: string | null): string[] {
+	return known.filter((k) => k.source === "class" && k.sourceClassId === classId && !k.isPrepared && !k.alwaysPrepared).map((k) => k.contentId);
+}
+
+/**
+ * Content ids a finished character's choices depend on, so they load even
+ * when their source is switched off.
+ *
+ * @param character - The character.
+ * @param classes - Their classes.
+ * @param state - Their play state, or null.
+ * @returns The ids.
+ */
+export function ownedContentIds(character: Pick<Character, "raceId" | "subraceId" | "backgroundId">, classes: readonly CharacterClass[], state: CharacterState | null): string[] {
+	const owned = [...classes.map((c) => c.classId), ...classes.map((c) => c.subclassId).filter((id): id is string => !!id)];
+	// Their features count toward the hit points, even from a source that is switched off now.
+	for (const id of [character.raceId, character.subraceId, character.backgroundId]) if (id) owned.push(id);
+	// So do spells in a spellbook: they can still be prepared.
+	for (const k of state?.knownSpells ?? []) if (k.source === "class" && !k.isPrepared && !k.alwaysPrepared) owned.push(k.contentId);
+	// And tools set by hand on the Stats pane: the same tool from another source would be a wasted pick.
+	for (const e of state?.skillEntries ?? []) if (e.kind === "tool") owned.push(e.baseKey ?? e.id);
+	return owned;
+}
+
+/**
  * Ids a draft's other choices already use: the same class's cantrips and
  * spells, any class's mastered weapons, skills and tools (the same tool from
  * another source too), and any feat that can't be repeated. Prepared spells are picked from the spellbook's, so those two
@@ -593,6 +652,43 @@ export function activeChoices(state: WizardState, content: BuilderContent): Wiza
 		if (kept.scores) scores = withBonuses(scores, kept.scores);
 	}
 	return out;
+}
+
+/**
+ * What a draft leaves to choose later: class skills, subclasses and every
+ * other choice not made, or only made in part.
+ *
+ * @param state - The draft, with only its active choices ({@link activeChoices}).
+ * @param content - The builder content.
+ * @returns The open choices, by the level they come at.
+ */
+export function draftOpenChoices(state: WizardState, content: BuilderContent): OpenChoice[] {
+	const out: OpenChoice[] = [];
+	const skills = skillChoice(state, content);
+	if (skills) {
+		const picked = pickedSkills(state, content);
+		const left = leftOpen(skills.slot, { ids: picked }, DEFAULT_SCORES, skills.options.length);
+		if (left) out.push({ slot: { ...left, skillOptions: skills.options.filter((s) => !picked.includes(s)) }, characterLevel: 1 });
+	}
+	for (const bc of state.classes) {
+		const cls = content.classes.find((c) => c.id === bc.classId);
+		// The builder picks the subclass on its Class step, so it isn't among the draft's choices.
+		const slot = cls && !bc.subclassId ? levelChoices(choiceClass(cls), content.features, 0, bc.level).find((s) => s.kind === "subclass") : undefined;
+		if (slot) out.push({ slot, characterLevel: slotCharacterLevel(state, slot) });
+	}
+	const slots = draftChoices(state, content);
+	const who = draftChooser(state, content);
+	let scores = scoresWithBackground(state);
+	for (const slot of slots) {
+		const value = state.choices[slot.key];
+		const cls = content.classes.find((c) => c.id === slot.classId);
+		const taken = [...unavailableIds(who, slot, content), ...pickedElsewhere(state, slot, content, slots)];
+		const available = choiceOptions(slot, content, { casterType: cls?.casterType, classLevel: slot.level, taken, picked: value?.ids }).length;
+		const left = leftOpen(slot, usablePick(slot, value, scores), scores, available);
+		if (left) out.push({ slot: left, characterLevel: slotCharacterLevel(state, slot) });
+		if (value?.scores) scores = withBonuses(scores, value.scores);
+	}
+	return withOpenChoices([], out);
 }
 
 /**
@@ -1028,21 +1124,6 @@ export function levelUpScores(base: AbilityScores, ...args: Parameters<typeof af
 }
 
 /**
- * A weapon's mastery property name ("Sap"), from its properties.
- *
- * @param item - The item.
- * @returns The name, or null when it has none.
- */
-export function masteryOf(item: Pick<ContentItem, "weaponProperties">): string | null {
-	try {
-		const props = JSON.parse(item.weaponProperties ?? "[]") as { property?: { name?: string; type?: string | null } }[];
-		return props.find((p) => p.property?.type === "Mastery")?.property?.name ?? null;
-	} catch {
-		return null;
-	}
-}
-
-/**
  * Inventory and gold from the starting equipment options picked. Packs are
  * unpacked into their contents; names that match no item, and choices of an
  * item not made, become custom items named as the text writes them.
@@ -1274,7 +1355,7 @@ export class DraftContentMissing extends Error {
  * Turns a finished draft into a character: classes and subclasses, hit
  * points for every level, a feature row for the background bonus and each
  * choice, starting equipment and gold, the tool proficiencies picked with it, cantrips and spells, spell slots and
- * class skills, and the spell lists switched to; then clears the draft flag. Missing choices are left for later.
+ * class skills, and the spell lists switched to; then clears the draft flag. Missing choices are kept as open choices, to make later on the sheet.
  *
  * Side effects: writes the characters row, characterClasses, characterHpRolls,
  * characterFeatures, characterState and characterSettings, in one transaction.
@@ -1367,7 +1448,11 @@ export async function finishDraft(id: string, draft: WizardState, content: Build
 	};
 	// Level up starts on the spell lists picked here. Classes since removed from the draft are left out.
 	const spellLists = Object.fromEntries(Object.entries(state.spellLists).filter(([classId]) => state.classes.some((c) => c.classId === classId)));
-	const settings = Object.keys(spellLists).length ? { ...(await charDb.getCharacterSettings(id)), spellLists } : null;
+	const openChoices = draftOpenChoices(state, content);
+	const settings =
+		Object.keys(spellLists).length || openChoices.length
+			? { ...(await charDb.getCharacterSettings(id)), ...(Object.keys(spellLists).length ? { spellLists } : {}), ...(openChoices.length ? { openChoices } : {}) }
+			: null;
 	await inTransaction(async (tx) => {
 		for (const [order, { bc, cls }] of classRows.entries()) await charDb.upsertCharacterClass(id, cls.id, bc.level, order, bc.subclassId, tx);
 		for (const h of hp) {

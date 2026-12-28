@@ -9,6 +9,7 @@
  *   the list. Tapping again steps further back.
  * - Undo level up: shown while the latest level-up can still be undone (no long
  *   rest since); puts the character back to the level before.
+ * - Undo last choice: the same for a choice made after its level-up.
  */
 
 import React, { useCallback, useEffect, useState } from "react";
@@ -24,6 +25,7 @@ import { PopupText } from "../rolls/RollViews";
 import { latestUndoable, undoChange } from "../character/stateHistory";
 import { getAll } from "../../db/contentDb";
 import { latestUndoableLevelUp, undoLevelUp } from "../../data/levelUp";
+import { latestUndoableChoice, undoOpenChoice } from "../../data/openChoices";
 import type { ContentClass } from "../../types/content";
 
 /** How many entries the list shows. */
@@ -67,6 +69,7 @@ const TYPE_TAGS: Record<string, string> = {
 	cast: "Spell",
 	free: "Dice",
 	levelUp: "Level",
+	choice: "Choice",
 };
 
 /**
@@ -168,6 +171,7 @@ function RollHistoryPanel({ popup, onClose }: { popup: PopupController; onClose:
 	const [entries, setEntries] = useState<RollHistoryEntry[] | null>(null);
 	const [undoable, setUndoable] = useState<{ entry: RollHistoryEntry; patch: UndoPatch } | null>(null);
 	const [levelUp, setLevelUp] = useState<RollHistoryEntry | null>(null);
+	const [choice, setChoice] = useState<RollHistoryEntry | null>(null);
 	const [filter, setFilter] = useState<RollFilter>("all");
 
 	/**
@@ -179,14 +183,16 @@ function RollHistoryPanel({ popup, onClose }: { popup: PopupController; onClose:
 	 */
 	const reload = useCallback(async () => {
 		if (!characterId) return;
-		const [list, latest, level] = await Promise.all([
+		const [list, latest, level, made] = await Promise.all([
 			charDb.getRollHistory(characterId, SHOWN),
 			latestUndoable(),
 			latestUndoableLevelUp(characterId).catch(() => null),
+			latestUndoableChoice(characterId).catch(() => null),
 		]);
 		setEntries(list);
 		setUndoable(latest);
 		setLevelUp(level);
+		setChoice(made);
 	}, [characterId]);
 
 	useEffect(() => {
@@ -233,7 +239,7 @@ function RollHistoryPanel({ popup, onClose }: { popup: PopupController; onClose:
 			testID: "level-undo-confirm",
 			children: (
 				<PopupText testID="level-undo-text">
-					Takes back the level, its hit points, choices and new spells. Leveling can be undone until the next long rest or level-up.
+					Takes back the level, its hit points, new spells and choices, also ones made since. Leveling can be undone until the next long rest or level-up.
 				</PopupText>
 			),
 			actions: [
@@ -256,6 +262,36 @@ function RollHistoryPanel({ popup, onClose }: { popup: PopupController; onClose:
 						})().catch(() =>
 							popup.open({ title: "Couldn't undo", testID: "level-undo-failed", children: <PopupText>Nothing was changed. Try again.</PopupText>, actions: [{ label: "OK" }] }),
 						);
+					},
+				},
+			],
+		});
+	};
+
+	/**
+	 * Asks before undoing the latest choice made after its level-up.
+	 *
+	 * Side effects: opens a popup; Undo takes the choice back, deletes the entry and reloads.
+	 */
+	const offerChoiceUndo = () => {
+		if (!choice || !characterId) return;
+		const entry = choice;
+		popup.open({
+			title: "Undo choice?",
+			subtitle: entry.label,
+			testID: "choice-undo-confirm",
+			children: <PopupText testID="choice-undo-text">Takes back what it added, and the choice is open again.</PopupText>,
+			actions: [
+				{ label: "Cancel", variant: "secondary" },
+				{
+					label: "Undo",
+					onPress: () => {
+						void undoOpenChoice(characterId, entry)
+							.then((done) => {
+								if (!done) popup.open({ title: "Can't undo", testID: "choice-undo-failed", children: <PopupText>A long rest, a level-up or another choice came after it.</PopupText>, actions: [{ label: "OK" }] });
+								return reload();
+							})
+							.catch(() => popup.open({ title: "Couldn't undo", testID: "choice-undo-failed", children: <PopupText>Nothing was changed. Try again.</PopupText>, actions: [{ label: "OK" }] }));
 					},
 				},
 			],
@@ -297,6 +333,7 @@ function RollHistoryPanel({ popup, onClose }: { popup: PopupController; onClose:
 					})
 				)}
 			</View>
+			{choice ? <Button label="Undo last choice" variant="secondary" onPress={offerChoiceUndo} testID="roll-undo-choice" /> : null}
 			{levelUp ? <Button label="Undo level up" variant="secondary" onPress={offerLevelUndo} testID="roll-undo-level" /> : null}
 			<View style={styles.buttons}>
 				<Button label="Undo last HP change" variant="secondary" grow disabled={!undoable} onPress={offerUndo} testID="roll-undo" />

@@ -8,14 +8,16 @@
 
 import * as charDb from "../db/characterDb";
 import { oneAtATime } from "./characterQueue";
-import { computedMaxHpFor, useCharacterStore } from "../store/characterStore";
+import { computedMaxHpFor } from "../store/characterStore";
 import { loadRuleFeatures } from "./ruleFeatures";
 import { withEditedText } from "../engine/featureText";
-import { choiceFeatureRows, levelUpFeatureHp, withChosenSkills, withChosenSpells, type BuilderContent } from "./builder";
+import { choiceFeatureRows, levelUpFeatureHp, type BuilderContent } from "./builder";
+import { reloadCharacter, spellKey, withPicks, withoutPicks } from "./choiceWrites";
 import { spellSlotsFor, type ChoiceSlot } from "../engine/builder";
-import { LEVEL_UP_ROLL_TYPE, clampHitDiceUsed, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, savedHpAfterUndo, slotsAfterUndo, undoableLevelUp, type HpLimit, type LevelUpRecord } from "../engine/levelUp";
+import { LEVEL_UP_ROLL_TYPE, choiceRecordOf, clampHitDiceUsed, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, slotsAfterUndo, undoableLevelUp, withoutGain, type LevelUpRecord } from "../engine/levelUp";
 import { effectiveMaxHp } from "../engine/hp";
 import type { SpellLists } from "../engine/spellLists";
+import { readOpenChoices, withOpenChoices } from "../engine/openChoices";
 import type { UndoPatch } from "../engine/undo";
 import type { CharacterClass, RollComponent, RollHistoryEntry } from "../types/character";
 import type { ChoiceValue } from "../screens/wizard/WizardState";
@@ -35,6 +37,8 @@ export interface LevelUpPlan {
 	choices: { slot: ChoiceSlot; value: ChoiceValue }[];
 	/** Spell lists the player switched to, by class id, remembered for the next time. */
 	spellLists?: SpellLists;
+	/** Choices left for later, in whole or in part. */
+	open?: ChoiceSlot[];
 }
 
 /** How far back undo looks for the level-up. */
@@ -53,24 +57,6 @@ function slotsFor(classes: Pick<CharacterClass, "classId" | "level">[], content:
 		classes.map((c) => ({ casterType: content.classes.find((x) => x.id === c.classId)?.casterType ?? null, level: c.level })),
 		before,
 	);
-}
-
-/**
- * Reloads the open character (when it's this one) and Home's list, ignoring a failed reload.
- *
- * Side effects: reads the character and the list into the store.
- *
- * @param characterId - The character.
- * @returns Resolves when reloaded.
- */
-async function reload(characterId: string): Promise<void> {
-	const store = useCharacterStore.getState();
-	try {
-		if (store.activeCharacterId === characterId) await store.loadCharacter(characterId);
-		await store.loadCharacterList();
-	} catch {
-		// The save stands; the sheet reloads the next time it opens.
-	}
 }
 
 /**
@@ -116,18 +102,12 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 		const className = content.classes.find((c) => c.id === plan.classId)?.name ?? "class";
 		const components: RollComponent[] =
 			plan.hp.method === "rolled" ? [{ label: "Hit points", formula: `1d${plan.hp.die}`, rolls: [plan.hp.rollValue], subtotal: plan.hp.rollValue }] : [];
-		const had = state.knownSpells;
-		const known = plan.choices.reduce((list, { slot, value }) => withChosenSpells(list, slot, value, content), had);
-		// New spells go on the end of the list; the ones before them stay in place.
-		const addedSpells: LevelUpRecord["addedSpells"] = known.slice(had.length).map((k) => ({ contentId: k.contentId, sourceClassId: plan.classId }));
-		const preparedSpells = known
-			.slice(0, had.length)
-			.filter((k, i) => k.isPrepared && !had[i].isPrepared)
-			.map((k) => ({ contentId: k.contentId, sourceClassId: plan.classId }));
-		const skillsHad = state.skillEntries ?? [];
-		const skillEntries = plan.choices.reduce((list, { slot, value }) => withChosenSkills(list, slot, value, content.items), skillsHad);
-		// Entries keep their order, so each one is compared with itself.
-		const skillsByHand = skillsHad.flatMap((e, i) => (e.proficiency && !skillEntries[i].proficiency ? [{ id: e.id, proficiency: e.proficiency }] : []));
+		const { knownSpells, skillEntries, changes } = withPicks(state, plan.choices, content);
+		const { addedSpells, preparedSpells, skillsByHand } = changes;
+		const openChoices = withOpenChoices(
+			readOpenChoices(settings.openChoices),
+			(plan.open ?? []).map((slot) => ({ slot, characterLevel })),
+		);
 		const featureIds: string[] = [];
 		let hpRollId = "";
 		let out: LevelUpRecord | null = null;
@@ -147,7 +127,7 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 			await charDb.saveCharacterState(characterId, {
 				...state,
 				currentHp,
-				knownSpells: known,
+				knownSpells,
 				skillEntries,
 				spellSlots: slotsFor(after, content, state.spellSlots),
 			}, tx);
@@ -155,6 +135,7 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 				...settings,
 				levelUpHp: plan.hp.method === "rolled" ? "roll" : "fixed",
 				...(Object.keys(plan.spellLists ?? {}).length ? { spellLists: { ...settings.spellLists, ...plan.spellLists } } : {}),
+				...(openChoices.length ? { openChoices } : {}),
 			}, tx);
 			out = { classId: plan.classId, fromLevel, order, subclassBefore, characterLevel, hpRollId, hpGain, currentGain: currentHp - state.currentHp, featureIds, addedSpells, ...(preparedSpells.length ? { preparedSpells } : {}), ...(skillsByHand.length ? { skillsByHand } : {}), slotsBefore: state.spellSlots };
 			// The record is the only way back, so it commits with the level-up or not at all.
@@ -175,7 +156,7 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 		if (!saved) throw new Error("Level-up wasn't recorded");
 		return saved;
 	});
-	await reload(characterId);
+	await reloadCharacter(characterId);
 	return record;
 }
 
@@ -204,8 +185,12 @@ export async function latestUndoableLevelUp(characterId: string): Promise<RollHi
  * entries are corrected too, and undoing them later doesn't bring it back. The
  * level-up before this one stays locked: this one already ended its undo.
  *
+ * Choices the level brought go with it, whether they were still open or made
+ * since. Choices made since for earlier levels stay, apart from what this level
+ * added to them.
+ *
  * Side effects: writes characterClasses, characterHpRolls, characterFeatures,
- * characterState and later Roll history entries; deletes the Roll history entry; reloads the open character and Home's list.
+ * characterState, characterSettings and later Roll history entries; deletes the Roll history entry (and those of choices made for it); reloads the open character and Home's list.
  *
  * @param characterId - The character.
  * @param entry - The level-up's Roll history entry.
@@ -227,23 +212,63 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 			charDb.getCharacterSettings(characterId),
 			charDb.getRollHistory(characterId, UNDO_LOOKBACK),
 		]);
-		const after = record.fromLevel === 0 ? classes.filter((c) => c.classId !== record.classId) : classes.map((c) => (c.classId === record.classId ? { ...c, level: record.fromLevel, subclassId: record.subclassBefore } : c));
-		const removed = new Set(record.addedSpells.map((s) => `${s.sourceClassId}|${s.contentId}`));
-		const unprepared = new Set((record.preparedSpells ?? []).map((s) => `${s.sourceClassId}|${s.contentId}`));
-		const byHand = new Map((record.skillsByHand ?? []).map((s) => [s.id, s.proficiency]));
-		// HP healed since can be above the maximum the character goes back to.
-		const maxAfter = effectiveMaxHp(
-			computedMaxHpFor(
-				character,
-				after,
-				features.filter((f) => !record.featureIds.includes(f.id)),
-				hpRolls.filter((h) => h.id !== record.hpRollId),
-				settings,
-				await loadRuleFeatures(character, after),
-			),
-			state.maxHpOverride,
+		const at = history.findIndex((e) => e.id === entry.id);
+		// Choices made since: the ones this level brought go with it, the ones from earlier levels stay.
+		const since = history.slice(0, at).flatMap((e) => {
+			const choice = choiceRecordOf(e);
+			return choice ? [{ entry: e, choice }] : [];
+		});
+		const own = since.filter(({ choice }) => choice.choice.characterLevel === record.characterLevel);
+		const kept = since.filter((c) => !own.includes(c));
+		// A subclass left for later at an earlier level and picked since isn't this level's to take.
+		const keepsSubclass = kept.some(({ choice }) => choice.choice.slot.kind === "subclass" && choice.choice.slot.classId === record.classId);
+		const after =
+			record.fromLevel === 0
+				? classes.filter((c) => c.classId !== record.classId)
+				: classes.map((c) => (c.classId === record.classId ? { ...c, level: record.fromLevel, subclassId: keepsSubclass ? c.subclassId : record.subclassBefore } : c));
+		const goneFeatures = [...own.flatMap(({ choice }) => choice.featureIds), ...record.featureIds];
+		// Newest first, so a spell a later choice prepared is unprepared before the one that added it goes.
+		const picks = [...own.map(({ choice }) => choice), record].reduce(withoutPicks, { knownSpells: state.knownSpells, skillEntries: state.skillEntries });
+		// Hit points came from the choices and the level, so each takes its part out of everything logged after it.
+		let currentHp = state.currentHp;
+		let newer = history.slice(0, at);
+		for (const { entry: made, choice } of own) {
+			const i = newer.findIndex((e) => e.id === made.id);
+			const out = withoutGain(newer.slice(0, i), currentHp, choice);
+			currentHp = out.currentHp;
+			newer = [...out.later, ...newer.slice(i + 1)];
+		}
+		const out = withoutGain(newer, currentHp, { currentGain: record.currentGain ?? record.hpGain, hpGain: record.hpGain });
+		currentHp = out.currentHp;
+		newer = out.later;
+		const rulesNow = await loadRuleFeatures(character, classes);
+		const computedAfter = computedMaxHpFor(
+			character,
+			after,
+			features.filter((f) => !goneFeatures.includes(f.id)),
+			hpRolls.filter((h) => h.id !== record.hpRollId),
+			settings,
+			await loadRuleFeatures(character, after),
 		);
-		const currentGain = record.currentGain ?? record.hpGain;
+		// HP healed since can be above the maximum the character goes back to.
+		const maxAfter = effectiveMaxHp(computedAfter, state.maxHpOverride);
+		// A Constitution increase chosen since for an earlier level counted this level too, and that part goes with the level.
+		let extra = computedMaxHpFor(character, classes, features, hpRolls, settings, rulesNow) - computedAfter - record.hpGain - own.reduce((sum, { choice }) => sum + choice.hpGain, 0);
+		const removed = new Set([...own.flatMap(({ choice }) => choice.addedSpells), ...record.addedSpells].map(spellKey));
+		let openChoices = readOpenChoices(settings.openChoices).filter((c) => c.characterLevel !== record.characterLevel);
+		for (const { entry: made, choice } of kept) {
+			const less = Math.max(0, Math.min(extra, choice.hpGain));
+			extra -= less;
+			if (less) {
+				const smaller = { ...choice, hpGain: choice.hpGain - less, currentGain: Math.max(0, choice.currentGain - less) };
+				newer = newer.map((e) => (e.id === made.id ? { ...e, context: { ...(e.context as object), choice: smaller } } : e));
+				if (choice.currentGain) currentHp = hpAfterUndo(currentHp, less, Infinity);
+			}
+			// It prepared a spell that goes away with the level, so that pick is open again.
+			const lost = choice.preparedSpells.filter((s) => removed.has(spellKey(s))).length;
+			const still = openChoices.find((c) => c.slot.key === choice.choice.slot.key)?.slot.count ?? 0;
+			if (lost) openChoices = withOpenChoices(openChoices, [{ ...choice.choice, slot: { ...choice.choice.slot, count: still + lost } }]);
+		}
 		const dice = after.map((c) => ({ hitDie: content.classes.find((x) => x.id === c.classId)?.hitDie, level: c.level }));
 		/**
 		 * Spent hit dice within what the classes give (left alone when a class's die isn't known).
@@ -253,63 +278,34 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 		 */
 		const keepDice = (used: Record<string, number>) =>
 			dice.every((d): d is { hitDie: number; level: number } => typeof d.hitDie === "number") ? clampHitDiceUsed(used, dice) : used;
-		const at = history.findIndex((e) => e.id === entry.id);
-		// Entries are newest first: those before it came later, those after it are older.
-		const changes = history.slice(0, at).flatMap((e) => {
-			const patch = (e.context as { undoPatch?: UndoPatch } | null)?.undoPatch;
-			return patch && (patch.currentHp !== undefined || patch.hitDiceUsed) ? [{ entry: e, patch }] : [];
-		});
-		// Oldest first, because a drop to 0 HP uses the gain up, and healing past the old maximum gets it back.
-		const hpChanges = changes.filter((c) => c.patch.currentHp !== undefined).reverse();
-		/**
-		 * The maximum without the level-up when a change was made.
-		 *
-		 * @param e - The change's entry.
-		 * @returns The maximum set by hand then, or the computed one less the level-up's part. Infinity for entries that don't say.
-		 */
-		const maxWithout = (e: RollHistoryEntry) => {
-			const { maxHp } = (e.context ?? {}) as { maxHp?: HpLimit };
-			return maxHp && maxHp.computed > 0 ? effectiveMaxHp(maxHp.computed - record.hpGain, maxHp.byHand) : Infinity;
-		};
-		// A change saves the HP from before it, so each HP comes from the change before that one (the first from the level-up).
-		const saved = savedHpAfterUndo(
-			[...hpChanges.map((c) => c.patch.currentHp ?? 0), state.currentHp].map((hp, i) => ({ hp, maxWithout: i ? maxWithout(hpChanges[i - 1].entry) : Infinity })),
-			currentGain,
-			record.hpGain,
-		);
-		const savedHp = new Map(hpChanges.map((c, i) => [c.entry.id, saved[i]]));
-		const later = changes.map(({ entry: e, patch }) => {
-			const currentHp = savedHp.get(e.id);
-			const undoPatch: UndoPatch = {
-				...patch,
-				...(currentHp !== undefined ? { currentHp } : {}),
-				...(patch.hitDiceUsed ? { hitDiceUsed: keepDice(patch.hitDiceUsed) } : {}),
-			};
-			return { id: e.id, context: { ...(e.context as object), undoPatch } };
-		});
+		const ownEntries = new Set(own.map((c) => c.entry.id));
+		const later = newer
+			.map((e) => {
+				const patch = (e.context as { undoPatch?: UndoPatch } | null)?.undoPatch;
+				return patch?.hitDiceUsed ? { ...e, context: { ...(e.context as object), undoPatch: { ...patch, hitDiceUsed: keepDice(patch.hitDiceUsed) } } } : e;
+			})
+			.filter((e) => !ownEntries.has(e.id) && !history.includes(e));
 		const older = history.slice(at + 1).find((e) => levelUpRecordOf(e));
 		await inTransaction(async (tx) => {
 			if (record.fromLevel === 0) await charDb.removeCharacterClass(characterId, record.classId, tx);
-			else await charDb.upsertCharacterClass(characterId, record.classId, record.fromLevel, record.order, record.subclassBefore, tx);
+			else await charDb.upsertCharacterClass(characterId, record.classId, record.fromLevel, record.order, after.find((c) => c.classId === record.classId)?.subclassId ?? null, tx);
 			await charDb.deleteHpRoll(record.hpRollId, tx);
-			for (const id of record.featureIds) await charDb.removeCharacterFeature(id, tx);
+			for (const id of goneFeatures) await charDb.removeCharacterFeature(id, tx);
 			await charDb.saveCharacterState(characterId, {
 				...state,
-				currentHp: hpAfterUndo(saved[saved.length - 1], 0, maxAfter),
-				knownSpells: state.knownSpells
-					.filter((k) => !removed.has(`${k.sourceClassId}|${k.contentId}`))
-					.map((k) => (unprepared.has(`${k.sourceClassId}|${k.contentId}`) ? { ...k, isPrepared: false } : k)),
-				// One set by hand again since then stays as it is.
-				skillEntries: (state.skillEntries ?? []).map((e) => (e.kind === "skill" && !e.proficiency && byHand.has(e.id) ? { ...e, proficiency: byHand.get(e.id)! } : e)),
+				...picks,
+				currentHp: hpAfterUndo(currentHp, 0, maxAfter),
 				spellSlots: record.slotsBefore ? slotsAfterUndo(state.spellSlots, record.slotsBefore) : slotsFor(after, content, state.spellSlots),
 				hitDiceUsed: keepDice(state.hitDiceUsed ?? {}),
 			}, tx);
+			if (settings.openChoices) await charDb.saveCharacterSettings(characterId, { ...settings, openChoices }, tx);
+			for (const id of ownEntries) await charDb.deleteRollHistoryEntry(id, tx);
 			for (const e of later) await charDb.updateRollHistoryContext(e.id, e.context, tx);
 			if (older) await charDb.updateRollHistoryContext(older.id, { ...(older.context as object), levelUp: { ...levelUpRecordOf(older), superseded: true } }, tx);
 			await charDb.deleteRollHistoryEntry(entry.id, tx);
 		});
 		return true;
 	});
-	await reload(characterId);
+	await reloadCharacter(characterId);
 	return done;
 }

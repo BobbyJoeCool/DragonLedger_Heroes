@@ -2,7 +2,8 @@
  * Level up (docs/UI_DESIGN.md, "Builder, Level up and Import"), opened from
  * the sheet's ☰ menu: a popup card over the sheet with four steps. 1 Class
  * (this class or another, multiclass checked) and hit points (fixed or a
- * roll); 2 what's new at that level; 3 choices, only when the level has any;
+ * roll); 2 what's new at that level; 3 choices, only when the level has any,
+ * each of which can be left for later;
  * 4 a before → after summary, then Level up. Undoable from Roll history until
  * the next long rest.
  */
@@ -38,18 +39,20 @@ import { withEditedText } from "../../engine/featureText";
 import { SKILL_NAMES } from "../../engine/skills";
 import { classToolSlot } from "../../engine/startingEquipment";
 import {
+	alreadyTaken,
 	choiceClass,
 	featBlocks,
-	isRepeatableFeat,
 	levelUpFeatureHp,
 	levelUpScores,
 	loadBuilderContent,
+	ownedContentIds,
 	prerequisiteContext,
 	proficientSkills,
 	proficientTools,
 	spellbookPicks,
 	traitsOf,
 	unavailableIds,
+	unpreparedSpells,
 	withoutIds,
 	type BuilderContent,
 	type Chooser,
@@ -58,11 +61,12 @@ import { applyLevelUp } from "../../data/levelUp";
 import { levelUpHpGain } from "../../engine/levelUp";
 import { effectiveMaxHp } from "../../engine/hp";
 import type { SpellLists } from "../../engine/spellLists";
-import { ChoiceEditor, choiceOptions, choiceTitle } from "./ChoiceEditor";
-import { choiceDone, type ChoiceValue } from "./WizardState";
+import { choiceOptions, choiceTitle, leftOpen, openChoiceText, usablePick } from "../../data/choiceOptions";
+import { ChoiceEditor } from "./ChoiceEditor";
+import { DEFAULT_SCORES, type ChoiceValue } from "./WizardState";
 import { Hint, PickList } from "./builderUi";
 import type { RootStackProps } from "../../navigation/types";
-import type { AbilityScores, CharacterClass } from "../../types/character";
+import type { CharacterClass } from "../../types/character";
 import type { ContentClass } from "../../types/content";
 import { PopupProvider } from "../../components/ui/Popup";
 
@@ -179,13 +183,7 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 
 	useEffect(() => {
 		if (!character) return;
-		const owned = [...classes.map((c) => c.classId), ...classes.map((c) => c.subclassId).filter((id): id is string => !!id)];
-		// Their features count toward the hit points, even from a source that is switched off now.
-		for (const id of [character.raceId, character.subraceId, character.backgroundId]) if (id) owned.push(id);
-		// So do spells in a spellbook: they can still be prepared.
-		for (const k of state?.knownSpells ?? []) if (k.source === "class" && !k.isPrepared && !k.alwaysPrepared) owned.push(k.contentId);
-		// And tools set by hand on the Stats pane: the same tool from another source would be a wasted pick.
-		for (const e of state?.skillEntries ?? []) if (e.kind === "tool") owned.push(e.baseKey ?? e.id);
+		const owned = ownedContentIds(character, classes, state);
 		let live = true;
 		loadBuilderContent(owned)
 			.then((c) => live && setContent(c))
@@ -245,11 +243,8 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 	}, [classes, classId, toLevel, slots, choices, character?.backgroundId, proficiencies, state?.skillEntries, content]);
 	/** What each choice can't pick, by slot key. */
 	const blocked = useMemo(() => Object.fromEntries(slots.map((s) => [s.key, content ? unavailableIds(chooser, s, content) : []])), [slots, chooser, content]);
-	/** Spells already in this class's spellbook and not prepared; ones always prepared don't need it. */
-	const unpreparedBook = useMemo(
-		() => (state?.knownSpells ?? []).filter((k) => k.source === "class" && k.sourceClassId === classId && !k.isPrepared && !k.alwaysPrepared).map((k) => k.contentId),
-		[state?.knownSpells, classId],
-	);
+	/** Spells already in this class's spellbook and not prepared. */
+	const unpreparedBook = useMemo(() => unpreparedSpells(state?.knownSpells ?? [], classId), [state?.knownSpells, classId]);
 	/** The picks that still count: choosing a subclass can make a spell picked before it redundant, and a spell taken out of the spellbook can't be prepared. */
 	const picks = useMemo(() => {
 		const out: Record<string, ChoiceValue> = {};
@@ -269,50 +264,36 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 	const atMax = level >= MAX_LEVEL;
 
 	/**
-	 * Scores before a choice: current scores plus earlier ASIs in this level-up.
-	 *
-	 * @param index - The choice's index.
-	 * @returns The scores.
+	 * The picks that can be saved, and the scores before each choice: current
+	 * scores plus earlier increases in this level-up. An increase only half
+	 * placed isn't saved, so it doesn't count yet.
 	 */
-	const scoresBefore = (index: number): AbilityScores =>
-		withBonuses(
-			scores ?? { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 },
-			...slots
-				.slice(0, index)
-				.map((s) => picks[s.key]?.scores)
-				.filter((s): s is NonNullable<ChoiceValue["scores"]> => !!s),
-		);
-
-	const chosen = slots.filter((s) => picks[s.key]).map((s) => ({ slot: s, value: picks[s.key] }));
+	const { usable, before } = useMemo(() => {
+		const usable: Record<string, ChoiceValue> = {};
+		let at = scores ?? DEFAULT_SCORES;
+		const before = [at];
+		for (const s of slots) {
+			const pick = usablePick(s, picks[s.key], at);
+			if (pick) usable[s.key] = pick;
+			if (pick?.scores) at = withBonuses(at, pick.scores);
+			before.push(at);
+		}
+		return { usable, before };
+	}, [slots, picks, scores]);
+	const chosen = slots.filter((s) => usable[s.key]).map((s) => ({ slot: s, value: usable[s.key] }));
 	// Dwarven Toughness and the like add to the level's hit points too.
 	const gaining = character && cls && content ? ([character, withEditedText(features, settings.featureOverrides), classes, cls.id, chosen, content] as const) : null;
 	const featureGain = gaining ? levelUpFeatureHp(...gaining) : 0;
 	// Level 20 can raise scores by itself (Primal Champion), on top of what's picked.
-	const scoresPicked = scoresBefore(slots.length);
+	const scoresPicked = before[slots.length];
 	const scoresAfter = character && gaining ? levelUpScores(character.baseAbilityScores, ...gaining) : scoresPicked;
 	const conAfter = abilityModifier(scoresAfter.CON);
 	const hpGain = dieValue === null ? null : levelUpHpGain(hpRolls.map((r) => r.rollValue), dieValue, conMod, conAfter, featureGain);
 	const maxGain = maxOverride === null ? hpGain : 0;
 	const atZero = (state?.currentHp ?? 0) <= 0;
 
-	/**
-	 * Ids the lists leave out: spells this class already has, weapons already
-	 * mastered, feats already taken (unless the feat is repeatable), and spells
-	 * loaded only because the character has them (their source is switched off).
-	 */
-	const taken = useMemo(() => {
-		const out = state ? state.knownSpells.filter((k) => k.sourceClassId === cls?.id).map((k) => k.contentId) : [];
-		out.push(...(content?.ownedOnlySpells ?? []));
-		for (const f of features) {
-			const weapons = (f.chosenOptions as { weaponIds?: unknown } | null)?.weaponIds;
-			if (Array.isArray(weapons)) out.push(...weapons.filter((w): w is string => typeof w === "string"));
-			if (f.grantSource === "feat" && f.sourceContentId) {
-				const feat = content?.feats.find((x) => x.id === f.sourceContentId);
-				if (!feat || !isRepeatableFeat(feat)) out.push(f.sourceContentId);
-			}
-		}
-		return out;
-	}, [state, cls?.id, features, content]);
+	/** Ids the lists leave out because the character has them. */
+	const taken = useMemo(() => alreadyTaken(features, state?.knownSpells ?? [], cls?.id, content), [state, cls?.id, features, content]);
 
 	const multiBlock = useMemo(() => {
 		if (!content || !cls || existing || !scores) return null;
@@ -342,23 +323,26 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 			// Prepared spells are picked from spells the class has, which every other list leaves out.
 			taken: slot.kind === "prepared" ? blocked[slot.key] : [...taken, ...blocked[slot.key], ...elsewhere],
 			elsewhere,
-			featBlocks: content ? featBlocks(slot, prerequisiteContext(chooser.classes, newLevel, scoresBefore(index), content), content) : {},
+			featBlocks: content ? featBlocks(slot, prerequisiteContext(chooser.classes, newLevel, before[index], content), content) : {},
 			book: [...unpreparedBook, ...spellbookPicks(slot.classId, slots, picks)],
 		};
 	};
 
 	const spellLists = { ...settings.spellLists, ...switchedLists };
-	const choicesReady = slots.every((s, i) => {
-		// Without the list switched to, so spells are counted on the class's starting list: switching to
-		// an empty list can't skip a spell, and a class whose list is used up needn't learn another's.
+	/** What's left for later: choices not made, or only in part. */
+	const open = slots.flatMap((s, i) => {
+		// Without the list switched to, so spells are counted on the class's starting list: a class
+		// whose list is used up has nothing left open, whatever other lists still have.
 		const { elsewhere, ...limit } = limits(s, i);
 		// A subclass's free spells of one school are few: ones this level's ordinary spellbook picks took
-		// still count, so a free spell isn't skipped while swapping those picks would allow it.
+		// still count, so a free spell isn't lost while swapping those picks would allow it.
 		if (s.school) limit.taken = limit.taken.filter((id) => !elsewhere.includes(id));
-		const options = content ? choiceOptions(s, content, { casterType: cls?.casterType, classLevel: toLevel, ...limit }).filter((o) => !o.disabled) : [];
-		return choiceDone(s, picks[s.key], scoresBefore(i), options.length) || (options.length === 0 && s.kind !== "asi" && s.kind !== "epicBoon");
+		const options = content ? choiceOptions(s, content, { casterType: cls?.casterType, classLevel: toLevel, ...limit, picked: picks[s.key]?.ids }).filter((o) => !o.disabled) : [];
+		const left = leftOpen(s, usable[s.key] ?? null, before[i], options.length);
+		return left ? [left] : [];
 	});
-	const ready = stepName === "Class" ? !!cls && hpGain !== null && !multiBlock && !atMax : stepName === "Choose" ? choicesReady : true;
+	// Choices never hold a level-up back: what's left is kept for later.
+	const ready = stepName === "Class" ? !!cls && hpGain !== null && !multiBlock && !atMax : true;
 
 	/** Saves the level-up and closes. */
 	const levelUp = async () => {
@@ -373,6 +357,7 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 					conBefore: conMod,
 					conAfter,
 					choices: chosen,
+					open,
 					// Only this class's: another one looked at and left again wasn't leveled.
 					spellLists: switchedLists[cls.id] ? { [cls.id]: switchedLists[cls.id] } : {},
 				},
@@ -523,7 +508,7 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 					{slotRows.length ? <FeatureRow level={toLevel} name="Spell slots" text={slotRows.map((r) => r.text).join(" · ")} badge={null} /> : null}
 					{prepAfter > prepBefore ? <FeatureRow level={toLevel} name="Prepared spells" text={`${prepBefore} → ${prepAfter}${slots.some((s) => s.kind === "spells" || s.kind === "prepared") ? " · pick in the next step" : ""}`} badge={null} /> : null}
 					{bookCount ? <FeatureRow level={toLevel} name="Spellbook" text={`${bookCount} new spells · pick in the next step`} badge={null} /> : null}
-					{toLevel === SUBCLASS_LEVEL && !existing?.subclassId ? <FeatureRow level={toLevel} name="Subclass" text="Pick it in the next step; its features come with it." badge={null} /> : null}
+					{toLevel === SUBCLASS_LEVEL && !existing?.subclassId ? <FeatureRow level={toLevel} name="Subclass" text="Pick it in the next step, or later; its features come with it." badge={null} /> : null}
 					{!gained.length && !slotRows.length && prepAfter <= prepBefore && !bookCount ? <Hint>No new class features at this level.</Hint> : null}
 					<View style={[styles.note, { borderColor: t.border, backgroundColor: t.surface }]}>
 						<Text style={[styles.noteText, { color: t.ink }]}>Features land in Notes with their full text, and anything with uses gets pips in Resources.</Text>
@@ -542,7 +527,7 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 								value={picks[s.key]}
 								onChange={(v) => setChoices({ ...choices, [s.key]: v })}
 								content={content}
-								scores={scoresBefore(i)}
+								scores={before[i]}
 								casterType={cls?.casterType}
 								classLevel={toLevel}
 								{...limits(s, i)}
@@ -551,6 +536,7 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 							/>
 						</View>
 					))}
+					<Hint testID="level-up-later">{open.length ? "Anything left open here can be chosen later, from the top of the Character pane." : "Every choice is made."}</Hint>
 				</View>
 			);
 		}
@@ -570,6 +556,7 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 			// Scores that only change by what was picked were just shown on the step before.
 			...ABILITIES.filter((a) => scoresAfter[a] !== scoresPicked[a]).map((a): [string, string] => [ABILITY_FULL[a], `${scores?.[a] ?? 10} → ${scoresAfter[a]}`]),
 			["Proficiency bonus", pbAfter === pbBefore ? `${signed(pbAfter)} (unchanged)` : `${signed(pbBefore)} → ${signed(pbAfter)}`],
+			...(open.length ? [["Left for later", open.map(openChoiceText).join(", ")] as [string, string]] : []),
 		];
 		return (
 			<View style={[styles.summary, { borderColor: t.border, backgroundColor: t.surface }]} testID="level-up-summary">

@@ -1,7 +1,7 @@
 /**
  * The Character pane (docs/UI_DESIGN.md, "Character pane"): everything used
  * turn to turn, in five boxes — Hit Points, Conditions, Core Stats, Resources
- * and Attacks.
+ * and Attacks. Choices left for later show above them.
  */
 
 import React from "react";
@@ -9,6 +9,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
 import { useTheme } from "../../theme/ThemeContext";
 import { useCharacterStore } from "../../store/characterStore";
 import { useCharacterContent } from "../../components/character/useCharacterContent";
+import { OpenChoicesCard } from "../../components/character/OpenChoicesCard";
 import { HitPointsBox } from "../../components/character/HitPointsBox";
 import { ConditionsBox } from "../../components/character/ConditionsBox";
 import { CoreStatsBox } from "../../components/character/CoreStatsBox";
@@ -37,6 +38,7 @@ export function CharacterPane() {
 
 	return (
 		<ScrollView testID="character-pane" contentContainerStyle={styles.content}>
+			<OpenChoicesCard />
 			<HitPointsBox classes={content.classes} />
 			<ConditionsBox conditions={content.conditions} />
 			<CoreStatsBox items={content.items} race={content.race} classes={content.classes} background={content.background} />

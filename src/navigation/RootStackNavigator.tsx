@@ -12,6 +12,7 @@ import { CompanionDetailScreen } from "../screens/sheet/more/CompanionDetailScre
 import { ComponentGalleryScreen } from "../screens/dev/ComponentGalleryScreen";
 import { CreateWizardScreen } from "../screens/wizard/CreateWizardScreen";
 import { LevelUpWizardScreen } from "../screens/wizard/LevelUpWizardScreen";
+import { OpenChoicesScreen } from "../screens/wizard/OpenChoicesScreen";
 import { ImportScreen } from "../screens/import/ImportScreen";
 import { ThemeEditorScreen } from "../screens/ThemeEditorScreen";
 import { useTheme } from "../theme/ThemeContext";
@@ -61,6 +62,11 @@ export function RootStackNavigator() {
 				name="LevelUpWizard"
 				component={LevelUpWizardScreen}
 				options={{ title: "Level up", headerShown: false, presentation: "transparentModal", animation: "fade" }}
+			/>
+			<Stack.Screen
+				name="OpenChoices"
+				component={OpenChoicesScreen}
+				options={{ title: "Choices", headerShown: false, presentation: "transparentModal", animation: "fade" }}
 			/>
 			<Stack.Screen
 				name="Import"

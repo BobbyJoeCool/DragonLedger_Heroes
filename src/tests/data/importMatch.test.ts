@@ -66,7 +66,7 @@ it("moves everything tied to a class to its match, and drops a subclass of the o
 			state: state({ knownSpells: [{ contentId: "srd_bless", isPrepared: true, source: "class", sourceClassId: "x_knight", usesSlot: true }] }),
 			// The Knight picks from every spell. The other lists are the Knight's, and one of a class
 			// only another character in the file has (the answers cover every character).
-			settings: { spellLists: { x_knight: "all", srd_wizard: "x_knight", srd_bard: "x_seer" } },
+			settings: { spellLists: { x_knight: "all", srd_wizard: "x_knight", srd_bard: "x_seer" }, openChoices: [{ slot: { key: "x_knight:asi:4", kind: "asi", classId: "x_knight", level: 4, count: 1, featureId: null }, characterLevel: 5 }] },
 		},
 		{ classes: [cls("x_knight", "srd_evoker")] },
 	);
@@ -75,6 +75,7 @@ it("moves everything tied to a class to its match, and drops a subclass of the o
 	expect(out.hpRolls[0].classId).toBe("srd_paladin");
 	expect(out.state.knownSpells[0].sourceClassId).toBe("srd_paladin");
 	expect(out.settings.spellLists).toEqual({ srd_paladin: "all", srd_wizard: "srd_paladin", srd_bard: "srd_wizard" });
+	expect(out.settings.openChoices).toEqual([{ slot: { key: "srd_paladin:asi:4", kind: "asi", classId: "srd_paladin", level: 4, count: 1, featureId: null }, characterLevel: 5 }]);
 	// The bundle given is left alone, so going back a step starts from the file again.
 	expect(b.character.classes[0].classId).toBe("x_knight");
 });

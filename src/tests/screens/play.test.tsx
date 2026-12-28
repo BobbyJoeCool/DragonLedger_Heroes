@@ -34,6 +34,11 @@ jest.mock("../../data/levelUp", () => ({
 	undoLevelUp: jest.fn(async () => true),
 }));
 
+jest.mock("../../data/openChoices", () => ({
+	latestUndoableChoice: jest.fn(async () => null),
+	undoOpenChoice: jest.fn(async () => true),
+}));
+
 jest.mock("../../db/contentDb", () => ({
 	getById: jest.fn(async (table: string, id: string) => {
 		if (table === "contentClasses" && id === "srd-2024_paladin") return { id, name: "Paladin", hitDie: 10, savingThrowProficiencies: "[]" };
@@ -488,6 +493,27 @@ describe("roll history", () => {
 		});
 		expect(await screen.findByText("A long rest or another level-up came after it.")).toBeTruthy();
 		latestUndoableLevelUp.mockResolvedValue(null);
+	});
+
+	it("undoes a choice made later from its own button, and says when it can't", async () => {
+		const made = entry("r10", "choice", "Subclass: Champion", {});
+		const { latestUndoableChoice, undoOpenChoice } = jest.requireMock("../../data/openChoices") as { latestUndoableChoice: jest.Mock; undoOpenChoice: jest.Mock };
+		latestUndoableChoice.mockResolvedValue(made);
+		undoOpenChoice.mockResolvedValueOnce(false);
+		(charDb.getRollHistory as jest.Mock).mockResolvedValue([made]);
+		await renderHarness();
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("open-history"));
+		});
+		expect(screen.getByText("Choice")).toBeTruthy();
+		fireEvent.press(screen.getByTestId("roll-undo-choice"));
+		expect(screen.getByTestId("choice-undo-text")).toHaveTextContent(/open again/);
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("choice-undo-confirm-action-1"));
+		});
+		expect(undoOpenChoice).toHaveBeenCalledWith("c1", made);
+		expect(await screen.findByText("A long rest, a level-up or another choice came after it.")).toBeTruthy();
+		latestUndoableChoice.mockResolvedValue(null);
 	});
 
 	it("has nothing to undo with only rolls", async () => {

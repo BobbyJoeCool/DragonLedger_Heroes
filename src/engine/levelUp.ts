@@ -1,12 +1,14 @@
 /**
- * Level up's record and undo rules (docs/UI_DESIGN.md, "Builder, Level up and
+ * Level up's record and undo rules, and those of a choice made later (docs/UI_DESIGN.md, "Builder, Level up and
  * Import"): what a level-up changed, kept on its Roll history entry so it can
  * be undone until the next long rest, and which entry can still be undone.
  * Pure functions, no side effects.
  */
 
 import type { ProficiencyChoice, RollHistoryEntry, SpellSlotLevel } from "../types/character";
-import { levelHp } from "./hp";
+import { effectiveMaxHp, levelHp } from "./hp";
+import type { OpenChoice } from "./openChoices";
+import type { UndoPatch } from "./undo";
 
 /** The Roll history type of a level-up. */
 export const LEVEL_UP_ROLL_TYPE = "levelUp";
@@ -41,6 +43,53 @@ export interface LevelUpRecord {
 	slotsBefore?: Record<string, SpellSlotLevel>;
 	/** Set when a later level-up was undone: that later one already ended this one's undo, for good. */
 	superseded?: boolean;
+}
+
+/** The Roll history type of a choice made after its level-up. */
+export const CHOICE_ROLL_TYPE = "choice";
+
+/** What a choice made later changed, kept on its Roll history entry (`context.choice`). */
+export interface ChoiceRecord {
+	/** The choice as it was before, to put back in the list. */
+	choice: OpenChoice;
+	/** Maximum HP gained (a Constitution increase, a feat or a subclass feature). */
+	hpGain: number;
+	/** Current HP gained: hpGain, or 0 when the character was at 0 HP or the maximum was set by hand. */
+	currentGain: number;
+	featureIds: string[];
+	addedSpells: { contentId: string; sourceClassId: string }[];
+	preparedSpells: { contentId: string; sourceClassId: string }[];
+	skillsByHand: { id: string; proficiency: ProficiencyChoice }[];
+	/** Keys of the choices a subclass brought with it. */
+	addedChoices: string[];
+}
+
+/**
+ * Reads the record of a choice made later from a Roll history entry.
+ *
+ * @param entry - The entry.
+ * @returns The record, or null when the entry isn't one.
+ */
+export function choiceRecordOf(entry: Pick<RollHistoryEntry, "rollType" | "context">): ChoiceRecord | null {
+	if (entry.rollType !== CHOICE_ROLL_TYPE) return null;
+	const record = (entry.context as { choice?: ChoiceRecord } | null)?.choice;
+	return record && typeof record.choice?.slot?.key === "string" && Array.isArray(record.featureIds) ? record : null;
+}
+
+/**
+ * The late choice that can be undone: the latest one, as long as no long rest
+ * or level-up came after it. Newest first, because a later choice can build on
+ * an earlier one (a subclass's own choices).
+ *
+ * @param entries - Roll history, newest first.
+ * @returns The entry, or null.
+ */
+export function undoableChoice<T extends Pick<RollHistoryEntry, "rollType" | "context">>(entries: readonly T[]): T | null {
+	for (const entry of entries) {
+		if (isLongRest(entry) || levelUpRecordOf(entry)) return null;
+		if (choiceRecordOf(entry)) return entry;
+	}
+	return null;
 }
 
 /**
@@ -160,20 +209,68 @@ export function savedHpAfterUndo(hp: readonly { hp: number; maxWithout: number }
 }
 
 /**
- * Maximum HP gained by each level-up made after a Roll history entry and
- * still in effect (undoing a level-up deletes its entry), so undoing that older
- * entry can keep them.
+ * Takes the hit points a level-up (or a choice made later) gave out of
+ * everything logged after it, and out of current HP. Changes logged since
+ * saved HP that included the gain, so undoing them later would bring it back.
+ *
+ * @param later - The Roll history entries made after it, newest first.
+ * @param currentHp - Current HP.
+ * @param gain - What it gave.
+ * @returns Current HP without it (not capped at the new maximum), and the entries; ones that didn't change are the same objects.
+ */
+export function withoutGain<T extends Pick<RollHistoryEntry, "context">>(later: readonly T[], currentHp: number, gain: { currentGain: number; hpGain: number }): { currentHp: number; later: T[] } {
+	/**
+	 * An entry's saved HP and the maximum at the time.
+	 *
+	 * @param e - The entry.
+	 * @returns Its undo patch and maximum, when it has them.
+	 */
+	const read = (e: T) => (e.context ?? {}) as { undoPatch?: UndoPatch; maxHp?: HpLimit };
+	if (!gain.hpGain) return { currentHp, later: [...later] };
+	// Oldest first, because a drop to 0 HP uses the gain up, and healing past the old maximum gets it back.
+	const changes = later.filter((e) => read(e).undoPatch?.currentHp !== undefined).reverse();
+	/**
+	 * The maximum without the gain when a change was made.
+	 *
+	 * @param e - The change's entry.
+	 * @returns The maximum set by hand then, or the computed one less the gain. Infinity for entries that don't say.
+	 */
+	const maxWithout = (e: T) => {
+		const { maxHp } = read(e);
+		return maxHp && maxHp.computed > 0 ? effectiveMaxHp(maxHp.computed - gain.hpGain, maxHp.byHand) : Infinity;
+	};
+	// A change saves the HP from before it, so each HP comes from the change before that one (the first from the gain itself).
+	const saved = savedHpAfterUndo(
+		[...changes.map((e) => read(e).undoPatch!.currentHp ?? 0), currentHp].map((hp, i) => ({ hp, maxWithout: i ? maxWithout(changes[i - 1]) : Infinity })),
+		gain.currentGain,
+		gain.hpGain,
+	);
+	const fixed = new Map<T, T>(
+		changes.map((e, i) => {
+			const { undoPatch, maxHp } = read(e);
+			// The maximum goes down with it, for the next undo that reads this entry.
+			const limit = maxHp && maxHp.computed > 0 ? { maxHp: { ...maxHp, computed: maxHp.computed - gain.hpGain } } : {};
+			return [e, { ...e, context: { ...(e.context as object), ...limit, undoPatch: { ...undoPatch, currentHp: saved[i] } } }];
+		}),
+	);
+	return { currentHp: saved[saved.length - 1], later: later.map((e) => fixed.get(e) ?? e) };
+}
+
+/**
+ * Maximum HP gained by each level-up, and each choice made later, after a Roll
+ * history entry and still in effect (undoing one deletes its entry), so undoing
+ * that older entry can keep them.
  *
  * @param entries - Roll history, newest first.
  * @param entryId - The older entry.
- * @returns The gains, oldest level-up first; empty when the entry isn't in the list.
+ * @returns The gains, oldest first; empty when the entry isn't in the list.
  */
 export function levelUpGainsSince(entries: readonly Pick<RollHistoryEntry, "id" | "rollType" | "context">[], entryId: string): number[] {
 	const at = entries.findIndex((e) => e.id === entryId);
 	if (at < 0) return [];
 	return entries
 		.slice(0, at)
-		.map((e) => levelUpRecordOf(e)?.hpGain)
+		.map((e) => levelUpRecordOf(e)?.hpGain ?? (choiceRecordOf(e)?.hpGain || undefined))
 		.filter((g): g is number => typeof g === "number")
 		.reverse();
 }

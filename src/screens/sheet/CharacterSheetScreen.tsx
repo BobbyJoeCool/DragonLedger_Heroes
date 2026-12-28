@@ -13,6 +13,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../../navigation/types";
+import { openChoicesFor } from "../../engine/openChoices";
 import { useCharacterStore } from "../../store/characterStore";
 import { useSessionStore } from "../../store/sessionStore";
 import { useSettingsStore } from "../../store/settingsStore";
@@ -73,6 +74,7 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 	const name = useCharacterStore((s) => s.activeCharacter?.name ?? "");
 	const level = useCharacterStore((s) => s.characterLevel);
 	const classes = useCharacterStore((s) => s.activeClasses);
+	const savedChoices = useCharacterStore((s) => s.activeSettings.openChoices);
 	// Pane pages read the loaded character; mounting them before it arrives breaks their hook order.
 	const loaded = useCharacterStore((s) => s.activeCharacterId === characterId && s.activeState !== null);
 	const layout = usePaneLayout();
@@ -144,6 +146,7 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 	/** Opens the dice roller. */
 	const openDice = useCallback(() => openDiceRoller(popup), [popup]);
 
+	const choices = openChoicesFor(savedChoices, classes);
 	const groups: SheetMenuGroup[] = [
 		{
 			title: "Rest",
@@ -180,6 +183,10 @@ export function CharacterSheetScreen({ route, navigation }: Props) {
 			title: "Character",
 			items: [
 				{ label: "Level up", onPress: () => navigation.navigate("LevelUpWizard", { characterId }), testID: "menu-level-up" },
+				// Also there when every choice was turned down, so one can be brought back.
+				...(choices.open.length || choices.turnedDown.length
+					? [{ label: choices.open.length ? `Choices to make (${choices.open.length})` : "Choices turned down", onPress: () => navigation.navigate("OpenChoices", { characterId }), testID: "menu-choices" }]
+					: []),
 				{ label: "Edit character", soon: true },
 				{ label: "Export as JSON", onPress: exportCharacter, testID: "menu-export" },
 				{ label: "Theme", onPress: openThemePicker, testID: "menu-theme" },
