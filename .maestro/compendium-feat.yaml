@@ -1,0 +1,88 @@
+# Compendium feats (#38), phone layout: open the Alert feat and add it to Theron,
+# see that adding it again is refused, find it on his sheet under Notes → Background &
+# feats, then long-press it, choose Remove feat, and see that it's gone.
+# Theron is an Acolyte, whose background grants Magic Initiate (Cleric) and not Alert.
+# It takes the feat off again, so the other flows find Theron as he was.
+appId: host.exp.Exponent
+name: Compendium feat
+---
+- runFlow: subflows/open-app.yaml
+
+- tapOn:
+    id: "home-tab-compendium"
+- assertVisible:
+    id: "compendium-home"
+
+# Feats: search for Alert and open it.
+- scrollUntilVisible:
+    element:
+      id: "compendium-cat-feats"
+    direction: DOWN
+    # Clear of the Create New button at the bottom, which would take the tap.
+    centerElement: true
+- tapOn:
+    id: "compendium-cat-feats"
+- tapOn:
+    id: "compendium-search"
+- inputText: "Alert"
+- pressKey: Enter
+- tapOn:
+    id: "compendium-row-feats-srd-2024_alert"
+- assertVisible:
+    id: "compendium-entry-title"
+
+# Add it to Theron (on a retry he may have it already, from the run that failed).
+- tapOn:
+    id: "compendium-add"
+- tapOn: "Theron Dawnforge"
+- assertVisible: "(Added Alert to Theron Dawnforge's feats.|Theron Dawnforge already has Alert.)"
+- tapOn: "OK"
+
+# A second time it isn't added again.
+- tapOn:
+    id: "compendium-add"
+- tapOn: "Theron Dawnforge"
+- assertVisible: "Theron Dawnforge already has Alert."
+- tapOn: "OK"
+
+# It's on his sheet, under his background's features.
+- tapOn:
+    id: "compendium-back"
+- tapOn:
+    id: "home-tab-characters"
+- tapOn: "Theron Dawnforge.*"
+- tapOn:
+    id: "sheet-tab-notes"
+- assertVisible:
+    id: "notes-pane"
+- scrollUntilVisible:
+    element:
+      text: "Alert, level 17"
+    centerElement: true
+    timeout: 60000
+- assertVisible:
+    id: "feature-group-background"
+- waitForAnimationToEnd
+
+# Long press → Remove feat asks first, then takes it off.
+- longPressOn: "Alert, level 17"
+- assertVisible:
+    id: "feature-actions"
+- tapOn:
+    id: "feature-action-remove"
+- assertVisible: "Remove Alert?"
+- tapOn: "Remove"
+- assertNotVisible:
+    id: "feature-remove"
+
+# The pane is still at his background's features, and the feat is gone.
+- assertVisible:
+    id: "feature-group-background"
+- assertNotVisible: "Alert, level 17"
+
+# Back to Home, so the next flow starts from the list.
+- tapOn:
+    id: "sheet-tab-character"
+- tapOn:
+    id: "sheet-home"
+- assertVisible: "Theron Dawnforge.*"
