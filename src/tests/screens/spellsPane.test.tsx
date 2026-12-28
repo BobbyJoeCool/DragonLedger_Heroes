@@ -458,6 +458,14 @@ describe("empty and adding", () => {
 		useSettingsStore.setState({ settings });
 	});
 
+	it("shows a spell the class grants as known in the picker", async () => {
+		await renderPane();
+		fireEvent.press(screen.getByTestId("spells-add"));
+		fireEvent.changeText(await screen.findByTestId("add-spell-search"), "smite");
+		expect(screen.getByTestId("add-spell-row-divine-smite-known")).toBeTruthy();
+		expect(screen.getByTestId("add-spell-row-searing-smite-add")).toBeTruthy();
+	});
+
 	it("adds a spell from the picker", async () => {
 		await renderPane();
 		fireEvent.press(screen.getByTestId("spells-add"));

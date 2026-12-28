@@ -15,12 +15,13 @@ import { getAll, getByIds, getById } from "../db/contentDb";
 import { loadRuleFeatures } from "./ruleFeatures";
 import { effectiveScoresFor, useCharacterStore } from "../store/characterStore";
 import { useSettingsStore } from "../store/settingsStore";
-import { addSpell, isKnownIn, SPELLCASTING_ABILITY } from "../engine/spellbook";
+import { addSpell, grantedSpells, grantOf, isKnownIn, SPELLCASTING_ABILITY, type GrantedSpell } from "../engine/spellbook";
 import { addItem, canCarry, carriedWeight, carryingLimits, isPack, unpackPack } from "../engine/inventory";
 import { jsonList } from "../engine/compendium";
+import { featuresUpTo } from "../engine/features";
 import { featText } from "../engine/featureText";
 import type { CharacterState, InventoryEntry } from "../types/character";
-import type { ContentBackground, ContentClass, ContentFeature, ContentItem, ContentRace, ContentSpell } from "../types/content";
+import type { ContentBackground, ContentClass, ContentFeature, ContentItem, ContentRace, ContentSpell, ContentSubclass } from "../types/content";
 
 export { oneAtATime } from "./characterQueue";
 export { featText } from "../engine/featureText";
@@ -122,9 +123,32 @@ async function refreshHome(): Promise<void> {
 }
 
 /**
- * Adds a spell to one of a character's spell sources.
+ * The spells a character's class and its subclass always have prepared. They
+ * aren't stored with the character; the sheet works them out the same way.
  *
- * Side effects: writes the character's known spells (unless it's already there).
+ * Side effect: reads the database.
+ *
+ * @param characterId - The character.
+ * @param classId - The class.
+ * @returns The spells; none when the character doesn't have the class.
+ * @throws When a read fails.
+ */
+async function grantedSpellsFor(characterId: string, classId: string): Promise<GrantedSpell[]> {
+	const own = (await charDb.getCharacterClasses(characterId)).find((c) => c.classId === classId);
+	if (!own) return [];
+	const [cls, sub] = await Promise.all([getById<ContentClass>("contentClasses", classId), own.subclassId ? getById<ContentSubclass>("contentSubclasses", own.subclassId) : null]);
+	const progressions = [cls?.progression ?? null, sub?.progression ?? null];
+	const ids = [...new Set(progressions.flatMap((p) => [...featuresUpTo(p, own.level).keys()]))];
+	const features = ids.length ? await getByIds<ContentFeature>("contentFeatures", ids) : [];
+	return grantedSpells(progressions[0], progressions[1], own.level, Object.fromEntries(features.map((f) => [f.id, f])));
+}
+
+/**
+ * Adds a spell to one of a character's spell sources. A spell the source
+ * already has, added before or always prepared through a class or subclass
+ * feature, isn't added again.
+ *
+ * Side effects: reads the character's class; writes the character's known spells (unless it's already there).
  *
  * @param characterId - The character.
  * @param characterName - Their name, for the message.
@@ -135,9 +159,12 @@ async function refreshHome(): Promise<void> {
  */
 export function addSpellTo(characterId: string, characterName: string, spell: ContentSpell, target: SpellTarget): Promise<string> {
 	return oneAtATime(characterId, async () => {
+		// Read before the state, so the state is saved straight after it's read.
+		const grant = target.kind === "class" ? grantOf(await grantedSpellsFor(characterId, target.id), spell) : null;
 		const state = await stateOf(characterId);
 		const where = target.kind === "species" ? `${characterName}'s species spells` : `${characterName}'s ${target.name} spells`;
 		if (isKnownIn(state.knownSpells, spell.id, target)) return `${spell.name} is already in ${where}.`;
+		if (grant) return `${spell.name} is already in ${where}, always prepared through ${grant.by}.`;
 		await saveStateOf(characterId, {
 			...state,
 			knownSpells: addSpell(state.knownSpells, spell, target),

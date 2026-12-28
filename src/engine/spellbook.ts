@@ -73,6 +73,8 @@ export interface SpellSource extends CastingStats {
 	 * which entries may be dropped, and which slot levels show.
 	 */
 	maxLevel: number;
+	/** What the class and subclass always have prepared; missing for species and feats. */
+	granted?: GrantedSpell[];
 }
 
 /** One spell row. */
@@ -261,6 +263,17 @@ export function grantedSpells(progression: string | null | undefined, subclassPr
 }
 
 /**
+ * The grant that gives a spell. Features name their spells, so any source's spell with that name counts.
+ *
+ * @param granted - What a class and subclass grant ({@link grantedSpells}).
+ * @param spell - The spell.
+ * @returns The first grant of it, or null when the character's class doesn't grant it.
+ */
+export function grantOf(granted: readonly GrantedSpell[], spell: Pick<ContentSpell, "name">): GrantedSpell | null {
+	return granted.find((g) => g.name.toLowerCase() === spell.name.toLowerCase()) ?? null;
+}
+
+/**
  * Tells whether a spell is on a class's list.
  *
  * @param spell - The spell.
@@ -316,7 +329,8 @@ export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): Sour
 
 		// Granted spells: feature prose, then the subclass spell table.
 		const grants = new Map<string, { by: string; fromSubclass: boolean }>();
-		for (const g of grantedSpells(row.progression, sub?.progression, cc.level, features)) {
+		const granted = grantedSpells(row.progression, sub?.progression, cc.level, features);
+		for (const g of granted) {
 			const sp = byName.get(g.name.toLowerCase());
 			if (sp) grants.set(sp.id, { by: g.by, fromSubclass: g.fromSubclass });
 		}
@@ -383,6 +397,7 @@ export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): Sour
 			prepared: preparedMax === null ? null : { count: all.filter((r) => r.state === "prepared").length, max: preparedMax },
 			fullList,
 			maxLevel,
+			granted,
 		};
 		const levels = groupByLevel(all.filter((r) => passes(r, filter)), filter);
 		if (levels.length || ability) out.push({ source, levels });

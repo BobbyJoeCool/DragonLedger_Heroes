@@ -1,7 +1,8 @@
 # Compendium (Phase 9.8b), phone layout: browse Spells, search, open Shield of
 # Faith, bookmark it, add it to Theron (Paladin 17, who doesn't start with it),
-# find it under Bookmarks and Recently viewed, open the Owlbear's stat block and
-# roll its attack for Theron, then check the spell on Theron's Spells pane.
+# see that Divine Smite, which his class already gives him, isn't added (#36),
+# find Shield of Faith under Bookmarks and Recently viewed, open the Owlbear's stat
+# block and roll its attack for Theron, then check the spell on Theron's Spells pane.
 # Uses Theron Dawnforge so the other flows' characters (Elara) are untouched.
 appId: host.exp.Exponent
 name: Compendium
@@ -44,6 +45,22 @@ name: Compendium
 - assertVisible: "(Added Shield of Faith to|Shield of Faith is already in) Theron Dawnforge's Paladin spells."
 - tapOn: "OK"
 
+# Paladin's Smite already gives him Divine Smite, so it isn't added.
+- tapOn:
+    id: "compendium-back"
+- tapOn:
+    id: "compendium-search"
+- eraseText: 20
+- inputText: "Divine Smite"
+- pressKey: Enter
+- tapOn:
+    id: "compendium-row-spells-srd-2024_divine-smite"
+- tapOn:
+    id: "compendium-add"
+- tapOn: "Theron Dawnforge"
+- assertVisible: "Divine Smite is already in Theron Dawnforge's Paladin spells, always prepared through Paladin's Smite."
+- tapOn: "OK"
+
 # Back to the list, then to Bookmarks, where it shows as bookmarked and under Recently viewed.
 - tapOn:
     id: "compendium-back"
@@ -59,6 +76,8 @@ name: Compendium
     element:
       id: "compendium-cat-monsters"
     direction: DOWN
+    # Clear of the Create New button at the bottom, which would take the tap.
+    centerElement: true
 - tapOn:
     id: "compendium-cat-monsters"
 - tapOn:

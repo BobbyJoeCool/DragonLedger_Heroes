@@ -364,7 +364,7 @@ All “add” flows use pickers that share one detail card with the Compendium. 
 **Pickers**
 
 - **Conditions:** 2-column grid of the 14 conditions, active ones filled with ✓; Exhaustion −/+; Lasts (until removed, a number of rounds counted down by End turn, until end of next turn).
-- **Add spell:** search; chips for the source’s list vs All classes, level, Ritual, Concentration; rows with + Add or ✓ Known; Add to (source). Off-list spells get a small badge.
+- **Add spell:** search; chips for the source’s list vs All classes, level, Ritual, Concentration; rows with + Add or ✓ Known (also for a spell the class or subclass always has prepared); Add to (source). Off-list spells get a small badge.
 - **Add item:** search; category chips (Weapons, Armor, Gear, Tools, Magic, Packs); rows with weight and cost; Into (container) and Qty; Pay for it switch; + Custom item. Packs unpack into their items.
 - **Detail card:** stat lines (casting time, range, components, duration), text, then Back / + Add to \[source\].
 
@@ -372,7 +372,7 @@ All “add” flows use pickers that share one detail card with the Compendium. 
 
 1. Categories with counts: Spells, Classes, Species, Backgrounds, Feats, Equipment, Magic items, Monsters, Conditions, Rules; below, Sources check boxes (SRD 5.2, Open5e, Homebrew, Legacy 2014).
 2. List: search, filter chips, rows with level/type chip; the selected row is highlighted.
-3. Entry: title in the display font, tapered dividers, stat lines, text, class chips, source chip, ☆ Bookmark and **Add to \[character\] ▾**.
+3. Entry: title in the display font, tapered dividers, stat lines, text, class chips, source chip, ☆ Bookmark and **Add to \[character\] ▾**. A spell the class already has, added or always prepared through a feature, isn’t added again; the message says so.
 
 Monster entries read like a stat block, and their attack lines can be tapped to roll. Bookmarks and recently viewed show when nothing is searched. Portrait shows list + entry; phone shows one at a time.
 
