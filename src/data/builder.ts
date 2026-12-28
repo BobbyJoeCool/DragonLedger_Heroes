@@ -871,8 +871,8 @@ export function choiceFeatureRows(
  * The spell list with one choice's spells added. Learned cantrips and spells
  * are ready to cast; spells for a spellbook go in unprepared, and a
  * "prepared" choice then prepares some of them. Spells a feature always keeps
- * prepared are marked so, and don't count toward the limit. A spell the class
- * already has isn't added twice.
+ * prepared are marked so with the feature's name, and don't count toward the limit.
+ * A spell the class already has isn't added twice.
  *
  * @param known - The spells so far.
  * @param slot - The choice.
@@ -897,6 +897,7 @@ export function withChosenSpells(known: KnownSpellEntry[], slot: ChoiceSlot, val
 			sourceClassId: slot.classId,
 			usesSlot: spell.level > 0,
 			...(always ? { alwaysPrepared: true } : {}),
+			...(slot.kind === "bonusSpells" && slot.featureId ? { pickedFor: { featureId: slot.featureId, name: slot.title ?? "Extra spells" } } : {}),
 		});
 	}
 	return out;

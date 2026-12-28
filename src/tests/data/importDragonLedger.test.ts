@@ -2,7 +2,7 @@
 
 import { EXPORT_VERSION } from "../../data/characterExport";
 import { readDragonLedger } from "../../data/import/dragonLedger";
-import { sampleFileText } from "../../data/import/sampleFile";
+import { loreBardSampleText, sampleFileText } from "../../data/import/sampleFile";
 import { ImportError } from "../../data/import/types";
 import { OLD, bundle, fileText, state } from "../helpers/importFixtures";
 
@@ -134,6 +134,16 @@ it("reads free casts with names, and from files made before they had them", () =
 		{ ...mark, source: "racial", sourceName: "Fey Touched", freeCasts: [{ name: "Fey Touched", used: 0, max: 1 }] },
 		{ ...mark, source: "class" },
 	]);
+});
+
+it("keeps which feature a spell was picked for, and drops a broken one", () => {
+	const [{ bundle: bard }] = readDragonLedger(loreBardSampleText()).characters;
+	const pickedFor = { featureId: "srd-2024_college-of-lore_magical-discoveries", name: "Magical Discoveries" };
+	expect(bard.state.knownSpells).toMatchObject([{ contentId: "srd-2024_bless", alwaysPrepared: true, pickedFor }, { contentId: "srd-2024_shield", alwaysPrepared: true, pickedFor }]);
+	const read = readChanged((r) => {
+		r.state.knownSpells = [{ contentId: "srd_bless", pickedFor: "Magical Discoveries" }, { contentId: "srd_aid", pickedFor: { featureId: 6, name: "Magical Discoveries" } }];
+	});
+	expect(read.state.knownSpells.map((k) => k.pickedFor)).toEqual([undefined, undefined]);
 });
 
 it("opens files of the version before this one", () => {

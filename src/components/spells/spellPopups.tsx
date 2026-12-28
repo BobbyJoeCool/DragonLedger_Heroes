@@ -6,18 +6,20 @@
  * - Add spell picker: search; this source's list vs All classes; level,
  *   Ritual and Concentration chips; rows with + Add or ✓ Known and an
  *   off-list badge; Add to (source).
+ * - Swap spell: the same list, to replace a spell picked for a feature.
  * - The prepare-limit note.
  */
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import { Button, Chip, SegmentedControl, type PopupController, type SegmentOption } from "../ui";
 import { Touchable } from "../gestures";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS, radii } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
+import type { KnownSpellEntry } from "../../types/character";
 import type { ContentSpell } from "../../types/content";
-import { addSpell, componentsOf, isKnownIn, levelName, onClassList, schoolName, type SpellSource } from "../../engine/spellbook";
+import { addSpell, componentsOf, isKnownIn, levelName, onClassList, onNamedList, removeSpell, schoolName, swapSpell, type SpellSource } from "../../engine/spellbook";
 import { PopupText } from "../rolls/RollViews";
 import { shownRows } from "../../data/shownContent";
 import { SpellTag } from "./SpellRowView";
@@ -89,6 +91,8 @@ export interface SpellDetailOptions {
 	add?: { label: string; onAdd: () => void };
 	/** "Remove from spellbook" button; omit for none. */
 	onRemove?: () => void;
+	/** "Swap" button, for a spell picked for a feature; omit for none. */
+	onSwap?: () => void;
 	/** A note under the title ("Granted by Paladin's Smite"). */
 	note?: string;
 	/** "Cast" button: how the spell's source spends slots. Omit for none. */
@@ -98,12 +102,12 @@ export interface SpellDetailOptions {
 /**
  * Opens the spell detail card.
  *
- * Side effects: the Add and Remove buttons call their callbacks (which save); Cast opens the
- * Cast picker.
+ * Side effects: the Add, Remove and Swap buttons call their callbacks (which save, or open the Swap
+ * window); Cast opens the Cast picker.
  *
  * @param popup - The popup controller.
  * @param spell - The spell.
- * @param options - Add / Remove buttons and a note.
+ * @param options - Add / Remove / Swap buttons and a note.
  * @returns Nothing.
  */
 export function openSpellDetail(popup: PopupController, spell: ContentSpell, options: SpellDetailOptions = {}): void {
@@ -114,6 +118,7 @@ export function openSpellDetail(popup: PopupController, spell: ContentSpell, opt
 		children: <SpellDetailBody spell={spell} />,
 		actions: [
 			...(options.onRemove ? [{ label: "Remove", variant: "secondary" as const, onPress: options.onRemove }] : []),
+			...(options.onSwap ? [{ label: "Swap", variant: "secondary" as const, onPress: options.onSwap }] : []),
 			{ label: options.add ? "Back" : "Close", variant: "secondary" as const },
 			...(options.add ? [{ label: options.add.label, onPress: options.add.onAdd }] : []),
 			...(options.cast ? [{ label: "Cast", onPress: () => openCastSpell(popup, spell, options.cast!) }] : []),
@@ -247,12 +252,78 @@ export function openAddSpellPicker(popup: PopupController, spells: ContentSpell[
 }
 
 /**
- * The Add spell picker's body.
+ * Opens the Swap window: the spells that can take the place of one picked for a feature. It starts on
+ * the lists the feature names; "All spells" goes past them, and Remove takes the spell off with nothing in its place.
+ *
+ * Side effect: picking a spell, or Remove, saves the character's known spells.
+ *
+ * @param popup - The popup controller.
+ * @param spells - Every spell row.
+ * @param source - The class that has the spell.
+ * @param spell - The spell to replace.
+ * @param entry - Its known-spell entry.
+ * @param listNames - The classes whose lists the feature allows; null when the feature isn't in the content.
+ * @returns Nothing.
+ */
+export function openSwapSpell(popup: PopupController, spells: ContentSpell[], source: SpellSource, spell: ContentSpell, entry: KnownSpellEntry, listNames: string[] | null): void {
+	/**
+	 * The latest known spells, not the ones from when the window opened.
+	 *
+	 * @returns The known spells.
+	 */
+	const known = () => useCharacterStore.getState().activeState?.knownSpells ?? [];
+	/**
+	 * Saves the known spells.
+	 *
+	 * @param next - The new list.
+	 */
+	const save = (next: KnownSpellEntry[]) => void useCharacterStore.getState().updateKnownSpells(next);
+	const feature = entry.pickedFor?.name ?? "Extra spell";
+	let close = () => {};
+	close = popup.open({
+		title: `Swap ${spell.name}`,
+		subtitle: feature,
+		testID: "swap-spell",
+		children: (
+			<AddSpellPanel
+				popup={popup}
+				spells={spells}
+				sources={[source]}
+				swap={{
+					feature,
+					listNames,
+					onPick: (next) => {
+						save(swapSpell(known(), entry, next));
+						close();
+					},
+				}}
+			/>
+		),
+		actions: [
+			{ label: "Remove", variant: "secondary", onPress: () => save(removeSpell(known(), entry.contentId, source)) },
+			{ label: "Cancel", variant: "secondary" },
+		],
+	});
+}
+
+/** Turns the Add spell list into a choice of one spell to swap in. */
+export interface SwapChoice {
+	/** The feature's name. */
+	feature: string;
+	/** The classes whose lists the feature allows; null when that isn't known, so every spell is offered. */
+	listNames: string[] | null;
+	/** Called with the spell picked. */
+	onPick: (spell: ContentSpell) => void;
+}
+
+/**
+ * The body of the Add spell picker and the Swap window.
  *
  * @param props.popup - The popup controller (for the detail card).
  * @param props.spells - Every spell row.
  * @param props.sources - The sources spells can be added to.
  * @param props.initialSourceId - The source selected at first.
+ * @param props.swap - Picks one spell to swap in, in place of adding spells.
  * @returns The panel.
  */
 export function AddSpellPanel({
@@ -260,23 +331,37 @@ export function AddSpellPanel({
 	spells,
 	sources,
 	initialSourceId,
+	swap,
 }: {
 	popup: PopupController;
 	spells: ContentSpell[];
 	sources: SpellSource[];
 	initialSourceId?: string;
+	swap?: SwapChoice;
 }) {
 	const t = useTheme();
 	const known = useCharacterStore((s) => s.activeState?.knownSpells ?? []);
 	const updateKnownSpells = useCharacterStore((s) => s.updateKnownSpells);
 	const [sourceId, setSourceId] = useState(initialSourceId ?? sources[0]?.id ?? "");
 	const [query, setQuery] = useState("");
-	const [scope, setScope] = useState<"list" | "all">("list");
+	const [scope, setScope] = useState<"list" | "all">(swap && !swap.listNames ? "all" : "list");
 	const [level, setLevel] = useState<number | null>(null);
 	const [ritual, setRitual] = useState(false);
 	const [concentration, setConcentration] = useState(false);
 	const source = sources.find((s) => s.id === sourceId) ?? sources[0];
 	const isClass = source?.kind === "class";
+	const listNames = swap?.listNames;
+	/**
+	 * Whether the rules let the source have a spell: it's on the class's list or, for a swap, on
+	 * one of the feature's lists and of a level the class has slots for.
+	 *
+	 * @param sp - The spell.
+	 * @returns True when they do.
+	 */
+	const allowed = useCallback(
+		(sp: ContentSpell) => (listNames ? onNamedList(sp, listNames) && sp.level <= (source?.maxLevel ?? 0) : onClassList(sp, source?.id ?? "")),
+		[listNames, source?.id, source?.maxLevel],
+	);
 
 	const matches = useMemo(() => {
 		const q = query.trim().toLowerCase();
@@ -287,10 +372,10 @@ export function AddSpellPanel({
 					(level === null || sp.level === level) &&
 					(!ritual || !!sp.ritual) &&
 					(!concentration || !!sp.concentration) &&
-					(scope === "all" || !isClass || onClassList(sp, source.id)),
+					(scope === "all" || !isClass || allowed(sp)),
 			)
 			.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
-	}, [spells, query, level, ritual, concentration, scope, isClass, source]);
+	}, [spells, query, level, ritual, concentration, scope, isClass, allowed]);
 
 	if (!source) {
 		return <PopupText>No spellcasting source to add spells to yet.</PopupText>;
@@ -303,6 +388,13 @@ export function AddSpellPanel({
 	 * @param sp - The spell.
 	 */
 	const add = (sp: ContentSpell) => void updateKnownSpells(addSpell(useCharacterStore.getState().activeState?.knownSpells ?? known, sp, source));
+	/**
+	 * What a row's button does: adds the spell, or swaps it in.
+	 *
+	 * Side effects: saves the known spells; a swap closes the window.
+	 * @param sp - The spell.
+	 */
+	const pick = swap ? swap.onPick : add;
 	const levels = [...new Set(spells.map((s) => s.level))].sort((a, b) => a - b);
 
 	return (
@@ -323,10 +415,10 @@ export function AddSpellPanel({
 				</View>
 			) : null}
 			<View style={styles.chips}>
-				{isClass ? (
+				{isClass && !(swap && !listNames) ? (
 					<>
-						<Chip label={`${source.name} list`} variant={scope === "list" ? "filled" : "outline"} onPress={() => setScope("list")} testID="add-spell-scope-list" />
-						<Chip label="All classes" variant={scope === "all" ? "filled" : "outline"} onPress={() => setScope("all")} testID="add-spell-scope-all" />
+						<Chip label={swap ? swap.feature : `${source.name} list`} variant={scope === "list" ? "filled" : "outline"} onPress={() => setScope("list")} testID="add-spell-scope-list" />
+						<Chip label={swap ? "All spells" : "All classes"} variant={scope === "all" ? "filled" : "outline"} onPress={() => setScope("all")} testID="add-spell-scope-all" />
 					</>
 				) : null}
 				<Chip label="Ritual" variant={ritual ? "filled" : "outline"} onPress={() => setRitual(!ritual)} testID="add-spell-ritual" />
@@ -351,7 +443,7 @@ export function AddSpellPanel({
 			) : null}
 			{matches.slice(0, PICKER_LIMIT).map((sp) => {
 				const isKnown = isKnownIn(known, sp.id, source);
-				const offList = isClass && !onClassList(sp, source.id);
+				const offList = isClass && !(swap && !listNames) && !allowed(sp);
 				return (
 					<View key={sp.id} style={[styles.pickRow, { borderBottomColor: t.border }]} testID={`add-spell-row-${sp.id}`}>
 						<Touchable
@@ -359,7 +451,7 @@ export function AddSpellPanel({
 							accessibilityLabel={`${sp.name}, ${spellKindLine(sp)}`}
 							accessibilityHint="Shows the spell"
 							onPress={() =>
-								openSpellDetail(popup, sp, isKnown ? {} : { add: { label: `+ Add to ${source.name}`, onAdd: () => add(sp) } })
+								openSpellDetail(popup, sp, isKnown ? {} : { add: { label: swap ? "Swap in" : `+ Add to ${source.name}`, onAdd: () => pick(sp) } })
 							}
 							style={styles.pickText}
 						>
@@ -372,7 +464,7 @@ export function AddSpellPanel({
 								✓ Known
 							</Text>
 						) : (
-							<Chip label="+ Add" size="md" onPress={() => add(sp)} testID={`add-spell-row-${sp.id}-add`} />
+							<Chip label={swap ? "Swap in" : "+ Add"} size="md" onPress={() => pick(sp)} testID={`add-spell-row-${sp.id}-add`} />
 						)}
 					</View>
 				);

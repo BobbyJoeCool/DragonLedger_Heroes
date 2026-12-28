@@ -270,6 +270,8 @@ The Spellbook groups spells by where they come from, each source with its own st
 
 Spells granted by features (Divine Smite, Find Steed, subclass spells) arrive as stars automatically. Tap a spell name for its detail card.
 
+**Spells picked for a feature** (Magical Discoveries) are stars too, with the feature’s name on their card. A long press opens the card instead of dropping the star. **Swap** on the card replaces the spell at any time: the list starts on the feature’s own spell lists, at levels the class can cast, and **All spells** goes past both. **Remove** is in the Swap window.
+
 **Casting:** Cast on the detail card lists every way to cast the spell. Each feature that gives free casts of it has its own line with its name and what’s left (“Free cast · Favored Enemy (2 left)”, “Free cast · Fey Touched (1 left)”), whichever source the spell was opened from and even when the class’s own copy isn’t prepared, and only the chosen one is spent. Free casts saved without a name show the class or species instead.
 
 **All together view:** one list by spell level, each spell with a source badge; a pinned bar on top holds one stats line per source.

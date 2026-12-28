@@ -13,10 +13,12 @@ import {
 	classTableValue,
 	componentsOf,
 	levelName,
+	onNamedList,
 	removeSpell,
 	slotLevelsFor,
 	subclassBadgeFor,
 	subclassTableSpells,
+	swapSpell,
 	toggleAlwaysPrepared,
 	togglePrepared,
 	UNPREPARED_SHOWN,
@@ -494,5 +496,71 @@ describe("2024 caster level", () => {
 		expect(effectiveCasterLevel([{ classLevel: 5, casterType: "HALF" }])).toBe(3);
 		expect(effectiveCasterLevel([{ classLevel: 5, casterType: "THIRD" }])).toBe(1);
 		expect(effectiveCasterLevel([{ classLevel: 3, casterType: "FULL" }, { classLevel: 3, casterType: "HALF" }])).toBe(5);
+	});
+});
+
+describe("spells picked for a feature (Magical Discoveries)", () => {
+	const BARD = "srd-2024_bard";
+	const pickedFor = { featureId: "discoveries", name: "Magical Discoveries" };
+	const aid = SPELLS.find((s) => s.name === "Aid")!;
+	const bolt = SPELLS.find((s) => s.name === "Fire Bolt")!;
+	const missile = SPELLS.find((s) => s.name === "Magic Missile")!;
+	const picked: KnownSpellEntry = { contentId: missile.id, isPrepared: false, alwaysPrepared: true, source: "class", sourceClassId: BARD, usesSlot: true, pickedFor };
+	const starred: KnownSpellEntry = { contentId: aid.id, isPrepared: false, alwaysPrepared: true, source: "class", sourceClassId: BARD, usesSlot: true };
+
+	/**
+	 * A level 6 College of Lore Bard's spellbook.
+	 *
+	 * @param known - The spells known.
+	 * @returns The Bard's source and its rows.
+	 */
+	const loreBook = (known: KnownSpellEntry[]) => {
+		const [bard] = buildSpellbook(
+			{
+				known,
+				classes: [{ id: "k", characterId: "c", classId: BARD, subclassId: "lore", level: 6, order: 0 }],
+				classRows: { [BARD]: { id: BARD, name: "Bard", casterType: "FULL", progression: "[]" } as unknown as ContentClass },
+				subclassRows: { lore: { id: "lore", name: "College of Lore", progression: JSON.stringify([{ level: 6, featureId: "discoveries" }]) } as unknown as ContentSubclass },
+				features: {},
+				spells: SPELLS,
+				scores: { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 16 },
+				level: 6,
+				speciesName: null,
+			},
+			"all",
+		);
+		return { source: bard.source, rows: bard.levels.flatMap((l) => l.rows) };
+	};
+
+	it("says which feature gives the spell, and a tap or long press leaves it prepared", () => {
+		const known = [picked, starred];
+		const { source, rows } = loreBook(known);
+		const row = rows.find((r) => r.spell === missile)!;
+		expect(row).toMatchObject({ state: "always", grantedBy: "Magical Discoveries", fromSubclass: true });
+		expect(toggleAlwaysPrepared(known, row, source)).toBe(known);
+		expect(togglePrepared(known, row, source).known).toBe(known);
+		// One starred by hand still goes back to not prepared.
+		const byHand = rows.find((r) => r.spell === aid)!;
+		expect(byHand).toMatchObject({ state: "always", grantedBy: null, fromSubclass: false });
+		expect(toggleAlwaysPrepared(known, byHand, source)[1]).toMatchObject({ alwaysPrepared: false });
+	});
+
+	it("swaps the spell where it stands, still picked for the feature", () => {
+		const other = { ...starred, contentId: "x" };
+		expect(swapSpell([picked, other], picked, aid)).toEqual([{ ...picked, contentId: aid.id }, other]);
+		// A cantrip is ready without the star, and swapping back brings the star back.
+		const cantrip = swapSpell([picked], picked, bolt);
+		expect(cantrip).toEqual([{ contentId: bolt.id, isPrepared: true, source: "class", sourceClassId: BARD, usesSlot: false, pickedFor }]);
+		expect(swapSpell(cantrip, cantrip[0], missile)).toEqual([picked]);
+	});
+
+	it("doesn't swap in a spell the class has already", () => {
+		const known = [picked, starred];
+		expect(swapSpell(known, picked, aid)).toBe(known);
+	});
+
+	it("finds a spell on a class's list by the class's name", () => {
+		expect(onNamedList(missile, ["Cleric", "Wizard"])).toBe(true);
+		expect(onNamedList(missile, ["Cleric", "Druid"])).toBe(false);
 	});
 });
