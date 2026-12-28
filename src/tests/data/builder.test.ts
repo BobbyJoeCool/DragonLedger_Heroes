@@ -5,6 +5,7 @@
  * turning a finished draft into a character.
  */
 
+import { masteryOf } from "../../data/choiceOptions";
 import * as charDb from "../../db/characterDb";
 import { getAll, getByIds, getFeats } from "../../db/contentDb";
 import { useSettingsStore } from "../../store/settingsStore";
@@ -30,7 +31,6 @@ import {
 	unavailableIds,
 	loadBuilderContent,
 	loadDraft,
-	masteryOf,
 	skillChoice,
 	startingInventory,
 	withChosenSkills,
@@ -67,6 +67,8 @@ jest.mock("../../db/characterDb", () => ({
 	addCharacterFeature: jest.fn(async () => "f1"),
 	saveCharacterState: jest.fn(async () => {}),
 	updateCharacterIdentity: jest.fn(async () => 1),
+	getCharacterSettings: jest.fn(async () => ({})),
+	saveCharacterSettings: jest.fn(async () => {}),
 }));
 
 /**
@@ -493,6 +495,7 @@ describe("drafts", () => {
 	it("leaves choices not made for later", async () => {
 		await finishDraft("c1", { ...fullDraft(), choices: { "pal:asi:4": { scores: {} } } }, CONTENT);
 		expect(jest.mocked(charDb.addCharacterFeature).mock.calls.map(([r]) => r.name)).toEqual(["Ability Score Increases"]);
+		expect(jest.mocked(charDb.saveCharacterSettings).mock.calls[0][1].openChoices).toContainEqual({ slot: expect.objectContaining({ key: "pal:asi:4", count: 1 }), characterLevel: 4 });
 	});
 
 	it("won't create a character with a required step unfinished or an invalid score increase", async () => {

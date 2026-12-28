@@ -425,6 +425,8 @@ export interface CharacterSettings {
 	levelUpHp?: "fixed" | "roll";
 	/** The spell list picked for each class, by class id: another class's id, or "all" (see engine/spellLists). */
 	spellLists?: Record<string, string>;
+	/** Level-based choices left for later (read through `readOpenChoices` in engine/openChoices). */
+	openChoices?: unknown[];
 }
 
 export interface RollHistoryEntry {

@@ -7,7 +7,8 @@
 import React, { useState } from "react";
 import { Keyboard } from "react-native";
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { ChoiceEditor, choiceOptions } from "../../screens/wizard/ChoiceEditor";
+import { choiceOptions } from "../../data/choiceOptions";
+import { ChoiceEditor } from "../../screens/wizard/ChoiceEditor";
 import type { BuilderContent } from "../../data/builder";
 import type { ChoiceSlot } from "../../engine/builder";
 import { PopupProvider } from "../../components/ui";

@@ -107,7 +107,7 @@ Every element follows the same gesture rules. Sketches: boards 11, 12.
 
 **Popups** open centered over the sheet, never inline. Every roll lands in Roll history.
 
-**Undo:** HP changes, rests and level-ups can be undone from Roll history (level-up until the next long rest).
+**Undo:** HP changes, rests, level-ups and choices made later can be undone from Roll history (a level-up or a choice until the next long rest).
 
 ## Home screen
 
@@ -153,7 +153,7 @@ The sheet is a header, an optional combat bar, the panes, and one bottom tab bar
 | --- | --- |
 | Rest | Short rest, Long rest |
 | Play | In combat (switch), Dice roller, Roll history |
-| Character | Level up, Edit character, Export as JSON, Theme, Settings |
+| Character | Level up, Choices to make (only while some are open or turned down), Edit character, Export as JSON, Theme, Settings |
 
 **Combat bar** (when In combat is on) sits under the header: round + “your turn” + initiative · Action / Bonus / Reaction chips (tap to mark used) · movement left (bar, −/+ 5 ft) · concentration chip with ✕ · **End turn** · Leave combat. End turn resets the three actions and movement and counts down timed conditions.
 
@@ -345,7 +345,7 @@ These popups and modes cover health, recovery and turn-by-turn play. Sketches: b
 | ☰ → Short rest | Short rest | Hit dice stepper, HP preview, list of short-rest resets |
 | ☰ → Long rest | Long rest | Before → after for HP, hit dice (all back), slots, resources, exhaustion −1, temp HP; Interrupted rest switch |
 | ⚂ button | Dice roller | Expression, die buttons d4–d100 with counts, modifier, Normal/Advantage/Disadvantage, Save as preset, Roll |
-| ☰ → Roll history | Roll history | Every roll with dice, filter chips (Attacks, Damage, Saves, Checks, HP), Undo last HP change |
+| ☰ → Roll history | Roll history | Every roll with dice, filter chips (Attacks, Damage, Saves, Checks, HP), Undo last HP change, Undo level up, Undo last choice |
 | Damage while concentrating | Concentration check | DC (10 or half the damage), bonus breakdown, Roll save / Drop concentration |
 
 **HP rules shown in the UI:** damage comes off Temp HP first; healing stops at max; Temp HP replaces, never stacks; a natural 20 on a death save returns 1 HP; damage at 0 HP adds a failure (a crit adds two).
@@ -430,14 +430,22 @@ All three are step-by-step flows with Back / Next and a draft saved automaticall
 4. **Abilities:** tabs Standard array / Point buy / Roll 4d6 / Manual. Six colorable ability frames show final score and modifier, with base + bonus underneath; array values are dragged onto abilities. Background bonus: +2 / +1 or +1 / +1 / +1.
 5. **Equipment:** starting package or gold. Text written as several choices (Fight Club’s “(a) … or (b) …” lines) shows each choice on its own. Where the text fits several items (Holy Symbol, “any simple weapon”), a button under the picked package opens a popup list to choose one. A tool tied to a proficiency gives both, and is still asked for with the gold option. Review flags items not chosen with ⚠. See [CUSTOM_CONTENT.md](CUSTOM_CONTENT.md) for the wording.
 6. **Details:** class skills, class tools (a Bard’s three instruments), level-based choices (ASI or feat, Fighting Style, Weapon Mastery, spells), name, alignment, appearance. A chosen subclass’s features add theirs under their own name (Additional Fighting Style, Bonus Proficiencies, Magical Discoveries, Evocation Savant), and a Bard, Ranger or Rogue added to another class brings one Multiclass skill; a Bard also brings one Musical Instrument. A feat whose requirements aren’t met is greyed out with the reason (“Needs Strength or Dexterity 13”); requirements the app can’t read are only shown. A Wizard has two choices: **Spellbook** (6 spells at level 1, 2 more each level) and **Prepared spells**, picked from the spellbook. Cantrips and spells have a search box and a **Spell list** button, which opens a popup with every class’s list and All spells. A class starts on its own list; without one, on the class with the closest name (“Warlock” for “Warlock 2024”), else on All spells. The pick is remembered per class for that character. Spell levels stay limited to what the class can cast.
-7. **Review:** live Home card preview with card color swatches and Add art; summary rows with Edit links; missing choices flagged ⚠; Create character.
+7. **Review:** live Home card preview with card color swatches and Add art; summary rows with Edit links; missing choices flagged ⚠, with a note that class choices can also be made later; Create character.
 
 **Level up** (☰ → Level up)
 
 1. Class: this class or another (multiclass checks the 13+ requirement). Hit points: fixed value or roll; preview of the new max.
 2. What’s new: features, slots, spellbook spells and prepared-spell count at the new level.
-3. Choices, only when the level has any (subclass, ASI or feat, Fighting Style, new spells). They work as in the builder: spells start on the list picked last time, and a subclass picked here shows its own choices right below. A Wizard’s Prepared spells lists the unprepared spells in the spellbook, old and new.
-4. Summary before → after, then Level up. Undoable until the next long rest.
+3. Choices, only when the level has any (subclass, ASI or feat, Fighting Style, new spells). They work as in the builder: spells start on the list picked last time, and a subclass picked here shows its own choices right below. A Wizard’s Prepared spells lists the unprepared spells in the spellbook, old and new. Next always works: anything not picked is left for later.
+4. Summary before → after, with what’s left for later, then Level up. Undoable until the next long rest, together with choices made since for that level.
+
+**Choices left for later** (the card at the top of the Character pane, or ☰ → Choices to make)
+
+- Choices skipped in Level up or the builder are kept, in whole or in part (1 of 2 spells leaves 1 open). The card counts them (“2 choices to make”) and disappears when nothing is open.
+- The window lists them with their class and level. Tapping one opens the same picker as Level up, with the limits of the level it came from.
+- A subclass picked late brings its features, hit points and own choices, including those from levels gained since.
+- **Not taking this** turns a choice down: it stops counting and stays under “Turned down”, where **Bring back** opens it again.
+- Each choice gets its own Roll history entry. **Undo last choice** takes it back and opens it again, until the next long rest or level-up.
 
 **Import** (Create New → Import character)
 

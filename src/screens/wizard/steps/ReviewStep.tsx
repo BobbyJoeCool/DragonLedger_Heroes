@@ -14,10 +14,10 @@ import { classIconKey } from "../../../components/sheet/SheetHeader";
 import { CARD_SWATCHES, DEFAULT_CARD_COLOR, cardText, normalizeHex, type CardText } from "../../../engine/home";
 import { abilityModifier } from "../../../engine/abilities";
 import { ABILITIES, SUBCLASS_LEVEL, backgroundAbilities, hpTotal, multiclassBlock, primaryAbilities, startingHp, withBonuses } from "../../../engine/builder";
-import { activeChoices, choiceSummary, draftChoices, draftChooser, draftEquipment, draftFeatureHp, draftScores, pickedElsewhere, pickedSkills, skillChoice, traitsOf, unavailableIds, type BuilderContent } from "../../../data/builder";
+import { activeChoices, choiceSummary, draftChoices, draftChooser, draftOpenChoices, draftEquipment, draftFeatureHp, draftScores, pickedElsewhere, pickedSkills, skillChoice, traitsOf, unavailableIds, type BuilderContent } from "../../../data/builder";
 import { pickedItem, planPicks, toolLabel, type EquipmentPlan } from "../../../engine/startingEquipment";
 import { backgroundFeatures, originFeat } from "./BackgroundStep";
-import { choiceTitle, toolsOnOffer } from "../ChoiceEditor";
+import { choiceTitle, toolsOnOffer } from "../../../data/choiceOptions";
 import { abilitiesDone, choiceDone, countOf, scoresWithBackground, type ReviewRow, type WizardState } from "../WizardState";
 import { useWide, type StepProps } from "../builderUi";
 
@@ -169,6 +169,7 @@ export function ReviewStep({ state, update, content, onEdit }: StepProps & { onE
 	const t = useTheme();
 	const wide = useWide();
 	const rows = reviewRows(state, content);
+	const later = draftOpenChoices({ ...state, choices: activeChoices(state, content) }, content).length > 0;
 	const color = normalizeHex(state.details.cardColor ?? "") ?? DEFAULT_CARD_COLOR;
 	const text = draftCardText(state, content);
 
@@ -238,6 +239,11 @@ export function ReviewStep({ state, update, content, onEdit }: StepProps & { onE
 					</Touchable>
 				</View>
 			))}
+			{later ? (
+				<Text style={[styles.rowValue, { color: t.muted }]} testID="builder-review-later">
+					Class choices marked ⚠ can also be made later, from the top of the Character pane.
+				</Text>
+			) : null}
 		</View>
 	);
 

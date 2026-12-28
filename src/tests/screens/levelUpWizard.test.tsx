@@ -1,6 +1,6 @@
 /**
  * Component tests for Level up: the four steps (class and hit points, what's
- * new, choices, summary), the roll that can't be rerolled, the multiclass
+ * new, choices, summary), choices left for later, the roll that can't be rerolled, the multiclass
  * check, and the plan handed to applyLevelUp. Content and the write are
  * mocked; the rules are real.
  */
@@ -99,7 +99,7 @@ it("levels a class through all four steps and hands over the plan", async () => 
 	fireEvent.press(screen.getByTestId("level-up-next"));
 
 	expect(screen.getByText("STEP 3 OF 4 · CHOOSE")).toBeTruthy();
-	expect(screen.getByTestId("level-up-next")).toBeDisabled();
+	expect(screen.getByTestId("level-up-later")).toHaveTextContent(/can be chosen later/);
 	fireEvent.press(screen.getByTestId("choice-pal-asi-4-STR"));
 	fireEvent.press(screen.getByTestId("choice-pal-asi-4-STR"));
 	expect(screen.getByTestId("level-up-next")).toBeEnabled();
@@ -301,7 +301,7 @@ it("starts on the spell list remembered for the class, and hands over the one sw
 	fireEvent.press(screen.getByTestId("choice-wiz-spells-2-spell-list"));
 	fireEvent.press(screen.getByTestId("choice-wiz-spells-2-spell-list-druid"));
 	expect(screen.getByText("This list has nothing to pick here. Try another spell list.")).toBeTruthy();
-	expect(screen.getByTestId("level-up-next")).toBeDisabled();
+	expect(screen.getByTestId("level-up-later")).toHaveTextContent(/can be chosen later/);
 
 	fireEvent.press(screen.getByTestId("choice-wiz-spells-2-spell-list"));
 	fireEvent.press(screen.getByTestId("choice-wiz-spells-2-spell-list-all"));
@@ -377,7 +377,7 @@ it("lets a Wizard add two spells to the spellbook and prepare one from all of it
 	// Swapping the prepared spell out of the book takes its prepared pick along.
 	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-2-list-Sleep"));
 	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-2-list-Detect Magic"));
-	expect(screen.getByTestId("level-up-next")).toBeDisabled();
+	expect(screen.getByTestId("level-up-later")).toHaveTextContent(/can be chosen later/);
 	fireEvent.press(screen.getByTestId("choice-wiz-prepared-2-list-Alarm"));
 	fireEvent.press(screen.getByTestId("level-up-next"));
 	await act(async () => {
@@ -417,7 +417,7 @@ it("doesn't let ordinary spellbook picks use up the Evoker's free spells", async
 	fireEvent.press(screen.getByTestId("choice-wiz-prepared-5-list-Alarm"));
 	// The free spell is still owed, and the empty list says how to pick it.
 	expect(screen.getByTestId("choice-wiz-spellbook-5-savant-empty")).toHaveTextContent(/take it out there to pick it here/);
-	expect(screen.getByTestId("level-up-next")).toBeDisabled();
+	expect(screen.getByTestId("level-up-later")).toHaveTextContent(/can be chosen later/);
 	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-5-list-Fireball"));
 	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-5-list-Shield"));
 	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-5-savant-list-Fireball"));
@@ -467,7 +467,7 @@ it("offers a skill when Rogue is added to another class", async () => {
 	fireEvent.press(screen.getByTestId("level-up-other-rogue"));
 	toChoices();
 	expect(screen.getByTestId("level-up-title").props.children).toBe("Multiclass skill");
-	expect(screen.getByTestId("level-up-next")).toBeDisabled();
+	expect(screen.getByTestId("level-up-later")).toHaveTextContent(/can be chosen later/);
 	fireEvent.press(screen.getByTestId("choice-rogue-multiclassSkill-1-list-Stealth"));
 	expect(screen.getByTestId("level-up-next")).toBeEnabled();
 });
@@ -524,4 +524,32 @@ it("leaves out an instrument set by hand whose own source is switched off", asyn
 	toChoices();
 	expect(screen.getByText("Flute")).toBeTruthy();
 	expect(screen.queryByText("Lute")).toBeNull();
+});
+
+it("goes on with choices half made, saving what's picked and handing over the rest", async () => {
+	mockLoad.mockResolvedValueOnce(CHOICE_CONTENT);
+	renderLevelUp([fixtureClass("wiz", 1)]);
+	await screen.findByText("Wizard 1 → 2");
+	toChoices();
+	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-2-list-Sleep"));
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	expect(screen.getByText("Left for later")).toBeTruthy();
+	await act(async () => {
+		fireEvent.press(screen.getByTestId("level-up-confirm"));
+	});
+	const plan = mockApply.mock.calls[0][1] as { choices: unknown[]; open: unknown[] };
+	expect(plan.choices).toEqual([{ slot: expect.objectContaining({ kind: "spellbook" }), value: { ids: ["Sleep"] } }]);
+	expect(plan.open).toEqual([expect.objectContaining({ kind: "spellbook", count: 1 }), expect.objectContaining({ kind: "prepared", count: 1 })]);
+});
+
+it("leaves an increase with only one of its points placed open, and out of the scores", async () => {
+	renderLevelUp();
+	await screen.findByText("Paladin 3 → 4");
+	toChoices();
+	fireEvent.press(screen.getByTestId("choice-pal-asi-4-CON"));
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	await act(async () => {
+		fireEvent.press(screen.getByTestId("level-up-confirm"));
+	});
+	expect(mockApply.mock.calls[0][1]).toMatchObject({ choices: [], open: [{ kind: "asi", count: 1 }], conAfter: 2 });
 });

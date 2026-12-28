@@ -18,6 +18,9 @@ function readChanged(change: (raw: any) => void) {
 	return readDragonLedger(JSON.stringify(file)).characters[0].bundle;
 }
 
+/** A choice left for later. */
+const OPEN_SLOT = { key: "srd_paladin:asi:4", kind: "asi", classId: "srd_paladin", level: 4, count: 1, featureId: "pal_asi" };
+
 it("reads back everything an export holds", () => {
 	const full = bundle(
 		{
@@ -28,7 +31,7 @@ it("reads back everything an export holds", () => {
 				money: { pp: 0, gp: 7, ep: 0, sp: 0, cp: 3 },
 			}),
 			notes: [{ id: OLD.note, characterId: OLD.character, title: "Phandalin", body: "Met Gundren", sortOrder: 0, updatedAt: 5, tags: ["Session"], pinned: true, noteDate: 9, sessionNumber: 1 }],
-			settings: { levelUpHp: "roll", spellLists: { wizard: "all", bard: 3 as never } },
+			settings: { levelUpHp: "roll", spellLists: { wizard: "all", bard: 3 as never }, openChoices: [{ slot: OPEN_SLOT, characterLevel: 4, turnedDown: true }, { slot: { key: 1 } }] },
 		},
 		{ details: { alignment: "Lawful Good", cardMarble: false } },
 	);
@@ -37,7 +40,7 @@ it("reads back everything an export holds", () => {
 	expect(read.character).toMatchObject({ name: "Drake", raceId: "srd_dwarf", baseAbilityScores: full.character.baseAbilityScores, details: { alignment: "Lawful Good", cardMarble: false } });
 	expect(read.notes[0]).toMatchObject({ title: "Phandalin", tags: ["Session"], pinned: true, noteDate: 9, sessionNumber: 1 });
 	expect(read.hpRolls).toHaveLength(1);
-	expect(read.settings).toEqual({ levelUpHp: "roll", spellLists: { wizard: "all" } });
+	expect(read.settings).toEqual({ levelUpHp: "roll", spellLists: { wizard: "all" }, openChoices: [{ slot: OPEN_SLOT, characterLevel: 4, turnedDown: true }] });
 });
 
 it("reads the development sample, and a file that starts with a byte-order mark", () => {

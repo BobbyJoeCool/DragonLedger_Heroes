@@ -6,6 +6,7 @@
 
 import { toFreeCasts } from "../../engine/freeCasts";
 import { readSpellLists } from "../../engine/spellLists";
+import { readOpenChoices } from "../../engine/openChoices";
 import { EXPORT_FORMAT, EXPORT_VERSION, buildExportFile, type CharacterBundle } from "../characterExport";
 import { EMPTY_COMBAT, toCombatState } from "../../engine/vitals";
 import { EMPTY_PURSE, toPurse } from "../../engine/money";
@@ -226,6 +227,7 @@ function readSettings(v: unknown): CharacterSettings {
 		};
 	}
 	const spellLists = readSpellLists(s.spellLists);
+	const openChoices = readOpenChoices(s.openChoices);
 	return {
 		...(typeof s.cardTint === "string" ? { cardTint: s.cardTint } : {}),
 		...(Array.isArray(s.quickAccessItems) ? { quickAccessItems: s.quickAccessItems.filter((i): i is string => typeof i === "string") } : {}),
@@ -235,6 +237,7 @@ function readSettings(v: unknown): CharacterSettings {
 		...(isObject(s.featureOverrides) ? { featureOverrides: overrides } : {}),
 		...(s.levelUpHp === "fixed" || s.levelUpHp === "roll" ? { levelUpHp: s.levelUpHp } : {}),
 		...(spellLists ? { spellLists } : {}),
+		...(openChoices.length ? { openChoices } : {}),
 	};
 }
 

@@ -331,6 +331,20 @@ describe("sheet menu and dice button", () => {
 		expect(screen.queryByTestId("menu-combat")).toBeNull();
 	});
 
+	it("lists choices left for later, also when they're all turned down", () => {
+		const slot = { key: "k:asi:4", kind: "asi", classId: useCharacterStore.getState().activeClasses[0].classId, level: 4, count: 1, featureId: null };
+		useCharacterStore.setState({ activeSettings: { openChoices: [{ slot, characterLevel: 4 }] } });
+		renderSheet();
+		fireEvent.press(screen.getByTestId("sheet-menu-button"));
+		fireEvent.press(screen.getByText("Choices to make (1)"));
+		expect(navigate).toHaveBeenCalledWith("OpenChoices", { characterId: "c1" });
+		act(() => useCharacterStore.setState({ activeSettings: { openChoices: [{ slot, characterLevel: 4, turnedDown: true }] } }));
+		fireEvent.press(screen.getByTestId("sheet-menu-button"));
+		expect(screen.getByText("Choices turned down")).toBeTruthy();
+		act(() => useCharacterStore.setState({ activeSettings: {} }));
+		expect(screen.queryByTestId("menu-choices")).toBeNull();
+	});
+
 	it("marks items not built yet as coming soon and ignores them", () => {
 		renderSheet();
 		fireEvent.press(screen.getByTestId("sheet-menu-button"));
