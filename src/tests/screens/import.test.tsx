@@ -5,23 +5,28 @@
 
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { loadCatalog } from "../../data/import/save";
+import { setDownloads } from "../helpers/contentStatus";
 import { ImportScreen } from "../../screens/import/ImportScreen";
 import { useCharacterStore } from "../../store/characterStore";
-import { ImportError, type Catalog, type RefKind } from "../../data/import/types";
+import { ImportError, type Catalog } from "../../data/import/types";
 import type { CharacterBundle } from "../../data/characterExport";
 import type { Character } from "../../types/character";
 import { characterCraftSampleText, fightClubSampleText } from "../../data/import/sampleFile";
 import { CATALOG, bundle, fileText, state } from "../helpers/importFixtures";
 
 let mockCatalog: Catalog;
-let mockPending: RefKind[] = [];
 const mockSave = jest.fn(async (list: { bundle: CharacterBundle }[]) => list.map((_, i) => ({ id: `new-${i}`, pictureLost: false })));
 jest.mock("../../data/import/save", () => ({
 	loadCatalog: jest.fn(async () => mockCatalog),
 	withFeatures: jest.fn(async (c: Catalog) => c),
-	pendingKinds: jest.fn(async () => mockPending),
+	DOWNLOADS: jest.requireActual("../../data/import/save").DOWNLOADS,
+	pendingKinds: jest.requireActual("../../data/import/save").pendingKinds,
 	saveImports: (list: { bundle: CharacterBundle }[]) => mockSave(list),
 }));
+
+const mockRetry = jest.fn();
+jest.mock("../../data/contentDownload", () => ({ retryDownloads: () => mockRetry() }));
 
 const mockPick = jest.fn();
 jest.mock("../../data/import/file", () => ({ pickFile: () => mockPick() }));
@@ -118,7 +123,7 @@ function existing(n: number): void {
 beforeEach(() => {
 	jest.clearAllMocks();
 	mockCatalog = CATALOG;
-	mockPending = [];
+	setDownloads();
 	leaveListeners.clear();
 	existing(0);
 });
@@ -214,10 +219,61 @@ it("shows the picker's own error, and nothing when it's cancelled", async () => 
 	expect(screen.getByTestId("import-step-source")).toBeTruthy();
 });
 
-it("asks to wait while the rules content is still downloading", async () => {
-	mockPending = ["item"];
+it("says content is still downloading, and checks the file again by itself when it's here", async () => {
+	setDownloads({ items: "downloading" });
+	mockCatalog = { ...CATALOG, item: [] };
+	await pick(fileText(WITH_ITEMS, bundle({}, { name: "Vigo" })));
+	await tap("import-character-1");
+	expect(screen.getByTestId("import-waiting-text")).toHaveTextContent(/still downloading/);
+	expect(screen.queryByTestId("import-retry")).toBeNull();
+	expect(screen.getByTestId("import-next").props.accessibilityState).toMatchObject({ disabled: true });
+	mockCatalog = CATALOG;
+	await act(async () => setDownloads());
+	expect(screen.queryByTestId("import-waiting")).toBeNull();
+	// The ticks stay as the player left them.
+	expect(screen.getByTestId("import-character-1").props.accessibilityState).toMatchObject({ checked: false });
+	await tap("import-next");
+	expect(screen.getByLabelText("Explorers Pack: Explorer’s Pack. Change match")).toBeTruthy();
+});
+
+it("says a download failed, and can try again", async () => {
+	setDownloads({ items: "failed" });
 	await pick(fileText(WITH_ITEMS));
-	expect(screen.getByTestId("import-error").props.children).toContain("still downloading");
+	expect(screen.getByTestId("import-waiting-text")).toHaveTextContent(/for Drake didn’t download/);
+	await tap("import-retry");
+	expect(mockRetry).toHaveBeenCalledTimes(1);
+	await act(async () => setDownloads({ items: "downloading" }));
+	expect(screen.getByTestId("import-waiting-text")).toHaveTextContent(/still downloading/);
+});
+
+it.each(["failed", "downloading"] as const)("goes on without content that's %s, to match by hand", async (state) => {
+	setDownloads({ items: state });
+	mockCatalog = { ...CATALOG, item: [] };
+	await pick(fileText(WITH_ITEMS));
+	await tap("import-go-on");
+	expect(screen.queryByTestId("import-go-on")).toBeNull();
+	await tap("import-next");
+	await tap("import-confirm");
+	expect(mockSave.mock.calls[0][0][0].bundle.state.inventory).toMatchObject([{ itemContentId: "custom" }, { itemContentId: "custom", customName: "Lucky Coin" }]);
+});
+
+it("can't go on without any classes, because a character needs one", async () => {
+	setDownloads({ classes: "failed" });
+	mockCatalog = { ...CATALOG, class: [] };
+	await pick(fileText(bundle()));
+	expect(screen.getByTestId("import-waiting-help")).toHaveTextContent(/needs a class/);
+	expect(screen.queryByTestId("import-go-on")).toBeNull();
+	expect(screen.getByTestId("import-retry")).toBeTruthy();
+	expect(screen.getByTestId("import-next").props.accessibilityState).toMatchObject({ disabled: true });
+});
+
+it("doesn't keep checking the file when reading it again fails", async () => {
+	setDownloads({ items: "failed" });
+	await pick(fileText(WITH_ITEMS));
+	jest.mocked(loadCatalog).mockClear().mockRejectedValueOnce(new Error("locked"));
+	await act(async () => setDownloads());
+	expect(loadCatalog).toHaveBeenCalledTimes(1);
+	expect(screen.getByTestId("import-error")).toHaveTextContent(/couldn't be checked again/);
 });
 
 it("reports a failed save and can try again", async () => {
@@ -289,9 +345,9 @@ it("names the characters in a backup that can't be imported", async () => {
 });
 
 it("lets the others be imported while one character's content is still downloading", async () => {
-	mockPending = ["item"];
+	setDownloads({ items: "downloading" });
 	await pick(fileText(bundle({ state: WITH_ITEMS.state }, { name: "Vigo" }), bundle()));
-	expect(screen.getByTestId("import-waiting")).toHaveTextContent(/still downloading for Vigo\./);
+	expect(screen.getByTestId("import-waiting")).toHaveTextContent(/content for Vigo is still downloading/);
 	expect(screen.getByTestId("import-next").props.accessibilityState).toMatchObject({ disabled: true });
 	await tap("import-character-0");
 	expect(screen.queryByTestId("import-waiting")).toBeNull();
@@ -300,7 +356,7 @@ it("lets the others be imported while one character's content is still downloadi
 });
 
 it("imports a character that has everything while other content is still downloading", async () => {
-	mockPending = ["item", "creature"];
+	setDownloads({ items: "downloading", monsters: "waiting" });
 	await pick(fileText(bundle()));
 	await tap("import-confirm");
 	expect(screen.getByText("Drake is ready")).toBeTruthy();

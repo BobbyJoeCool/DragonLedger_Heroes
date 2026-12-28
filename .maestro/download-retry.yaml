@@ -1,0 +1,87 @@
+# A failed rules download (issue #47): Home's bar and Import both say so, Import can go on
+# without the content, and Try again gets it. The simulator can't be taken offline from here,
+# so a development-only button in Settings marks the item download as failed; the items
+# themselves stay on the device, so Try again finishes at once.
+# Import's Next is off while the 4 samples fill the free tier, so the flow lifts the character
+# limit first and puts it back at the end, even when a step fails. No character is saved, and
+# opening the app again checks the content anew.
+appId: host.exp.Exponent
+name: Download retry
+onFlowComplete:
+  - runFlow: subflows/open-app.yaml
+  - runFlow:
+      file: subflows/character-limit.yaml
+      env:
+        NO_LIMIT: "false"
+---
+- runFlow: subflows/open-app.yaml
+# On a fresh install the creatures may still be downloading: the bar goes when they're here.
+- extendedWaitUntil:
+    notVisible:
+      id: "home-download-bar"
+    timeout: 300000
+- runFlow:
+    file: subflows/character-limit.yaml
+    env:
+      NO_LIMIT: "true"
+
+- tapOn:
+    id: "home-tab-settings"
+- scrollUntilVisible:
+    element:
+      id: "settings-fail-download"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "settings-fail-download"
+- tapOn:
+    id: "home-tab-characters"
+- assertVisible:
+    id: "home-download-failed"
+
+# Import: the sample's Lucky Coin is an item that isn't found, so the player is asked first.
+- tapOn:
+    id: "home-create-new"
+- tapOn:
+    id: "create-new-import"
+- tapOn:
+    id: "import-sample"
+- assertVisible: "Some rules content for Maestro Import didn.t download.*"
+- tapOn:
+    id: "import-go-on"
+- tapOn:
+    id: "import-next"
+- assertVisible: "1 thing to check"
+- tapOn:
+    id: "import-back"
+
+# Try again gets the items, and the message goes by itself.
+- tapOn:
+    id: "import-retry"
+- extendedWaitUntil:
+    notVisible:
+      id: "import-waiting"
+    timeout: 30000
+- assertVisible:
+    id: "import-next"
+- tapOn:
+    id: "import-close"
+- assertNotVisible:
+    id: "home-download-bar"
+
+# The same from Home's bar.
+- tapOn:
+    id: "home-tab-settings"
+- scrollUntilVisible:
+    element:
+      id: "settings-fail-download"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "settings-fail-download"
+- tapOn:
+    id: "home-download-retry"
+- extendedWaitUntil:
+    notVisible:
+      id: "home-download-bar"
+    timeout: 30000

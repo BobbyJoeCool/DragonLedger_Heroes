@@ -9,6 +9,7 @@ import React, { useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions, type ScrollViewInstance } from "react-native";
 import { useSettingsStore } from "../../store/settingsStore";
 import { useCharacterStore } from "../../store/characterStore";
+import { useContentStore } from "../../store/contentStore";
 import { ThemeScope, useTheme } from "../../theme/ThemeContext";
 import { FONTS, getTheme, radii, type ThemeTokens } from "../../theme/tokens";
 import { Touchable } from "../../components/gestures";
@@ -324,6 +325,11 @@ export function SettingsPage({ onImport, onContentHelp }: { onImport: () => void
 					<Text style={[styles.note, { color: t.muted }]} testID="settings-db-status">
 						Last backup: never · Database: local, connected
 					</Text>
+					{__DEV__ ? (
+						<View style={styles.buttons}>
+							<Button label="Fail the item download (development)" variant="secondary" size="sm" onPress={() => useContentStore.getState().setStatus({ items: "failed" })} testID="settings-fail-download" />
+						</View>
+					) : null}
 					{__DEV__ ? (
 						<SwitchRow
 							label="No character limit"

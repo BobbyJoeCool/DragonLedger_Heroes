@@ -1,8 +1,8 @@
 /**
- * SRD seeding pipeline. On first launch, seedAllIfEmpty() fetches every content
- * type from the Open5e v2 API, transforms the response to our DB schema, and
- * stores it via contentDb. After seeding, all reads come from local SQLite and
- * the app works fully offline.
+ * SRD seeding pipeline. fetchAndCache() fetches one content type from the
+ * Open5e v2 API, transforms the response to our DB schema, and stores it via
+ * contentDb; contentDownload.ts calls it for every type on first launch. After
+ * seeding, all reads come from local SQLite and the app works fully offline.
  *
  * Pure transform functions live in srdTransforms.ts so they can be shared with
  * Node scripts and tests without pulling in expo-sqlite.
@@ -20,7 +20,6 @@ import {
 	upsertSource,
 	type ContentTableName,
 } from "../db/contentDb";
-import { useContentStore } from "../store/contentStore";
 import {
 	isSrd,
 	SRD_SOURCE_ID,
@@ -40,6 +39,9 @@ import {
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const API_ROOT = "https://api.open5e.com/v2/";
+
+/** How long one page may take. Without a limit, a stalled connection would leave the download waiting for good. */
+const PAGE_TIMEOUT_MS = 30_000;
 
 // ─── Public types ─────────────────────────────────────────────────────────────
 
@@ -104,46 +106,27 @@ export const SHEET_CONTENT_TYPES: readonly ContentType[] = ["items", "conditions
 export const REMAINING_CONTENT_TYPES: readonly ContentType[] = ["feats", "monsters"];
 
 /**
- * Imports the given content types that have no cached rows, in order. A type
- * that fails is logged and skipped, so one bad type does not stop the rest.
+ * Whether a content type is on this device already: its rows from the SRD
+ * source (for feats, rows with a feat featureType; for other types, rows in
+ * the type's primary table).
  *
- * Side effects: network calls to Open5e and writes to the content tables.
+ * Side effect: reads the content tables.
  *
- * @param types - Content types to import, in order.
- * @returns True when every type imported (or was already cached).
+ * @param type - The content type.
+ * @returns True when there's nothing left to download for it.
+ * @throws When the read fails.
  */
-export async function seedTypesIfEmpty(types: readonly ContentType[]): Promise<boolean> {
-	let ok = true;
-	for (const type of types) {
-		try {
-			await fetchAndCache(type);
-		} catch (e) {
-			ok = false;
-			console.warn(`Content import failed for ${type}:`, e instanceof Error ? e.message : e);
-		} finally {
-			// Even a failed import may have saved some rows (mundane items before magic items).
-			useContentStore.getState().bump();
-		}
-	}
-	return ok;
-}
-
-/**
- * Seeds all content types that have no cached rows.
- * Safe to call on every app launch — no-ops if already seeded.
- *
- * Side effects: network calls to Open5e and writes to the content tables.
- *
- * @returns Resolves when every type has been tried.
- */
-export async function seedAllIfEmpty(): Promise<void> {
-	await seedTypesIfEmpty([...CHARACTER_CONTENT_TYPES, ...SHEET_CONTENT_TYPES, ...REMAINING_CONTENT_TYPES]);
+export async function isTypeCached(type: ContentType): Promise<boolean> {
+	// Feats share contentFeatures with other types' features, so check their own rows.
+	if (type === "feats") return isFeatureTypeCached(SRD_SOURCE_ID, FEATURE_TYPES.feats);
+	// Mundane and magic items share contentItems, and magic items can fail on their own, so both must be there.
+	if (type === "items") return (await isCached(PRIMARY_TABLE.items, SRD_SOURCE_ID)) && (await isMagicItemCached(SRD_SOURCE_ID));
+	return isCached(PRIMARY_TABLE[type], SRD_SOURCE_ID);
 }
 
 /**
  * Fetches one content type from Open5e and stores it. Does nothing when the
- * type's rows from the SRD source are already cached (for feats, rows with a
- * feat featureType; for other types, rows in the type's primary table).
+ * type is already on this device (see {@link isTypeCached}).
  *
  * Side effects: network calls to Open5e and writes to the content tables.
  *
@@ -152,15 +135,7 @@ export async function seedAllIfEmpty(): Promise<void> {
  * @throws When the network request or a database write fails.
  */
 export async function fetchAndCache(type: ContentType): Promise<void> {
-	// Feats share contentFeatures with other types' features, so check their own rows.
-	// Items: mundane and magic share contentItems, and magic items can fail on their own, so both must be there.
-	const cached =
-		type === "feats"
-			? await isFeatureTypeCached(SRD_SOURCE_ID, FEATURE_TYPES.feats)
-			: type === "items"
-				? (await isCached(PRIMARY_TABLE.items, SRD_SOURCE_ID)) && (await isMagicItemCached(SRD_SOURCE_ID))
-				: await isCached(PRIMARY_TABLE[type], SRD_SOURCE_ID);
-	if (cached) return;
+	if (await isTypeCached(type)) return;
 	await ensureSource();
 	await seedType(type);
 }
@@ -239,7 +214,8 @@ interface Open5ePage {
 /**
  * Fetches one Open5e page, retrying when the server answers with an error
  * status or something that isn't JSON (an HTML error page during long
- * imports). Waits a little longer before each retry.
+ * imports), or takes longer than 30 seconds. Waits a little longer before each
+ * retry.
  *
  * Side effect: network requests.
  *
@@ -257,12 +233,17 @@ export async function fetchPageWithRetry(
 	let lastError: unknown = null;
 	for (let i = 0; i < attempts; i++) {
 		if (i > 0) await wait(1000 * i);
+		const stop = new AbortController();
+		// Covers reading the body too: a connection can stall after the first bytes.
+		const timer = setTimeout(() => stop.abort(), PAGE_TIMEOUT_MS);
 		try {
-			const res = await fetch(url);
+			const res = await fetch(url, { signal: stop.signal });
 			if (!res.ok) throw new Error(`Open5e HTTP ${res.status}: ${url}`);
 			return (await res.json()) as Open5ePage;
 		} catch (e) {
-			lastError = e;
+			lastError = stop.signal.aborted ? new Error(`Open5e took longer than ${PAGE_TIMEOUT_MS / 1000} seconds: ${url}`) : e;
+		} finally {
+			clearTimeout(timer);
 		}
 	}
 	throw lastError;

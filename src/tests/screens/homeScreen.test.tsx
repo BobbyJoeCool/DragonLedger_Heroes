@@ -16,6 +16,10 @@ import { NO_CHARACTER_LIMIT } from "../../purchases/entitlements";
 import { useEntitlementStore } from "../../store/entitlementStore";
 import type { AppSettings, Character, CharacterClass } from "../../types/character";
 import * as charDb from "../../db/characterDb";
+import { setDownloads } from "../helpers/contentStatus";
+
+const mockRetry = jest.fn();
+jest.mock("../../data/contentDownload", () => ({ retryDownloads: () => mockRetry() }));
 
 /**
  * Builds a class row.
@@ -479,5 +483,30 @@ describe("bottom bar and tabs", () => {
 		await renderHome();
 		expect(screen.getByText("Database connected")).toBeTruthy();
 		expect(screen.getByText("Local · LAN off")).toBeTruthy();
+	});
+});
+
+describe("the download bar", () => {
+	afterEach(() => act(() => setDownloads()));
+
+	it("shows the download, then its failure with Try again, and goes when everything is here", async () => {
+		seed();
+		setDownloads({ monsters: "downloading" });
+		await renderHome();
+		expect(screen.getByTestId("home-download-running")).toHaveTextContent("Downloading rules content…");
+		expect(screen.queryByTestId("home-download-retry")).toBeNull();
+		act(() => setDownloads({ monsters: "failed" }));
+		expect(screen.getByTestId("home-download-failed")).toHaveTextContent(/didn’t download/);
+		fireEvent.press(screen.getByTestId("home-download-retry"));
+		expect(mockRetry).toHaveBeenCalledTimes(1);
+		act(() => setDownloads());
+		expect(screen.queryByTestId("home-download-bar")).toBeNull();
+	});
+
+	it("stays away while the app still looks at what's on the device", async () => {
+		seed();
+		setDownloads({ races: "checking" });
+		await renderHome();
+		expect(screen.queryByTestId("home-download-bar")).toBeNull();
 	});
 });

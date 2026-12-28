@@ -9,8 +9,6 @@ import React from "react";
 import { AppState, Text } from "react-native";
 import { act, render, screen, waitFor } from "@testing-library/react-native";
 import App from "../../../App";
-import { seedTypesIfEmpty } from "../../data/importManager";
-import { seedCharactersIfEmpty } from "../../data/seedCharacters";
 import { useEntitlementStore } from "../../store/entitlementStore";
 import type { PurchaseState } from "../../types/purchases";
 
@@ -20,10 +18,8 @@ jest.mock("../../store/settingsStore", () => {
 	const state = { settings: null, hydrate: jest.fn(async () => {}) };
 	return { useSettingsStore: (select: (s: typeof state) => unknown) => select(state) };
 });
-const mockLoadCharacterList = jest.fn(async (_options?: { startOver?: boolean }) => {});
-jest.mock("../../store/characterStore", () => ({ useCharacterStore: { getState: () => ({ loadCharacterList: mockLoadCharacterList }) } }));
-jest.mock("../../data/importManager", () => ({ seedTypesIfEmpty: jest.fn(async () => false) }));
-jest.mock("../../data/seedCharacters", () => ({ seedCharactersIfEmpty: jest.fn(async () => false) }));
+const mockDownload = jest.fn(async () => {});
+jest.mock("../../data/contentDownload", () => ({ downloadContent: () => mockDownload() }));
 jest.mock("../../theme/fonts", () => ({ ...jest.requireActual("../../theme/fonts"), useAppFonts: () => ({ loaded: true, error: null }) }));
 jest.mock("../../components/shared/PageTexture", () => ({ PageTexture: () => null }));
 jest.mock("../../navigation/RootStackNavigator", () => ({ RootStackNavigator: () => mockHome() }));
@@ -134,9 +130,9 @@ it("stops listening when the app is removed", async () => {
 	expect(removeListener).toHaveBeenCalled();
 });
 
-it.each([true, false])("starts Home's list over only when the samples were added (%s)", async (added) => {
-	jest.mocked(seedTypesIfEmpty).mockResolvedValueOnce(true);
-	jest.mocked(seedCharactersIfEmpty).mockResolvedValueOnce(added);
+it("starts the content download once the database is ready, without waiting for it", async () => {
+	mockDownload.mockReturnValue(new Promise(() => {}));
 	render(<App />);
-	await waitFor(() => expect(mockLoadCharacterList).toHaveBeenCalledWith({ startOver: added }));
+	await screen.findByText("Home");
+	expect(mockDownload).toHaveBeenCalledTimes(1);
 });

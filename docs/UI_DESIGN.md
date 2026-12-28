@@ -442,7 +442,7 @@ All three are step-by-step flows with Back / Next and a draft saved automaticall
 **Import** (Create New → Import character)
 
 1. Source: Dragon Ledger JSON, Fight Club 5e, Character Craft, with one line of “where to find the export” help; Choose file. “More apps coming soon” is plain text.
-2. What was read: name, species, class, and a ✓ / ⚠ checklist (abilities, skills, spells, items, features). A file with several characters lists them all, ticked; untick the ones to leave out. A character that needs rules content still downloading has to be unticked, or the file opened again later.
+2. What was read: name, species, class, and a ✓ / ⚠ checklist (abilities, skills, spells, items, features). A file with several characters lists them all, ticked; untick the ones to leave out. When a character needs rules content that isn’t here, the step says whether it is still downloading or failed, with Try again after a failure and Continue anyway to match by hand (not when there are no classes at all: a character needs one). When the content arrives, the step updates by itself.
 3. Fix what didn’t match: a best-guess match for each item to confirm, or keep as custom; offer to update 2014 options to 2024. A class must be matched. Species, background and subclass can be left blank; a spell, condition or creature without a match is left out. Skipped when everything matched.
 4. Done: card preview, Back to Home / Open sheet. The original file is kept in the database so the import can be redone: card ⋮ menu → Import again, which adds a new character.
 
@@ -465,6 +465,8 @@ Every list has an empty state: a dashed accent circle with an icon, a display-fo
 | Inventory | Nothing carried | + Add item, Starting package |
 | Journal | No notes yet | + New note |
 | Any search | No match for “…” | Did-you-mean suggestion, Show all sources |
+
+While rules content is missing, a slim bar under Home’s tabs says “Downloading rules content…”, or that some of it didn’t download, with Try again. It’s gone once everything is on the device.
 
 ## Open questions and assumptions
 

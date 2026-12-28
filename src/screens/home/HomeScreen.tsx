@@ -18,6 +18,7 @@ import { Touchable } from "../../components/gestures";
 import { Button, EmptyState, usePopup, type PopupController } from "../../components/ui";
 import { Icon } from "../../components/icons/Icon";
 import { ActionList } from "../../components/notes/notesShared";
+import { DownloadBar } from "../../components/home/DownloadBar";
 import { CharacterCard } from "../../components/home/CharacterCard";
 import { openCardColor, openCardMenu, openCreateNew, openDeleteCharacter, openEditCard } from "../../components/home/homePopups";
 import { useCardNames } from "../../components/home/useCardNames";
@@ -356,6 +357,8 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 					</View>
 				) : null}
 			</View>
+
+			<DownloadBar />
 
 			<View style={styles.flex}>
 				{tab === "characters" ? charactersPage() : null}

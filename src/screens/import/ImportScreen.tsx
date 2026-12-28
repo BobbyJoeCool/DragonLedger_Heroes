@@ -6,7 +6,7 @@
  * again" in an imported character's card menu, which starts at step 2.
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../theme/ThemeContext";
@@ -21,8 +21,10 @@ import { classIconKey } from "../../components/sheet/SheetHeader";
 import { cardColorOf, cardMarbleOf, cardText } from "../../engine/home";
 import { canCreateCharacter } from "../../purchases/entitlements";
 import { useCharacterStore } from "../../store/characterStore";
+import { overallStatus, useContentStore } from "../../store/contentStore";
 import { useEntitlementStore } from "../../store/entitlementStore";
 import { useSettingsStore } from "../../store/settingsStore";
+import { retryDownloads } from "../../data/contentDownload";
 import { getCharacterImport } from "../../db/characterDb";
 import { readCharacterCraft } from "../../data/import/characterCraft";
 import { readDragonLedger } from "../../data/import/dragonLedger";
@@ -33,7 +35,7 @@ import { pickFile } from "../../data/import/file";
 import { linkSite } from "../../data/import/shared";
 import { applyFixes, candidates, changeFix, checkRows, dropCovered, findUnmatched, fixProblem, keepSkills, matchNames, suggestFixes, type Fixes, type Unmatched } from "../../data/import/match";
 import { SAMPLES, loreBardSampleText } from "../../data/import/sampleFile";
-import { loadCatalog, pendingKinds, saveImports, withFeatures } from "../../data/import/save";
+import { DOWNLOADS, loadCatalog, pendingKinds, saveImports, withFeatures } from "../../data/import/save";
 import { ImportError, type Catalog, type ImportSource, type ImportedCharacter, type ReadFile, type RefKind } from "../../data/import/types";
 import type { RootStackProps } from "../../navigation/types";
 import type { Character } from "../../types/character";
@@ -91,25 +93,28 @@ type Step = "source" | "check" | "fix" | "done";
 /** A file that was read, with the compendium names it's matched against. */
 interface Loaded {
 	fileName: string | null;
+	/** The file's text, to check it again when missing content arrives. */
+	text: string;
 	source: ImportSource;
 	characters: ImportedCharacter[];
 	/** One sentence for each character in the file that can't be imported. */
 	problems: string[];
 	catalog: Catalog;
-	/** The kinds of content still downloading when the file was read. */
+	/** The kinds of content that weren't all here (still downloading, or failed) when the catalog was read. */
 	pending: RefKind[];
 }
 
 /**
- * Whether a character uses something that wasn't found because it's still
- * downloading. Matching it now would lose content that's about to arrive.
+ * Whether a character uses something that may be missing only because its
+ * download isn't finished or failed. Matching it now could lose content the
+ * player can still get, so Import asks first.
  *
  * @param bundle - The character.
  * @param catalog - What's on this device.
- * @param pending - The kinds still downloading.
- * @returns True when it has to wait.
+ * @param pending - The kinds that aren't all here.
+ * @returns True when it should wait, unless the player goes on anyway.
  */
-function mustWait(bundle: CharacterBundle, catalog: Catalog, pending: RefKind[]): boolean {
+function shouldWait(bundle: CharacterBundle, catalog: Catalog, pending: RefKind[]): boolean {
 	return pending.length > 0 && findUnmatched([bundle], catalog).some((u) => pending.includes(u.kind));
 }
 
@@ -157,13 +162,22 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 	const [saved, setSaved] = useState<{ id: string; character: Character }[]>([]);
 	/** The names of the saved characters whose picture couldn't be downloaded or stored. */
 	const [noPicture, setNoPicture] = useState<string[]>([]);
+	/** Whether the player chose to import without the missing content. */
+	const [goOn, setGoOn] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
 	const chosen = useMemo(() => (loaded ? picked.map((i) => loaded.characters[i]) : []), [loaded, picked]);
 	const bundles = useMemo(() => chosen.map((c) => c.bundle), [chosen]);
 	const unmatched = useMemo(() => (loaded ? findUnmatched(bundles, loaded.catalog, fixes) : []), [bundles, fixes, loaded]);
-	const waiting = useMemo(() => (loaded ? bundles.filter((b) => mustWait(b, loaded.catalog, loaded.pending)) : []), [bundles, loaded]);
+	const waiting = useMemo(() => (loaded ? bundles.filter((b) => shouldWait(b, loaded.catalog, loaded.pending)) : []), [bundles, loaded]);
+	// The kinds the waiting characters miss, and how their downloads stand now.
+	const missing = useMemo(() => (loaded ? [...new Set(findUnmatched(waiting, loaded.catalog).map((u) => u.kind))].filter((k) => loaded.pending.includes(k)) : []), [loaded, waiting]);
+	const contentStatus = useContentStore((s) => s.status);
+	const download = overallStatus(missing.map((k) => contentStatus[DOWNLOADS[k]]));
+	// A character can't be saved without a class, and without any classes there's none to pick by hand.
+	const needsClasses = missing.includes("class") && !loaded!.catalog.class.length;
+	const blocked = waiting.length > 0 && (!goOn || needsClasses);
 	// The websites the pictures will come from, so the player knows before anything is contacted.
 	const sites = [...new Set(chosen.flatMap((c) => (c.portraitLink ? [linkSite(c.portraitLink)] : [])))].filter(Boolean);
 	const problem = fixProblem(bundles, unmatched, fixes);
@@ -207,26 +221,27 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 	 * @param from - The app that made it.
 	 * @param fileName - Its name, or null.
 	 * @param text - Its text.
+	 * @param keepPicked - True to keep the ticks, when the same file is checked again.
 	 * @returns Resolves when read.
 	 * @throws ImportError when the file or this device's content can't be used.
 	 */
-	const readText = async (from: ImportSource, fileName: string | null, text: string) => {
+	const readText = async (from: ImportSource, fileName: string | null, text: string, keepPicked = false) => {
 		const read = SOURCES.find((s) => s.key === from)?.read;
 		if (!read) throw new ImportError("This app version can't read that kind of file yet.");
 		const { characters: found, problems } = read(text);
+		// Asked before the names are read: content that arrives in between then only leads to one more check, never to a miss.
+		const pending = pendingKinds(useContentStore.getState().status);
 		const listed = await loadCatalog();
 		// Another app's file names its content instead of using ids, and brings features of its own.
 		const foreign = from !== "dragonLedger";
 		const catalog = foreign ? await withFeatures(listed) : listed;
 		const characters = foreign ? found.map((c) => ({ ...c, bundle: matchNames(c.bundle, catalog) })) : found;
-		const pending = await pendingKinds(catalog);
-		// When only some have to wait, step 2 opens so they can be unticked.
-		if (characters.every((c) => mustWait(c.bundle, catalog, pending))) {
-			throw new ImportError("The rules content this file needs is still downloading. Keep the app open and online, then try again in a minute.");
-		}
 		setFixes(suggestFixes(characters.map((c) => c.bundle), catalog));
-		setLoaded({ fileName, source: from, characters, problems, catalog, pending });
-		setPicked(characters.map((_, i) => i));
+		setLoaded({ fileName, text, source: from, characters, problems, catalog, pending });
+		if (!keepPicked) {
+			setPicked(characters.map((_, i) => i));
+			setGoOn(false);
+		}
 		setStep("check");
 	};
 
@@ -248,6 +263,19 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 		// Runs once per character: the functions it uses only change with this screen's own state.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [redoId]);
+
+	// When content a character waits for has arrived, the file is checked again, so nobody has to open it a second time.
+	// Only on step 2: on step 3 it would undo the matches the player is making.
+	const arrived = step === "check" && missing.some((k) => contentStatus[DOWNLOADS[k]] === "ready");
+	const checkedFor = useRef<typeof contentStatus | null>(null);
+	useEffect(() => {
+		// Once per change of the downloads, or a check that keeps failing would run forever.
+		if (!arrived || busy || checkedFor.current === contentStatus) return;
+		checkedFor.current = contentStatus;
+		void run(() => readText(loaded!.source, loaded!.fileName, loaded!.text, true), "The file couldn't be checked again. Go back and choose it once more.");
+		// The functions it uses only change with this screen's own state.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [arrived, busy, contentStatus]);
 
 	/** Downloads the pictures that are only links, saves the characters and shows step 4. */
 	const save = () =>
@@ -334,6 +362,8 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 		</>
 	);
 
+	const waitingNames = waiting.map((b) => b.character.name).join(", ");
+
 	/** Step 2: who is in the file (a pick list when there are several) and what was read. */
 	const checkStep = () => (
 		<>
@@ -376,9 +406,22 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 				) : null,
 			)}
 			{waiting.length ? (
-				<Text style={[styles.warn, { color: t.danger }]} testID="import-waiting">
-					Rules content is still downloading for {waiting.map((b) => b.character.name).join(", ")}. Untick {waiting.length > 1 ? "them" : "this character"} to import the rest now, or open the file again in a minute.
-				</Text>
+				<View style={[styles.note, { borderColor: download === "failed" ? t.danger : t.border, backgroundColor: t.surface }]} testID="import-waiting">
+					<Text style={[styles.warn, { color: download === "failed" ? t.danger : t.ink }]} accessibilityLiveRegion="polite" testID="import-waiting-text">
+						{download === "failed"
+							? `Some rules content for ${waitingNames} didn’t download. Check the internet connection, then try again.`
+							: `Rules content for ${waitingNames} is still downloading. This page updates when it’s here.`}
+					</Text>
+					<Text style={[styles.text, { color: t.muted }]} testID="import-waiting-help">
+						{needsClasses
+							? "A character needs a class, so this can’t be imported until the classes are downloaded."
+							: "Without it, some things may not be found: match them by hand, or they’re left out or kept as custom items. Import again later adds a complete copy."}
+					</Text>
+					<View style={styles.waitButtons}>
+						{download === "failed" ? <Button label="Try again" size="sm" disabled={busy} onPress={() => void retryDownloads()} testID="import-retry" /> : null}
+						{blocked && !needsClasses ? <Button label="Continue anyway" variant="secondary" size="sm" disabled={busy} onPress={() => setGoOn(true)} testID="import-go-on" /> : null}
+					</View>
+				</View>
 			) : null}
 			{checkRows(bundles, unmatched, finished.reduce((n, b) => n + b.features.filter((f) => loaded!.source === "dragonLedger" || f.grantSource === "manual").length, 0)).map((r) => (
 				<Row key={r.key} mark="✓" color={t.success} label={r.label} value={r.value} testID={`import-check-${r.key}`} />
@@ -501,12 +544,12 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 				</>
 			);
 		}
-		const importNow = <Button label="Import" grow disabled={busy || !fits || waiting.length > 0 || problem !== null} onPress={() => void save()} testID="import-confirm" />;
+		const importNow = <Button label="Import" grow disabled={busy || !fits || blocked || problem !== null} onPress={() => void save()} testID="import-confirm" />;
 		return (
 			<>
 				<Button label={step === "source" || (step === "check" && redoId) ? "Cancel" : "Back"} variant="secondary" grow disabled={busy} onPress={back} testID="import-back" />
 				{step === "source" ? <Button label="Choose file…" grow disabled={busy || !!redoId} onPress={() => void chooseFile()} testID="import-choose" /> : null}
-				{step === "check" && unmatched.length ? <Button label="Next" grow disabled={!fits || waiting.length > 0} onPress={() => setStep("fix")} testID="import-next" /> : null}
+				{step === "check" && unmatched.length ? <Button label="Next" grow disabled={busy || !fits || blocked} onPress={() => setStep("fix")} testID="import-next" /> : null}
 				{step === "fix" || (step === "check" && !unmatched.length) ? importNow : null}
 			</>
 		);
@@ -590,6 +633,7 @@ const styles = StyleSheet.create({
 	mark: { fontSize: 18, width: 24, textAlign: "center" },
 	rowLabel: { flex: 1, fontFamily: FONTS.bodySemiBold, fontSize: 17 },
 	matchRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+	waitButtons: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
 	matchLabel: { fontSize: 15 },
 	match: { flex: 1, borderWidth: 1, borderRadius: radii.sm, paddingHorizontal: spacing.md, paddingVertical: 10 },
 	cards: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: spacing.md },
