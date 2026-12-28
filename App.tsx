@@ -9,15 +9,8 @@ import { View, Text, ActivityIndicator, StyleSheet } from "react-native";
 import { NavigationContainer } from "@react-navigation/native";
 import { StatusBar } from "expo-status-bar";
 import { initializeDatabase } from "./src/db/schema";
-import {
-	CHARACTER_CONTENT_TYPES,
-	REMAINING_CONTENT_TYPES,
-	SHEET_CONTENT_TYPES,
-	seedTypesIfEmpty,
-} from "./src/data/importManager";
-import { seedCharactersIfEmpty } from "./src/data/seedCharacters";
+import { downloadContent } from "./src/data/contentDownload";
 import { useSettingsStore } from "./src/store/settingsStore";
-import { useCharacterStore } from "./src/store/characterStore";
 import { usePurchaseCheck } from "./src/purchases/usePurchaseCheck";
 import { ThemeProvider, useTheme } from "./src/theme/ThemeContext";
 import { RootStackNavigator } from "./src/navigation/RootStackNavigator";
@@ -30,33 +23,6 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { lockPhoneToPortrait } from "./src/platform/orientation";
 
 /**
- * Fills a new install in the background: imports the content the sample
- * characters refer to (races, backgrounds, classes), then the content their
- * sheets read (items, conditions), seeds the sample characters and refreshes
- * Home's list, then imports the rest of the content.
- * Failures are logged, never thrown.
- *
- * Side effects: network calls to Open5e, writes to the content and character
- * tables, reloads the character list in the store.
- *
- * @returns Resolves when everything has been tried.
- */
-async function seedStartupData(): Promise<void> {
-	const ready = await seedTypesIfEmpty(CHARACTER_CONTENT_TYPES);
-	await seedTypesIfEmpty(SHEET_CONTENT_TYPES);
-	if (ready) {
-		try {
-			const addedSamples = await seedCharactersIfEmpty();
-			// The samples aren't the player's new characters, so Home shouldn't light one up.
-			await useCharacterStore.getState().loadCharacterList({ startOver: addedSamples });
-		} catch (e) {
-			console.warn("Seeding sample characters failed:", e instanceof Error ? e.message : e);
-		}
-	}
-	await seedTypesIfEmpty(REMAINING_CONTENT_TYPES);
-}
-
-/**
  * Runs startup (database and settings) and font loading, then renders the
  * app. Shows a spinner until both are done and an error screen if startup
  * fails. Purchases and seeding need the internet, so they run in the background
@@ -64,7 +30,7 @@ async function seedStartupData(): Promise<void> {
  * back to the system font.
  *
  * Side effects: creates or migrates the SQLite database, seeds content and
- * sample characters when empty (see seedStartupData), checks purchases (see usePurchaseCheck),
+ * sample characters when empty (see downloadContent), checks purchases (see usePurchaseCheck),
  * registers fonts, and locks phones to portrait.
  *
  * @returns The startup screen or the navigation tree.
@@ -84,7 +50,7 @@ function AppContent() {
 			try {
 				await initializeDatabase();
 				await hydrateSettings();
-				void seedStartupData();
+				void downloadContent();
 				setReady(true);
 			} catch (e: unknown) {
 				setError(e instanceof Error ? e.message : String(e));

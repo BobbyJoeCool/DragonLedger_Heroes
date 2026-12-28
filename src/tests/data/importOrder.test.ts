@@ -1,8 +1,6 @@
 /**
- * Tests the content import order and error handling in
- * `src/data/importManager.ts`: the content sample characters need comes
- * first, one failing type is logged and skipped without stopping the rest,
- * and feats (which share contentFeatures) are cached and cleared by their own
+ * Tests `src/data/importManager.ts`: the content sample characters need comes
+ * first, pages are retried and given up on after 30 seconds, and feats (which share contentFeatures) are cached and cleared by their own
  * feature types.
  */
 
@@ -13,9 +11,8 @@ import {
 	SHEET_CONTENT_TYPES,
 	fetchPageWithRetry,
 	fetchAndCache,
+	isTypeCached,
 	refreshSrd,
-	seedAllIfEmpty,
-	seedTypesIfEmpty,
 } from "../../data/importManager";
 import { deleteBySource, deleteFeaturesByType, isCached, isFeatureTypeCached, isMagicItemCached, upsertMany } from "../../db/contentDb";
 import { SRD_SOURCE_ID } from "../../data/srdTransforms";
@@ -50,40 +47,16 @@ describe("content import order", () => {
 		expect(REMAINING_CONTENT_TYPES).toContain("monsters");
 	});
 
-	it("imports types in the order given", async () => {
-		await seedAllIfEmpty();
-		const tables = isCachedMock.mock.calls.map((c) => c[0]);
-		expect(tables.slice(0, 7)).toEqual([
-			"contentRaces",
-			"contentBackgrounds",
-			"contentClasses",
-			"contentItems",
-			"contentConditions",
-			"contentSkills",
-			"contentSpells",
-		]);
-		// Feats are checked by their own feature types, not by the shared contentFeatures table.
-		expect(tables).toHaveLength(8);
-		expect(tables).not.toContain("contentFeatures");
+	it("looks for feats by their own feature types, not in the shared contentFeatures table", async () => {
+		await expect(isTypeCached("feats")).resolves.toBe(true);
+		expect(isCachedMock).not.toHaveBeenCalled();
 		expect(isFeatureTypeCachedMock).toHaveBeenCalledWith(SRD_SOURCE_ID, expect.arrayContaining(["FEAT", "FEAT_ORIGIN"]));
 	});
-});
 
-describe("seedTypesIfEmpty", () => {
-	it("reports success when every type is cached", async () => {
-		await expect(seedTypesIfEmpty(CHARACTER_CONTENT_TYPES)).resolves.toBe(true);
-	});
-
-	it("logs a failing type, keeps going, and reports failure", async () => {
-		const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
-		isCachedMock.mockImplementation(async (table: string) => {
-			if (table === "contentBackgrounds") throw new Error("offline");
-			return true;
-		});
-		await expect(seedTypesIfEmpty(CHARACTER_CONTENT_TYPES)).resolves.toBe(false);
-		expect(isCachedMock.mock.calls.map((c) => c[0])).toEqual(["contentRaces", "contentBackgrounds", "contentClasses"]);
-		expect(warn).toHaveBeenCalledWith("Content import failed for backgrounds:", "offline");
-		warn.mockRestore();
+	it("counts items as here only once the magic items are too", async () => {
+		(isMagicItemCached as jest.Mock).mockResolvedValueOnce(false);
+		await expect(isTypeCached("items")).resolves.toBe(false);
+		await expect(isTypeCached("items")).resolves.toBe(true);
 	});
 });
 
@@ -138,6 +111,22 @@ describe("fetchPageWithRetry", () => {
 		global.fetch = jest.fn().mockRejectedValue(new Error("offline")) as never;
 		await expect(fetchPageWithRetry("https://x/items/", 2, wait)).rejects.toThrow("offline");
 		expect(global.fetch).toHaveBeenCalledTimes(2);
+	});
+
+	it("gives up on a page that stalls for 30 seconds, and leaves no timer behind", async () => {
+		jest.useFakeTimers();
+		try {
+			// Answers only when it's told to stop, like a connection that went quiet.
+			global.fetch = jest.fn((_url: string, { signal }: { signal: AbortSignal }) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("Aborted"))))) as never;
+			const result = expect(fetchPageWithRetry("https://x/items/", 1, wait)).rejects.toThrow("Open5e took longer than 30 seconds");
+			await jest.advanceTimersByTimeAsync(29_000);
+			expect(jest.getTimerCount()).toBe(1);
+			await jest.advanceTimersByTimeAsync(1_000);
+			await result;
+			expect(jest.getTimerCount()).toBe(0);
+		} finally {
+			jest.useRealTimers();
+		}
 	});
 });
 

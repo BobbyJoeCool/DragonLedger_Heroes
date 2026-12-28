@@ -1,7 +1,7 @@
 /** Import's database side: the compendium's names for matching, and saving the finished character. */
 
 import * as charDb from "../../db/characterDb";
-import { getAll, getContentNames, isMagicItemCached, type ContentTableName } from "../../db/contentDb";
+import { getAll, getContentNames, type ContentTableName } from "../../db/contentDb";
 import { inTransaction } from "../../db/transaction";
 import { newId } from "../../utils/uuid";
 import type { CharacterBundle } from "../characterExport";
@@ -9,7 +9,8 @@ import { deletePortrait, portraitOpens, savePortrait } from "../portraits";
 import { downloadPortrait } from "./portraitLink";
 import { containerInfo } from "../../engine/inventory";
 import { contentProficiencies, isTool } from "../../engine/skills";
-import { SRD_SOURCE_ID } from "../srdTransforms";
+import type { ContentStatus } from "../../store/contentStore";
+import type { ContentType } from "../importManager";
 import { MAX_LEVEL } from "../../engine/builder";
 import { effectiveAbilityScores, abilityModifier, withoutScoreIncreases } from "../../engine/abilities";
 import { characterEffects } from "../../engine/featureText";
@@ -31,6 +32,18 @@ const TABLES: Record<RefKind, ContentTableName> = {
 	item: "contentItems",
 	condition: "contentConditions",
 	creature: "contentMonsters",
+};
+
+/** The download each kind of reference comes with. */
+export const DOWNLOADS: Record<RefKind, ContentType> = {
+	class: "classes",
+	subclass: "classes",
+	species: "races",
+	background: "backgrounds",
+	spell: "spells",
+	item: "items",
+	condition: "conditions",
+	creature: "monsters",
 };
 
 /**
@@ -102,19 +115,14 @@ export async function withFeatures(catalog: Catalog): Promise<Catalog> {
 }
 
 /**
- * The kinds of content that aren't all on this device yet. A first launch
- * downloads them type by type, creatures and magic items last, and until then
- * a valid id looks like one that doesn't exist.
+ * The kinds of content that aren't all on this device yet. Until they are, a
+ * valid id looks like one that doesn't exist.
  *
- * Side effect: reads the item table.
- *
- * @param catalog - What's on this device.
- * @returns The kinds still downloading; empty once everything is here.
- * @throws When the read fails.
+ * @param status - How each download stands.
+ * @returns The kinds still downloading or failed; empty once everything is here.
  */
-export async function pendingKinds(catalog: Catalog): Promise<RefKind[]> {
-	const magicItems = await isMagicItemCached(SRD_SOURCE_ID);
-	return (Object.keys(catalog) as RefKind[]).filter((k) => !catalog[k].length || (k === "item" && !magicItems));
+export function pendingKinds(status: ContentStatus): RefKind[] {
+	return (Object.keys(DOWNLOADS) as RefKind[]).filter((k) => status[DOWNLOADS[k]] !== "ready");
 }
 
 /**

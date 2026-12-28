@@ -12,6 +12,8 @@ import { readDragonLedger } from "../../data/import/dragonLedger";
 import { findUnmatched } from "../../data/import/match";
 import { useCharacterStore } from "../../store/characterStore";
 import { loadCatalog, pendingKinds, saveImports, withFeatures } from "../../data/import/save";
+import { useContentStore } from "../../store/contentStore";
+import { setDownloads } from "../helpers/contentStatus";
 import { OLD, bundle, fileText, state } from "../helpers/importFixtures";
 
 const mockDownload = jest.fn();
@@ -183,15 +185,12 @@ it("keeps when a journal note was last changed", async () => {
 	expect((await loadCharacterBundle(id)).notes[0].updatedAt).toBe(5);
 });
 
-it("knows which kinds of content are still downloading", async () => {
-	// The test database has no spells or conditions.
-	const catalog = { ...(await loadCatalog()), spell: [{ id: "s", name: "S" }], condition: [{ id: "c", name: "C" }] };
-	// Mundane items are saved before the magic ones.
-	expect(await pendingKinds(catalog)).toEqual(["item"]);
-	mockDb.pragma("foreign_keys = OFF");
-	insertContent("contentItems", "srd_bag", "Bag of Holding", { sourceId: "srd2024", type: "wondrous-item", requiresAttunement: "0" });
-	expect(await pendingKinds(catalog)).toEqual([]);
-	expect(await pendingKinds({ ...catalog, creature: [] })).toEqual(["creature"]);
+it("knows which kinds of content aren't all here, whether slow or failed", () => {
+	setDownloads();
+	expect(pendingKinds(useContentStore.getState().status)).toEqual([]);
+	setDownloads({ classes: "failed", items: "downloading", skills: "waiting" });
+	// Subclasses come with the classes. Files don't refer to skills' descriptions.
+	expect(pendingKinds(useContentStore.getState().status)).toEqual(["class", "subclass", "item"]);
 });
 
 /** A character with a picture, ready to save. */
