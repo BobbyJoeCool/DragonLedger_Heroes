@@ -159,6 +159,9 @@ yarn.lock
 #  GENERATED TEST DATA
 # ─────────────────────────────────────────────
 test-seed.db
+# Files SQLite keeps beside it while it is open
+test-seed.db-shm
+test-seed.db-wal
 
 # Local Codex review instructions (not committed)
 /AGENTS.md
