@@ -10,7 +10,7 @@ import * as charDb from "../db/characterDb";
 import { oneAtATime } from "./characterQueue";
 import { computedMaxHpFor } from "../store/characterStore";
 import { loadRuleFeatures } from "./ruleFeatures";
-import { loadGear } from "./gear";
+import { NO_GEAR, loadGear } from "./gear";
 import { withEditedText } from "../engine/featureText";
 import { choiceFeatureRows, levelUpFeatureHp, type BuilderContent } from "./builder";
 import { reloadCharacter, spellKey, withPicks, withoutPicks } from "./choiceWrites";
@@ -247,12 +247,14 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 		const out = withoutGain(newer, currentHp, { currentGain: record.currentGain ?? record.hpGain, hpGain: record.hpGain });
 		currentHp = out.currentHp;
 		newer = out.later;
-		const [rulesNow, gear] = await Promise.all([loadRuleFeatures(character, classes, true), loadGear(state, true)]);
+		const gear = await loadGear(state, true);
+		const featuresAfter = features.filter((f) => !goneFeatures.includes(f.id));
+		const rollsAfter = hpRolls.filter((h) => h.id !== record.hpRollId);
 		const computedAfter = computedMaxHpFor(
 			character,
 			after,
-			features.filter((f) => !goneFeatures.includes(f.id)),
-			hpRolls.filter((h) => h.id !== record.hpRollId),
+			featuresAfter,
+			rollsAfter,
 			settings,
 			await loadRuleFeatures(character, after, true),
 			state.numberOverrides,
@@ -260,8 +262,27 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 		);
 		// HP healed since can be above the maximum the character goes back to.
 		const maxAfter = effectiveMaxHp(computedAfter, state.maxHpOverride);
+		const keptFeatures = new Set(kept.flatMap(({ choice }) => choice.featureIds));
+		const keptSubclasses = new Set(kept.flatMap(({ choice }) => (choice.choice.slot.kind === "subclass" ? [choice.choice.slot.classId] : [])));
+		/**
+		 * The hit points the choices that stay give. Items, spells and numbers set by hand are left out:
+		 * an Amulet of Health put on since changes the maximum too, but that isn't the choices' doing.
+		 *
+		 * @param at - The classes, with or without this level.
+		 * @param rows - The features at that level.
+		 * @param rolls - The HP rolls at that level.
+		 * @returns The maximum with the choices, less the maximum without them.
+		 */
+		const keptHp = async (at: typeof classes, rows: typeof features, rolls: typeof hpRolls) => {
+			const bare = at.map((c) => (keptSubclasses.has(c.classId) ? { ...c, subclassId: null } : c));
+			const [rules, bareRules] = await Promise.all([loadRuleFeatures(character, at, true), loadRuleFeatures(character, bare, true)]);
+			return (
+				computedMaxHpFor(character, at, rows, rolls, settings, rules, {}, NO_GEAR) -
+				computedMaxHpFor(character, bare, rows.filter((f) => !keptFeatures.has(f.id)), rolls, settings, bareRules, {}, NO_GEAR)
+			);
+		};
 		// A Constitution increase chosen since for an earlier level counted this level too, and that part goes with the level.
-		let extra = computedMaxHpFor(character, classes, features, hpRolls, settings, rulesNow, state.numberOverrides, gear) - computedAfter - record.hpGain - own.reduce((sum, { choice }) => sum + choice.hpGain, 0);
+		let extra = kept.length ? (await keptHp(classes, features, hpRolls)) - (await keptHp(after, featuresAfter, rollsAfter)) : 0;
 		const removed = new Set([...own.flatMap(({ choice }) => choice.addedSpells), ...record.addedSpells].map(spellKey));
 		let openChoices = readOpenChoices(settings.openChoices).filter((c) => c.characterLevel !== record.characterLevel);
 		// How many picks of each choice came back below, for the records of later picks from the same choice.

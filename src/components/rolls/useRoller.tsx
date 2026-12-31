@@ -142,7 +142,7 @@ export function useRoller(): Roller {
 				label: `${req.title} damage${crit ? " (critical)" : ""}`,
 				// One component per damage type, so each type's total is kept (for resistances).
 				components: (result.parts ?? [result]).map((r) => ({
-					label: result.parts ? `${req.title} (${r.damageType ?? "damage"})` : req.title,
+					label: result.parts ? (r.from ?? `${req.title} (${r.damageType ?? "damage"})`) : req.title,
 					formula: r.formula,
 					rolls: r.dice.map((d) => d.value),
 					subtotal: result.parts ? r.total : r.total - r.modifier,
@@ -151,7 +151,7 @@ export function useRoller(): Roller {
 				advantageState: null,
 				rawD20Rolls: null,
 				modifiers: req.parts,
-				context: { crit: rule, damageType: result.damageType, ...(result.parts ? { parts: result.parts.map((r) => ({ damageType: r.damageType, total: r.total })) } : {}) },
+				context: { crit: rule, damageType: result.damageType, ...(result.parts ? { parts: result.parts.map((r) => ({ damageType: r.damageType, total: r.total, ...(r.from ? { from: r.from } : {}) })) } : {}) },
 			}, req.characterId).catch((e: unknown) => req.onSaveError?.(e));
 			const close = popup.open({
 				title: req.title,

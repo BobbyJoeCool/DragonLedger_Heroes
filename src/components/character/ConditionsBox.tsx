@@ -52,8 +52,9 @@ export function conditionName(id: string, all: ContentCondition[]): string {
  * @returns Resolves once the card is open (or the spell isn't found).
  */
 async function showSpell(popup: PopupController, spellId: string): Promise<void> {
-	if (useCharacterStore.getState().activeState?.activeSpells?.some((s) => s.concentration && s.spellId === spellId)) {
-		openActiveSpell(popup, spellId);
+	const active = useCharacterStore.getState().activeState?.activeSpells?.find((s) => s.concentration && s.spellId === spellId);
+	if (active) {
+		openActiveSpell(popup, active.id);
 		return;
 	}
 	const spell = await getById<ContentSpell>("contentSpells", spellId).catch(() => null);

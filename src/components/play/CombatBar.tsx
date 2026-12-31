@@ -23,7 +23,6 @@ import { useSettingsStore } from "../../store/settingsStore";
 import { carriedWeight, carryingLimits, carryingSpeedLimit, carryingStatus } from "../../engine/inventory";
 import { initiativeBreakdown, speed } from "../../engine/sheetStats";
 import {
-	endTurn,
 	enterCombat,
 	leaveCombat,
 	movementLeft,
@@ -32,11 +31,13 @@ import {
 	toggleTurnAction,
 	type TurnAction,
 } from "../../engine/combatTurn";
+import { activeSpellName } from "../../engine/activeSpells";
 import { EMPTY_COMBAT } from "../../engine/vitals";
 import { useRoller, type D20Request } from "../rolls/useRoller";
 import { PopupText } from "../rolls/RollViews";
 import { ConcentrationChip } from "../character/concentration";
 import { conditionName } from "../character/ConditionsBox";
+import { endTurnWithSpells, logEndedSpells } from "../spells/startSpell";
 import type { CharacterState } from "../../types/character";
 import { useCharacterContent, useSheetEffects } from "../character/useCharacterContent";
 
@@ -171,19 +172,24 @@ export function CombatBar({ controls, compact, popup }: { controls: CombatContro
 	/**
 	 * Ends the turn and names any conditions and spells that ran out.
 	 *
-	 * Side effects: saves the character's state; may open a popup.
+	 * Side effects: saves the character's state; spells that ran out add a Roll history row,
+	 * so they can be brought back; may open a popup.
 	 *
 	 * @returns Resolves once saved.
 	 */
 	const finishTurn = async () => {
 		let expired: string[] = [];
 		let spells: string[] = [];
+		let log: (() => Promise<void>) | null = null;
 		const state = await update((s) => {
-			const r = endTurn(s);
+			const r = endTurnWithSpells(s);
 			expired = r.expired.map(controls.conditionName);
-			spells = r.endedSpells;
+			spells = r.endedSpells.map(activeSpellName);
+			if (spells.length) log = () => logEndedSpells(s, r);
 			return r.state;
 		});
+		// Logged once it's saved: the entry keeps the maximum HP from after the spells ended.
+		void (log as (() => Promise<void>) | null)?.();
 		if (state && expired.length + spells.length) {
 			popup.open({
 				title: `Round ${state.combat.round}`,

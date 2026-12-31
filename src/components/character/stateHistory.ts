@@ -7,9 +7,11 @@
 import { activeNumbersWith, useCharacterStore } from "../../store/characterStore";
 import * as charDb from "../../db/characterDb";
 import { normalizeVitals } from "../../engine/vitals";
-import { applyUndo, undoPatch, type UndoPatch } from "../../engine/undo";
+import { applyUndo, spellsAfterUndo, undoPatch, type UndoPatch } from "../../engine/undo";
 import type { CharacterState, RollHistoryEntry } from "../../types/character";
+import { loadSpellRows } from "../../data/gear";
 import { classSlotsFor } from "../../data/classSlots";
+import { activeSpellsOf } from "../../engine/activeSpells";
 import { slotsAfterNumbers } from "../../engine/byHand";
 import { effectiveMaxHp } from "../../engine/hp";
 import { levelUpGainsSince, type HpLimit } from "../../engine/levelUp";
@@ -92,7 +94,8 @@ export async function latestUndoable(): Promise<{ entry: RollHistoryEntry; patch
  * Undoes one logged change: puts its fields back and removes its entry, so the next
  * Undo steps back to the change before. Level-ups made since the change stay in effect.
  *
- * Side effects: reads Roll history, saves the character's state and deletes a Roll history row.
+ * Side effects: reads Roll history and the rows of spells it brings back (kept in the character
+ * store), saves the character's state and deletes a Roll history row.
  *
  * @param entry - The entry to undo.
  * @param patch - Its undo patch.
@@ -107,13 +110,20 @@ export async function undoChange(entry: RollHistoryEntry, patch: UndoPatch): Pro
 	const { activeState: now, activeClasses } = useCharacterStore.getState();
 	// From today's classes, which can have leveled since. This reads content, so it's before the state is read too.
 	const classSlots = numbers && now ? await classSlotsFor(activeClasses, now.numberOverrides, numbers) : {};
+	// A spell that ended before the character was opened has no row yet, and without it the maximum below would miss what it adds.
+	const { activeSpellRows } = useCharacterStore.getState();
+	const missing = (patch.spellChanges?.before ?? []).filter((s) => !activeSpellRows[s.spellId]);
+	if (missing.length) {
+		const rows = await loadSpellRows(missing, true);
+		useCharacterStore.setState((s) => ({ activeSpellRows: { ...s.activeSpellRows, ...rows } }));
+	}
 	const store = useCharacterStore.getState();
 	const state = store.activeState;
 	if (!state || store.activeCharacterId !== id) return;
 	// Level-ups don't raise a maximum set by hand, so they gave no HP to keep.
 	const kept = state.maxHpOverride === null ? gains : [];
 	// HP that came down with a lower Constitution, or when Aid ended, goes back up to the maximum it's put back with.
-	const computed = numbers || patch.activeSpells ? activeNumbersWith({ numberOverrides: numbers, activeSpells: patch.activeSpells }).computedMaxHp : store.computedMaxHp;
+	const computed = numbers || patch.spellChanges ? activeNumbersWith({ numberOverrides: numbers, activeSpells: spellsAfterUndo(activeSpellsOf(state), patch) }).computedMaxHp : store.computedMaxHp;
 	const undone = applyUndo(state, patch, effectiveMaxHp(computed, state.maxHpOverride), kept);
 	await store.saveState(numbers ? { ...undone, spellSlots: slotsAfterNumbers(undone.spellSlots, state.numberOverrides, numbers, classSlots) } : undone);
 	await charDb.deleteRollHistoryEntry(entry.id);

@@ -1,5 +1,6 @@
 /** Unit tests for matching an imported character to the compendium. */
 
+import { spellSourceKey } from "../../engine/spellEffects";
 import { answersAgain, applyFixes, candidates, changeFix, checkRows, completeHpRolls, findUnmatched, dropCovered, fixProblem, keepSkills, matchNames, plainName, suggestFixes } from "../../data/import/match";
 import { nameId, type Catalog } from "../../data/import/types";
 import { CATALOG, bundle, state } from "../helpers/importFixtures";
@@ -148,6 +149,10 @@ it("follows active spells to their match, asks about unknown ones, and leaves ou
 	expect(findUnmatched([b], CATALOG).map((u) => u.id)).toEqual(["x_blessing", "x_hex"]);
 	const out = applyFixes(b, { "spell:x_blessing": "srd_bless", "spell:x_hex": null }, CATALOG);
 	expect(out.state.activeSpells).toMatchObject([{ id: "x_blessing", spellId: "srd_bless", name: "Bless" }, { spellId: "srd_shield" }]);
+	// The switches are kept by entry, and the entry keeps its id.
+	const settings = { featureOverrides: { [spellSourceKey("x_blessing")]: { switchedOff: true } } };
+	const kept = applyFixes({ ...b, settings }, { "spell:x_blessing": "srd_bless", "spell:x_hex": null }, CATALOG);
+	expect(kept.settings.featureOverrides?.[spellSourceKey(kept.state.activeSpells[0].id)]).toEqual({ switchedOff: true });
 });
 
 it("without a match, keeps items and tools as custom, blanks species and background, and leaves out the rest", () => {

@@ -100,7 +100,7 @@ Every element follows the same gesture rules. Sketches: boards 11, 12.
 
 - Tap any bonus (attack, skill, check, save, initiative) for a fast normal roll.
 - Fast rolls apply automatic advantage or disadvantage from conditions and say why (setting, on by default).
-- Dice from an active spell are rolled along: Bless adds its d4 to attack rolls and saving throws, Guidance to the chosen skill, Bane takes a d4 off, and Divine Favor adds 1d4 Radiant damage to weapons. The result has a line for each, by the spell’s name, and the roll options say it before the roll.
+- Dice from an active spell are rolled along: Bless adds its d4 to attack rolls and saving throws, Guidance to the chosen skill, Bane takes a d4 off, and Divine Favor adds 1d4 Radiant damage to weapons. The result and Roll history name the spell beside its die or its damage, and the roll options say it before the roll.
 - Long press a to-hit or check for Roll / Roll with Advantage / Roll with Disadvantage.
 - After a hit roll, the result offers **Roll damage** and **Roll crit**. A natural 20 highlights Roll crit.
 - Long press damage for Roll damage / Roll crit.
@@ -233,7 +233,7 @@ These work for features and items:
 | Senses | You have Darkvision with a range of N feet. |
 | Resistances, immunities | You have Resistance to Poison damage. |
 
-What has to be turned on, lasts for a time or needs a choice (a Ring of Resistance's damage type) stays text. Two of the same item count once. The sentences are kept in `src/engine/itemEffects.ts`.
+What has to be turned on, lasts for a time or needs a choice (a Ring of Resistance's damage type) stays text. Two of the same item count once; one that's switched off leaves it to the other. A condition the app can't check ("while you wear this cloak and are in dim light") keeps the whole sentence as text. The sentences are kept in `src/engine/itemEffects.ts`.
 
 **Numbers from active spells.** A spell counts while it's active on the character, read from its own text. Only sentences about the target count ("you" for a spell with a range of Self), and a sentence that starts with a condition ("While in this cloud form") doesn't. The wordings above work, and these:
 
@@ -250,7 +250,7 @@ What has to be turned on, lasts for a time or needs a choice (a Ring of Resistan
 | A chosen weapon's attack and damage | That weapon becomes a magic weapon with a +N bonus to attack rolls and damage rolls. |
 | Resistances | The creature has Resistance to one damage type of your choice. |
 
-The same spell twice counts once, the stronger one. Advantage and disadvantage from a spell, a changed size, and options to choose from (Alter Self) stay text. The sentences are kept in `src/engine/spellEffects.ts`.
+The same spell twice counts once, the strongest casting that isn't switched off. Advantage and disadvantage from a spell, a changed size, and options to choose from (Alter Self) stay text. The sentences are kept in `src/engine/spellEffects.ts`.
 
 **Where a number comes from.** The breakdown behind a long press has a line per feature, by name, and says which class, background or feature gives a proficiency, or that it was set by hand. A line with › opens its source: a feature shows its effects, each with a switch, plus one for the **Whole feature** when it has several; an item shows its item actions (Take off, End attunement, Effects); an active spell shows its card with its switches and **End spell**. **Effects** has the same switches for an item, one for the **Whole item**, and says when they don't count because the item isn't worn or attuned. The switches belong to that one item on that character. An effect switched off doesn't count for this character, and the feature stays on the sheet. The switches are only on the source, never in the breakdown.
 
@@ -328,11 +328,13 @@ Spells granted by features (Divine Smite, Find Steed, subclass spells) arrive as
 **Active spells:** any spell that lasts can be active on the character, also when it changes no numbers.
 
 - **Casting:** the Cast popup has an **On me** switch for a spell that lasts. It starts on for a range of Self and off for the rest.
-- **From someone else:** **+** in the Conditions box, then Spell: search and tap. It asks for the slot level only when that matters.
-- **A choice** (Protection from Energy's damage type, Guidance's skill, Magic Weapon's weapon) is picked when the spell starts, and the badge shows it: “Protection from Energy (Fire)”.
+- **From someone else:** **+** in the Conditions box, then Spell: search and tap. It asks for the slot level only when that matters, and who cast it only when the character is concentrating on that spell and it isn’t on them yet.
+- **A choice** (Protection from Energy's damage type, Guidance's skill, Magic Weapon's weapon, from the nonmagical ones) is picked when the spell starts, and the badge shows it: “Protection from Energy (Fire)”.
 - **Time:** End turn counts rounds and minutes (a minute is 10 rounds). A Short rest takes an hour off and a Long rest eight, and both list the spells that end. A spell without a set time stays until it's ended.
 - **Concentration:** a spell the character concentrates on shows on the concentration chip, with its time, instead of on a badge of its own. Losing concentration ends it, and ending it drops concentration. Someone else's concentration isn't known, so the player ends that spell.
-- Starting and ending a spell are in Roll history and can be undone.
+- **The same spell twice:** each casting has its own badge, card, switches and time. The strongest one counts, and the card of the other says so.
+- **Hit points:** Aid raises current HP with the maximum. When it ends, the maximum comes down and current HP only drops if it’s above that, however it ended.
+- Starting and ending a spell are in Roll history and can be undone, also when End turn ended it. Undo leaves the other spells and their time as they are.
 
 **All together view:** one list by spell level, each spell with a source badge; a pinned bar on top holds one stats line per source, with the same chips as the source headers: a long press shows where a number comes from and sets it by hand. **Pact** beside a Warlock’s slots does the same for how many there are.
 

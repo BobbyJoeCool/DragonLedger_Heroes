@@ -145,6 +145,11 @@ describe("parseDamageFormula and formatDamage", () => {
 		expect(parseDamageFormula("1d6-1d4")).toBeNull();
 	});
 
+	it("rejects dice that don't exist and counts far past any real roll", () => {
+		for (const text of ["0d6", "1d0", "101d6", "60d6 + 60d6", "999999999d6", "1d1001"]) expect(parseDamageFormula(text)).toBeNull();
+		expect(parseDamageFormula("100d6")).toMatchObject({ dice: [{ count: 100 }] });
+	});
+
 	it("writes damage with its type", () => {
 		expect(formatDamage(GREATAXE)).toBe("1d12 + 4 slashing");
 		expect(formatDamage({ dice: [{ count: 1, sides: 4 }], modifier: -1, damageType: null })).toBe("1d4 − 1");
@@ -210,6 +215,13 @@ describe("rollDamage with several damage types, and flat damage", () => {
 		expect(r.total).toBe(13);
 		expect(r.breakdown).toBe("9 slashing + 4 acid");
 		expect(formatDamage(REND)).toBe("2d4 + 4 slashing plus 1d6 acid");
+	});
+
+	it("names what adds a part", () => {
+		rollFaces(4, 3);
+		const r = rollDamage({ ...REND, parts: [{ dice: [], modifier: 5, damageType: "slashing" }, { dice: [{ count: 1, sides: 4 }], modifier: 0, damageType: "radiant", from: "Divine Favor" }] });
+		expect(r.breakdown).toBe("5 slashing + 3 radiant (Divine Favor)");
+		expect(r.parts?.map((p) => p.from)).toEqual([undefined, "Divine Favor"]);
 	});
 
 	it("doesn't double flat damage on a critical hit", () => {

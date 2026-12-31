@@ -358,6 +358,8 @@ describe("roll history", () => {
 			context: { crit: null, parts: [{ damageType: "slashing", total: 9 }, { damageType: "acid", total: 4 }] },
 		} as unknown as RollHistoryEntry;
 		expect(rollDetail(entry)).toBe("2d4 (3, 2) + 1d6 (4) + 4 · 9 slashing + 4 acid");
+		const favored = { ...entry, context: { crit: null, parts: [{ damageType: "slashing", total: 9 }, { damageType: "radiant", total: 4, from: "Divine Favor" }] } };
+		expect(rollDetail(favored)).toContain("9 slashing + 4 radiant (Divine Favor)");
 	});
 
 	const attack = entry("r1", "attack", "Greataxe attack roll", {

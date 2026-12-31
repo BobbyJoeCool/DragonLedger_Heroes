@@ -5,7 +5,7 @@
  * adding and removing, free casts, and the 2024 half-caster rounding.
  */
 
-import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
+import { resolveMechanicalEffects, resolveSourcedEffects } from "../../engine/mechanicalEffects";
 import {
 	grantOf,
 	addSpell,
@@ -30,9 +30,10 @@ import {
 	type SourceSpells,
 } from "../../engine/spellbook";
 import { recoverFreeCasts, setFreeCastsUsed } from "../../engine/freeCasts";
+import { countingItemEffects } from "../../engine/itemEffects";
 import { effectiveCasterLevel } from "../../engine/spells";
 import type { CharacterClass, KnownSpellEntry } from "../../types/character";
-import type { ContentClass, ContentFeature, ContentSpell, ContentSubclass } from "../../types/content";
+import type { ContentClass, ContentFeature, ContentItem, ContentSpell, ContentSubclass } from "../../types/content";
 
 const PALADIN = "srd-2024_paladin";
 const WIZARD = "srd-2024_wizard";
@@ -254,6 +255,17 @@ describe("sources and states", () => {
 		expect(row).toMatchObject({ grantedBy: "Paladin's Smite", fromSubclass: false });
 		const aid = book[0].levels[1].rows.find((r) => r.spell.name === "Aid")!;
 		expect(aid).toMatchObject({ grantedBy: "Oath of Devotion Spells", fromSubclass: true });
+	});
+
+	it("adds what an item in use gives to the save DC and spell attack, by name", () => {
+		const wand = { id: "wand", name: "Wand of the War Mage (+2)", type: "wand", requiresAttunement: true, description: "While holding this wand, you gain a +2 bonus to spell attack rolls. Your spell save DC and spell attack bonus each increase by 1." } as ContentItem;
+		const held = { id: "w", itemContentId: "wand", quantity: 1, equipped: true, attuned: true };
+		const effects = resolveSourcedEffects(countingItemEffects([held], { wand }, [{ level: 5 }]), 5);
+		const { source } = buildSpellbook({ ...input([]), effects }, "all")[0];
+		expect([source.saveDc, source.attackBonus]).toEqual([15, 9]);
+		const from = { label: wand.name, source: { kind: "item", key: "item:w" } };
+		expect(source.numbers!.saveDc.parts.at(-1)).toMatchObject({ ...from, amount: 1 });
+		expect(source.numbers!.attack.parts.filter((p) => p.source)).toMatchObject([{ ...from, amount: 3 }]);
 	});
 
 	it("offers the spells of a feature with several tables without taking them as certain", () => {

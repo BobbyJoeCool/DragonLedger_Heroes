@@ -24,6 +24,8 @@ import { item } from "../helpers/equipmentItems";
 import { SPELLS } from "../helpers/spells";
 
 const mockSpells = SPELLS;
+let mockNextId = 0;
+jest.mock("../../utils/uuid", () => ({ newId: () => `spell-${++mockNextId}` }));
 
 jest.mock("../../db/characterDb", () => ({
 	saveCharacterState: jest.fn(async () => {}),
@@ -36,7 +38,7 @@ jest.mock("../../db/characterDb", () => ({
 
 jest.mock("../../db/contentDb", () => ({
 	getById: jest.fn(async (table: string, id: string) => (table === "contentSpells" ? (Object.values(mockSpells).find((s) => s.id === id) ?? null) : null)),
-	getByIds: jest.fn(async () => []),
+	getByIds: async (table: string, ids: string[]) => (table === "contentSpells" ? Object.values(mockSpells).filter((s) => ids.includes(s.id)) : []),
 	getAll: jest.fn(async (table: string) => (table === "contentSpells" ? [...Object.values(mockSpells), { ...mockSpells.shield, id: "burst", name: "Burst", duration: "instantaneous" }] : [])),
 }));
 
@@ -191,6 +193,13 @@ describe("casting with On me", () => {
 		expect(entry).toMatchObject({ rollType: "cast", label: "Aid ended" });
 		await act(async () => undoChange({ ...entry, id: "r1" }, entry.context.undoPatch as UndoPatch));
 		expect(current()).toMatchObject({ currentHp: 50, activeSpells: [{ name: "Aid" }] });
+		// Again after the character was closed and opened, when only rows of spells on them are loaded.
+		await press("active-spell-aid");
+		await press("active-spell-end-action-1");
+		useCharacterStore.setState({ activeSpellRows: {} });
+		const again = lastRoll();
+		await act(async () => undoChange({ ...again, id: "r2" }, again.context.undoPatch as UndoPatch));
+		expect(current()).toMatchObject({ currentHp: 50, activeSpells: [{ name: "Aid" }] });
 	});
 
 	it("doesn't raise hit points past a maximum set by hand", async () => {
@@ -221,7 +230,7 @@ describe("the + in the Conditions box", () => {
 		await press("active-spell-pick-shield-of-faith");
 		expect(active()).toEqual([["Shield of Faith", "other", 10, "minutes"]]);
 		expect(screen.queryByTestId("condition-picker")).toBeNull();
-		expect(lastRoll()).toMatchObject({ label: "Shield of Faith started", context: { undoPatch: { activeSpells: [] } } });
+		expect(lastRoll()).toMatchObject({ label: "Shield of Faith started", context: { undoPatch: { spellChanges: { before: [], started: [current().activeSpells[0].id] } } } });
 	});
 
 	it("asks for the level and the choice when they matter", async () => {
@@ -245,14 +254,35 @@ describe("the + in the Conditions box", () => {
 		expect(screen.getByTestId("active-spell-none")).toHaveTextContent("No spell that lasts matches “zzz”.");
 	});
 
-	it("ties the spell the character concentrates on to that concentration", async () => {
+	it("only offers nonmagical weapons for Magic Weapon", async () => {
+		seed({ inventory: [SWORD, { ...SWORD, id: "magic", itemContentId: "longsword-1" }] });
+		useCharacterStore.setState((s) => ({ activeItems: { ...s.activeItems, "longsword-1": item("Longsword (+1)", { id: "longsword-1", type: "weapon", damageDice: "1d8", rarity: "uncommon" }) } }));
+		show();
+		await openPicker();
+		await press("active-spell-pick-magic-weapon");
+		expect(screen.getByTestId("active-spell-choice-sword")).toBeTruthy();
+		expect(screen.queryByTestId("active-spell-choice-magic")).toBeNull();
+	});
+
+	it("asks who cast the spell the character concentrates on, and ties only their own to that concentration", async () => {
 		seed({ combat: { ...freshState().combat, concentration: { spellId: SPELLS.bless.id, name: "Bless" } } });
 		show();
 		await openPicker();
 		await press("active-spell-pick-bless");
-		expect(current().activeSpells).toMatchObject([{ castBy: "self", concentration: true }]);
+		expect(screen.getByTestId("active-spell-start")).toBeDisabled();
+		await press("active-spell-caster-other");
+		await press("active-spell-start");
+		await openPicker();
+		await press("active-spell-pick-bless");
+		await press("active-spell-caster-self");
+		await press("active-spell-start");
+		expect(current().activeSpells).toMatchObject([{ castBy: "other" }, { castBy: "self", concentration: true }]);
+		// Now that their own is there, another one can only be someone else's.
+		await openPicker();
+		await press("active-spell-pick-bless");
+		expect(active().map(([, castBy]) => castBy)).toEqual(["other", "self", "other"]);
 		await press("concentration-drop");
-		expect(current().activeSpells).toEqual([]);
+		expect(active().map(([, castBy]) => castBy)).toEqual(["other", "other"]);
 	});
 });
 
@@ -284,6 +314,15 @@ describe("an active spell", () => {
 		expect(effects().speedFactors).toEqual([]);
 	});
 
+	it("has its own card for each casting, which says when another one counts instead", async () => {
+		seedHaste({ activeSpells: [haste, { ...haste, id: "h2" }] });
+		show();
+		fireEvent(screen.getAllByTestId("active-spell-haste")[1], "longPress");
+		expect(screen.getByTestId("feature-effects-note")).toHaveTextContent(/Another casting of this spell already gives the same/);
+		await press("active-spell-action-1");
+		expect(current().activeSpells.map((s) => s.id)).toEqual(["h"]);
+	});
+
 	it("says so when the spell isn't in the content anymore", async () => {
 		seed({ activeSpells: [{ ...haste, spellId: "gone", name: "Gone" }] });
 		show();
@@ -298,6 +337,25 @@ describe("an active spell", () => {
 		expect(screen.getByText("Haste ended.")).toBeTruthy();
 		expect(current().activeSpells).toEqual([]);
 		expect(effects().ac.bonuses).toBe(0);
+		// Undo brings the spell back, and doesn't go back a turn.
+		const entry = lastRoll();
+		expect(entry).toMatchObject({ rollType: "cast", label: "Haste ended" });
+		await act(async () => undoChange({ ...entry, id: "r1" }, entry.context.undoPatch as UndoPatch));
+		expect(current()).toMatchObject({ activeSpells: [haste], combat: { round: 2 } });
+	});
+
+	it("takes Aid's hit points when End turn ends it, and Undo gives them back with the concentration of another spell left alone", async () => {
+		const aid = { ...haste, id: "a", spellId: SPELLS.aid.id, name: "Aid" };
+		const concentration = { spellId: SPELLS.fly.id, name: "Fly" };
+		seed({ activeSpells: [aid], currentHp: 45, inCombat: true, combat: { ...freshState().combat, concentration } });
+		useCharacterStore.setState({ activeSpellRows: { [SPELLS.aid.id]: SPELLS.aid } });
+		useCharacterStore.setState(activeNumbersWith({}));
+		show();
+		await press("combat-end-turn");
+		expect(current()).toMatchObject({ currentHp: 40, activeSpells: [], combat: { concentration } });
+		const entry = lastRoll();
+		await act(async () => undoChange({ ...entry, id: "r1" }, entry.context.undoPatch as UndoPatch));
+		expect(current()).toMatchObject({ currentHp: 45, activeSpells: [{ name: "Aid" }], combat: { concentration } });
 	});
 });
 

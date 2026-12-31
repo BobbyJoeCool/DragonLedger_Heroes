@@ -315,14 +315,15 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 	/** Ids the lists leave out because the character has them. */
 	const taken = useMemo(() => alreadyTaken(features, state?.knownSpells ?? [], cls?.id, content), [state, cls?.id, features, content]);
 
+	// The scores a class asks for are the character's own too: they don't go with a belt that's taken off.
 	const multiBlock = useMemo(() => {
-		if (!content || !cls || existing || !scores) return null;
+		if (!content || !cls || existing || !ownScores) return null;
 		const involved = [...classes.map((c) => content.classes.find((x) => x.id === c.classId)).filter((c): c is ContentClass => !!c), cls];
 		return multiclassBlock(
 			involved.map((c) => ({ name: c.name, primary: primaryAbilities(c.name, traitsOf(c, content.features)) })),
-			scores,
+			ownScores,
 		);
-	}, [content, cls, existing, scores, classes]);
+	}, [content, cls, existing, ownScores, classes]);
 
 	/** Rolls the hit die once; a roll stands (no rerolls). */
 	const chooseRoll = () => {

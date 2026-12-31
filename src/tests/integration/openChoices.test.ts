@@ -383,6 +383,21 @@ it("takes HP a kept choice owes to an undone level off only once", async () => {
 	expect(await hp(id)).toEqual([10, before[1] + 4]);
 });
 
+it("doesn't count an item put on since as part of a kept choice", async () => {
+	const id = await make("fig", 6);
+	const before = await hp(id);
+	await levelUp(id, "fig");
+	await makeOpenChoice(id, "fig:subclass:3", { subclassId: "champion" }, CONTENT);
+	mockDb.prepare("INSERT INTO contentItems (id, sourceId, name, type, weight, cost, description) VALUES ('amulet', 'srd', 'Amulet of Health', 'wondrous-item', 0, '0', 'Your Constitution is 19 while you wear this amulet.')").run();
+	const state = await charDb.getCharacterState(id);
+	await charDb.saveCharacterState(id, { ...state, inventory: [...state.inventory, { id: "a", itemContentId: "amulet", quantity: 1, equipped: true, attuned: true }] });
+	await undoLevelUp(id, (await latestUndoableLevelUp(id))!, CONTENT);
+	// The level's 7 and the Champion's 1 for it are gone from current HP, and nothing for the amulet's 2 more a level.
+	expect(await hp(id)).toEqual([before[0] + 4, before[1] + 4 + 6 * 2]);
+	const [choice] = await charDb.getRollHistory(id);
+	expect((choice.context as { choice: { hpGain: number } }).choice.hpGain).toBe(4);
+});
+
 describe("taking an increase or feat back", () => {
 	/**
 	 * The row that holds an Ability Score Improvement.

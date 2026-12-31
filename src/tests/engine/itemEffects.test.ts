@@ -106,6 +106,19 @@ describe("reading an item's text", () => {
 		expect(reads(scarab)).toEqual(["+1 Armor Class [carried]"]);
 	});
 
+	it("reads a condition the sheet knows, and leaves one it doesn't as text", () => {
+		expect(reads("When you roll Initiative, you can add your Proficiency Bonus to the roll.")).toHaveLength(1);
+		expect(reads("While you're wearing armor, you gain a +1 bonus to Armor Class.")).toEqual(["+1 Armor Class in armor [worn]"]);
+		expect(reads("You gain a +1 bonus to Armor Class while you wear this cloak and are in dim light.")).toEqual([]);
+		expect(reads("While wearing this cloak and standing in dim light, you gain a +1 bonus to Armor Class.")).toEqual([]);
+		expect(reads("While wearing this suit of magic armor, you gain a +1 bonus to saving throws.")).toHaveLength(1);
+	});
+
+	it("leaves a weapon's bonus as text when it only lasts a while", () => {
+		const flaring = "You can take a Bonus Action to make this weapon burn for 1 minute. You gain a +2 bonus to attack rolls and damage rolls made with this weapon.";
+		expect(reads(flaring, { type: "weapon", damageDice: "1d8" })).toEqual([]);
+	});
+
 	it("leaves out what has to be turned on, doesn't last, or needs a choice", () => {
 		expect(reads("While wearing the boots, you can take a Magic action to expend 1 charge, gaining a Fly Speed of 30 feet for 1 hour.")).toEqual([]);
 		expect(reads("When you drink this potion, your Strength is 21 for 1 hour.")).toEqual([]);
@@ -139,6 +152,8 @@ describe("when an item's effects count", () => {
 	it("counts two of the same item once, and two different ones both", () => {
 		expect(resolve([has("cloak"), has("cloak", { id: "cloak2" })]).ac.bonuses).toBe(1);
 		expect(resolve([has("cloak"), has("ring")]).ac.bonuses).toBe(2);
+		// Nor does one that's switched off.
+		expect(resolve([has("cloak"), has("cloak", { id: "cloak2" })], { [itemSourceKey("cloak")]: { switchedOff: true } }).ac.bonuses).toBe(1);
 		// The one that isn't worn doesn't stand in the way of the one that is.
 		expect(resolve([has("cloak", { equipped: false }), has("cloak", { id: "cloak2" })]).ac.bonuses).toBe(1);
 	});
@@ -228,5 +243,7 @@ describe("the numbers", () => {
 		expect(lines).toHaveLength(1);
 		expect(lines[0]).toMatchObject({ kind: "resistance", entries: [{ label: "Cold" }] });
 		expect(traitLines(resolve([]))).toEqual([]);
+		// A blank type from an imported file is nothing to show.
+		expect(traitLines(resolve([], {}, [{ ...cold, damageTypes: ["", " "] }]))).toEqual([]);
 	});
 });

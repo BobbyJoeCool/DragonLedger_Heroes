@@ -11,8 +11,8 @@
  * - Leaving combat clears the turn data but keeps concentration.
  */
 
-import type { CharacterState, CombatState, ConditionEntry } from "../types/character";
-import { ROUNDS_PER_MINUTE, activeSpellName, activeSpellsOf, passRound, spellsIntoCombat } from "./activeSpells";
+import type { ActiveSpell, CharacterState, CombatState, ConditionEntry } from "../types/character";
+import { ROUNDS_PER_MINUTE, activeSpellsOf, passRound, spellsIntoCombat } from "./activeSpells";
 import { EMPTY_COMBAT } from "./vitals";
 
 /** One of the three per-turn actions. */
@@ -109,8 +109,8 @@ export interface EndTurnOutcome {
 	state: CharacterState;
 	/** Content ids of the conditions whose round timer ran out (removed). */
 	expired: string[];
-	/** Names of the spells whose round timer ran out (ended). */
-	endedSpells: string[];
+	/** The spells whose round timer ran out (ended), as they were. */
+	endedSpells: ActiveSpell[];
 }
 
 /**
@@ -123,7 +123,8 @@ export function endTurn(state: CharacterState): EndTurnOutcome {
 	const combat = combatOf(state);
 	const expired: string[] = [];
 	const conditions: ConditionEntry[] = [];
-	for (const c of state.conditions) {
+	// Undo can bring back a minute timer from before combat, so those turn into rounds here too.
+	for (const c of state.conditions.map(minutesToRounds)) {
 		if (c.duration?.unit !== "rounds") {
 			conditions.push(c);
 			continue;
@@ -137,7 +138,7 @@ export function endTurn(state: CharacterState): EndTurnOutcome {
 		conditions,
 		combat: { ...combat, round: combat.round + 1, actionUsed: false, bonusUsed: false, reactionUsed: false, movementUsed: 0 },
 	});
-	return { state: passed.state, expired, endedSpells: passed.ended.map(activeSpellName) };
+	return { state: passed.state, expired, endedSpells: passed.ended };
 }
 
 /**

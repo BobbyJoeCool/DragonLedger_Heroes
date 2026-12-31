@@ -15,8 +15,10 @@ import { MAX_LEVEL } from "../../engine/builder";
 import { effectiveAbilityScores, abilityModifier, withoutScoreIncreases } from "../../engine/abilities";
 import { characterEffects } from "../../engine/featureText";
 import { shiftHpRolls, maxHp } from "../../engine/hp";
+import { countingItemEffects } from "../../engine/itemEffects";
 import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
 import { loadRuleFeatures } from "../ruleFeatures";
+import { loadGear } from "../gear";
 import { featureResourceKey, featuresUpTo, speciesTraitIds } from "../../engine/features";
 import type { InventoryEntry } from "../../types/character";
 import type { ContentBackground, ContentClass, ContentItem, ContentRace, ContentSubclass } from "../../types/content";
@@ -169,7 +171,7 @@ export interface ImportOrigin {
 
 /**
  * Another app's hit points and ability scores, without what the sheet adds from the
- * rules text, so the sheet shows the file's own numbers. Its scores are final
+ * rules text of features and of items in use, so the sheet shows the file's own numbers. Its scores are final
  * ones, so a level 20 Barbarian's already have Primal Champion's increase. A Fight Club file only has a total, which already has everything the
  * player counted, so a Dwarf's Dwarven Toughness would be in it twice. When
  * the rolls can't make up the difference, the file's maximum is set by hand instead.
@@ -181,23 +183,27 @@ export interface ImportOrigin {
  * @returns The base scores, the hit point records and the maximum set by hand, to save.
  */
 async function settledNumbers({ bundle, origin }: ImportToSave): Promise<Pick<CharacterBundle["character"], "baseAbilityScores"> & { hpRolls: CharacterBundle["hpRolls"]; maxHpOverride: number | null }> {
-	const { character, features, hpRolls, state } = bundle;
+	const { character, features, hpRolls, state, settings } = bundle;
 	const { maxHpOverride } = state;
 	if (origin.source === "dragonLedger") return { baseAbilityScores: character.baseAbilityScores, hpRolls, maxHpOverride };
 	const level = character.classes.reduce((sum, c) => sum + c.level, 0);
 	const saved = resolveMechanicalEffects(features.flatMap((f) => f.mechanicalEffectsOverride ?? []), level);
-	const all = resolveMechanicalEffects(characterEffects(features, await loadRuleFeatures(character, character.classes), character.classes), level);
+	const [rules, gear] = await Promise.all([loadRuleFeatures(character, character.classes), loadGear(state)]);
+	const items = countingItemEffects(gear.inventory, gear.items, character.classes, settings.featureOverrides).map((e) => e.effect);
+	const all = resolveMechanicalEffects([...characterEffects(features, rules, character.classes), ...items], level);
 	const scores = effectiveAbilityScores(character.baseAbilityScores, saved);
 	const baseAbilityScores = withoutScoreIncreases(character.baseAbilityScores, scores, all.scoreIncreases);
 	if (maxHpOverride !== null) return { baseAbilityScores, hpRolls, maxHpOverride };
 	const conMod = abilityModifier(scores.CON);
-	const added = all.flatBonuses.maxHp - saved.flatBonuses.maxHp;
+	// The sheet's Constitution can still be higher than the file's: an Amulet of Health the other app didn't count makes it 19.
+	const sheetConMod = abilityModifier(effectiveAbilityScores(baseAbilityScores, all).CON);
+	const added = maxHp(hpRolls, sheetConMod, all) - maxHp(hpRolls, conMod, saved);
 	// Character Craft's rolls are the real ones and leave features out. They only change when the rules give less than
 	// the bonus the file had, which would leave current HP above the maximum.
 	if (origin.source === "characterCraft" && added >= 0) return { baseAbilityScores, hpRolls, maxHpOverride };
 	const fileMax = maxHp(hpRolls, conMod, saved);
-	const shifted = shiftHpRolls(hpRolls, conMod, added);
-	const fits = maxHp(shifted, conMod, saved) + added === fileMax;
+	const shifted = shiftHpRolls(hpRolls, sheetConMod, added);
+	const fits = maxHp(shifted, sheetConMod, all) === fileMax;
 	return { baseAbilityScores, hpRolls: shifted, maxHpOverride: fits ? null : fileMax };
 }
 

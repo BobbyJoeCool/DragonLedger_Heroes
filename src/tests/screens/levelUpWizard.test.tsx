@@ -184,6 +184,9 @@ it("blocks a multiclass without 13 in the primary abilities", async () => {
 	fireEvent.press(screen.getByTestId("level-up-other-monk"));
 	fireEvent.press(screen.getByTestId("level-up-other-rogue"));
 	expect(screen.getByTestId("level-up-multiclass-block")).toHaveTextContent(/Rogue needs Dexterity 13\./);
+	// The sheet's own scores can have an item in them (Gloves that make Dexterity 19), which doesn't count here.
+	act(() => useCharacterStore.setState((s) => ({ effectiveScores: { ...s.effectiveScores!, DEX: 19 } })));
+	expect(screen.getByTestId("level-up-multiclass-block")).toHaveTextContent(/Rogue needs Dexterity 13\./);
 });
 
 it("says so at level 20", async () => {

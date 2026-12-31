@@ -9,13 +9,15 @@ import { StyleSheet, Text, View } from "react-native";
 import { Chip } from "../ui";
 import { useTheme } from "../../theme/ThemeContext";
 import { activeNumbersWith, useCharacterStore } from "../../store/characterStore";
-import { addActiveSpell, endActiveSpells, spellDuration } from "../../engine/activeSpells";
+import { activeSpellName, activeSpellsOf, addActiveSpell, endActiveSpells, spellDuration } from "../../engine/activeSpells";
+import { isMagicItem } from "../../engine/compendium";
 import { effectiveMaxHp } from "../../engine/hp";
 import { itemFor, itemName } from "../../engine/inventory";
 import { isWeapon } from "../../engine/sheetStats";
 import { spellChoice, type SpellChoice } from "../../engine/spellEffects";
 import { isDead } from "../../engine/vitals";
 import { newId } from "../../utils/uuid";
+import { endTurn, type EndTurnOutcome } from "../../engine/combatTurn";
 import type { ActiveSpell, CharacterState } from "../../types/character";
 import type { ContentSpell } from "../../types/content";
 import { recordStateChange } from "../character/stateHistory";
@@ -25,6 +27,7 @@ export type SpellStart = Pick<ActiveSpell, "castBy" | "castLevel" | "choice" | "
 
 /**
  * What has to be picked when a spell starts, with the open character's weapons.
+ * Magic weapons aren't offered: the spell that asks for one (Magic Weapon) needs a nonmagical weapon.
  *
  * @param spell - The spell.
  * @returns The choice, or null when there's nothing to pick.
@@ -33,7 +36,7 @@ export function choiceNow(spell: ContentSpell): SpellChoice | null {
 	const { activeState, activeItems } = useCharacterStore.getState();
 	const weapons = (activeState?.inventory ?? []).flatMap((e) => {
 		const item = itemFor(e, activeItems);
-		return item && isWeapon(item) ? [{ id: e.id, name: itemName(e, item) }] : [];
+		return item && isWeapon(item) && !isMagicItem(item) ? [{ id: e.id, name: itemName(e, item) }] : [];
 	});
 	return spellChoice(spell, weapons);
 }
@@ -80,25 +83,95 @@ function saveSpellChange(label: string, change: (state: CharacterState) => Chara
 	if (!before) return;
 	const changed = change(before);
 	if (changed === before) return;
-	// Saving lowers current HP to a maximum that came down (Aid ended). Doing it here too puts it in the log, so Undo gives it back.
-	const max = effectiveMaxHp(activeNumbersWith(changed).computedMaxHp, changed.maxHpOverride);
-	const after = changed.currentHp > max ? { ...changed, currentHp: max } : changed;
+	const after = withinMaxHp(changed);
 	void store.saveState(after);
-	void recordStateChange({ rollType: "cast", label, components: [], grandTotal: null, advantageState: null, rawD20Rolls: null, modifiers: null }, before, after);
+	void logSpellChange(label, before, after);
+}
+
+/**
+ * A state with current HP no higher than its maximum, for when the active spells changed.
+ * Aid's hit points go this way when it ends: the maximum comes down, and current HP only
+ * when it's above that, as the rules are usually read.
+ *
+ * Saving does the same. Doing it before puts it in the log, so Undo gives it back.
+ *
+ * @param state - The state.
+ * @returns The state (the same object when nothing is lowered).
+ */
+function withinMaxHp(state: CharacterState): CharacterState {
+	const max = effectiveMaxHp(activeNumbersWith(state).computedMaxHp, state.maxHpOverride);
+	return state.currentHp > max ? { ...state, currentHp: max } : state;
+}
+
+/**
+ * Logs a change to the active spells, so it can be undone.
+ *
+ * Side effect: adds a Roll history row.
+ *
+ * @param label - What happened.
+ * @param before - The state before it.
+ * @param after - The state after it.
+ * @returns Resolves when saved.
+ */
+function logSpellChange(label: string, before: CharacterState, after: CharacterState): Promise<void> {
+	return recordStateChange({ rollType: "cast", label, components: [], grandTotal: null, advantageState: null, rawD20Rolls: null, modifiers: null }, before, after);
+}
+
+/**
+ * Ends the turn, with current HP no higher than a maximum that came down with a spell.
+ *
+ * @param state - The state, in combat.
+ * @returns What ending the turn did.
+ */
+export function endTurnWithSpells(state: CharacterState): EndTurnOutcome {
+	const turn = endTurn(state);
+	return turn.endedSpells.length ? { ...turn, state: withinMaxHp(turn.state) } : turn;
+}
+
+/**
+ * Logs the spells that ran out at the end of a turn. Undo brings those back, with
+ * the round they had left, but doesn't go back a turn.
+ *
+ * Side effect: adds a Roll history row.
+ *
+ * @param before - The state before the turn ended.
+ * @param turn - What ending it did.
+ * @returns Resolves when saved.
+ */
+export function logEndedSpells(before: CharacterState, { state, endedSpells }: EndTurnOutcome): Promise<void> {
+	const back: CharacterState = {
+		...state,
+		currentHp: before.currentHp,
+		activeSpells: [...state.activeSpells, ...endedSpells],
+		combat: { ...state.combat, concentration: before.combat?.concentration ?? null },
+	};
+	return logSpellChange(`${endedSpells.map(activeSpellName).join(", ")} ended`, back, state);
+}
+
+/**
+ * Whether a spell added from the + can be the character's own: they're concentrating
+ * on it and it isn't on them yet. It can also be someone else's casting, so the player says which.
+ *
+ * @param spell - The spell.
+ * @returns True when it can be either.
+ */
+export function mayBeOwn(spell: Pick<ContentSpell, "id">): boolean {
+	const state = useCharacterStore.getState().activeState;
+	return state?.combat?.concentration?.spellId === spell.id && !activeSpellsOf(state).some((s) => s.concentration);
 }
 
 /**
  * Starts a spell on the character without casting it, from the + in the Conditions box.
- * The spell the character is concentrating on counts as their own, so it ends with their concentration.
+ * It's someone else's unless the player said otherwise; the character's own ends with their concentration.
  *
  * Side effects: saves the character's state and adds a Roll history row.
  *
  * @param spell - The spell.
- * @param picks - Its level and what was picked.
+ * @param picks - Its level, what was picked, and who cast it when that was asked ({@link mayBeOwn}).
  */
-export function startFromPicker(spell: ContentSpell, picks: Pick<SpellStart, "castLevel" | "choice">): void {
-	const own = useCharacterStore.getState().activeState?.combat?.concentration?.spellId === spell.id;
-	saveSpellChange(`${spell.name} started`, (state) => startOnCharacter(state, spell, { ...picks, castBy: own ? "self" : "other", ...(own ? { concentration: true } : {}) }));
+export function startFromPicker(spell: ContentSpell, picks: Pick<SpellStart, "castLevel" | "choice"> & Partial<Pick<SpellStart, "castBy">>): void {
+	const castBy = picks.castBy ?? "other";
+	saveSpellChange(`${spell.name} started`, (state) => startOnCharacter(state, spell, { ...picks, castBy, ...(castBy === "self" ? { concentration: true } : {}) }));
 }
 
 /**

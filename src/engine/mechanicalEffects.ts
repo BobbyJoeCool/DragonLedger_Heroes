@@ -19,6 +19,7 @@ import type {
 } from "../types/mechanicalEffects";
 import type { NumberOverrides } from "../types/character";
 import { characterProficiency, proficiencyBonus } from "./abilities";
+import { parseDamageFormula } from "./rolls";
 
 // ─── Sources ────────────────────────────────────────────────────────────────
 
@@ -28,7 +29,7 @@ export interface EffectSource {
 	/**
 	 * A feature's key in the Notes pane (its content id, "saved:<row>" or "custom:<row>"). For an item, "item:<entry id>"
 	 * when one of its effects gives the number, or its content id for the armor or shield itself.
-	 * For a spell, "spell:<content id>".
+	 * For a spell, "spell:<active spell's entry id>".
 	 */
 	key: string;
 	name: string;
@@ -372,7 +373,7 @@ export function resolveSourcedEffects(effects: readonly EffectWithSource[], char
 				break;
 			case "DamageResistance":
 				resolveDamageResistance(result.damageResistances, effect);
-				if (source) result.traits.push(...effect.damageTypes.map((name) => ({ kind: effect.level, name, source })));
+				if (source) result.traits.push(...damageTypesOf(effect).map((name) => ({ kind: effect.level, name, source })));
 				break;
 			case "AC":
 				resolveAC(result.ac, effect, source);
@@ -389,6 +390,8 @@ export function resolveSourcedEffects(effects: readonly EffectWithSource[], char
 				break;
 			case "DiceBonus": {
 				const { type: _type, id: _id, ...bonus } = effect;
+				// An imported file can hold any text here; what isn't dice adds nothing.
+				if (!parseDamageFormula(effect.dice)?.dice.length) break;
 				result.diceBonuses.push({ ...bonus, ...named });
 				break;
 			}
@@ -538,6 +541,16 @@ function resolveFlatBonus(
 }
 
 /**
+ * The damage types an effect names. An imported file can have blank ones, which are nothing to show.
+ *
+ * @param effect - The effect.
+ * @returns The types that have a name.
+ */
+function damageTypesOf(effect: DamageResistanceEffect): string[] {
+	return effect.damageTypes.filter((name) => name.trim());
+}
+
+/**
  * Adds the damage types of one effect. Immunity replaces anything else for the same type.
  *
  * @param resistances - The damage types so far; changed in place.
@@ -547,7 +560,7 @@ function resolveDamageResistance(
 	resistances: Record<string, ResistanceLevel>,
 	effect: DamageResistanceEffect,
 ): void {
-	for (const dt of effect.damageTypes) {
+	for (const dt of damageTypesOf(effect)) {
 		const existing = resistances[dt];
 		if (!existing || effect.level === "immunity") {
 			resistances[dt] = effect.level;

@@ -6,7 +6,7 @@
 
 import { applyUndo, describePatch, undoPatch } from "../../engine/undo";
 import { EMPTY_COMBAT } from "../../engine/vitals";
-import type { CharacterState } from "../../types/character";
+import type { ActiveSpell, CharacterState } from "../../types/character";
 
 /**
  * Makes a character state with only the fields a test sets.
@@ -52,6 +52,36 @@ describe("undoPatch", () => {
 	it("compares combat data field by field", () => {
 		const before = state({ combat: { ...EMPTY_COMBAT, concentration: { spellId: "bless", name: "Bless" } } });
 		expect(undoPatch(before, state())).toEqual({ combat: { concentration: { spellId: "bless", name: "Bless" } } });
+	});
+});
+
+describe("active spells", () => {
+	/**
+	 * An active spell with a round timer.
+	 *
+	 * @param id - The entry's id.
+	 * @param amount - The rounds left.
+	 * @returns The entry.
+	 */
+	const spell = (id: string, amount: number): ActiveSpell => ({ id, spellId: `s-${id}`, name: id, castBy: "other", timeLeft: { amount, unit: "rounds" } });
+	/** The spells as "id:rounds". */
+	const times = (s: CharacterState) => s.activeSpells.map((a) => `${a.id}:${a.timeLeft?.amount}`);
+
+	it("takes back only the spell that was started: the others keep their time, and one that ran out stays gone", () => {
+		const before = state({ activeSpells: [spell("bless", 5), spell("shield", 1)] });
+		const patch = undoPatch(before, state({ activeSpells: [spell("bless", 5), spell("shield", 1), spell("faith", 10)] }));
+		expect(patch).toEqual({ spellChanges: { before: [], started: ["faith"] } });
+		expect(times(applyUndo(state({ activeSpells: [spell("bless", 3), spell("faith", 8)] }), patch))).toEqual(["bless:3"]);
+	});
+
+	it("brings back only the spell that was ended", () => {
+		const patch = undoPatch(state({ activeSpells: [spell("bless", 5), spell("faith", 9)] }), state({ activeSpells: [spell("bless", 5)] }));
+		expect(times(applyUndo(state({ activeSpells: [spell("bless", 3)] }), patch))).toEqual(["bless:3", "faith:9"]);
+	});
+
+	it("puts back the time a rest took", () => {
+		const patch = undoPatch(state({ activeSpells: [spell("bless", 5)] }), state({ activeSpells: [spell("bless", 1)] }));
+		expect(times(applyUndo(state({ activeSpells: [spell("bless", 1), spell("faith", 9)] }), patch))).toEqual(["bless:5", "faith:9"]);
 	});
 });
 

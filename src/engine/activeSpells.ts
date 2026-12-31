@@ -83,7 +83,7 @@ export function toActiveSpells(raw: unknown): ActiveSpell[] {
  * Time in rounds when it was in minutes, for combat; hours stay.
  *
  * @param time - The time, or null.
- * @returns The time to keep in combat.
+ * @returns The time to keep in combat; null stays null.
  */
 function combatTime(time: SpellTime | null): SpellTime | null {
 	return time?.unit === "minutes" ? { amount: time.amount * ROUNDS_PER_MINUTE, unit: "rounds" } : time;
@@ -104,8 +104,8 @@ export function spellsIntoCombat(spells: ActiveSpell[]): ActiveSpell[] {
  * Starts a spell on the character.
  *
  * Casting a spell again replaces the character's own earlier one. The same
- * spell from someone else replaces only one from someone else with the same
- * choice, since two casters can give Protection from Energy for two damage types.
+ * spell from someone else is kept beside the ones already there: each caster's
+ * ends by itself, and only the strongest counts (engine/spellEffects).
  *
  * @param state - The state; for a concentration spell, with the concentration already started.
  * @param entry - The spell.
@@ -113,12 +113,12 @@ export function spellsIntoCombat(spells: ActiveSpell[]): ActiveSpell[] {
  */
 export function addActiveSpell(state: CharacterState, entry: ActiveSpell): CharacterState {
 	/**
-	 * Whether the new entry takes the place of an earlier one.
+	 * Whether the new entry takes the place of an earlier one: both are the character's own.
 	 *
 	 * @param s - The earlier one.
 	 * @returns True when it does.
 	 */
-	const replaced = (s: ActiveSpell) => s.spellId === entry.spellId && s.castBy === entry.castBy && (entry.castBy === "self" || s.choice?.value === entry.choice?.value);
+	const replaced = (s: ActiveSpell) => entry.castBy === "self" && s.castBy === "self" && s.spellId === entry.spellId;
 	const added = state.inCombat ? { ...entry, timeLeft: combatTime(entry.timeLeft) } : entry;
 	return { ...state, activeSpells: [...activeSpellsOf(state).filter((s) => !replaced(s)), added] };
 }
@@ -172,13 +172,18 @@ function passTime(state: CharacterState, left: (time: SpellTime, spell: ActiveSp
 }
 
 /**
- * Takes one round off every spell timed in rounds.
+ * Takes one round off every spell timed in rounds or minutes. Undo can bring back
+ * a spell that was still timed in minutes from before combat; it counts in rounds from here.
  *
  * @param state - The state, in combat.
  * @returns The state after and the spells that ended.
  */
 export function passRound(state: CharacterState): { state: CharacterState; ended: ActiveSpell[] } {
-	return passTime(state, (t) => (t.unit !== "rounds" ? t : t.amount > 1 ? { ...t, amount: t.amount - 1 } : null));
+	return passTime(state, (time) => {
+		const t = combatTime(time)!;
+		if (t.unit !== "rounds") return time;
+		return t.amount > 1 ? { ...t, amount: t.amount - 1 } : null;
+	});
 }
 
 /**

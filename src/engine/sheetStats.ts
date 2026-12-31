@@ -548,7 +548,7 @@ export function weaponAttack(
 function withExtraDice(damage: DamageSpec, resolved: ResolvedEffects): DamageSpec {
 	const extra = resolved.diceBonuses.flatMap((b): DamageSpec[] => {
 		const dice = b.target === "weaponDamage" ? parseDamageFormula(b.dice)?.dice : undefined;
-		return dice ? [{ dice, modifier: 0, damageType: b.damageType ?? null }] : [];
+		return dice ? [{ dice, modifier: 0, damageType: b.damageType ?? null, ...(b.source ? { from: b.source.name } : {}) }] : [];
 	});
 	return extra.length ? { ...damage, dice: [damage, ...extra].flatMap((p) => p.dice), parts: [damage, ...extra] } : damage;
 }

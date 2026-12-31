@@ -36,10 +36,10 @@ export function openSource(popup: PopupController, source: EffectSource, { size,
 		openFeatureEffects(popup, source);
 		return;
 	}
-	const spellId = spellOfSource(source.key);
-	if (spellId !== null) {
+	const activeSpellId = spellOfSource(source.key);
+	if (activeSpellId !== null) {
 		close();
-		openActiveSpell(popup, spellId);
+		openActiveSpell(popup, activeSpellId);
 		return;
 	}
 	const { activeState, activeCharacter, activeItems } = useCharacterStore.getState();
