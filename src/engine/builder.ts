@@ -9,8 +9,9 @@
  * and spell slots. Pure functions, no side effects.
  */
 
-import type { AbilityKey, AbilityScores, SpellSlotLevel } from "../types/character";
+import type { AbilityKey, AbilityScores, NumberOverrides, SpellSlotLevel } from "../types/character";
 import type { ContentFeature } from "../types/content";
+import { numberKeys, withSlotsByHand } from "./byHand";
 import { classTableValue } from "./spellbook";
 import { effectiveCasterLevel, maxSpellSlots, pactMagicSlots } from "./spells";
 
@@ -504,9 +505,10 @@ export interface SlotClass {
  *
  * @param classes - Each class's caster type and level.
  * @param before - The slots now (empty for a new character).
+ * @param byHand - The numbers set by hand; a pool set by hand keeps its number.
  * @returns The new slots.
  */
-export function spellSlotsFor(classes: SlotClass[], before: Record<string, SpellSlotLevel>): Record<string, SpellSlotLevel> {
+export function spellSlotsFor(classes: SlotClass[], before: Record<string, SpellSlotLevel>, byHand: NumberOverrides = {}): Record<string, SpellSlotLevel> {
 	const casters = classes
 		.filter((c) => c.casterType === "FULL" || c.casterType === "HALF" || c.casterType === "THIRD")
 		.map((c) => ({ casterType: c.casterType, classLevel: c.level }) as ClassCasterInfo);
@@ -519,6 +521,7 @@ export function spellSlotsFor(classes: SlotClass[], before: Record<string, Spell
 		const old = before[key];
 		out[key] = old ? { max: slot.max, current: Math.max(0, Math.min(slot.max, old.current + (slot.max - old.max))) } : slot;
 	}
+	for (const [key, slot] of Object.entries(withSlotsByHand(before, byHand))) if (numberKeys.slots(key) in byHand) out[key] = slot;
 	return out;
 }
 

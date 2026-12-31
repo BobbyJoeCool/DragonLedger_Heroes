@@ -8,8 +8,9 @@
  */
 
 import { newId } from "../utils/uuid";
-import type { InventoryEntry, Loadout, Purse, RestType } from "../types/character";
+import type { InventoryEntry, Loadout, NumberOverrides, Purse, RestType } from "../types/character";
 import type { ContentItem } from "../types/content";
+import { numberKeys } from "./byHand";
 import { coinWeight, costToCp } from "./money";
 import { isBodyArmor, isShield, isWeapon } from "./sheetStats";
 
@@ -228,15 +229,18 @@ export function carriedWeight(inventory: InventoryEntry[], items: Record<string,
 }
 
 /**
- * Carrying capacity and the drag, lift or push limit (2024).
+ * Carrying capacity and the drag, lift or push limit (2024), or as set by
+ * hand. The limit is twice the capacity, also twice one set by hand.
  *
  * @param strength - Strength score.
  * @param size - Size name ("Medium"); unknown sizes count as Medium.
+ * @param byHand - The numbers set by hand.
  * @returns The limits.
  */
-export function carryingLimits(strength: number, size?: string | null): CarryingLimits {
+export function carryingLimits(strength: number, size: string | null | undefined, byHand: NumberOverrides): CarryingLimits {
 	const factor = SIZE_FACTOR[(size ?? "medium").toLowerCase()] ?? 1;
-	return { capacity: strength * 15 * factor, drag: strength * 30 * factor };
+	const capacity = byHand[numberKeys.capacity] ?? strength * 15 * factor;
+	return { capacity, drag: byHand[numberKeys.drag] ?? capacity * 2 };
 }
 
 /**
@@ -535,18 +539,28 @@ export function attunementCount(inventory: InventoryEntry[]): number {
 }
 
 /**
+ * How many items a character can be attuned to.
+ *
+ * @param byHand - The numbers set by hand.
+ * @returns The number set, or the usual 3.
+ */
+export function attunementCap(byHand: NumberOverrides): number {
+	return byHand[numberKeys.attunement] ?? DEFAULT_ATTUNEMENT_CAP;
+}
+
+/**
  * Attunes to an item (which also equips it), or ends attunement. Blocked at the cap.
  *
  * @param inventory - The inventory.
  * @param itemId - The entry.
- * @param attunementCap - Most attuned items.
+ * @param cap - Most attuned items.
  * @returns The new inventory (unchanged when blocked).
  */
-export function toggleAttune(inventory: InventoryEntry[], itemId: string, attunementCap: number = DEFAULT_ATTUNEMENT_CAP): InventoryEntry[] {
+export function toggleAttune(inventory: InventoryEntry[], itemId: string, cap: number = DEFAULT_ATTUNEMENT_CAP): InventoryEntry[] {
 	return inventory.map((e) => {
 		if (e.id !== itemId) return e;
 		if (e.attuned) return { ...e, attuned: false };
-		if (attunementCount(inventory) >= attunementCap) return e;
+		if (attunementCount(inventory) >= cap) return e;
 		return { ...e, attuned: true, equipped: true, containerId: undefined };
 	});
 }

@@ -349,18 +349,18 @@ describe("hit dice", () => {
 	const content = { pal: { hitDie: 10, name: "Paladin" }, fig: { hitDie: 10, name: "Fighter" }, wiz: { hitDie: 6, name: "Wizard" } };
 
 	it("groups by die size, largest first, less those spent", () => {
-		expect(hitDicePools(classes, content, { d10: 3 })).toEqual([
+		expect(hitDicePools(classes, content, { d10: 3 }, {})).toEqual([
 			{ die: "d10", sides: 10, total: 7, remaining: 4, classNames: ["Paladin", "Fighter"] },
 			{ die: "d6", sides: 6, total: 1, remaining: 1, classNames: ["Wizard"] },
 		]);
 	});
 
 	it("skips classes whose content is missing", () => {
-		expect(hitDicePools(classes, {}, {})).toEqual([]);
+		expect(hitDicePools(classes, {}, {}, {})).toEqual([]);
 	});
 
 	it("rolls each die plus Constitution, at least 1 each, up to what's left", () => {
-		const pool = hitDicePools(classes, content, { d10: 5 })[0];
+		const pool = hitDicePools(classes, content, { d10: 5 }, {})[0];
 		const faces = [7, 1, 9];
 		const spend = spendHitDice(pool, 3, -1, { d10: 5 }, () => faces.shift()!);
 		expect(spend.rolls).toEqual([7, 1]);
@@ -369,7 +369,7 @@ describe("hit dice", () => {
 	});
 
 	it("spends nothing when none are left", () => {
-		const pool = hitDicePools(classes, content, { d6: 1 })[1];
+		const pool = hitDicePools(classes, content, { d6: 1 }, {})[1];
 		const spend = spendHitDice(pool, 2, 2, { d6: 1 }, () => 6);
 		expect(spend).toEqual({ rolls: [], healed: 0, conModifier: 2, used: { d6: 1 } });
 	});
@@ -385,7 +385,7 @@ describe("skill, passive and initiative breakdowns", () => {
 			{ label: "Wisdom modifier", amount: 1 },
 			{ label: "Expertise", amount: 6 },
 		]);
-		expect(passiveBreakdown(b).total).toBe(17);
+		expect(passiveBreakdown(b, "perception", {}).total).toBe(17);
 	});
 
 	it("follows a skill's changed ability, but not a copy's", () => {

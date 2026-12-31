@@ -33,6 +33,12 @@ import {
 	type SpellSource,
 } from "../../engine/spellbook";
 import { learnedSpells } from "../../engine/builder";
+import { numberKeys } from "../../engine/byHand";
+import type { Breakdown } from "../../engine/sheetStats";
+import { classSlotsFor } from "../../data/classSlots";
+import { MAX_PIPS, ResourceTracker } from "../../components/ui/Pips";
+import { ByHand, HandMark, handWords, type HandNumber } from "../../components/character/numberByHand";
+import { BreakdownTable, PopupText } from "../../components/rolls/RollViews";
 import { setFreeCastsUsed } from "../../engine/freeCasts";
 import { signed } from "../../engine/rolls";
 import type { KnownSpellEntry } from "../../types/character";
@@ -59,19 +65,48 @@ const FILTER_OPTIONS: SegmentOption<SpellFilter>[] = [
  */
 function SourceHeader({ source, speciesName }: { source: SpellSource; speciesName: string | null }) {
 	const t = useTheme();
+	const popup = usePopup();
+	const { numbers, prepared } = source;
 	const title = source.subclassName ? `${source.name} · ${source.subclassName}` : source.name;
 	const kind = source.kind !== "species" ? source.kind.toUpperCase() : `SPECIES${speciesName ? ` · ${speciesName.toUpperCase()}` : ""}`;
 	/**
-	 * One outlined stat chip.
+	 * One outlined stat chip. A long press shows where its number comes from.
 	 *
 	 * @param label - Its text.
-	 * @param key - React key.
+	 * @param id - Test id suffix.
+	 * @param number - The number in it.
+	 * @param breakdown - Where the number comes from, or null when it's from the class table.
 	 * @returns The chip.
 	 */
-	const chip = (label: string, key: string) => (
-		<View key={key} style={[styles.statChip, { borderColor: t.surface }]}>
-			<Text style={[styles.statChipText, { color: t.surface }]}>{label}</Text>
-		</View>
+	const chip = (label: string, id: string, number: HandNumber, breakdown: Breakdown | null) => (
+		<Touchable
+			onLongPress={() =>
+				popup.open({
+					title: number.name,
+					subtitle: source.name,
+					testID: "spell-number",
+					children: (
+						<View>
+							{breakdown ? (
+								<BreakdownTable parts={breakdown.parts} totalLabel={number.name} total={breakdown.total} unsigned={!number.signed} testID="spell-number-breakdown" />
+							) : (
+								<PopupText>{`How many spells the ${source.name} table lets you prepare at your level.`}</PopupText>
+							)}
+							<ByHand popup={popup} number={number} />
+						</View>
+					),
+				})
+			}
+			longPressLabel="Show where it comes from"
+			accessibilityLabel={`${label}${handWords(number.worked)}`}
+			style={[styles.statChip, { borderColor: t.surface }]}
+			testID={`spell-source-${source.id}-${id}`}
+		>
+			<Text style={[styles.statChipText, { color: t.surface }]}>
+				{label}
+				<HandMark worked={number.worked} size={12} />
+			</Text>
+		</Touchable>
 	);
 	return (
 		<View style={[styles.sourceHeader, { backgroundColor: t.accent }]} testID={`spell-source-${source.id}`}>
@@ -84,14 +119,28 @@ function SourceHeader({ source, speciesName }: { source: SpellSource; speciesNam
 				</View>
 			</View>
 			<View style={styles.statChips}>
-				{chip(source.ability, "ability")}
-				{chip(`Save DC ${source.saveDc}`, "dc")}
-				{chip(`Attack ${signed(source.attackBonus)}`, "attack")}
-				{source.prepared ? (
-					<View style={[styles.statChip, { borderColor: t.surface }]} testID={`spell-source-${source.id}-prepared`}>
-						<Text style={[styles.statChipText, { color: t.surface }]}>{`Prepared ${source.prepared.count} / ${source.prepared.max}`}</Text>
-					</View>
-				) : null}
+				<View style={[styles.statChip, { borderColor: t.surface }]}>
+					<Text style={[styles.statChipText, { color: t.surface }]}>{source.ability}</Text>
+				</View>
+				{numbers
+					? chip(`Save DC ${source.saveDc}`, "dc", { key: numberKeys.spellDc(source.id), name: `${source.name} spell save DC`, value: source.saveDc, worked: numbers.saveDc.worked }, numbers.saveDc)
+					: null}
+				{numbers
+					? chip(
+							`Attack ${signed(source.attackBonus)}`,
+							"attack",
+							{ key: numberKeys.spellAttack(source.id), name: `${source.name} spell attack bonus`, value: source.attackBonus, worked: numbers.attack.worked, signed: true },
+							numbers.attack,
+						)
+					: null}
+				{prepared
+					? chip(
+							`Prepared ${prepared.count} / ${prepared.max}`,
+							"prepared",
+							{ key: numberKeys.prepared(source.id), name: `${source.name} prepared spells`, value: prepared.max, worked: prepared.worked },
+							null,
+						)
+					: null}
 			</View>
 		</View>
 	);
@@ -129,6 +178,7 @@ export function SpellsPane() {
 	}
 
 	const speciesName = content.race?.name ?? null;
+	const byHand = state.numberOverrides;
 	const book = buildSpellbook(
 		{
 			known: state.knownSpells,
@@ -140,6 +190,7 @@ export function SpellsPane() {
 			scores,
 			level,
 			speciesName,
+			byHand,
 		},
 		filter,
 	);
@@ -295,20 +346,64 @@ export function SpellsPane() {
 	 */
 	const slotPips = (key: string, label: string, testID: string) => {
 		const slot = state.spellSlots[key];
-		if (!slot || slot.max === 0) return null;
+		const setByHand = numberKeys.slots(key) in byHand;
+		if (!slot || (slot.max === 0 && !setByHand)) return null;
+		/**
+		 * Saves how many slots are left.
+		 *
+		 * Side effect: saves the character's slots.
+		 *
+		 * @param current - Slots left.
+		 */
+		const change = (current: number) => {
+			const slots = useCharacterStore.getState().activeState?.spellSlots ?? {};
+			void updateSpellSlots({ ...slots, [key]: { ...slots[key], current } });
+		};
 		return (
-			<Pips
-				current={slot.current}
-				max={slot.max}
-				size={16}
-				label={label}
-				onChange={(current) => {
-					const slots = useCharacterStore.getState().activeState?.spellSlots ?? {};
-					void updateSpellSlots({ ...slots, [key]: { ...slots[key], current } });
-				}}
-				testID={testID}
-			/>
+			<View style={styles.slots}>
+				{slot.max === 0 ? (
+					<Text style={[styles.levelNote, { color: t.muted }]}>no slots</Text>
+				) : slot.max > MAX_PIPS ? (
+					// Only a pool set by hand is this big.
+					<ResourceTracker current={slot.current} max={slot.max} label={label} onChange={change} testID={testID} />
+				) : (
+					<Pips current={slot.current} max={slot.max} size={16} label={label} onChange={change} testID={testID} />
+				)}
+				{setByHand ? (
+					<Text accessibilityLabel="Set by hand" style={{ color: t.muted }}>
+						<HandMark worked={slot.max} />
+					</Text>
+				) : null}
+			</View>
 		);
+	};
+
+	/**
+	 * Opens how many slots a pool has, where it can be set by hand.
+	 *
+	 * Side effects: reads the class rows for what the classes give; opens a popup.
+	 *
+	 * @param key - The pool's key in spellSlots.
+	 * @param name - The pool's name ("1st Level slots").
+	 * @returns Resolves when the popup is open.
+	 */
+	const openSlots = async (key: string, name: string) => {
+		const slot = useCharacterStore.getState().activeState?.spellSlots[key];
+		if (!slot) return;
+		const own = numberKeys.slots(key);
+		// Without the class rows the popup still opens, to change or clear the number.
+		const worked = own in byHand ? ((await classSlotsFor(classes, byHand, {}).catch((): typeof state.spellSlots => ({})))[key]?.max ?? 0) : undefined;
+		popup.open({
+			title: name,
+			subtitle: `${slot.current} of ${slot.max} left`,
+			testID: "spell-slots",
+			children: (
+				<View>
+					<PopupText>Your class levels decide how many you have. Tap a pip to use a slot or get one back.</PopupText>
+					<ByHand popup={popup} number={{ key: own, name, value: slot.max, worked }} label="Set how many by hand" />
+				</View>
+			),
+		});
 	};
 
 	/**
@@ -321,12 +416,20 @@ export function SpellsPane() {
 	 */
 	const levelBlock = (group: SpellLevelGroup, source: SpellSource | null, badgeFor: (r: SpellRow) => string | null) => {
 		const key = `${source?.id ?? "all"}-${group.level}`;
+		const pool = source && usesPactSlots(source) ? "pact" : String(group.level);
 		const open = expanded.has(key);
 		const rows = open ? [...group.rows, ...group.hidden] : group.rows;
 		return (
 			<View key={key} testID={`spell-level-${key}`}>
 				<View style={styles.levelLine}>
-					<Text style={[styles.levelTitle, { color: t.accent, fontFamily: t.fontDisplay }]}>{levelName(group.level)}</Text>
+					<Touchable
+						// Cantrips have no slots, and neither do species and feat spells.
+						onLongPress={state.spellSlots[pool] && group.level > 0 && (!source || source.kind === "class") ? () => void openSlots(pool, pool === "pact" ? "Pact slots" : `${levelName(group.level)} slots`) : undefined}
+						longPressLabel="Show how many slots"
+						testID={`spell-level-${key}-title`}
+					>
+						<Text style={[styles.levelTitle, { color: t.accent, fontFamily: t.fontDisplay }]}>{levelName(group.level)}</Text>
+					</Touchable>
 					{levelRight(source, group)}
 				</View>
 				<View style={[styles.levelRule, { backgroundColor: t.accent }]} />
@@ -386,7 +489,7 @@ export function SpellsPane() {
 		);
 	} else if (view === "bySource") {
 		for (const b of book) {
-			const levels = withSlotLevels(b.levels, slotLevelsFor(b.source, state.spellSlots));
+			const levels = withSlotLevels(b.levels, slotLevelsFor(b.source, state.spellSlots, byHand));
 			sticky.push(children.length);
 			children.push(<SourceHeader key={`h-${b.source.id}`} source={b.source} speciesName={speciesName} />);
 			children.push(
@@ -410,7 +513,7 @@ export function SpellsPane() {
 		);
 		children.push(
 			<View key="together" style={styles.body}>
-				{withSlotLevels(allTogether(book), slotLevelsFor(null, state.spellSlots)).map((g) =>
+				{withSlotLevels(allTogether(book), slotLevelsFor(null, state.spellSlots, byHand)).map((g) =>
 					levelBlock(g, null, (r) => {
 						const s = sourceOf(r);
 						return s.kind === "species" ? speciesName ?? s.name : r.fromSubclass && s.subclassBadge ? `${s.name} · ${s.subclassBadge}` : s.name;
@@ -510,6 +613,7 @@ const styles = StyleSheet.create({
 	body: { paddingHorizontal: 12, paddingBottom: 8 },
 	levelLine: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 12 },
 	levelTitle: { fontSize: 18 },
+	slots: { flexDirection: "row", alignItems: "center" },
 	levelNote: { fontFamily: FONTS.bodyItalic, fontSize: 14 },
 	levelRule: { height: 1.5, marginTop: 2 },
 	more: { paddingVertical: 10, paddingLeft: 48 },

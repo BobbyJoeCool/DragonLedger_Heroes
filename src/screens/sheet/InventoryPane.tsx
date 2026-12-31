@@ -48,7 +48,7 @@ export function InventoryPane() {
 	const items = content.items;
 	const size = content.race?.size ?? "Medium";
 	const weight = carriedWeight(state.inventory, items, trackCoins ? state.money : undefined);
-	const limits = carryingLimits(scores.STR, size);
+	const limits = carryingLimits(scores.STR, size, state.numberOverrides);
 	const sections = inventorySections(state.inventory, items, state.loadouts);
 	const q = query.trim().toLowerCase();
 	const loose = sections.loose.filter((e) => !q || itemName(e, itemFor(e, items)).toLowerCase().includes(q));
@@ -56,7 +56,7 @@ export function InventoryPane() {
 	return (
 		<ScrollView testID="inventory-pane" contentContainerStyle={styles.content}>
 			<MoneyBox items={items} size={size} />
-			<CarryingBox weight={weight} limits={limits} status={carryingStatus(weight, limits)} strength={scores.STR} size={size} />
+			<CarryingBox weight={weight} limits={limits} status={carryingStatus(weight, limits)} strength={scores.STR} size={size} byHand={state.numberOverrides} />
 			<EquipmentBox worn={sections.worn} items={items} size={size} />
 			<ContainersBox containers={sections.containers} items={items} size={size} />
 			<SubBox label="Inventory" testID="inventory-box">

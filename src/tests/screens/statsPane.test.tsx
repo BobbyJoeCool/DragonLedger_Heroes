@@ -82,6 +82,7 @@ function seed(change: Partial<CharacterState> = {}, settings: Partial<AppSetting
 			hitDiceUsed: {},
 			inspiration: false,
 			maxHpOverride: null,
+			numberOverrides: {},
 			money: { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 },
 			combat: { concentration: null, round: 1, initiative: null, actionUsed: false, bonusUsed: false, reactionUsed: false, movementUsed: 0 },
 			...change,
@@ -169,6 +170,55 @@ describe("proficiency and abilities", () => {
 		await act(async () => fireEvent.press(screen.getByTestId("feature-effect-0")));
 		expect(useCharacterStore.getState().effectiveScores?.STR).toBe(16);
 		useCharacterStore.setState({ activeFeatures: [], activeSettings: {} });
+	});
+
+	it("sets a save by hand from its breakdown, marks it, rolls with it and clears it", async () => {
+		useCharacterStore.setState({
+			activeCharacter: { id: "c1", name: "Drake", raceId: null, baseAbilityScores: { STR: 18, DEX: 10, CON: 14, INT: 8, WIS: 12, CHA: 16 } } as never,
+			activeClasses: [{ id: "k1", characterId: "c1", classId: "fig", subclassId: null, level: 5, order: 0 }],
+		});
+		await renderPane();
+		fireEvent(screen.getByTestId("save-STR"), "longPress");
+		fireEvent.press(screen.getByTestId("by-hand-save:STR"));
+		// The breakdown wouldn't show the new number, so it's gone.
+		expect(screen.queryByTestId("save-STR-options")).toBeNull();
+		expect(screen.getByText("Worked out: +4")).toBeTruthy();
+		expect(screen.getByTestId("set-by-hand-clear")).toBeDisabled();
+		fireEvent.press(screen.getByTestId("set-by-hand-value-plus"));
+		fireEvent.press(screen.getByTestId("set-by-hand-more"));
+		await act(async () => fireEvent.press(screen.getByTestId("set-by-hand-set")));
+		expect(screen.getByLabelText("Strength save +15, set by hand")).toHaveTextContent("+15 ✎");
+		// The check beside it has its own number.
+		expect(screen.getByLabelText("Strength check +4")).toBeTruthy();
+		expect(lastRoll()).toMatchObject({ rollType: "byHand", label: "Strength save set by hand to +15", context: { undoPatch: { numberOverrides: {} } } });
+
+		rollD20(10);
+		fireEvent.press(screen.getByTestId("save-STR"));
+		expect(lastRoll()).toMatchObject({ grandTotal: 25 });
+		fireEvent.press(screen.getByTestId("save-STR-result-close"));
+
+		fireEvent(screen.getByTestId("save-STR"), "longPress");
+		expect(screen.getByTestId("by-hand-note-save:STR")).toHaveTextContent("Strength save is set by hand to +15. Worked out, it would be +4.");
+		fireEvent.press(screen.getByTestId("by-hand-save:STR"));
+		await act(async () => fireEvent.press(screen.getByTestId("set-by-hand-clear")));
+		expect(screen.getByLabelText("Strength save +4")).toBeTruthy();
+		expect(useCharacterStore.getState().activeState!.numberOverrides).toEqual({});
+	});
+
+	it("lets the proficiency bonus set by hand count everywhere it's used", async () => {
+		seed({ skillEntries: [{ id: "athletics", baseKey: "athletics", kind: "skill", name: null, ability: "STR", proficiency: "full", description: null } as SkillEntry] });
+		useCharacterStore.setState({
+			activeCharacter: { id: "c1", name: "Drake", raceId: null, baseAbilityScores: { STR: 18, DEX: 10, CON: 14, INT: 8, WIS: 12, CHA: 16 } } as never,
+			activeClasses: [{ id: "k1", characterId: "c1", classId: "fig", subclassId: null, level: 5, order: 0 }],
+		});
+		await renderPane();
+		fireEvent(screen.getByTestId("proficiency-bonus"), "longPress");
+		fireEvent.press(screen.getByTestId("by-hand-proficiencyBonus"));
+		fireEvent.press(screen.getByTestId("set-by-hand-value-plus"));
+		await act(async () => fireEvent.press(screen.getByTestId("set-by-hand-set")));
+		expect(screen.getByLabelText("Proficiency bonus +4, set by hand")).toBeTruthy();
+		// Strength +4 and the new +4.
+		expect(screen.getByTestId("skill-athletics-bonus")).toHaveTextContent("+8");
 	});
 
 	it("fast-rolls a save and logs it", async () => {

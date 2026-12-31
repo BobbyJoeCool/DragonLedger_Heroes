@@ -62,7 +62,7 @@ function restInputs(
 ): { state: CharacterState; ctx: RestContext; pools: HitDicePool[]; con: number } | null {
 	const s = useCharacterStore.getState();
 	if (!s.activeState || !s.resolvedEffects || !s.effectiveScores) return null;
-	const pools = hitDicePools(s.activeClasses, classes, s.activeState.hitDiceUsed);
+	const pools = hitDicePools(s.activeClasses, classes, s.activeState.hitDiceUsed, s.activeState.numberOverrides);
 	return {
 		state: s.activeState,
 		pools,
@@ -129,7 +129,7 @@ function ShortRestPanel({ onClose }: { onClose: () => void }) {
 		const rolls: number[] = [];
 		let healed = 0;
 		for (const { pool, count } of chosen) {
-			const fresh = hitDicePools(useCharacterStore.getState().activeClasses, content.classes, next.hitDiceUsed).find((p) => p.die === pool.die);
+			const fresh = hitDicePools(useCharacterStore.getState().activeClasses, content.classes, next.hitDiceUsed, next.numberOverrides).find((p) => p.die === pool.die);
 			if (!fresh) continue;
 			const spend = spendHitDice(fresh, count, now.con, next.hitDiceUsed, rollDie);
 			rolls.push(...spend.rolls);

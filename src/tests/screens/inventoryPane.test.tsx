@@ -144,6 +144,7 @@ function seed(change: Partial<CharacterState> = {}) {
 			hitDiceUsed: {},
 			inspiration: false,
 			maxHpOverride: null,
+			numberOverrides: {},
 			money: { pp: 1, gp: 7, ep: 0, sp: 3, cp: 8 },
 			combat: { concentration: null, round: 1, initiative: null, actionUsed: false, bonusUsed: false, reactionUsed: false, movementUsed: 0 },
 			...change,
@@ -262,6 +263,40 @@ describe("carrying", () => {
 		seed({ inventory: [...INVENTORY, entry("chain2", "chain", { quantity: 2 })] });
 		await renderPane();
 		expect(screen.getByTestId("carrying-status")).toHaveTextContent("Over capacity");
+	});
+});
+
+describe("limits set by hand", () => {
+	beforeEach(() =>
+		useCharacterStore.setState({ activeCharacter: { id: "c1", name: "Drake", raceId: null, baseAbilityScores: { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 } } as never }),
+	);
+
+	/**
+	 * Raises the number in the open Set by hand popup by ten steps and saves it.
+	 */
+	const raise = async () => {
+		fireEvent.press(screen.getByTestId("set-by-hand-more"));
+		fireEvent.press(screen.getByTestId("set-by-hand-set"));
+		await waitFor(() => expect(screen.queryByTestId("set-by-hand")).toBeNull());
+	};
+
+	it("sets carrying capacity, and the drag limit follows", async () => {
+		await renderPane();
+		fireEvent(screen.getByLabelText(/^Carrying .* of 150 pounds, drag limit 300$/), "longPress");
+		fireEvent.press(screen.getByTestId("by-hand-capacity"));
+		await raise();
+		const capacity = state().numberOverrides.capacity;
+		expect(capacity).toBeGreaterThan(150);
+		expect(screen.getByLabelText(new RegExp(`of ${capacity} pounds, set by hand, drag limit ${capacity * 2}$`))).toBeTruthy();
+	});
+
+	it("sets how many items can be attuned", async () => {
+		await renderPane();
+		fireEvent(screen.getByTestId("attunement"), "longPress");
+		fireEvent.press(screen.getByTestId("by-hand-attunement"));
+		fireEvent.press(screen.getByTestId("set-by-hand-value-plus"));
+		fireEvent.press(screen.getByTestId("set-by-hand-set"));
+		await waitFor(() => expect(screen.getByTestId("attunement-count")).toHaveTextContent("Attunement 1 / 4 ✎"));
 	});
 });
 

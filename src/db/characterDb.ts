@@ -17,6 +17,7 @@ import type {
 	NewCharacterInput,
 	RollHistoryEntry,
 } from "../types/character";
+import { readNumberOverrides } from "../engine/byHand";
 import { withFreeCastLists } from "../engine/freeCasts";
 import { toPurse } from "../engine/money";
 import { toCombatState } from "../engine/vitals";
@@ -107,6 +108,7 @@ function parseStateRow(row: Record<string, unknown>): CharacterState {
 		hitDiceUsed: parseJson(row.hitDiceUsed, {}),
 		inspiration: (row.inspiration as number | undefined) === 1,
 		maxHpOverride: (row.maxHpOverride as number | null | undefined) ?? null,
+		numberOverrides: readNumberOverrides(parseJson(row.numberOverrides, {})),
 		money: toPurse(parseJson(row.money, {})),
 		combat: toCombatState(parseJson(row.combat, {})),
 	};
@@ -480,6 +482,7 @@ export async function saveCharacterState(
        hitDiceUsed           = ?,
        inspiration           = ?,
        maxHpOverride         = ?,
+       numberOverrides       = ?,
        money                 = ?,
        combat                = ?
      WHERE characterId = ?`,
@@ -503,6 +506,7 @@ export async function saveCharacterState(
 			JSON.stringify(state.hitDiceUsed ?? {}),
 			state.inspiration ? 1 : 0,
 			state.maxHpOverride ?? null,
+			JSON.stringify(state.numberOverrides ?? {}),
 			JSON.stringify(toPurse(state.money)),
 			JSON.stringify(toCombatState(state.combat)),
 			id,

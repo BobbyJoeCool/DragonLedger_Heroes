@@ -262,6 +262,19 @@ export async function migrateV12ToV13(db: MigrationDb): Promise<void> {
 	}
 }
 
+/**
+ * v14 → v15: adds characterState.numberOverrides, the numbers a player set by
+ * hand, JSON keyed by number (`{"armorClass":18}`), default `{}`.
+ *
+ * Side effect: alters the characterState table (only when the column is missing).
+ *
+ * @param db - Database to migrate.
+ * @returns Resolves when done; a missing table is left for CREATE TABLE.
+ */
+export async function migrateV14ToV15(db: MigrationDb): Promise<void> {
+	await addColumnIfMissing(db, "characterState", "numberOverrides", "TEXT NOT NULL DEFAULT '{}'");
+}
+
 /** No concentration and a fresh turn, as stored JSON. */
 export const EMPTY_COMBAT_JSON =
 	'{"concentration":null,"round":1,"initiative":null,"actionUsed":false,"bonusUsed":false,"reactionUsed":false,"movementUsed":0}';

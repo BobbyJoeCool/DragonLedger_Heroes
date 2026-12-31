@@ -102,7 +102,7 @@ function mockChar(id: string, name: string): Character {
  * @returns The state.
  */
 function mockEmptyState(): CharacterState {
-	return { inventory: [], knownSpells: [] } as unknown as CharacterState;
+	return { inventory: [], knownSpells: [], numberOverrides: {} } as unknown as CharacterState;
 }
 
 const mockCharacterClasses: Record<string, CharacterClass[]> = {

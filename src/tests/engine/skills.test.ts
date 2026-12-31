@@ -82,12 +82,12 @@ const DICE = tool("srd-2024_dice-set", "Dice Set", "Ability: Wisdom. Utilize: Di
 
 describe("proficiency, checks and saves", () => {
 	it("figures the proficiency bonus from the level", () => {
-		expect(proficiencyBreakdown(1)).toEqual({ total: 2, parts: [{ label: "Character level 1", amount: 2 }] });
-		expect(proficiencyBreakdown(17).total).toBe(6);
+		expect(proficiencyBreakdown(1, {})).toEqual({ total: 2, parts: [{ label: "Character level 1", amount: 2 }] });
+		expect(proficiencyBreakdown(17, {}).total).toBe(6);
 	});
 
 	it("gives ability checks just the modifier", () => {
-		expect(abilityCheckBreakdown("WIS", SCORES)).toEqual({ total: -1, parts: [{ label: "Wisdom modifier", amount: -1 }] });
+		expect(abilityCheckBreakdown("WIS", SCORES, {})).toEqual({ total: -1, parts: [{ label: "Wisdom modifier", amount: -1 }] });
 	});
 
 	it("adds proficiency and bonuses to all saves", () => {

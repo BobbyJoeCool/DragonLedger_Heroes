@@ -181,7 +181,7 @@ flowchart TD
 
 - **Best base value:** two ways to set the same number don't add up. A character with two kinds of Unarmored Defense uses the better one.
 - **Same effect:** the same feature or spell from two places counts once.
-- **Set by hand:** the player can always overrule the math, and clear it again. Today only maximum HP and skill proficiencies have this.
+- **Set by hand:** the player can always overrule the math, and clear it again. Every number on the sheet has this (`src/engine/byHand.ts`), and so do hit dice, spell slots and skill proficiencies.
 
 ### Example: Armor Class
 

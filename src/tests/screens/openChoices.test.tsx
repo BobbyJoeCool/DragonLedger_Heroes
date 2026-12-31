@@ -38,7 +38,7 @@ function seed(openChoices: unknown[]) {
 		activeCharacterId: "c1",
 		activeCharacter: { id: "c1", name: "Drake", backgroundId: null } as never,
 		activeClasses: [{ id: "k1", characterId: "c1", classId: "fig", subclassId: null, level: 4, order: 0 }],
-		activeState: { currentHp: 28, spellSlots: {}, knownSpells: [], skillEntries: [] } as never,
+		activeState: { currentHp: 28, spellSlots: {}, numberOverrides: {}, knownSpells: [], skillEntries: [] } as never,
 		activeFeatures: [],
 		activeHpRolls: [],
 		effectiveScores: { STR: 16, DEX: 10, CON: 14, INT: 8, WIS: 12, CHA: 14 },

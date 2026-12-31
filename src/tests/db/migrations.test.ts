@@ -7,8 +7,35 @@
  */
 
 import Database from "better-sqlite3";
-import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, migrateV10ToV11, migrateV11ToV12, migrateV12ToV13, EMPTY_COMBAT_JSON, overridesToEntries, type MigrationDb } from "../../db/migrations";
+import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, migrateV10ToV11, migrateV11ToV12, migrateV12ToV13, migrateV14ToV15, EMPTY_COMBAT_JSON, overridesToEntries, type MigrationDb } from "../../db/migrations";
 import { EMPTY_COMBAT } from "../../engine/vitals";
+
+describe("migrateV14ToV15", () => {
+	let db: Database.Database;
+
+	beforeEach(() => {
+		db = new Database(":memory:");
+	});
+
+	afterEach(() => db.close());
+
+	it("gives existing characters no numbers set by hand, and keeps ones set since", async () => {
+		db.exec(`CREATE TABLE characterState (characterId TEXT PRIMARY KEY)`);
+		db.prepare(`INSERT INTO characterState VALUES ('c1')`).run();
+		await migrateV14ToV15(adapt(db));
+		expect(db.prepare("SELECT numberOverrides FROM characterState").get()).toEqual({ numberOverrides: "{}" });
+		db.prepare(`UPDATE characterState SET numberOverrides = '{"armorClass":18}'`).run();
+		await migrateV14ToV15(adapt(db));
+		expect(db.prepare("SELECT numberOverrides FROM characterState").get()).toEqual({ numberOverrides: '{"armorClass":18}' });
+	});
+
+	it("is safe on a new database, whose CREATE TABLE already has the column", async () => {
+		await expect(migrateV14ToV15(adapt(db))).resolves.toBeUndefined();
+		db.exec(CREATE_TABLES_SQL);
+		await migrateV14ToV15(adapt(db));
+		expect(await hasColumn(adapt(db), "characterState", "numberOverrides")).toBe(true);
+	});
+});
 
 describe("migrateV12ToV13", () => {
 	let db: Database.Database;

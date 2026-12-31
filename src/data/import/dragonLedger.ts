@@ -4,6 +4,7 @@
  * broken entries are dropped and missing fields get the app's defaults.
  */
 
+import { readNumberOverrides } from "../../engine/byHand";
 import { toFreeCasts } from "../../engine/freeCasts";
 import { readSpellLists } from "../../engine/spellLists";
 import { readOpenChoices } from "../../engine/openChoices";
@@ -293,6 +294,7 @@ function readState(v: unknown): CharacterState {
 		hitDiceUsed: isObject(s.hitDiceUsed) ? Object.fromEntries(Object.entries(s.hitDiceUsed).filter(([, n]) => typeof n === "number").map(([d, n]) => [d, int(n, 0)])) : {},
 		inspiration: s.inspiration === true,
 		maxHpOverride: s.maxHpOverride == null ? null : int(s.maxHpOverride, 1, 1),
+		numberOverrides: readNumberOverrides(s.numberOverrides),
 		money: isObject(s.money) ? toPurse(s.money) : { ...EMPTY_PURSE },
 		combat: isObject(s.combat) ? toCombatState(s.combat) : { ...EMPTY_COMBAT },
 	};

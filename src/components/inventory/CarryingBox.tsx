@@ -13,7 +13,10 @@ import { Touchable } from "../gestures";
 import { useTheme } from "../../theme/ThemeContext";
 import { FIXED_COLORS, FONTS, radii } from "../../theme/tokens";
 import { useSettingsStore } from "../../store/settingsStore";
-import type { CarryingLimits, CarryingStatus } from "../../engine/inventory";
+import { carryingLimits, type CarryingLimits, type CarryingStatus } from "../../engine/inventory";
+import { numberKeys } from "../../engine/byHand";
+import type { NumberOverrides } from "../../types/character";
+import { ByHand, HandMark, handWords, type HandNumber } from "../character/numberByHand";
 import { formStyles } from "./inventoryShared";
 
 /** The status chip's text. */
@@ -33,6 +36,7 @@ const STATUS_TEXT: Record<CarryingStatus, string> = {
  * @param props.status - Where the load stands.
  * @param props.strength - Strength score (for the rules popup).
  * @param props.size - Size name (for the rules popup).
+ * @param props.byHand - The numbers set by hand.
  * @returns The box.
  */
 export function CarryingBox({
@@ -41,12 +45,14 @@ export function CarryingBox({
 	status,
 	strength,
 	size,
+	byHand,
 }: {
 	weight: number;
 	limits: CarryingLimits;
 	status: CarryingStatus;
 	strength: number;
 	size: string;
+	byHand: NumberOverrides;
 }) {
 	const t = useTheme();
 	const popup = usePopup();
@@ -55,7 +61,8 @@ export function CarryingBox({
 	const [width, setWidth] = useState(0);
 	const over = status !== "within";
 	const fillW = width * Math.min(1, weight / limits.drag);
-	const markX = width * (limits.capacity / limits.drag);
+	const markX = width * Math.min(1, limits.capacity / limits.drag);
+	const numbers = carryingNumbers(limits, strength, size, byHand);
 	const h = 22;
 	return (
 		<SubBox label="Carrying" testID="carrying-box">
@@ -66,7 +73,9 @@ export function CarryingBox({
 			<View style={styles.loadRow}>
 				<Text style={{ color: t.ink }} testID="carrying-load">
 					<Text style={styles.load}>{Math.round(weight * 100) / 100}</Text>
-					<Text style={[styles.cap, { color: t.muted }]}> / {limits.capacity} lb</Text>
+					<Text style={[styles.cap, { color: t.muted }]}> / {limits.capacity} lb
+						<HandMark worked={numbers.capacity.worked} />
+					</Text>
 				</Text>
 				<View
 					style={[styles.chip, { borderColor: over ? t.danger : t.accent, backgroundColor: over ? t.danger : "transparent" }]}
@@ -76,9 +85,9 @@ export function CarryingBox({
 				</View>
 			</View>
 			<Touchable
-				onLongPress={() => openCarryingRules(popup, weight, limits, strength, size)}
+				onLongPress={() => openCarryingRules(popup, weight, limits, strength, size, byHand)}
 				longPressLabel="Carrying rules"
-				accessibilityLabel={`Carrying ${weight} of ${limits.capacity} pounds, drag limit ${limits.drag}`}
+				accessibilityLabel={`Carrying ${weight} of ${limits.capacity} pounds${handWords(numbers.capacity.worked)}, drag limit ${limits.drag}${handWords(numbers.drag.worked)}`}
 				testID="carrying-bar"
 			>
 				<View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={[styles.bar, { borderColor: t.ink, height: h }]}>
@@ -101,10 +110,30 @@ export function CarryingBox({
 			<View style={styles.scale}>
 				<Text style={[styles.scaleText, { color: t.muted }]}>0</Text>
 				<Text style={[styles.scaleText, { color: t.muted }]}>{limits.capacity} carry</Text>
-				<Text style={[styles.scaleText, { color: t.muted }]}>{limits.drag} drag / lift</Text>
+				<Text style={[styles.scaleText, { color: t.muted }]}>{limits.drag} drag / lift
+					<HandMark worked={numbers.drag.worked} size={11} />
+				</Text>
 			</View>
 		</SubBox>
 	);
+}
+
+/**
+ * The carrying capacity and the drag limit, as numbers that can be set by hand.
+ *
+ * @param limits - The limits in use.
+ * @param strength - Strength score.
+ * @param size - Size name.
+ * @param byHand - The numbers set by hand.
+ * @returns Both numbers, with what they'd be when they were set.
+ */
+function carryingNumbers(limits: CarryingLimits, strength: number, size: string, byHand: NumberOverrides): { capacity: HandNumber; drag: HandNumber } {
+	const { capacity, drag } = numberKeys;
+	return {
+		capacity: { key: capacity, name: "Carrying capacity", value: limits.capacity, worked: capacity in byHand ? carryingLimits(strength, size, {}).capacity : undefined, unit: "lb" },
+		// Without a limit of its own, it's twice the capacity, also one set by hand.
+		drag: { key: drag, name: "Drag limit", value: limits.drag, worked: drag in byHand ? limits.capacity * 2 : undefined, unit: "lb" },
+	};
 }
 
 /**
@@ -117,13 +146,21 @@ export function CarryingBox({
  * @param limits - The limits.
  * @param strength - Strength score.
  * @param size - Size name.
+ * @param byHand - The numbers set by hand.
  */
-export function openCarryingRules(popup: PopupController, weight: number, limits: CarryingLimits, strength: number, size: string): void {
+export function openCarryingRules(popup: PopupController, weight: number, limits: CarryingLimits, strength: number, size: string, byHand: NumberOverrides): void {
+	const { capacity, drag } = carryingNumbers(limits, strength, size, byHand);
 	popup.open({
 		title: "Carrying",
 		subtitle: `Strength ${strength} · ${size}`,
 		testID: "carrying-rules",
-		children: <CarryingRules weight={weight} limits={limits} />,
+		children: (
+			<View>
+				<CarryingRules weight={weight} limits={limits} />
+				<ByHand popup={popup} number={capacity} label="Set capacity by hand" />
+				<ByHand popup={popup} number={drag} label="Set drag limit by hand" />
+			</View>
+		),
 		actions: [{ label: "Close", variant: "secondary" }],
 	});
 }

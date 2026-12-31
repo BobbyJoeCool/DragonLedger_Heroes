@@ -105,6 +105,7 @@ jest.mock("../../db/contentDb", () => ({
 		return null;
 	}),
 	getAll: jest.fn(async (table: string) => (table === "contentSpells" ? mockSpells : [])),
+	getByIds: jest.fn(async (_table: string, ids: string[]) => [mockPaladin, mockWarlock, mockBard].filter((c) => ids.includes(c.id))),
 }));
 
 const PALADIN_CLASS: CharacterClass = { id: "k1", characterId: "c1", classId: PALADIN, subclassId: null, level: 3, order: 0 };
@@ -150,6 +151,7 @@ function seed(change: Partial<CharacterState> = {}, classes: CharacterClass[] = 
 			hitDiceUsed: {},
 			inspiration: false,
 			maxHpOverride: null,
+			numberOverrides: {},
 			money: { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 },
 			combat: { concentration: null, round: 1, initiative: null, actionUsed: false, bonusUsed: false, reactionUsed: false, movementUsed: 0 },
 			...change,
@@ -185,6 +187,50 @@ const hidden = { includeHiddenElements: true };
 beforeEach(() => {
 	jest.clearAllMocks();
 	seed();
+});
+
+describe("numbers set by hand", () => {
+	beforeEach(() =>
+		useCharacterStore.setState({ activeCharacter: { id: "c1", name: "Theron", raceId: "tiefling", baseAbilityScores: { STR: 16, DEX: 10, CON: 14, INT: 8, WIS: 12, CHA: 16 } } as never }),
+	);
+
+	/** Raises the number in the open Set by hand popup by one and saves it. */
+	const raise = async () => {
+		fireEvent.press(screen.getByTestId("set-by-hand-value-plus"));
+		await act(async () => fireEvent.press(screen.getByTestId("set-by-hand-set")));
+	};
+
+	it("sets the save DC and how many spells can be prepared", async () => {
+		await renderPane();
+		fireEvent(screen.getByTestId(`spell-source-${PALADIN}-dc`), "longPress");
+		expect(screen.getByTestId("spell-number-breakdown")).toBeTruthy();
+		fireEvent.press(screen.getByTestId(`by-hand-spellDc:${PALADIN}`));
+		await raise();
+		expect(screen.getByLabelText("Save DC 14, set by hand")).toBeTruthy();
+		expect(screen.getByLabelText("Attack +5")).toBeTruthy();
+		fireEvent(screen.getByTestId(`spell-source-${PALADIN}-prepared`), "longPress");
+		fireEvent.press(screen.getByTestId(`by-hand-prepared:${PALADIN}`));
+		await raise();
+		expect(screen.getByLabelText("Prepared 1 / 3, set by hand")).toBeTruthy();
+	});
+
+	it("adds a spell slot, and clears it back to what the class gives", async () => {
+		await renderPane();
+		/** @returns The 1st Level title. */
+		const title = () => screen.getByTestId(/^spell-level-.*1-title$/);
+		await act(async () => fireEvent(title(), "longPress"));
+		fireEvent.press(screen.getByTestId("by-hand-slots:1"));
+		await raise();
+		/** @returns The saved 1st Level slots. */
+		const slots = () => useCharacterStore.getState().activeState!.spellSlots["1"];
+		expect(slots()).toEqual({ current: 4, max: 4 });
+		expect(screen.getByLabelText("Set by hand")).toBeTruthy();
+		await act(async () => fireEvent(title(), "longPress"));
+		fireEvent.press(screen.getByTestId("by-hand-slots:1"));
+		expect(screen.getByTestId("set-by-hand-worked")).toHaveTextContent("Worked out: 3");
+		await act(async () => fireEvent.press(screen.getByTestId("set-by-hand-clear")));
+		expect(slots()).toEqual({ current: 3, max: 3 });
+	});
 });
 
 describe("the Paladin source", () => {

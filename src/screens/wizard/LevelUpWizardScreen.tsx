@@ -18,7 +18,8 @@ import { Touchable } from "../../components/gestures";
 import { PopupText } from "../../components/rolls/RollViews";
 import { useCharacterStore } from "../../store/characterStore";
 import { rollDie } from "../../engine/dice";
-import { abilityModifier, proficiencyBonus } from "../../engine/abilities";
+import { abilityModifier, characterProficiency } from "../../engine/abilities";
+import { numberKeys } from "../../engine/byHand";
 import { featuresUpTo, firstSentence, subclassBadge } from "../../engine/features";
 import {
 	ABILITIES,
@@ -66,7 +67,7 @@ import { ChoiceEditor } from "./ChoiceEditor";
 import { DEFAULT_SCORES, type ChoiceValue } from "./WizardState";
 import { Hint, PickList } from "./builderUi";
 import type { RootStackProps } from "../../navigation/types";
-import type { CharacterClass } from "../../types/character";
+import type { CharacterClass, NumberOverrides } from "../../types/character";
 import type { ContentClass } from "../../types/content";
 import { PopupProvider } from "../../components/ui/Popup";
 
@@ -88,9 +89,10 @@ function signed(n: number): string {
  *
  * @param classes - Each class's level.
  * @param content - Hit die sizes.
+ * @param byHand - The numbers set by hand (how many dice of a size there are).
  * @returns The text.
  */
-export function hitDiceText(classes: Pick<CharacterClass, "classId" | "level">[], content: Pick<BuilderContent, "classes">): string {
+export function hitDiceText(classes: Pick<CharacterClass, "classId" | "level">[], content: Pick<BuilderContent, "classes">, byHand: NumberOverrides = {}): string {
 	const byDie = new Map<number, number>();
 	for (const c of classes) {
 		const die = content.classes.find((x) => x.id === c.classId)?.hitDie ?? 8;
@@ -98,7 +100,7 @@ export function hitDiceText(classes: Pick<CharacterClass, "classId" | "level">[]
 	}
 	return [...byDie.entries()]
 		.sort((a, b) => b[0] - a[0])
-		.map(([die, n]) => `${n}d${die}`)
+		.map(([die, n]) => `${byHand[numberKeys.hitDice(`d${die}`)] ?? n}d${die}`)
 		.join(" + ");
 }
 
@@ -286,7 +288,7 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 	const featureGain = gaining ? levelUpFeatureHp(...gaining) : 0;
 	// Level 20 can raise scores by itself (Primal Champion), on top of what's picked.
 	const scoresPicked = before[slots.length];
-	const scoresAfter = character && gaining ? levelUpScores(character.baseAbilityScores, ...gaining) : scoresPicked;
+	const scoresAfter = character && gaining ? levelUpScores(character.baseAbilityScores, state?.numberOverrides ?? {}, ...gaining) : scoresPicked;
 	const conAfter = abilityModifier(scoresAfter.CON);
 	const hpGain = dieValue === null ? null : levelUpHpGain(hpRolls.map((r) => r.rollValue), dieValue, conMod, conAfter, featureGain);
 	const maxGain = maxOverride === null ? hpGain : 0;
@@ -493,7 +495,7 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 			].filter((g) => content.features[g.id]);
 			const before = state.spellSlots;
 			const afterClasses = existing ? classes.map((c) => (c.classId === cls!.id ? { ...c, level: toLevel } : c)) : [...classes, { classId: cls!.id, level: 1 }];
-			const after = spellSlotsFor(afterClasses.map((c) => ({ casterType: content.classes.find((x) => x.id === c.classId)?.casterType ?? null, level: c.level })), before);
+			const after = spellSlotsFor(afterClasses.map((c) => ({ casterType: content.classes.find((x) => x.id === c.classId)?.casterType ?? null, level: c.level })), before, state.numberOverrides);
 			const slotRows = Object.keys(after)
 				.filter((k) => (before[k]?.max ?? 0) !== after[k].max)
 				.map((k) => ({ key: k, text: `${k === "pact" ? "Pact slots" : `${ORDINALS[Number(k)]} level`}: ${before[k]?.max ?? 0} → ${after[k].max}` }));
@@ -541,21 +543,27 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 			);
 		}
 		const afterClasses = existing ? classes.map((c) => (c.classId === cls!.id ? { ...c, level: toLevel } : c)) : [...classes, { classId: cls!.id, level: 1, order: classes.length } as CharacterClass];
-		const slotsAfter = spellSlotsFor(afterClasses.map((c) => ({ casterType: content.classes.find((x) => x.id === c.classId)?.casterType ?? null, level: c.level })), state.spellSlots);
+		const byHand = state.numberOverrides;
+		const slotsAfter = spellSlotsFor(afterClasses.map((c) => ({ casterType: content.classes.find((x) => x.id === c.classId)?.casterType ?? null, level: c.level })), state.spellSlots, byHand);
 		const slotChanges = Object.keys(slotsAfter).filter((k) => (state.spellSlots[k]?.max ?? 0) !== slotsAfter[k].max);
 		const prepBefore = preparedCount(choiceClass(cls!), content.features, fromLevel);
 		const prepAfter = preparedCount(choiceClass(cls!), content.features, toLevel);
-		const pbBefore = proficiencyBonus(level);
-		const pbAfter = proficiencyBonus(newLevel);
+		const pbBefore = characterProficiency(level, byHand);
+		const pbAfter = characterProficiency(newLevel, byHand);
+		const diceBefore = hitDiceText(classes, content, byHand);
+		const diceAfter = hitDiceText(afterClasses, content, byHand);
 		const rows: [string, string][] = [
 			["Level", `${level} → ${newLevel}`],
 			["Max HP", maxOverride === null ? `${maxHp} → ${maxHp + (maxGain ?? 0)}` : `${maxHp} (set by hand)`],
-			["Hit dice", `${hitDiceText(classes, content)} → ${hitDiceText(afterClasses, content)}`],
+			["Hit dice", diceBefore === diceAfter ? `${diceAfter} (set by hand)` : `${diceBefore} → ${diceAfter}`],
 			...slotChanges.map((k): [string, string] => [k === "pact" ? "Pact slots" : `${ORDINALS[Number(k)]}-level slots`, `${state.spellSlots[k]?.max ?? 0} → ${slotsAfter[k].max}`]),
 			...(prepAfter > prepBefore ? [["Prepared spells", `${prepBefore} → ${prepAfter}`] as [string, string]] : []),
 			// Scores that only change by what was picked were just shown on the step before.
-			...ABILITIES.filter((a) => scoresAfter[a] !== scoresPicked[a]).map((a): [string, string] => [ABILITY_FULL[a], `${scores?.[a] ?? 10} → ${scoresAfter[a]}`]),
-			["Proficiency bonus", pbAfter === pbBefore ? `${signed(pbAfter)} (unchanged)` : `${signed(pbBefore)} → ${signed(pbAfter)}`],
+			...ABILITIES.filter((a) => scoresAfter[a] !== scoresPicked[a]).map((a): [string, string] => [
+				ABILITY_FULL[a],
+				numberKeys.score(a) in byHand ? `${scoresAfter[a]} (set by hand)` : `${scores?.[a] ?? 10} → ${scoresAfter[a]}`,
+			]),
+			["Proficiency bonus", numberKeys.proficiencyBonus in byHand ? `${signed(pbAfter)} (set by hand)` : pbAfter === pbBefore ? `${signed(pbAfter)} (unchanged)` : `${signed(pbBefore)} → ${signed(pbAfter)}`],
 			...(open.length ? [["Left for later", open.map(openChoiceText).join(", ")] as [string, string]] : []),
 		];
 		return (

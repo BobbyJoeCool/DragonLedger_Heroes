@@ -642,6 +642,17 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 		const die = classId === undefined ? key : `d${dice.get(classId) ?? 8}`;
 		hitDiceUsed[die] = (hitDiceUsed[die] ?? 0) + used;
 	}
+	const itemIds = new Set(state.inventory.map((e) => e.itemContentId));
+	// Numbers set by hand are kept by class (spells) or by tool, so they follow those to their match.
+	const numberOverrides = Object.fromEntries(
+		Object.entries(state.numberOverrides).map(([key, value]) => {
+			const at = key.indexOf(":");
+			const [kind, id] = [key.slice(0, at), key.slice(at + 1)];
+			if (["spellDc", "spellAttack", "prepared"].includes(kind)) return [`${kind}:${classIds.get(id) ?? id}`, value];
+			if (kind === "skill" && itemIds.has(id)) return [`${kind}:${fix("item", id) ?? id}`, value];
+			return [key, value];
+		}),
+	);
 	const transforms = creatures(bundle.transforms);
 	const transformed = transforms.some((x) => x.id !== "" && x.id === state.activeTransformId);
 	return {
@@ -666,6 +677,7 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 			...state,
 			classResources,
 			hitDiceUsed,
+			numberOverrides,
 			knownSpells,
 			inventory,
 			skillEntries,

@@ -35,6 +35,7 @@ import {
 } from "../../engine/rolls";
 import type { CritRule } from "../../types/character";
 import { openFeatureSource } from "../notes/featurePopups";
+import { ByHand, type HandNumber } from "../character/numberByHand";
 import { BreakdownTable, D20ResultView, DamageResultView, PopupText } from "./RollViews";
 
 /** Damage that can follow an attack roll. */
@@ -44,6 +45,8 @@ export interface DamageRequest {
 	spec: DamageSpec;
 	/** Where the modifier comes from, for the breakdown. */
 	parts: BonusPart[];
+	/** The damage modifier as a number that can be set by hand; omit when it can't. */
+	number?: HandNumber;
 	/** Test id prefix for the damage popups. */
 	testID: string;
 	/** Save the roll to this character instead of the open one. */
@@ -63,6 +66,8 @@ export interface D20Request {
 	kind: D20TestKind;
 	/** Bonus parts, without Exhaustion (added automatically). */
 	parts: BonusPart[];
+	/** The bonus as a number that can be set by hand; omit when it can't (a monster's attack). */
+	number?: HandNumber;
 	/** For saves: the ability, so Restrained applies to Dexterity saves. */
 	saveAbility?: string;
 	/** Roll history type ("attack", "initiative", "abilityCheck", "savingThrow"). */
@@ -232,7 +237,12 @@ export function useRoller(): Roller {
 				title: req.title,
 				subtitle: `${req.bonusLabel} · ${signed(total)}`,
 				testID: `${req.testID}-options`,
-				children: <BreakdownTable parts={parts} totalLabel={req.bonusLabel} onSource={(s) => openFeatureSource(popup, s)} testID={`${req.testID}-breakdown`} />,
+				children: (
+					<View>
+						<BreakdownTable parts={parts} totalLabel={req.bonusLabel} onSource={(s) => openFeatureSource(popup, s)} testID={`${req.testID}-breakdown`} />
+						{req.number ? <ByHand popup={popup} number={req.number} /> : null}
+					</View>
+				),
 				actions: [
 					{ label: "Roll", onPress: pick(null) },
 					{ label: "Roll with Advantage", variant: "secondary", onPress: pick("advantage") },
@@ -260,6 +270,7 @@ export function useRoller(): Roller {
 							onSource={(s) => openFeatureSource(popup, s)}
 							testID={`${req.testID}-damage-breakdown`}
 						/>
+						{req.number ? <ByHand popup={popup} number={req.number} /> : null}
 						<Button
 							label="Critical hit rule…"
 							variant="secondary"

@@ -29,6 +29,8 @@ import {
 import { formatDamage, signed } from "../../engine/rolls";
 import type { InventoryEntry } from "../../types/character";
 import type { ContentClass, ContentItem } from "../../types/content";
+import { numberKeys } from "../../engine/byHand";
+import { HandMark, handWords } from "./numberByHand";
 import { useRoller, type D20Request } from "../rolls/useRoller";
 import { currentInventory } from "../inventory/inventoryShared";
 import { saveIfCarryable } from "../inventory/itemPopups";
@@ -142,13 +144,20 @@ export function AttacksBox({
 				cards.map((card) => {
 					const { attack, set } = card;
 					const testID = `attack-${attack.entryId}`;
-					const damage = { title: attack.name, spec: attack.damage, parts: attack.damageParts, testID };
+					const damage = {
+						title: attack.name,
+						spec: attack.damage,
+						parts: attack.damageParts,
+						number: { key: numberKeys.damage(attack.entryId), name: `${attack.name} damage modifier`, value: attack.damage.modifier, worked: attack.damageWorked, signed: true },
+						testID,
+					};
 					const hitRequest: D20Request = {
 						title: attack.name,
 						kindLabel: "Attack roll",
 						bonusLabel: "Attack bonus",
 						kind: "attack",
 						parts: attack.hit.parts,
+						number: { key: numberKeys.hit(attack.entryId), name: `${attack.name} attack bonus`, value: attack.hit.total, worked: attack.hit.worked, signed: true },
 						rollType: "attack",
 						damage,
 						testID,
@@ -175,7 +184,7 @@ export function AttacksBox({
 							<View style={styles.tiles}>
 								<Touchable
 									testID={`${testID}-hit`}
-									accessibilityLabel={`${attack.name} attack, ${signed(attack.hit.total)}`}
+									accessibilityLabel={`${attack.name} attack, ${signed(attack.hit.total)}${handWords(attack.hit.worked)}`}
 									accessibilityHint={dimmed ? undefined : "Rolls the attack"}
 									longPressLabel="Show attack bonus and roll options"
 									disabled={dimmed}
@@ -184,11 +193,14 @@ export function AttacksBox({
 									style={[styles.tile, styles.hitTile, { borderColor: t.accent, backgroundColor: t.surface }]}
 								>
 									<Text style={[styles.tileLabel, { color: t.accent, fontFamily: t.fontDisplay }]}>Hit</Text>
-									<Text style={[styles.tileValue, { color: t.ink }]}>{signed(attack.hit.total)}</Text>
+									<Text style={[styles.tileValue, { color: t.ink }]}>
+										{signed(attack.hit.total)}
+										<HandMark worked={attack.hit.worked} />
+									</Text>
 								</Touchable>
 								<Touchable
 									testID={`${testID}-damage`}
-									accessibilityLabel={`${attack.name} damage, ${formatDamage(attack.damage)}`}
+									accessibilityLabel={`${attack.name} damage, ${formatDamage(attack.damage)}${handWords(attack.damageWorked)}`}
 									accessibilityHint={dimmed ? undefined : "Rolls damage"}
 									longPressLabel="Show damage and roll options"
 									disabled={dimmed}
@@ -199,6 +211,7 @@ export function AttacksBox({
 									<Text style={[styles.tileLabel, { color: t.accent, fontFamily: t.fontDisplay }]}>Damage</Text>
 									<Text style={[styles.tileValue, { color: t.ink }]} numberOfLines={1} adjustsFontSizeToFit>
 										{formatDamage(attack.damage)}
+										<HandMark worked={attack.damageWorked} />
 									</Text>
 								</Touchable>
 							</View>

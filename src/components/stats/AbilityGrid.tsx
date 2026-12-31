@@ -20,6 +20,8 @@ import type { ResolvedEffects } from "../../engine/mechanicalEffects";
 import { ABILITY_NAMES, scoreBreakdown, type Breakdown } from "../../engine/sheetStats";
 import { abilityCheckBreakdown, saveBreakdown } from "../../engine/skills";
 import { signed } from "../../engine/rolls";
+import { numberKeys } from "../../engine/byHand";
+import { ByHand, HandMark, handWords } from "../character/numberByHand";
 import { openFeatureSource } from "../notes/featurePopups";
 import { BreakdownTable, PopupText } from "../rolls/RollViews";
 import type { D20Request, Roller } from "../rolls/useRoller";
@@ -40,6 +42,7 @@ export function abilityRequest(ability: AbilityKey, kind: "check" | "save", b: B
 		bonusLabel: kind === "check" ? `${name} check` : `${name} save`,
 		kind,
 		parts: b.parts,
+		number: { key: kind === "check" ? numberKeys.check(ability) : numberKeys.save(ability), name: `${name} ${kind}`, value: b.total, worked: b.worked, signed: true },
 		saveAbility: kind === "save" ? ability : undefined,
 		rollType: kind === "check" ? "abilityCheck" : "savingThrow",
 		testID: `${kind}-${ability}`,
@@ -91,6 +94,7 @@ export function AbilityGrid({
 				<View>
 					<PopupText>Every 2 points above 10 add 1 to its modifier, and every 2 below take 1 away.</PopupText>
 					<BreakdownTable parts={b.parts} totalLabel={`${name} score`} total={b.total} unsigned onSource={(s) => openFeatureSource(popup, s)} testID="score-breakdown" />
+					<ByHand popup={popup} number={{ key: numberKeys.score(ability), name: `${name} score`, value: b.total, worked: b.worked }} />
 				</View>
 			),
 		});
@@ -101,45 +105,54 @@ export function AbilityGrid({
 		<View>
 			<View style={styles.grid}>
 				{ABILITY_KEYS.map((ability) => {
-					const check = abilityCheckBreakdown(ability, scores);
+					const check = abilityCheckBreakdown(ability, scores, resolved.byHand);
 					const save = saveBreakdown(ability, scores, level, resolved);
 					const name = ABILITY_NAMES[ability];
+					// Only whether the score was set matters here; the breakdown works out what it would be.
+					const scoreByHand = resolved.byHand[numberKeys.score(ability)];
 					return (
 						<View key={ability} style={styles.cell} testID={`ability-${ability}`}>
 							<Text style={[styles.name, { color: t.accent, fontFamily: t.fontDisplay }]}>{name}</Text>
 							<Touchable
 								testID={`score-${ability}`}
-								accessibilityLabel={`${name} score ${scores[ability]}`}
+								accessibilityLabel={`${name} score ${scores[ability]}${handWords(scoreByHand)}`}
 								longPressLabel="Show where it comes from"
 								onLongPress={() => explainScore(ability)}
 							>
 								<ColorFrame kind={ability.toLowerCase() as AbilityFrameKind} width={frame}>
 									<Text testID={`ability-${ability}-score`} style={[styles.score, { color: t.ink, fontSize: frame / 3.6 }]}>
 										{scores[ability]}
+										<HandMark worked={scoreByHand} size={frame / 7} />
 									</Text>
 								</ColorFrame>
 							</Touchable>
 							<View style={[styles.capsule, { borderColor: t.accent, backgroundColor: t.surface, marginTop: -frame / 5.5 }]}>
 								<Touchable
 									testID={`check-${ability}`}
-									accessibilityLabel={`${name} check ${signed(check.total)}`}
+									accessibilityLabel={`${name} check ${signed(check.total)}${handWords(check.worked)}`}
 									longPressLabel="Show the breakdown and ways to roll"
 									onPress={() => roller.fastRoll(abilityRequest(ability, "check", check))}
 									onLongPress={() => roller.rollOptions(abilityRequest(ability, "check", check))}
 									style={styles.half}
 								>
-									<Text style={[styles.bonus, { color: t.ink }]}>{signed(check.total)}</Text>
+									<Text style={[styles.bonus, { color: t.ink }]}>
+										{signed(check.total)}
+										<HandMark worked={check.worked} size={11} />
+									</Text>
 								</Touchable>
 								<View style={[styles.split, { backgroundColor: t.accent }]} />
 								<Touchable
 									testID={`save-${ability}`}
-									accessibilityLabel={`${name} save ${signed(save.total)}${save.proficient ? ", proficient" : ""}`}
+									accessibilityLabel={`${name} save ${signed(save.total)}${save.proficient ? ", proficient" : ""}${handWords(save.worked)}`}
 									longPressLabel="Show the breakdown and ways to roll"
 									onPress={() => roller.fastRoll(abilityRequest(ability, "save", save))}
 									onLongPress={() => roller.rollOptions(abilityRequest(ability, "save", save))}
 									style={[styles.half, save.proficient && { backgroundColor: t.accent }]}
 								>
-									<Text style={[styles.bonus, { color: save.proficient ? t.surface : t.ink }]}>{signed(save.total)}</Text>
+									<Text style={[styles.bonus, { color: save.proficient ? t.surface : t.ink }]}>
+										{signed(save.total)}
+										<HandMark worked={save.worked} size={11} />
+									</Text>
 								</Touchable>
 							</View>
 						</View>

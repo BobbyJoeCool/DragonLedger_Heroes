@@ -70,6 +70,7 @@ const TYPE_TAGS: Record<string, string> = {
 	free: "Dice",
 	levelUp: "Level",
 	choice: "Choice",
+	byHand: "By hand",
 };
 
 /**

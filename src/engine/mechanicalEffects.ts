@@ -10,7 +10,8 @@ import type {
 	SenseGrantEffect,
 	ResourceGrantEffect,
 } from "../types/mechanicalEffects";
-import { proficiencyBonus } from "./abilities";
+import type { NumberOverrides } from "../types/character";
+import { characterProficiency, proficiencyBonus } from "./abilities";
 
 // ─── Sources ────────────────────────────────────────────────────────────────
 
@@ -162,6 +163,8 @@ export interface ResolvedEffects {
 	customDescriptions: string[];
 	/** What each known source adds to the totals above, for breakdowns. */
 	parts: EffectPart[];
+	/** Numbers the player set by hand. They travel with the effects so every calculation can end with them. */
+	byHand: NumberOverrides;
 }
 
 /** The conditions the sheet can check. Older imports could save any text here, which never stopped the bonus. */
@@ -174,13 +177,15 @@ const SPEED_CONDITIONS = new Set<string | undefined>(["noArmor", "noArmorOrShiel
  *
  * @param effects - The effects.
  * @param characterLevel - The character's total level.
+ * @param byHand - The numbers the player set by hand.
  * @returns The totals, with no named parts.
  */
 export function resolveMechanicalEffects(
 	effects: MechanicalEffect[],
 	characterLevel: number,
+	byHand: NumberOverrides = {},
 ): ResolvedEffects {
-	return resolveSourcedEffects(effects.map((effect) => ({ effect, source: null })), characterLevel);
+	return resolveSourcedEffects(effects.map((effect) => ({ effect, source: null })), characterLevel, byHand);
 }
 
 /**
@@ -188,9 +193,11 @@ export function resolveMechanicalEffects(
  *
  * @param effects - The effects that count, with their sources.
  * @param characterLevel - The character's total level.
+ * @param byHand - The numbers the player set by hand.
  * @returns The totals and their parts.
  */
-export function resolveSourcedEffects(effects: readonly EffectWithSource[], characterLevel: number): ResolvedEffects {
+export function resolveSourcedEffects(effects: readonly EffectWithSource[], characterLevel: number, byHand: NumberOverrides = {}): ResolvedEffects {
+	const proficiency = characterProficiency(characterLevel, byHand);
 	const result: ResolvedEffects = {
 		abilityBonuses: { STR: 0, DEX: 0, CON: 0, INT: 0, WIS: 0, CHA: 0 },
 		scoreIncreases: [],
@@ -221,6 +228,7 @@ export function resolveSourcedEffects(effects: readonly EffectWithSource[], char
 		resources: [],
 		customDescriptions: [],
 		parts: [],
+		byHand,
 	};
 	/**
 	 * Notes what a source adds to a number.
@@ -262,8 +270,8 @@ export function resolveSourcedEffects(effects: readonly EffectWithSource[], char
 				}
 				break;
 			case "FlatBonus":
-				resolveFlatBonus(result.flatBonuses, effect, characterLevel);
-				note(source, effect.skillKey ? `skill:${effect.skillKey}` : `flat:${effect.target}`, flatAmount(effect, characterLevel));
+				resolveFlatBonus(result.flatBonuses, effect, flatAmount(effect, characterLevel, proficiency));
+				note(source, effect.skillKey ? `skill:${effect.skillKey}` : `flat:${effect.target}`, flatAmount(effect, characterLevel, proficiency));
 				break;
 			case "DamageResistance":
 				resolveDamageResistance(result.damageResistances, effect);
@@ -369,25 +377,25 @@ function resolveSpeed(
  *
  * @param effect - The effect.
  * @param characterLevel - The character's total level.
+ * @param proficiency - The proficiency bonus, when the player set it by hand.
  * @returns The amount.
  */
-export function flatAmount(effect: FlatBonusEffect, characterLevel: number): number {
-	return (effect.perLevel ? effect.amount * characterLevel : effect.amount) + (effect.proficiency ? proficiencyBonus(characterLevel) : 0);
+export function flatAmount(effect: FlatBonusEffect, characterLevel: number, proficiency = proficiencyBonus(characterLevel)): number {
+	return (effect.perLevel ? effect.amount * characterLevel : effect.amount) + (effect.proficiency ? proficiency : 0);
 }
 
 /**
- * Adds one flat bonus, worked out for the character's level.
+ * Adds one flat bonus.
  *
  * @param bonuses - The bonuses so far; changed in place.
  * @param effect - The effect.
- * @param characterLevel - The character's total level.
+ * @param amount - What it comes to for this character.
  */
 function resolveFlatBonus(
 	bonuses: ResolvedFlatBonuses,
 	effect: FlatBonusEffect,
-	characterLevel: number,
+	amount: number,
 ): void {
-	const amount = flatAmount(effect, characterLevel);
 	if (effect.skillKey) {
 		bonuses.perSkill[effect.skillKey] =
 			(bonuses.perSkill[effect.skillKey] ?? 0) + amount;

@@ -59,6 +59,7 @@ function sampleBundle(): CharacterBundle {
 			hitDiceUsed: {},
 			inspiration: false,
 			maxHpOverride: null,
+			numberOverrides: {},
 			money: { ...EMPTY_PURSE, gp: 15 },
 			combat: EMPTY_COMBAT,
 		},

@@ -29,6 +29,8 @@ import {
 	type SkillContext,
 	type SkillRow,
 } from "../../engine/skills";
+import { numberKeys, withoutLostSkills } from "../../engine/byHand";
+import { ByHand, HandMark, handWords } from "../../components/character/numberByHand";
 import { ABILITY_NAMES } from "../../engine/sheetStats";
 import { signed } from "../../engine/rolls";
 import type { SkillEntry, SkillOrder } from "../../types/character";
@@ -97,11 +99,11 @@ export function StatsPane() {
 
 	const ctx: SkillContext = { scores, level, resolved, entries: state.skillEntries };
 	const tools = state.inventory.map((e) => content.items[e.itemContentId]).filter((i): i is ContentItem => !!i && isTool(i));
-	const prof = proficiencyBreakdown(level);
+	const prof = proficiencyBreakdown(level, resolved.byHand);
 
 	const saveEntries = (next: SkillEntry[]) => {
 		const now = useCharacterStore.getState().activeState;
-		if (now) void saveState({ ...now, skillEntries: next });
+		if (now) void saveState({ ...now, skillEntries: next, numberOverrides: withoutLostSkills(now.numberOverrides, now.skillEntries, next) });
 	};
 	const describe = (row: SkillRow): string | null => {
 		if (row.kind === "custom") return row.description;
@@ -126,7 +128,7 @@ export function StatsPane() {
 		<ScrollView testID="stats-pane" contentContainerStyle={styles.content}>
 			<Touchable
 				testID="proficiency-bonus"
-				accessibilityLabel={`Proficiency bonus ${signed(prof.total)}`}
+				accessibilityLabel={`Proficiency bonus ${signed(prof.total)}${handWords(prof.worked)}`}
 				longPressLabel="Show how it's figured"
 				onLongPress={() =>
 					popup.open({
@@ -140,6 +142,7 @@ export function StatsPane() {
 									+2 and goes up by 1 at character levels 5, 9, 13 and 17.
 								</PopupText>
 								<BreakdownTable parts={prof.parts} totalLabel="Proficiency bonus" testID="proficiency-breakdown" />
+								<ByHand popup={popup} number={{ key: numberKeys.proficiencyBonus, name: "Proficiency bonus", value: prof.total, worked: prof.worked, signed: true }} />
 							</View>
 						),
 					})
@@ -148,7 +151,10 @@ export function StatsPane() {
 				<DoubleFrame>
 					<View style={styles.profRow}>
 						<Text style={[styles.profLabel, { color: t.accent, fontFamily: t.fontDisplay }]}>Proficiency Bonus</Text>
-						<Text style={[styles.profValue, { color: t.ink }]}>{signed(prof.total)}</Text>
+						<Text style={[styles.profValue, { color: t.ink }]}>
+							{signed(prof.total)}
+							<HandMark worked={prof.worked} size={18} />
+						</Text>
 					</View>
 				</DoubleFrame>
 			</Touchable>

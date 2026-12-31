@@ -163,6 +163,7 @@ function input(entries: KnownSpellEntry[], level = 5, extraClasses: CharacterCla
 		scores: { STR: 16, DEX: 10, CON: 14, INT: 8, WIS: 12, CHA: 16 },
 		level,
 		speciesName: "Tiefling",
+		byHand: {},
 	};
 }
 
@@ -526,6 +527,7 @@ describe("spells picked for a feature (Magical Discoveries)", () => {
 				scores: { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 16 },
 				level: 6,
 				speciesName: null,
+				byHand: {},
 			},
 			"all",
 		);
