@@ -6,6 +6,23 @@
 import type { CharacterHpRoll, CharacterState } from "../types/character";
 import type { ResolvedEffects } from "./mechanicalEffects";
 
+/** The 13 damage types. */
+export const DAMAGE_TYPES = [
+	"acid",
+	"bludgeoning",
+	"cold",
+	"fire",
+	"force",
+	"lightning",
+	"necrotic",
+	"piercing",
+	"poison",
+	"psychic",
+	"radiant",
+	"slashing",
+	"thunder",
+] as const;
+
 /**
  * One level's hit points: its roll (or fixed value) plus the Constitution
  * modifier, at least 1 (2024 rules: a level never adds less than 1 HP).

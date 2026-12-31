@@ -38,6 +38,7 @@ import type { Breakdown } from "../../engine/sheetStats";
 import { classSlotsFor } from "../../data/classSlots";
 import { MAX_PIPS, ResourceTracker } from "../../components/ui/Pips";
 import { ByHand, HandMark, handWords, type HandNumber } from "../../components/character/numberByHand";
+import { openSource } from "../../components/notes/sourcePopups";
 import { BreakdownTable, PopupText } from "../../components/rolls/RollViews";
 import { setFreeCastsUsed } from "../../engine/freeCasts";
 import { signed } from "../../engine/rolls";
@@ -88,7 +89,7 @@ function SourceHeader({ source, speciesName }: { source: SpellSource; speciesNam
 					children: (
 						<View>
 							{breakdown ? (
-								<BreakdownTable parts={breakdown.parts} totalLabel={number.name} total={breakdown.total} unsigned={!number.signed} testID="spell-number-breakdown" />
+								<BreakdownTable parts={breakdown.parts} totalLabel={number.name} total={breakdown.total} unsigned={!number.signed} onSource={(s) => openSource(popup, s)} testID="spell-number-breakdown" />
 							) : (
 								<PopupText>{`How many spells the ${source.name} table lets you prepare at your level.`}</PopupText>
 							)}
@@ -162,6 +163,7 @@ export function SpellsPane() {
 	const state = useCharacterStore((s) => s.activeState);
 	const classes = useCharacterStore((s) => s.activeClasses);
 	const scores = useCharacterStore((s) => s.effectiveScores);
+	const effects = useCharacterStore((s) => s.resolvedEffects);
 	const level = useCharacterStore((s) => s.characterLevel);
 	const updateKnownSpells = useCharacterStore((s) => s.updateKnownSpells);
 	const updateSpellSlots = useCharacterStore((s) => s.updateSpellSlots);
@@ -169,7 +171,7 @@ export function SpellsPane() {
 	const [filter, setFilter] = useState<SpellFilter>("all");
 	const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
-	if (!state || !scores || !content.loaded || !spellContent.loaded) {
+	if (!state || !scores || !effects || !content.loaded || !spellContent.loaded) {
 		return (
 			<View style={styles.center}>
 				<ActivityIndicator color={t.accent} testID="spells-pane-loading" />
@@ -191,6 +193,7 @@ export function SpellsPane() {
 			level,
 			speciesName,
 			byHand,
+			effects,
 		},
 		filter,
 	);

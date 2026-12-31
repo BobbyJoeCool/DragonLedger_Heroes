@@ -24,7 +24,15 @@ jest.mock("../../db/characterDb", () => ({
 	addRollHistoryEntry: jest.fn(async () => "roll-id"),
 	addMoneyLogEntry: jest.fn(async () => "log-id"),
 	getRollHistory: jest.fn(async () => []),
+	saveCharacterSettings: jest.fn(async () => {}),
+	getCharacterState: jest.fn(async () => mockSaved()),
 }));
+
+/** The state in the store, as the database would have it. */
+const mockSaved = () => useCharacterStore.getState().activeState;
+
+/** Runs work in a transaction without a database. */
+jest.mock("../../db/transaction", () => ({ inTransaction: jest.fn(async (work: (tx: unknown) => Promise<void>) => work({})) }));
 
 let mockIdCount = 0;
 jest.mock("../../utils/uuid", () => ({ newId: () => `new-${++mockIdCount}` }));
@@ -77,7 +85,7 @@ const mockItems: Record<string, ContentItem> = {
 		cost: "50.00 gp",
 		description: "The creature that drinks the magical red fluid in this vial regains 2d4 + 2 Hit Points.",
 	}),
-	cloak: mockItem("cloak", "Cloak of Protection", { type: "wondrous-item", rarity: "uncommon", requiresAttunement: true, cost: "500.00 gp" }),
+	cloak: mockItem("cloak", "Cloak of Protection", { type: "wondrous-item", rarity: "uncommon", requiresAttunement: true, cost: "500.00 gp", description: "You gain a +1 bonus to Armor Class and saving throws while you wear this cloak." }),
 	bag: mockItem("bag", "Bag of Holding", {
 		weight: 5,
 		type: "wondrous-item",
@@ -123,7 +131,7 @@ const INVENTORY: InventoryEntry[] = [
 function seed(change: Partial<CharacterState> = {}) {
 	useCharacterStore.setState({
 		activeCharacterId: "c1",
-		activeCharacter: { id: "c1", name: "Drake", raceId: null } as never,
+		activeCharacter: { id: "c1", name: "Drake", raceId: null, baseAbilityScores: { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 } } as never,
 		activeState: {
 			currentHp: 10,
 			tempHp: 0,
@@ -150,10 +158,13 @@ function seed(change: Partial<CharacterState> = {}) {
 			...change,
 		},
 		activeClasses: [],
+		activeItems: mockItems,
+		activeSettings: {},
 		resolvedEffects: resolveMechanicalEffects([], 1),
 		effectiveScores: { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 },
 		characterLevel: 1,
 		computedMaxHp: 20,
+		activeHpRolls: [{ id: "h1", characterId: "c1", classId: "fig", characterLevel: 1, method: "max", rollValue: 20, conModifierSnapshot: 0 }],
 	});
 	useSettingsStore.setState({
 		settings: {
@@ -456,6 +467,35 @@ describe("items", () => {
 		fireEvent.press(await screen.findByTestId("item-action-attune"));
 		expect(await screen.findByTestId("too-heavy")).toBeTruthy();
 		expect(charDb.saveCharacterState).not.toHaveBeenCalled();
+	});
+
+	it("shows an item's effects with a switch for each, and turns one off", async () => {
+		await renderPane();
+		fireEvent(screen.getByTestId("item-cloak"), "longPress");
+		fireEvent.press(await screen.findByTestId("item-action-effects"));
+		expect(await screen.findByTestId("feature-effects")).toBeTruthy();
+		expect(screen.getByText("+1 Armor Class")).toBeTruthy();
+		expect(screen.getByLabelText("Whole item")).toBeTruthy();
+		expect(screen.queryByTestId("feature-effects-note")).toBeNull();
+		fireEvent(screen.getByTestId("feature-effect-0"), "valueChange", false);
+		await waitFor(() => expect(useCharacterStore.getState().activeSettings.featureOverrides?.["item:cloak"]?.effectsOff).toHaveLength(1));
+		expect(useCharacterStore.getState().resolvedEffects!.ac.bonuses).toBe(0);
+		expect(useCharacterStore.getState().resolvedEffects!.flatBonuses.savingThrowAll).toBe(1);
+	});
+
+	it("says why an item's effects don't count", async () => {
+		seed({ inventory: [...INVENTORY.filter((e) => e.id !== "cloak"), entry("cloak", "cloak")] });
+		await renderPane();
+		fireEvent(screen.getByTestId("item-cloak"), "longPress");
+		fireEvent.press(await screen.findByTestId("item-action-effects"));
+		expect(await screen.findByTestId("feature-effects-note")).toHaveTextContent("This item's effects don't count until it's worn or held and attuned.");
+	});
+
+	it("has no Effects for an item that changes nothing", async () => {
+		await renderPane();
+		fireEvent(screen.getByTestId("item-tor"), "longPress");
+		expect(await screen.findByTestId("item-actions")).toBeTruthy();
+		expect(screen.queryByTestId("item-action-effects")).toBeNull();
 	});
 
 	it("keeps a weapon set's item when moving it next to a spare copy", async () => {

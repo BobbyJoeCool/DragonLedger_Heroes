@@ -34,7 +34,7 @@ import {
 	type DamageSpec,
 } from "../../engine/rolls";
 import type { CritRule } from "../../types/character";
-import { openFeatureSource } from "../notes/featurePopups";
+import { openSource } from "../notes/sourcePopups";
 import { ByHand, type HandNumber } from "../character/numberByHand";
 import { BreakdownTable, D20ResultView, DamageResultView, PopupText } from "./RollViews";
 
@@ -239,7 +239,7 @@ export function useRoller(): Roller {
 				testID: `${req.testID}-options`,
 				children: (
 					<View>
-						<BreakdownTable parts={parts} totalLabel={req.bonusLabel} onSource={(s) => openFeatureSource(popup, s)} testID={`${req.testID}-breakdown`} />
+						<BreakdownTable parts={parts} totalLabel={req.bonusLabel} onSource={(s) => openSource(popup, s)} testID={`${req.testID}-breakdown`} />
 						{req.number ? <ByHand popup={popup} number={req.number} /> : null}
 					</View>
 				),
@@ -267,7 +267,7 @@ export function useRoller(): Roller {
 							parts={req.parts}
 							totalLabel="Damage modifier"
 							total={req.spec.modifier}
-							onSource={(s) => openFeatureSource(popup, s)}
+							onSource={(s) => openSource(popup, s)}
 							testID={`${req.testID}-damage-breakdown`}
 						/>
 						{req.number ? <ByHand popup={popup} number={req.number} /> : null}

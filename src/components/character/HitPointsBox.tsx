@@ -22,9 +22,9 @@ import { useCharacterStore } from "../../store/characterStore";
 import * as charDb from "../../db/characterDb";
 import { abilityModifier } from "../../engine/abilities";
 import { rollDie } from "../../engine/dice";
-import { adjustForDamageType, applyHpChange, effectiveMaxHp, levelHp, type HpChangeMode } from "../../engine/hp";
+import { DAMAGE_TYPES, adjustForDamageType, applyHpChange, effectiveMaxHp, levelHp, type HpChangeMode } from "../../engine/hp";
 import { featureParts, hitDicePools, spendHitDice, type HitDicePool } from "../../engine/sheetStats";
-import { openFeatureSource } from "../notes/featurePopups";
+import { openSource } from "../notes/sourcePopups";
 import type { BonusPart } from "../../engine/rolls";
 import { exhaustionParts, type BonusPart as RollPart } from "../../engine/rolls";
 import { applyDeathSaveRoll, isDead, isStable, revive, takeDamage, type DeathSaveResult } from "../../engine/vitals";
@@ -35,23 +35,6 @@ import { numberKeys } from "../../engine/byHand";
 import { ByHand, HandMark, handWords, type HandNumber } from "./numberByHand";
 import { openConcentrationCheck } from "./concentration";
 import { recordStateChange } from "./stateHistory";
-
-/** The 13 damage types, for the Damage mode's type chips. */
-export const DAMAGE_TYPES = [
-	"acid",
-	"bludgeoning",
-	"cold",
-	"fire",
-	"force",
-	"lightning",
-	"necrotic",
-	"piercing",
-	"poison",
-	"psychic",
-	"radiant",
-	"slashing",
-	"thunder",
-] as const;
 
 /**
  * Reads the active character's maximum HP (the override when set).
@@ -725,7 +708,7 @@ function MaxHpPanel({ classes }: { classes: Record<string, ContentClass> }) {
 
 	return (
 		<View>
-			<BreakdownTable parts={parts} totalLabel="Maximum HP" total={computed} unsigned onSource={(s) => openFeatureSource(popup, s)} testID="hp-max-breakdown" />
+			<BreakdownTable parts={parts} totalLabel="Maximum HP" total={computed} unsigned onSource={(s) => openSource(popup, s)} testID="hp-max-breakdown" />
 			{state.maxHpOverride !== null ? (
 				<Text testID="hp-max-override-note" style={[styles.note, { color: t.muted }]}>
 					Set by hand to {state.maxHpOverride}.

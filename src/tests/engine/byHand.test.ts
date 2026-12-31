@@ -4,6 +4,7 @@
  * kept, the lines still add up, and numbers that follow from it follow it.
  */
 
+
 import { effectiveAbilityScores } from "../../engine/abilities";
 import { spellSlotsFor } from "../../engine/builder";
 import { numberKeys, numberRange, readNumberOverrides, slotsAfterNumbers, withHandSet, withNumber, withoutLostSkills } from "../../engine/byHand";
@@ -76,7 +77,7 @@ describe("the last step", () => {
 
 	it("replaces each number on its own", () => {
 		const r = resolved({ armorClass: 20, initiative: 9, "check:STR": 6, "save:STR": 7, "passive:perception": 25 });
-		const all = [armorClass(SCORES, r, []), initiativeBreakdown(SCORES, r), abilityCheckBreakdown("STR", SCORES, r.byHand), saveBreakdown("STR", SCORES, 5, r)];
+		const all = [armorClass(SCORES, r, []), initiativeBreakdown(SCORES, r), abilityCheckBreakdown("STR", SCORES, r), saveBreakdown("STR", SCORES, 5, r)];
 		expect(all.map((b) => [b.total, b.worked])).toEqual([[20, 12], [9, 2], [6, 3], [7, 3]]);
 		for (const b of all) expect(sumParts(b.parts)).toBe(b.total);
 		// Skills use the score, not the ability check.
@@ -186,6 +187,7 @@ describe("spells", () => {
 				level: 5,
 				speciesName: null,
 				byHand,
+				effects: resolveMechanicalEffects([], 5),
 			},
 			"all",
 		)[0].source;

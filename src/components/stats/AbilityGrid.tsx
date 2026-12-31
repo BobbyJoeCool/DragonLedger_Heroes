@@ -22,7 +22,7 @@ import { abilityCheckBreakdown, saveBreakdown } from "../../engine/skills";
 import { signed } from "../../engine/rolls";
 import { numberKeys } from "../../engine/byHand";
 import { ByHand, HandMark, handWords } from "../character/numberByHand";
-import { openFeatureSource } from "../notes/featurePopups";
+import { openSource } from "../notes/sourcePopups";
 import { BreakdownTable, PopupText } from "../rolls/RollViews";
 import type { D20Request, Roller } from "../rolls/useRoller";
 
@@ -93,7 +93,7 @@ export function AbilityGrid({
 			children: (
 				<View>
 					<PopupText>Every 2 points above 10 add 1 to its modifier, and every 2 below take 1 away.</PopupText>
-					<BreakdownTable parts={b.parts} totalLabel={`${name} score`} total={b.total} unsigned onSource={(s) => openFeatureSource(popup, s)} testID="score-breakdown" />
+					<BreakdownTable parts={b.parts} totalLabel={`${name} score`} total={b.total} unsigned onSource={(s) => openSource(popup, s)} testID="score-breakdown" />
 					<ByHand popup={popup} number={{ key: numberKeys.score(ability), name: `${name} score`, value: b.total, worked: b.worked }} />
 				</View>
 			),
@@ -105,7 +105,7 @@ export function AbilityGrid({
 		<View>
 			<View style={styles.grid}>
 				{ABILITY_KEYS.map((ability) => {
-					const check = abilityCheckBreakdown(ability, scores, resolved.byHand);
+					const check = abilityCheckBreakdown(ability, scores, resolved);
 					const save = saveBreakdown(ability, scores, level, resolved);
 					const name = ABILITY_NAMES[ability];
 					// Only whether the score was set matters here; the breakdown works out what it would be.

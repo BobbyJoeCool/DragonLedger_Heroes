@@ -1,6 +1,7 @@
 /**
  * The Character pane's Core Stats box (docs/UI_DESIGN.md, "Character pane"):
- * six colorable frames, value inside and name below, in a 3 × 2 grid.
+ * six colorable frames, value inside and name below, in a 3 × 2 grid, and
+ * under them the resistances and senses the character has.
  *
  * Tap: Initiative rolls, Inspiration toggles, the others do nothing.
  * Long press any stat: its explanation and calculation (Initiative also offers
@@ -25,9 +26,8 @@ import { useSheetEffects } from "./useCharacterContent";
 import { ByHand, HandMark, handWords, type HandNumber } from "./numberByHand";
 import { BreakdownTable, PopupText } from "../rolls/RollViews";
 import { useRoller } from "../rolls/useRoller";
-import { openFeatureSource } from "../notes/featurePopups";
-import { openItemActions } from "../inventory/itemPopups";
-import type { EffectSource } from "../../engine/mechanicalEffects";
+import { openSource } from "../notes/sourcePopups";
+import { TraitLines } from "./TraitLines";
 
 /** One stat frame's content. */
 interface StatCell {
@@ -87,22 +87,6 @@ export function CoreStatsBox({
 	const insight = passiveBreakdown(skillBreakdown("insight", scores, level, resolved, state.skillEntries), "insight", resolved.byHand);
 
 	/**
-	 * Opens what a breakdown line comes from: a feature with its switches, or a
-	 * worn item with its actions (Take off).
-	 *
-	 * Side effects: closes the breakdown and opens a popup.
-	 *
-	 * @param source - The feature or item.
-	 */
-	const openSource = (source: EffectSource) => {
-		if (source.kind === "feature") return openFeatureSource(popup, source);
-		const entry = useCharacterStore.getState().activeState?.inventory.find((e) => e.equipped && e.itemContentId === source.key);
-		if (!entry) return;
-		popup.closeTop();
-		openItemActions(popup, entry.id, items, race?.size ?? null);
-	};
-
-	/**
 	 * Opens a stat's explanation and breakdown.
 	 *
 	 * Side effect: opens a popup.
@@ -121,7 +105,7 @@ export function CoreStatsBox({
 			children: (
 				<View>
 					<PopupText>{intro}</PopupText>
-					<BreakdownTable parts={b.parts} totalLabel={totalLabel} total={b.total} unsigned onSource={openSource} testID="stat-breakdown" />
+					<BreakdownTable parts={b.parts} totalLabel={totalLabel} total={b.total} unsigned onSource={(source) => openSource(popup, source, race?.size ?? null)} testID="stat-breakdown" />
 					{numbers.map((n, i) => (
 						<ByHand key={n.key} popup={popup} number={n} label={i ? `Set ${n.name.toLowerCase()} by hand` : undefined} />
 					))}
@@ -256,6 +240,7 @@ export function CoreStatsBox({
 					</Touchable>
 				))}
 			</View>
+			<TraitLines resolved={resolved} size={race?.size ?? null} />
 		</SubBox>
 	);
 }

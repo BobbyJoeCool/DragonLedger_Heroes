@@ -10,6 +10,7 @@ import * as charDb from "../db/characterDb";
 import { oneAtATime } from "./characterQueue";
 import { computedMaxHpFor } from "../store/characterStore";
 import { loadRuleFeatures } from "./ruleFeatures";
+import { loadGear } from "./gear";
 import { withEditedText } from "../engine/featureText";
 import { choiceFeatureRows, levelUpFeatureHp, type BuilderContent } from "./builder";
 import { reloadCharacter, spellKey, withPicks, withoutPicks } from "./choiceWrites";
@@ -99,7 +100,7 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 			plan.hp.rollValue,
 			plan.conBefore,
 			plan.conAfter,
-			levelUpFeatureHp(character, withEditedText(features, settings.featureOverrides), classes, plan.classId, plan.choices, content, settings.featureOverrides),
+			levelUpFeatureHp(await loadGear(state.inventory), character, withEditedText(features, settings.featureOverrides), classes, plan.classId, plan.choices, content, settings.featureOverrides),
 		);
 		const currentHp = (state.maxHpOverride ?? null) === null ? hpAfterLevelUp(state.currentHp, hpGain) : state.currentHp;
 		const className = content.classes.find((c) => c.id === plan.classId)?.name ?? "class";
@@ -246,7 +247,7 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 		const out = withoutGain(newer, currentHp, { currentGain: record.currentGain ?? record.hpGain, hpGain: record.hpGain });
 		currentHp = out.currentHp;
 		newer = out.later;
-		const rulesNow = await loadRuleFeatures(character, classes);
+		const [rulesNow, gear] = await Promise.all([loadRuleFeatures(character, classes), loadGear(state.inventory)]);
 		const computedAfter = computedMaxHpFor(
 			character,
 			after,
@@ -255,11 +256,12 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 			settings,
 			await loadRuleFeatures(character, after),
 			state.numberOverrides,
+			gear,
 		);
 		// HP healed since can be above the maximum the character goes back to.
 		const maxAfter = effectiveMaxHp(computedAfter, state.maxHpOverride);
 		// A Constitution increase chosen since for an earlier level counted this level too, and that part goes with the level.
-		let extra = computedMaxHpFor(character, classes, features, hpRolls, settings, rulesNow, state.numberOverrides) - computedAfter - record.hpGain - own.reduce((sum, { choice }) => sum + choice.hpGain, 0);
+		let extra = computedMaxHpFor(character, classes, features, hpRolls, settings, rulesNow, state.numberOverrides, gear) - computedAfter - record.hpGain - own.reduce((sum, { choice }) => sum + choice.hpGain, 0);
 		const removed = new Set([...own.flatMap(({ choice }) => choice.addedSpells), ...record.addedSpells].map(spellKey));
 		let openChoices = readOpenChoices(settings.openChoices).filter((c) => c.characterLevel !== record.characterLevel);
 		for (const { entry: made, choice } of kept) {

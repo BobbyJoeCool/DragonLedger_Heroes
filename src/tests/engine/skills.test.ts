@@ -87,7 +87,7 @@ describe("proficiency, checks and saves", () => {
 	});
 
 	it("gives ability checks just the modifier", () => {
-		expect(abilityCheckBreakdown("WIS", SCORES, {})).toEqual({ total: -1, parts: [{ label: "Wisdom modifier", amount: -1 }] });
+		expect(abilityCheckBreakdown("WIS", SCORES, resolved())).toEqual({ total: -1, parts: [{ label: "Wisdom modifier", amount: -1 }] });
 	});
 
 	it("adds proficiency and bonuses to all saves", () => {

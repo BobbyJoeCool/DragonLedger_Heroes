@@ -132,7 +132,7 @@ describe("armorClass", () => {
 
 	it("uses a better unarmored formula and adds feature bonuses", () => {
 		const r = resolved((x) => {
-			x.ac = { formulas: [{ formula: "Unarmored Defense", amount: 15, abilities: [], requiresUnarmored: true, requiresNoShield: false }], bonuses: 1, armorBonuses: 0 };
+			x.ac = { formulas: [{ formula: "Unarmored Defense", amount: 15, abilities: [], requiresUnarmored: true, requiresNoShield: false }], bonuses: 1, armorBonuses: 0, unarmoredBonuses: [] };
 		});
 		expect(armorClass(SCORES, r, []).total).toBe(16);
 		expect(armorClass(SCORES, r, [CHAIN_MAIL]).total).toBe(17);

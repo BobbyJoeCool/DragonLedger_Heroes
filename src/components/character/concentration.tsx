@@ -21,7 +21,7 @@ import { saveBreakdown, withContentProficiencies } from "../../engine/skills";
 import type { ContentClass } from "../../types/content";
 import { dropConcentration, EMPTY_COMBAT } from "../../engine/vitals";
 import { BreakdownTable, D20ResultView, PopupText } from "../rolls/RollViews";
-import { openFeatureSource } from "../notes/featurePopups";
+import { openSource } from "../notes/sourcePopups";
 import { recordStateChange } from "./stateHistory";
 
 /**
@@ -56,6 +56,7 @@ export function openConcentrationCheck(popup: PopupController, dc: number, damag
 	const parts = conSaveParts(classes);
 	if (!spell || !parts) return;
 	const total = parts.reduce((n, p) => n + p.amount, 0);
+	/** Closes the popup; set once it is open. */
 	let close = () => {};
 	close = popup.open({
 		title: "Concentration check",
@@ -70,7 +71,7 @@ export function openConcentrationCheck(popup: PopupController, dc: number, damag
 					unsigned
 					testID="concentration-dc"
 				/>
-				<BreakdownTable parts={parts} totalLabel="Total bonus" total={total} onSource={(s) => openFeatureSource(popup, s)} testID="concentration-bonus" />
+				<BreakdownTable parts={parts} totalLabel="Total bonus" total={total} onSource={(s) => openSource(popup, s)} testID="concentration-bonus" />
 			</View>
 		),
 		actions: [

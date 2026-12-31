@@ -11,6 +11,7 @@ import * as charDb from "../../db/characterDb";
 import { CREATE_TABLES_SQL } from "../../db/schemaSql";
 import { inTransaction } from "../../db/transaction";
 import { createDraft, defaultPackages, finishDraft, levelUpScores, loadDraft, saveDraft, type BuilderContent } from "../../data/builder";
+import { NO_GEAR } from "../../data/gear";
 import { applyLevelUp, latestUndoableLevelUp, undoLevelUp } from "../../data/levelUp";
 import { abilityModifier } from "../../engine/abilities";
 import { applyUndo, undoPatch, type UndoPatch } from "../../engine/undo";
@@ -132,7 +133,7 @@ it("raises two scores at level 20, with the hit points Constitution brings, and 
 	expect(await sheet()).toEqual([17, 14, 156, 156]);
 
 	const base = (await charDb.getCharacter(id)).baseAbilityScores;
-	const after = levelUpScores(base, {}, { raceId: "dwarf", subraceId: null, backgroundId: "soldier" }, await charDb.getCharacterFeatures(id), await charDb.getCharacterClasses(id), "fig", [], content);
+	const after = levelUpScores(base, {}, NO_GEAR, { raceId: "dwarf", subraceId: null, backgroundId: "soldier" }, await charDb.getCharacterFeatures(id), await charDb.getCharacterClasses(id), "fig", [], content);
 	await applyLevelUp(id, { classId: "fig", hp: { method: "average", rollValue: 6, die: 10 }, conBefore: 2, conAfter: abilityModifier(after.CON), choices: [] }, content);
 	// Constitution 18 is +4 for all 20 levels: 14, then 19 of 10. Full hit points stay full.
 	expect(await sheet()).toEqual([21, 18, 204, 204]);
@@ -546,5 +547,84 @@ describe("hit points from a species trait", () => {
 		await store.saveSettings({ featureOverrides: { [`custom:${mine}`]: { text: "Nothing now." } } });
 		expect(useCharacterStore.getState()).toMatchObject({ computedMaxHp: 20, activeState: { currentHp: 20 } });
 		expect((await charDb.getCharacterState(id)).currentHp).toBe(20);
+	});
+});
+
+describe("items that change numbers", () => {
+	/** Puts an Amulet of Health and a Cloak of Protection in the content tables. */
+	function insertItems(): void {
+		const add = mockDb.prepare("INSERT INTO contentItems (id, sourceId, name, type, cost, requiresAttunement, description) VALUES (?, 'srd', ?, 'wondrous-item', '0', 1, ?)");
+		add.run("amulet", "Amulet of Health", "Your Constitution is 19 while you wear this amulet. It has no effect on you if your Constitution is 19 or higher without it.");
+		add.run("cloak", "Cloak of Protection", "You gain a +1 bonus to Armor Class and saving throws while you wear this cloak.");
+	}
+
+	/**
+	 * A level 2 Fighter with both items in the pack, open on the sheet.
+	 *
+	 * @returns The character's id.
+	 */
+	async function withItems(): Promise<string> {
+		insertItems();
+		const id = await fighter();
+		await useCharacterStore.getState().loadCharacter(id);
+		await useCharacterStore.getState().updateInventory(["amulet", "cloak"].map((item) => ({ id: item, itemContentId: item, quantity: 1, equipped: false, attuned: false })));
+		return id;
+	}
+
+	/**
+	 * Wears and attunes to an item, or takes it off.
+	 *
+	 * @param itemId - The entry.
+	 * @param on - Whether it's in use.
+	 */
+	async function use(itemId: string, on: boolean): Promise<void> {
+		const { activeState, updateInventory } = useCharacterStore.getState();
+		await updateInventory(activeState!.inventory.map((e) => (e.id === itemId ? { ...e, equipped: on, attuned: on } : e)));
+	}
+
+	/**
+	 * What the sheet and the database have.
+	 *
+	 * @param id - The character.
+	 * @returns Constitution, maximum HP and saved current HP.
+	 */
+	const numbers = async (id: string) => {
+		const { effectiveScores, computedMaxHp } = useCharacterStore.getState();
+		return [effectiveScores!.CON, computedMaxHp, (await charDb.getCharacterState(id)).currentHp];
+	};
+
+	it("counts a new item once it's worn and attuned, and caps current HP when it comes off", async () => {
+		const id = await withItems();
+		expect(await numbers(id)).toEqual([14, 20, 20]);
+		// Constitution 19 is +4 for both levels.
+		await use("amulet", true);
+		expect(await numbers(id)).toEqual([19, 24, 20]);
+		await useCharacterStore.getState().updateHp(24);
+		await use("cloak", true);
+		expect(useCharacterStore.getState().resolvedEffects!.ac.bonuses).toBe(1);
+		// The same after opening the character again.
+		await useCharacterStore.getState().loadCharacter(id);
+		expect(await numbers(id)).toEqual([19, 24, 24]);
+		await use("amulet", false);
+		expect(await numbers(id)).toEqual([14, 20, 20]);
+	});
+
+	it("keeps an item's effect switched off, with the maximum it gave", async () => {
+		const id = await withItems();
+		await use("amulet", true);
+		await useCharacterStore.getState().updateHp(24);
+		await useCharacterStore.getState().saveSettings({ featureOverrides: { "item:amulet": { switchedOff: true } } });
+		expect(await numbers(id)).toEqual([14, 20, 20]);
+	});
+
+	it("adds a level with the hit points of the worn item's Constitution", async () => {
+		const id = await withItems();
+		await use("amulet", true);
+		await useCharacterStore.getState().updateHp(24);
+		// Fixed 6, and 4 for Constitution 19.
+		await applyLevelUp(id, { classId: "fig", hp: { method: "average", rollValue: 6, die: 10 }, conBefore: 4, conAfter: 4, choices: [] }, CONTENT);
+		expect(await numbers(id)).toEqual([19, 34, 34]);
+		expect(await undoLevelUp(id, (await latestUndoableLevelUp(id))!, CONTENT)).toBe(true);
+		expect(await numbers(id)).toEqual([19, 24, 24]);
 	});
 });

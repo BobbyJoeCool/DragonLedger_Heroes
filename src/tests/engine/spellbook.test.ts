@@ -5,6 +5,7 @@
  * adding and removing, free casts, and the 2024 half-caster rounding.
  */
 
+import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
 import {
 	addSpell,
 	allTogether,
@@ -164,6 +165,7 @@ function input(entries: KnownSpellEntry[], level = 5, extraClasses: CharacterCla
 		level,
 		speciesName: "Tiefling",
 		byHand: {},
+		effects: resolveMechanicalEffects([], 5),
 	};
 }
 
@@ -528,6 +530,7 @@ describe("spells picked for a feature (Magical Discoveries)", () => {
 				level: 6,
 				speciesName: null,
 				byHand: {},
+				effects: resolveMechanicalEffects([], 5),
 			},
 			"all",
 		);

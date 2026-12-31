@@ -193,6 +193,8 @@ The Character pane holds everything used turn to turn, in five boxes. Sketch: Pa
 
 Long press any stat: explanation and calculation. Frame, box and number colors are theme tokens.
 
+**Resistances and senses.** Short lines under the six stats: Resistances, Immunities, Vulnerabilities and Senses, each only when the character has any ("Senses  Darkvision 60 ft"). Tap a line to see the feature or item that gives each one; tapping that opens it.
+
 **Numbers from features.** Armor Class, maximum HP, Initiative, Speed and the ability scores include what the character's class, subclass, species, background and own features say in their rules text. A whole sentence has to match one of these, so custom content gets the same numbers by using them (N and M are numbers):
 
 | Changes | Wording |
@@ -207,7 +209,31 @@ Long press any stat: explanation and calculation. Frame, box and number colors a
 | Other speeds | You have a Climb Speed and a Swim Speed equal to your Speed. *(any of climb, swim, fly and burrow, alone or together)* |
 | Ability scores | Your Strength and Constitution scores increase by N, to a maximum of M. *(any abilities; the maximum has to be there. It counts after every other bonus)* |
 
-**Where a number comes from.** The breakdown behind a long press has a line per feature, by name, and says which class, background or feature gives a proficiency, or that it was set by hand. A line with › opens its source: a feature shows its effects, each with a switch, plus one for the **Whole feature** when it has several; worn armor shows its item actions (Take off). An effect switched off doesn't count for this character, and the feature stays on the sheet. The switches are only on the source, never in the breakdown.
+**Numbers from items.** Items work the same way, from their own text. An effect counts while the item is worn or held, and attuned when it needs attunement. "On your person" only needs attunement, not wearing. All the wordings above work, and these:
+
+| Changes | Wording |
+| --- | --- |
+| Armor Class, saving throws, ability checks, Initiative, spell attack rolls, a skill | You gain a +N bonus to Armor Class and saving throws while you wear this cloak. *(one or several; a skill as "Dexterity (Stealth) checks")* |
+| Armor Class without armor | While wearing these bracers, you gain a +N bonus to Armor Class if you are wearing no armor and using no Shield. |
+| That weapon's attack and damage | You gain a +N bonus to attack rolls and damage rolls made with this magic weapon. |
+| The same, or armor's Armor Class | You have a bonus to Armor Class determined by its rarity. *(the number comes from the name: "Chain Mail (+1)")* |
+| An ability score | Your Strength is N while you wear these gauntlets. *(only when it's lower)* |
+| An ability score | Your Constitution increases by N, to a maximum of M. |
+| Speed | Your Speed becomes N feet unless your Speed is higher. |
+| Other speeds | You have a Swim Speed of N feet while wearing this ring. |
+| Maximum HP | Your Hit Point maximum increases by N for each level you have attained. |
+| Spell save DC and attack | Your spell save DC and spell attack bonus each increase by N. |
+
+These work for features and items:
+
+| Changes | Wording |
+| --- | --- |
+| Senses | You have Darkvision with a range of N feet. |
+| Resistances, immunities | You have Resistance to Poison damage. |
+
+What has to be turned on, lasts for a time or needs a choice (a Ring of Resistance's damage type) stays text. Two of the same item count once. The sentences are kept in `src/engine/itemEffects.ts`.
+
+**Where a number comes from.** The breakdown behind a long press has a line per feature, by name, and says which class, background or feature gives a proficiency, or that it was set by hand. A line with › opens its source: a feature shows its effects, each with a switch, plus one for the **Whole feature** when it has several; an item shows its item actions (Take off, End attunement, Effects). **Effects** has the same switches for an item, one for the **Whole item**, and says when they don't count because the item isn't worn or attuned. The switches belong to that one item on that character. An effect switched off doesn't count for this character, and the feature stays on the sheet. The switches are only on the source, never in the breakdown.
 
 **Set by hand.** Any number can be set by the player: ability scores, checks, saves, skills, tools, passive scores, proficiency bonus, Armor Class, Initiative, speeds, a weapon's attack and damage modifiers, spell save DC and attack, prepared spells, spell slots, hit dice, carrying capacity, the drag limit and the attunement limit. Its breakdown (long press) ends with a **Set by hand** button that opens a popup with the number, **Set** and **Clear**. A number set by hand has a small ✎ on the sheet. Its breakdown keeps every line, adds a "Set by hand" line for the difference, and says what the number would be.
 

@@ -8,7 +8,7 @@
  * can be taken back at any time.
  */
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Touchable } from "../../components/gestures";
@@ -21,7 +21,8 @@ import { makeOpenChoice, openChoiceLimits, takeBackChoice, turnDownChoice } from
 import { madeChoices, openChoicesFor, type MadeChoice, type OpenChoice } from "../../engine/openChoices";
 import type { SpellLists } from "../../engine/spellLists";
 import type { RootStackProps } from "../../navigation/types";
-import { useCharacterStore } from "../../store/characterStore";
+import { effectiveScoresFor, useCharacterStore } from "../../store/characterStore";
+import { NO_GEAR } from "../../data/gear";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS, radii, spacing } from "../../theme/tokens";
 import { ChoiceEditor } from "./ChoiceEditor";
@@ -63,8 +64,13 @@ function OpenChoicesBody({ navigation, route }: RootStackProps<"OpenChoices">) {
 	const state = useCharacterStore((s) => s.activeState);
 	const features = useCharacterStore((s) => s.activeFeatures);
 	const hpRolls = useCharacterStore((s) => s.activeHpRolls);
-	const scores = useCharacterStore((s) => s.effectiveScores);
 	const settings = useCharacterStore((s) => s.activeSettings);
+	const rules = useCharacterStore((s) => s.activeRules);
+	// Without items: increases are for the character's own scores.
+	const scores = useMemo(
+		() => (character ? effectiveScoresFor(character, classes, features, settings, rules, state?.numberOverrides ?? {}, NO_GEAR) : null),
+		[character, classes, features, settings, rules, state?.numberOverrides],
+	);
 	const effects = useCharacterStore((s) => s.resolvedEffects);
 
 	const [content, setContent] = useState<BuilderContent | null>(null);
