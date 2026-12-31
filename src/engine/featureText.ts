@@ -36,7 +36,7 @@ import type { ContentFeature } from "../types/content";
 import type { AbilityKey, MechanicalEffect, SpeedModifierEffect } from "../types/mechanicalEffects";
 import { jsonList } from "./compendium";
 import { featuresUpTo } from "./features";
-import { resolveMechanicalEffects } from "./mechanicalEffects";
+import { resolveMechanicalEffects, type EffectSource } from "./mechanicalEffects";
 import { classTableValue } from "./spellbook";
 
 /**
@@ -86,6 +86,8 @@ export interface TextContext {
 /** A feature the character has through their class, subclass, species or background. */
 export interface RuleFeature {
 	id: string;
+	/** The key of its row in Notes, when that isn't the id: a background's feat is listed under the background's own feature. */
+	rowKey?: string;
 	name: string;
 	text: string;
 	classLevel: number | null;
@@ -384,8 +386,88 @@ function ruleKeys(rule: RuleFeature): string[] {
 	return [nameKey(rule.name), nameKey(rule.id.replace(/^.*_/, ""))];
 }
 
+/** One effect of a character's features, with what gives it. */
+export interface SourcedEffect {
+	effect: MechanicalEffect;
+	source: EffectSource;
+	/** What it changes, unique within its source. It has no amounts, so a switch stays off when a level changes the number. */
+	effectKey: string;
+	/** The player switched it off, by itself or with the whole feature. */
+	off: boolean;
+}
+
 /**
- * Every effect of a character's features: the ones saved on their own rows,
+ * What an effect changes, for every kind of effect.
+ *
+ * @param effect - The effect.
+ * @returns A key without amounts.
+ */
+function effectKind(effect: MechanicalEffect): string {
+	const known = changes(effect);
+	if (known) return known;
+	switch (effect.type) {
+		case "ProficiencyGrant":
+			return `proficiency:${effect.category}:${[...effect.options].sort().join("+")}`;
+		case "DamageResistance":
+			return `damage:${effect.level}:${[...effect.damageTypes].sort().join("+")}`;
+		case "SenseGrant":
+			return `sense:${effect.sense}`;
+		case "ResourceGrant":
+			return `resource:${effect.resourceKey}`;
+		default:
+			return `other:${effect.id}`;
+	}
+}
+
+/**
+ * The choice a row was saved for.
+ *
+ * @param row - The feature row, or null.
+ * @returns The choice's key, or null when the row isn't a choice.
+ */
+function slotKeyOf(row: CharacterFeature | null): string | null {
+	const key = (row?.chosenOptions as { slotKey?: unknown } | null | undefined)?.slotKey;
+	return typeof key === "string" ? key : null;
+}
+
+/**
+ * Where a row on the character shows up in Notes, so its effects are switched
+ * off on the feature the player sees.
+ *
+ * @param row - The feature row.
+ * @param rules - The features the character's content gives.
+ * @returns The source.
+ */
+function sourceOf(row: CharacterFeature, rules: RuleFeature[]): EffectSource {
+	const contentId = row.grantedById ?? row.sourceContentId;
+	const rule = rules.find((r) => contentId !== null && (r.id === contentId || r.rowKey === contentId));
+	// A choice made for a listed feature points at it with grantedById, also when that feature has no text of its own.
+	const listed = rule ? (rule.rowKey ?? rule.id) : row.grantedById;
+	const key = row.grantSource === "manual" ? `custom:${row.id}` : (listed ?? `saved:${row.id}`);
+	const picked = row.grantSource === "class" && slotKeyOf(row) !== null && row.grantedAtLevel !== null;
+	return { kind: "feature", key, name: row.snapshot?.name ?? row.name, ...(picked ? { detail: `level ${row.grantedAtLevel}` } : {}) };
+}
+
+/**
+ * Every effect of a character's features that counts. See {@link characterEffectList}.
+ *
+ * @param own - The character's feature rows.
+ * @param rules - The features their content gives, from {@link ruleFeaturesOf}.
+ * @param classes - Their classes.
+ * @param overrides - The player's changes to features, for the effects switched off.
+ * @returns The effects, without the ones switched off.
+ */
+export function characterEffects(
+	own: CharacterFeature[],
+	rules: RuleFeature[],
+	classes: Pick<CharacterClass, "classId" | "level">[],
+	overrides?: Record<string, FeatureOverride>,
+): MechanicalEffect[] {
+	return characterEffectList(own, rules, classes, overrides).flatMap((e) => (e.off ? [] : e.effect));
+}
+
+/**
+ * Every effect of a character's features, switched off or not: the ones saved on their own rows,
  * and the ones read from the text of those rows and of their class, subclass,
  * species and background features.
  *
@@ -397,23 +479,33 @@ function ruleKeys(rule: RuleFeature): string[] {
  * @param own - The character's feature rows.
  * @param rules - The features their content gives, from {@link ruleFeaturesOf}.
  * @param classes - Their classes.
- * @returns The effects.
+ * @param overrides - The player's changes to features, for the effects switched off.
+ * @returns The effects with their sources.
  */
-export function characterEffects(own: CharacterFeature[], rules: RuleFeature[], classes: Pick<CharacterClass, "classId" | "level">[]): MechanicalEffect[] {
+export function characterEffectList(
+	own: CharacterFeature[],
+	rules: RuleFeature[],
+	classes: Pick<CharacterClass, "classId" | "level">[],
+	overrides?: Record<string, FeatureOverride>,
+): SourcedEffect[] {
 	const level = classes.reduce((sum, c) => sum + c.level, 0);
 	// "srd-2024_sorcerer" is "sorcerer" and "homebrew_blood-hunter" is "blood hunter".
 	const classLevels = new Map(classes.map((c) => [c.classId.replace(/^.*[_:]/, "").replace(/-/g, " ").toLowerCase(), c.level]));
-	const saved = own.flatMap((f) => (f.mechanicalEffectsOverride ?? []).map((effect) => ({ keys: ownKeys(f.name, rules), effect })));
+	const saved = own.flatMap((f) => (f.mechanicalEffectsOverride ?? []).map((effect) => ({ keys: ownKeys(f.name, rules), effect, row: f })));
 	const read = [
 		...rules.map((f) => ({
 			keys: ruleKeys(f),
+			from: { kind: "feature", key: f.rowKey ?? f.id, name: f.name } as EffectSource,
+			row: null,
 			effects: readFeatureText(f.name, f.text, { level, classLevel: f.classLevel, gainedAt: f.gainedAt, tableValue: f.tableValue, classLevels }),
 		})),
 		...own.map((f) => ({
 			keys: ownKeys(f.name, rules),
+			from: sourceOf(f, rules),
+			row: f,
 			effects: readFeatureText(f.name, f.description ?? f.snapshot?.text ?? null, { level, classLevel: null, gainedAt: f.grantedAtLevel, addedByHand: f.grantSource === "manual", tableValue: null, classLevels }),
 		})),
-	].flatMap(({ keys, effects }, source) => effects.map((e) => ({ ...e, keys, source })));
+	].flatMap(({ keys, effects, from, row }, source) => effects.map((e) => ({ ...e, keys, source, from, row })));
 	// The ones that follow the character go first, so a fixed version of the same feature is the one left out.
 	read.sort((a, b) => Number(b.follows) - Number(a.follows));
 
@@ -421,8 +513,8 @@ export function characterEffects(own: CharacterFeature[], rules: RuleFeature[], 
 	const replaced = new Map<MechanicalEffect, MechanicalEffect | null>();
 	/** Which copy of a feature gave an effect. One copy can give two (+1 to Initiative, and the proficiency bonus). */
 	const taken = new Map<string, number>();
-	const out: MechanicalEffect[] = [];
-	for (const { effect, follows, keys, source } of read) {
+	const out: { effect: MechanicalEffect; from: EffectSource; row: CharacterFeature | null }[] = [];
+	for (const { effect, follows, keys, source, from, row } of read) {
 		const what = changes(effect);
 		const id = readKey(effect);
 		if (keys.some((k) => (taken.get(`${k}|${id}`) ?? source) !== source)) continue;
@@ -440,9 +532,25 @@ export function characterEffects(own: CharacterFeature[], rules: RuleFeature[], 
 			continue;
 		}
 		for (const s of same) replaced.set(s.effect, null);
-		out.push(effect);
+		out.push({ effect, from, row });
 	}
-	return [...saved.flatMap(({ effect }) => (replaced.has(effect) ? (replaced.get(effect) ?? []) : effect)), ...out];
+	const kept = saved.flatMap(({ effect, row }) => {
+		const counts = replaced.has(effect) ? replaced.get(effect) : effect;
+		return counts ? [{ effect: counts, from: sourceOf(row, rules), row }] : [];
+	});
+	/** How many effects of a source changed the same thing so far, to number the later ones. */
+	const times = new Map<string, number>();
+	return [...kept, ...out].map(({ effect, from, row }) => {
+		// Picks for different levels can share one row in Notes, so the pick is part of the key.
+		const slotKey = slotKeyOf(row);
+		const what = slotKey ? `${effectKind(effect)}@${slotKey}` : effectKind(effect);
+		const n = (times.get(`${from.key}|${what}`) ?? 0) + 1;
+		times.set(`${from.key}|${what}`, n);
+		const effectKey = n > 1 ? `${what}#${n}` : what;
+		const o = overrides?.[from.key];
+		// Checked after repeats are left out: switching one copy off must not bring the other one back.
+		return { effect, source: from, effectKey, off: !!o?.switchedOff || !!o?.effectsOff?.includes(effectKey) };
+	});
 }
 
 /**
@@ -451,10 +559,16 @@ export function characterEffects(own: CharacterFeature[], rules: RuleFeature[], 
  * @param own - The character's feature rows.
  * @param rules - The features their content gives.
  * @param classes - Their classes.
+ * @param overrides - The player's changes to features, for the effects switched off.
  * @returns The hit points.
  */
-export function featureHp(own: CharacterFeature[], rules: RuleFeature[], classes: Pick<CharacterClass, "classId" | "level">[]): number {
-	return resolveMechanicalEffects(characterEffects(own, rules, classes), classes.reduce((sum, c) => sum + c.level, 0)).flatBonuses.maxHp;
+export function featureHp(
+	own: CharacterFeature[],
+	rules: RuleFeature[],
+	classes: Pick<CharacterClass, "classId" | "level">[],
+	overrides?: Record<string, FeatureOverride>,
+): number {
+	return resolveMechanicalEffects(characterEffects(own, rules, classes, overrides), classes.reduce((sum, c) => sum + c.level, 0)).flatBonuses.maxHp;
 }
 
 /** The content a character's features come from. */
@@ -494,7 +608,7 @@ export function ruleFeaturesOf({ classes, progressions, otherIds, features, feat
 		const named = f.description.trim().toLowerCase();
 		const feat = feats.find((x) => x.name.trim().toLowerCase() === named);
 		const text = feat ? featText(feat as ContentFeature & { mechanicalEffects: unknown }) : f.description;
-		if (text) out.set(feat?.id ?? id, { id: feat?.id ?? id, name: feat?.name ?? f.name, text, classLevel: null, gainedAt: 1, tableValue: null });
+		if (text) out.set(feat?.id ?? id, { id: feat?.id ?? id, ...(feat ? { rowKey: id } : {}), name: feat?.name ?? f.name, text, classLevel: null, gainedAt: 1, tableValue: null });
 	}
 	return [...out.values()];
 }

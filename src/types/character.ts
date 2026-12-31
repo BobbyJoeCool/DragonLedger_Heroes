@@ -404,6 +404,10 @@ export interface FeatureOverride {
 	text?: string;
 	/** Tracked uses: a pool in Resources named after the feature. */
 	uses?: { name: string; max: number; resetOn: "shortRest" | "longRest" };
+	/** None of the feature's effects count for this character. */
+	switchedOff?: boolean;
+	/** Effects switched off one by one, by effect key (see characterEffectList in engine/featureText). */
+	effectsOff?: string[];
 }
 
 /** Per-character preferences, stored as JSON in characterSettings.preferences. */

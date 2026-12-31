@@ -7,12 +7,13 @@
  */
 
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { PopupProvider } from "../../components/ui/Popup";
 import { StatsPane } from "../../screens/sheet/StatsPane";
 import { useCharacterStore } from "../../store/characterStore";
 import { useSettingsStore } from "../../store/settingsStore";
-import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
+import { characterEffectList } from "../../engine/featureText";
+import { resolveMechanicalEffects, resolveSourcedEffects } from "../../engine/mechanicalEffects";
 import type { AppSettings, CharacterState, SkillEntry } from "../../types/character";
 import type { ContentItem, ContentSkill } from "../../types/content";
 import * as charDb from "../../db/characterDb";
@@ -20,6 +21,7 @@ import * as contentDb from "../../db/contentDb";
 
 jest.mock("../../db/characterDb", () => ({
 	saveCharacterState: jest.fn(async () => {}),
+	saveCharacterSettings: jest.fn(async () => {}),
 	addRollHistoryEntry: jest.fn(async () => "roll-id"),
 	getRollHistory: jest.fn(async () => []),
 }));
@@ -145,6 +147,28 @@ describe("proficiency and abilities", () => {
 		expect(screen.getByLabelText("Strength save +4")).toBeTruthy();
 		expect(screen.getByLabelText("Wisdom save +4, proficient")).toBeTruthy();
 		expect(screen.getByLabelText("Intelligence check −1")).toBeTruthy();
+	});
+
+	it("explains a score, and opens the feature behind a line in its place", async () => {
+		const row = { id: "g", characterId: "c1", grantSource: "manual", sourceContentId: null, grantedById: null, grantedAtLevel: null, isAutomatic: false, chosenOptions: null, snapshot: null, name: "Giant Blood", description: "Big.", mechanicalEffectsOverride: [{ type: "AbilityScoreBonus", id: "s", ability: "STR", amount: 2 }] };
+		useCharacterStore.setState({
+			activeCharacter: { id: "c1", name: "Drake", raceId: null, baseAbilityScores: { STR: 16, DEX: 10, CON: 14, INT: 8, WIS: 12, CHA: 16 } } as never,
+			activeFeatures: [row as never],
+			activeRules: [],
+			activeSettings: {},
+			resolvedEffects: resolveSourcedEffects(characterEffectList([row as never], [], []), 5),
+		});
+		await renderPane();
+		fireEvent(screen.getByTestId("score-STR"), "longPress");
+		expect(screen.getByText("Starting score")).toBeTruthy();
+		fireEvent.press(screen.getByLabelText("Giant Blood, 2"));
+		expect(screen.queryByTestId("score-explain")).toBeNull();
+		expect(within(screen.getByTestId("feature-effects")).getByText("+2 Strength")).toBeTruthy();
+		// One effect needs only its own switch.
+		expect(screen.queryByTestId("feature-effects-all")).toBeNull();
+		await act(async () => fireEvent.press(screen.getByTestId("feature-effect-0")));
+		expect(useCharacterStore.getState().effectiveScores?.STR).toBe(16);
+		useCharacterStore.setState({ activeFeatures: [], activeSettings: {} });
 	});
 
 	it("fast-rolls a save and logs it", async () => {

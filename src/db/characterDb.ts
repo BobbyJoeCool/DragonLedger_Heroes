@@ -1180,7 +1180,8 @@ export async function addRollHistoryEntry(
 			entry.grandTotal,
 			entry.advantageState,
 			entry.rawD20Rolls ? JSON.stringify(entry.rawD20Rolls) : null,
-			entry.modifiers ? JSON.stringify(entry.modifiers) : null,
+			// Only the label and amount are history; a breakdown part can also carry the feature it opens.
+			entry.modifiers ? JSON.stringify(entry.modifiers.map(({ label, amount }) => ({ label, amount }))) : null,
 			entry.context ? JSON.stringify(entry.context) : null,
 		],
 	);

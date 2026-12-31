@@ -23,6 +23,9 @@ import type { ContentBackground, ContentClass, ContentItem, ContentRace } from "
 import { useSheetEffects } from "./useCharacterContent";
 import { BreakdownTable, PopupText } from "../rolls/RollViews";
 import { useRoller } from "../rolls/useRoller";
+import { openFeatureSource } from "../notes/featurePopups";
+import { openItemActions } from "../inventory/itemPopups";
+import type { EffectSource } from "../../engine/mechanicalEffects";
 
 /** One stat frame's content. */
 interface StatCell {
@@ -79,6 +82,22 @@ export function CoreStatsBox({
 	const perception = passiveBreakdown(skillBreakdown("perception", scores, level, resolved, state.skillEntries));
 	const insight = passiveBreakdown(skillBreakdown("insight", scores, level, resolved, state.skillEntries));
 
+	/**
+	 * Opens what a breakdown line comes from: a feature with its switches, or a
+	 * worn item with its actions (Take off).
+	 *
+	 * Side effects: closes the breakdown and opens a popup.
+	 *
+	 * @param source - The feature or item.
+	 */
+	const openSource = (source: EffectSource) => {
+		if (source.kind === "feature") return openFeatureSource(popup, source);
+		const entry = useCharacterStore.getState().activeState?.inventory.find((e) => e.equipped && e.itemContentId === source.key);
+		if (!entry) return;
+		popup.closeTop();
+		openItemActions(popup, entry.id, items, race?.size ?? null);
+	};
+
 	const explain = (title: string, intro: string, b: Breakdown, totalLabel: string, unsigned = true) =>
 		popup.open({
 			title,
@@ -87,7 +106,7 @@ export function CoreStatsBox({
 			children: (
 				<View>
 					<PopupText>{intro}</PopupText>
-					<BreakdownTable parts={b.parts} totalLabel={totalLabel} total={b.total} unsigned={unsigned} testID="stat-breakdown" />
+					<BreakdownTable parts={b.parts} totalLabel={totalLabel} total={b.total} unsigned={unsigned} onSource={openSource} testID="stat-breakdown" />
 				</View>
 			),
 		});

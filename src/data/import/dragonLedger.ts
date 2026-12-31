@@ -219,11 +219,14 @@ function readSettings(v: unknown): CharacterSettings {
 	for (const [key, o] of Object.entries(isObject(s.featureOverrides) ? s.featureOverrides : {})) {
 		if (!isObject(o)) continue;
 		const uses = isObject(o.uses) && text(o.uses.name) && typeof o.uses.max === "number" ? o.uses : null;
+		const off = Array.isArray(o.effectsOff) ? o.effectsOff.filter((k): k is string => typeof k === "string") : [];
 		overrides[key] = {
 			...(o.pinned === true ? { pinned: true } : {}),
 			...(o.hidden === true ? { hidden: true } : {}),
 			...(typeof o.text === "string" ? { text: o.text } : {}),
 			...(uses ? { uses: { name: uses.name as string, max: int(uses.max, 0), resetOn: uses.resetOn === "shortRest" ? "shortRest" : "longRest" } } : {}),
+			...(o.switchedOff === true ? { switchedOff: true } : {}),
+			...(off.length ? { effectsOff: off } : {}),
 		};
 	}
 	const spellLists = readSpellLists(s.spellLists);

@@ -1,6 +1,7 @@
 # Numbers read from a feature's rules text (#67): a custom feature gives Elara (Wizard 2, Elf,
 # Strength 8) a climb and a swim speed and 4 more Strength, up to a maximum of 10. The Character
-# pane shows both speeds on one line and the Stats pane the new score. Deleting the feature takes
+# pane shows both speeds on one line and the Stats pane the new score. Its Strength
+# effect is switched off from the score. Deleting the feature takes
 # them away again; the clean-up does that when a step before it fails, so later runs start the same.
 # Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
 appId: host.exp.Exponent
@@ -90,6 +91,29 @@ onFlowComplete:
 - assertVisible:
     id: "ability-STR-score"
     text: "10"
+
+# The score names the feature. Tapping it opens the feature, where one effect can be switched off (#97).
+- longPressOn:
+    id: "score-STR"
+- assertVisible: "Starting score"
+- tapOn: "Tide Climber, up to 10.*"
+- assertVisible:
+    id: "feature-effects-all"
+- takeScreenshot: feature-effects
+- tapOn:
+    id: "feature-effect-2"
+- tapOn:
+    id: "feature-effects-close"
+- assertVisible:
+    id: "ability-STR-score"
+    text: "8"
+# The speeds still count.
+- tapOn:
+    id: "sheet-tab-character"
+- scrollUntilVisible:
+    element: "Speed 30 feet, climb 30 feet, swim 30 feet"
+    centerElement: true
+    timeout: 60000
 
 - runFlow: subflows/delete-tide-climber.yaml
 - tapOn:

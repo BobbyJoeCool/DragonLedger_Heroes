@@ -41,7 +41,7 @@ import {
 } from "../engine/builder";
 import { classToolSlot, equipmentGroups, equipmentPlan, pickedItem, planPicks, toolLabel, type EquipmentPlan } from "../engine/startingEquipment";
 import { DEFAULT_SCORES, abilitiesDone, baseScores, choiceDone, finalScores, parseDraft, scoresWithBackground, type ChoiceValue, type WizardState } from "../screens/wizard/WizardState";
-import type { AbilityKey, AbilityScores, Character, CharacterClass, CharacterFeature, CharacterState, InventoryEntry, KnownSpellEntry, SkillEntry } from "../types/character";
+import type { AbilityKey, AbilityScores, Character, CharacterClass, CharacterFeature, CharacterState, FeatureOverride, InventoryEntry, KnownSpellEntry, SkillEntry } from "../types/character";
 import { resolveMechanicalEffects, type ResolvedEffects } from "../engine/mechanicalEffects";
 import type { AbilityScoreBonusEffect, ProficiencyGrantEffect } from "../types/mechanicalEffects";
 import type { ContentBackground, ContentClass, ContentFeature, ContentItem, ContentRace, ContentSpell, ContentSubclass } from "../types/content";
@@ -1077,7 +1077,8 @@ export function draftScores(draft: WizardState, content: BuilderContent): Abilit
  * @param classId - The class gaining the level.
  * @param choices - What was picked for the level.
  * @param content - The builder content.
- * @returns The rows, rules features and classes after it.
+ * @param overrides - The player's changes to features, for the effects switched off.
+ * @returns The rows, rules features, classes and changes after it.
  */
 function afterLevelUp(
 	owner: FeatureOwner,
@@ -1086,6 +1087,7 @@ function afterLevelUp(
 	classId: string,
 	choices: { slot: ChoiceSlot; value: ChoiceValue }[],
 	content: BuilderContent,
+	overrides?: Record<string, FeatureOverride>,
 ): Parameters<typeof characterEffects> {
 	const subclass = choices.find((c) => c.slot.kind === "subclass")?.value.subclassId;
 	const after = classes.some((c) => c.classId === classId)
@@ -1093,7 +1095,7 @@ function afterLevelUp(
 		: [...classes, { classId, subclassId: subclass ?? null, level: 1 }];
 	const level = after.reduce((sum, c) => sum + c.level, 0);
 	const added = choices.flatMap(({ slot, value }) => choiceFeatureRows("", slot, value, content, level)).map((r) => ({ ...r, id: "" }));
-	return [[...features, ...added], ruleFeaturesFrom(owner, after, content), after];
+	return [[...features, ...added], ruleFeaturesFrom(owner, after, content), after, overrides];
 }
 
 /**
@@ -1104,8 +1106,8 @@ function afterLevelUp(
  * @returns The hit points gained.
  */
 export function levelUpFeatureHp(...args: Parameters<typeof afterLevelUp>): number {
-	const [owner, features, classes, , , content] = args;
-	return featureHp(...afterLevelUp(...args)) - featureHp(features, ruleFeaturesFrom(owner, classes, content), classes);
+	const [owner, features, classes, , , content, overrides] = args;
+	return featureHp(...afterLevelUp(...args)) - featureHp(features, ruleFeaturesFrom(owner, classes, content), classes, overrides);
 }
 
 /**

@@ -25,13 +25,13 @@ import { deletePortrait } from "../data/portraits";
 import * as charDb from "../db/characterDb";
 import { inTransaction, type Writer } from "../db/transaction";
 import {
-	resolveMechanicalEffects,
+	resolveSourcedEffects,
 	type ResolvedEffects,
 } from "../engine/mechanicalEffects";
 import { abilityModifier, effectiveAbilityScores } from "../engine/abilities";
 import { effectiveMaxHp, maxHp } from "../engine/hp";
 import { trackedUseEffects } from "../engine/features";
-import { characterEffects, withEditedText, type RuleFeature } from "../engine/featureText";
+import { characterEffectList, withEditedText, type RuleFeature } from "../engine/featureText";
 import { loadRuleFeatures } from "../data/ruleFeatures";
 import { useContentStore } from "./contentStore";
 import { normalizeVitals } from "../engine/vitals";
@@ -210,8 +210,10 @@ function resolveAllEffects(
 	classes: CharacterClass[],
 	settings: CharacterSettings,
 ): ResolvedEffects {
-	const effects = [...characterEffects(withEditedText(features, settings.featureOverrides), rules, classes), ...trackedUseEffects(settings.featureOverrides)];
-	return resolveMechanicalEffects(effects, computeLevel(classes));
+	const overrides = settings.featureOverrides;
+	const counting = characterEffectList(withEditedText(features, overrides), rules, classes, overrides).filter((e) => !e.off);
+	const uses = trackedUseEffects(overrides).map((effect) => ({ effect, source: null }));
+	return resolveSourcedEffects([...counting, ...uses], computeLevel(classes));
 }
 
 /**
