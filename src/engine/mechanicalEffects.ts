@@ -1,5 +1,5 @@
 /**
- * Adds up every effect a character has (from features, feats and worn items)
+ * Adds up every effect a character has (from features, feats, worn items and active spells)
  * into what the sheet's calculations use, keeping what gives each part. Pure
  * functions, no side effects.
  */
@@ -15,6 +15,7 @@ import type {
 	ACEffect,
 	SenseGrantEffect,
 	ResourceGrantEffect,
+	DiceBonusEffect,
 } from "../types/mechanicalEffects";
 import type { NumberOverrides } from "../types/character";
 import { characterProficiency, proficiencyBonus } from "./abilities";
@@ -23,10 +24,11 @@ import { characterProficiency, proficiencyBonus } from "./abilities";
 
 /** What a change to a number comes from, so the sheet can name it and open it. */
 export interface EffectSource {
-	kind: "feature" | "item";
+	kind: "feature" | "item" | "spell";
 	/**
 	 * A feature's key in the Notes pane (its content id, "saved:<row>" or "custom:<row>"). For an item, "item:<entry id>"
 	 * when one of its effects gives the number, or its content id for the armor or shield itself.
+	 * For a spell, "spell:<content id>".
 	 */
 	key: string;
 	name: string;
@@ -42,7 +44,7 @@ export interface EffectWithSource {
 
 /** What one source adds to one number. */
 export interface EffectPart {
-	/** The number: "ability:STR", "flat:initiative", "skill:stealth", "ac", "acInArmor", "speed" or "speedSet". */
+	/** The number: "ability:STR", "flat:initiative", "skill:stealth", "save:DEX", "ac", "acInArmor", "speed" or "speedSet". */
 	target: string;
 	amount: number;
 	source: EffectSource;
@@ -82,6 +84,23 @@ export interface WeaponBonus {
 	weaponId?: string;
 	/** The kinds of weapon it's for, by name in lower case. */
 	weapons?: string[];
+	source?: EffectSource;
+}
+
+/** A minimum for the Armor Class (Barkskin: 17). */
+export interface AcMinimum {
+	amount: number;
+	source?: EffectSource;
+}
+
+/** Something the walking speed is multiplied by. */
+export interface SpeedFactor {
+	factor: number;
+	source?: EffectSource;
+}
+
+/** Dice rolled along with some rolls. */
+export interface DiceBonus extends Pick<DiceBonusEffect, "target" | "dice" | "subtract" | "skillKey" | "damageType"> {
 	source?: EffectSource;
 }
 
@@ -141,6 +160,8 @@ export interface ResolvedFlatBonuses {
 	spellAttack: number;
 	spellSaveDc: number;
 	perSkill: Record<string, number>;
+	/** Bonuses to one ability's saving throws; not in savingThrowAll. */
+	perSave: Partial<Record<AbilityKey, number>>;
 }
 
 export type ResistanceLevel = "resistance" | "immunity" | "vulnerability";
@@ -164,6 +185,8 @@ export interface ResolvedAC {
 	armorBonuses: number;
 	/** Bonuses that only count without armor (Bracers of Defense), and for some without a shield too. */
 	unarmoredBonuses: { amount: number; requiresNoShield: boolean; source?: EffectSource }[];
+	/** What a lower total is raised to. */
+	minimums: AcMinimum[];
 }
 
 /** A walking speed bonus that depends on what's worn. */
@@ -202,6 +225,10 @@ export interface ResolvedEffects {
 	speedModifiers: Record<keyof ResolvedSpeeds, ResolvedSpeedModifier>;
 	/** Walking speed bonuses that some armor or a shield switches off; not in the two above. */
 	conditionalSpeeds: ConditionalSpeed[];
+	/** What the walking speed is multiplied by, after everything added to it. */
+	speedFactors: SpeedFactor[];
+	/** Dice rolled along with attack rolls, saves, checks or weapon damage. */
+	diceBonuses: DiceBonus[];
 	flatBonuses: ResolvedFlatBonuses;
 	damageResistances: Record<string, ResistanceLevel>;
 	ac: ResolvedAC;
@@ -262,6 +289,8 @@ export function resolveSourcedEffects(effects: readonly EffectWithSource[], char
 			burrow: { set: null, add: 0 },
 		},
 		conditionalSpeeds: [],
+		speedFactors: [],
+		diceBonuses: [],
 		flatBonuses: {
 			maxHp: 0,
 			initiative: 0,
@@ -275,9 +304,10 @@ export function resolveSourcedEffects(effects: readonly EffectWithSource[], char
 			spellAttack: 0,
 			spellSaveDc: 0,
 			perSkill: {},
+			perSave: {},
 		},
 		damageResistances: {},
-		ac: { formulas: [], bonuses: 0, armorBonuses: 0, unarmoredBonuses: [] },
+		ac: { formulas: [], bonuses: 0, armorBonuses: 0, unarmoredBonuses: [], minimums: [] },
 		senses: { darkvision: 0, blindsight: 0, tremorsense: 0, truesight: 0 },
 		resources: [],
 		customDescriptions: [],
@@ -320,7 +350,8 @@ export function resolveSourcedEffects(effects: readonly EffectWithSource[], char
 				resolveProficiency(profMap, effect, source);
 				break;
 			case "SpeedModifier":
-				if (effect.equalsWalk) result.speedModifiers[effect.mode].equalsWalk = true;
+				if (effect.operation === "multiply") result.speedFactors.push({ factor: effect.amount, ...named });
+				else if (effect.equalsWalk) result.speedModifiers[effect.mode].equalsWalk = true;
 				else if (SPEED_CONDITIONS.has(effect.condition) && effect.mode === "walk" && effect.operation === "add") {
 					result.conditionalSpeeds.push({ amount: effect.amount, condition: effect.condition!, ...named });
 				} else {
@@ -335,7 +366,7 @@ export function resolveSourcedEffects(effects: readonly EffectWithSource[], char
 					break;
 				}
 				resolveFlatBonus(result.flatBonuses, effect, flatAmount(effect, characterLevel, proficiency));
-				note(source, effect.skillKey ? `skill:${effect.skillKey}` : `flat:${effect.target}`, flatAmount(effect, characterLevel, proficiency));
+				note(source, effect.skillKey ? `skill:${effect.skillKey}` : onlySave(effect) ? `save:${effect.ability}` : `flat:${effect.target}`, flatAmount(effect, characterLevel, proficiency));
 				break;
 			case "DamageResistance":
 				resolveDamageResistance(result.damageResistances, effect);
@@ -343,6 +374,7 @@ export function resolveSourcedEffects(effects: readonly EffectWithSource[], char
 				break;
 			case "AC":
 				resolveAC(result.ac, effect, source);
+				if (effect.mode === "minimum") result.ac.minimums.push({ amount: effect.amount ?? 0, ...named });
 				if (effect.mode === "bonus" && !effect.requiresUnarmored) note(source, effect.requiresArmor ? "acInArmor" : "ac", effect.amount ?? 0);
 				break;
 			case "SenseGrant":
@@ -353,6 +385,11 @@ export function resolveSourcedEffects(effects: readonly EffectWithSource[], char
 			case "ResourceGrant":
 				resolveResource(result.resources, effect);
 				break;
+			case "DiceBonus": {
+				const { type: _type, id: _id, ...bonus } = effect;
+				result.diceBonuses.push({ ...bonus, ...named });
+				break;
+			}
 			case "Custom":
 				result.customDescriptions.push(effect.description);
 				break;
@@ -467,6 +504,16 @@ export function flatAmount(effect: FlatBonusEffect, characterLevel: number, prof
 }
 
 /**
+ * Whether a flat bonus is for one ability's saving throws only.
+ *
+ * @param effect - The effect.
+ * @returns True when it is.
+ */
+function onlySave(effect: FlatBonusEffect): effect is FlatBonusEffect & { ability: AbilityKey } {
+	return effect.target === "savingThrowAll" && effect.ability !== undefined;
+}
+
+/**
  * Adds one flat bonus.
  *
  * @param bonuses - The bonuses so far; changed in place.
@@ -481,6 +528,8 @@ function resolveFlatBonus(
 	if (effect.skillKey) {
 		bonuses.perSkill[effect.skillKey] =
 			(bonuses.perSkill[effect.skillKey] ?? 0) + amount;
+	} else if (onlySave(effect)) {
+		bonuses.perSave[effect.ability] = (bonuses.perSave[effect.ability] ?? 0) + amount;
 	} else {
 		bonuses[effect.target] += amount;
 	}

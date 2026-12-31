@@ -12,19 +12,22 @@
 
 import React, { useCallback, useMemo, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
-import { Button, Chip, SegmentedControl, type PopupController, type SegmentOption } from "../ui";
+import { Button, Chip, SegmentedControl, Switch, type PopupController, type SegmentOption } from "../ui";
 import { Touchable } from "../gestures";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS, radii } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
-import type { KnownSpellEntry } from "../../types/character";
+import type { ActiveSpell, CharacterState, KnownSpellEntry } from "../../types/character";
 import type { ContentSpell } from "../../types/content";
 import { addSpell, componentsOf, grantOf, isKnownIn, levelName, onClassList, onNamedList, removeSpell, schoolName, swapSpell, type SpellSource } from "../../engine/spellbook";
 import { PopupText } from "../rolls/RollViews";
 import { shownRows } from "../../data/shownContent";
 import { SpellTag } from "./SpellRowView";
 import { castOptions, castSpell, type CastOption } from "../../engine/vitals";
+import { spellDuration } from "../../engine/activeSpells";
+import { higherLevelText, isSelfSpell } from "../../engine/spellEffects";
 import { recordStateChange } from "../character/stateHistory";
+import { ChoiceChips, choiceNow, startOnCharacter, type SpellStart } from "./startSpell";
 
 /** Most rows the picker draws at once. */
 export const PICKER_LIMIT = 50;
@@ -48,12 +51,7 @@ export function spellKindLine(spell: ContentSpell): string {
 export function SpellDetailBody({ spell }: { spell: ContentSpell }) {
 	const t = useTheme();
 	const comps = componentsOf(spell.components);
-	let higher: string | null = null;
-	try {
-		higher = (JSON.parse(spell.extraData ?? "{}") as { higherLevel?: string | null }).higherLevel ?? null;
-	} catch {
-		higher = null;
-	}
+	const higher = higherLevelText(spell);
 	/**
 	 * One stat line of the detail card.
 	 *
@@ -132,7 +130,7 @@ export type CastSource = Parameters<typeof castOptions>[2];
 /**
  * Opens the Cast picker: each way to cast the spell (a slot level, a pact slot, each
  * feature's free cast, as a ritual). Casting spends it; a concentration spell also starts concentration, ending
- * the one held.
+ * the one held. A spell that lasts can also start on the character, with the "On me" switch.
  *
  * Side effects: opens a popup; choosing saves the character's state and adds a Roll history row.
  *
@@ -143,41 +141,90 @@ export type CastSource = Parameters<typeof castOptions>[2];
 export function openCastSpell(popup: PopupController, spell: ContentSpell, source: CastSource): void {
 	const state = useCharacterStore.getState().activeState;
 	if (!state) return;
-	const options = castOptions(state, spell, source);
-	const held = state.combat?.concentration;
+	/** Closes the popup; set once it is open. */
 	let close = () => {};
 	close = popup.open({
 		title: `Cast ${spell.name}`,
 		subtitle: spell.concentration ? "Concentration" : spellKindLine(spell),
 		testID: "spell-cast",
-		children: (
-			<View style={styles.castList}>
-				{spell.concentration && held && held.spellId !== spell.id ? (
-					<PopupText testID="spell-cast-replaces">Casting this ends your concentration on {held.name}.</PopupText>
-				) : null}
-				{/* Spent free casts are still listed, but don't say how to cast an unprepared spell. */}
-				{options.length === 0 || (source.prepared === false && !options.some((o) => o.available)) ? (
-					<PopupText testID="spell-cast-none">
-						{source.prepared === false ? "Prepare this spell to cast it." : "No slots of this level or higher."}
-					</PopupText>
-				) : null}
-				{options.map((o, i) => (
-					<Button
-						key={i}
-						label={o.label}
-						variant={i === 0 ? "primary" : "secondary"}
-						disabled={!o.available}
-						onPress={() => {
-							close();
-							castWith(spell, o.choice, o.label);
-						}}
-						testID={`spell-cast-option-${i}`}
-					/>
-				))}
-			</View>
-		),
+		children: <CastPanel spell={spell} source={source} state={state} onCast={() => close()} />,
 		actions: [{ label: "Cancel", variant: "secondary" }],
 	});
+}
+
+/**
+ * The Cast picker's body: the "On me" switch for a spell that lasts, what has
+ * to be picked for it, and a button per way to cast.
+ *
+ * "On me" starts on for a spell with a range of Self. With it on, the buttons
+ * wait until the spell's choice is made (the damage type of Protection from Energy).
+ *
+ * Side effects: casting saves the character's state and adds a Roll history row.
+ *
+ * @param props.spell - The spell.
+ * @param props.source - How its source spends slots, and whether the spell is prepared.
+ * @param props.state - The character's state when the picker opened.
+ * @param props.onCast - Called just before casting, to close the popup.
+ * @returns The body.
+ */
+function CastPanel({ spell, source, state, onCast }: { spell: ContentSpell; source: CastSource; state: CharacterState; onCast: () => void }) {
+	const t = useTheme();
+	const lasts = spellDuration(spell.duration).lasts;
+	const [onMe, setOnMe] = useState(lasts && isSelfSpell(spell));
+	const [choice, setChoice] = useState<ActiveSpell["choice"]>();
+	const needed = useMemo(() => (lasts ? choiceNow(spell) : null), [lasts, spell]);
+	const options = castOptions(state, spell, source);
+	const held = state.combat?.concentration;
+	const castable = options.some((o) => o.available);
+	const waiting = onMe && !!needed && !choice;
+	return (
+		<View style={styles.castList}>
+			{spell.concentration && held && held.spellId !== spell.id ? (
+				<PopupText testID="spell-cast-replaces">Casting this ends your concentration on {held.name}.</PopupText>
+			) : null}
+			{/* Spent free casts are still listed, but don't say how to cast an unprepared spell. */}
+			{options.length === 0 || (source.prepared === false && !castable) ? (
+				<PopupText testID="spell-cast-none">
+					{source.prepared === false ? "Prepare this spell to cast it." : "No slots of this level or higher."}
+				</PopupText>
+			) : null}
+			{lasts && castable ? (
+				<View style={styles.onMe}>
+					<View style={styles.onMeText}>
+						<Text style={[styles.pickName, { color: t.ink }]}>On me</Text>
+						<Text style={[styles.pickSub, { color: t.muted }]}>Active on this character until it ends</Text>
+					</View>
+					<Switch value={onMe} onValueChange={setOnMe} accessibilityLabel="On me" testID="spell-cast-on-me" />
+				</View>
+			) : null}
+			{onMe && needed && castable ? <ChoiceChips title={needed.title} options={needed.options} value={choice?.value} onPick={setChoice} testID="spell-cast-choice" /> : null}
+			{options.map((o, i) => (
+				<Button
+					key={i}
+					label={o.label}
+					variant={i === 0 ? "primary" : "secondary"}
+					disabled={!o.available || waiting}
+					onPress={() => {
+						onCast();
+						castWith(spell, o.choice, o.label, onMe ? { castLevel: slotLevel(o.choice.slotKey, source.pactLevel) ?? undefined, choice } : null);
+					}}
+					testID={`spell-cast-option-${i}`}
+				/>
+			))}
+		</View>
+	);
+}
+
+/**
+ * The level of the slot a casting spends.
+ *
+ * @param slotKey - The slot pool ("3" or "pact"), or null for none.
+ * @param pactLevel - The level of the character's pact slots, or null.
+ * @returns The level, or null without a slot: then the spell is cast at its own level.
+ */
+function slotLevel(slotKey: string | null, pactLevel: number | null): number | null {
+	if (slotKey === null) return null;
+	return slotKey === "pact" ? pactLevel : Number(slotKey);
 }
 
 /**
@@ -188,14 +235,16 @@ export function openCastSpell(popup: PopupController, spell: ContentSpell, sourc
  * @param spell - The spell.
  * @param choice - Slot or free cast.
  * @param how - The option's label, for the log.
+ * @param onMe - The slot level and choice when the spell also starts on the character, or null.
  */
-function castWith(spell: ContentSpell, choice: CastOption["choice"], how: string): void {
+function castWith(spell: ContentSpell, choice: CastOption["choice"], how: string, onMe: Pick<SpellStart, "castLevel" | "choice"> | null): void {
 	const store = useCharacterStore.getState();
 	const state = store.activeState;
 	if (!state) return;
 	// Only the count at the end of the label is left out of the log: a feature's name can have brackets too.
-	const next = castSpell(state, { ...choice, concentration: spell.concentration ? { spellId: spell.id, name: spell.name } : null });
-	if (!next) return;
+	const cast = castSpell(state, { ...choice, concentration: spell.concentration ? { spellId: spell.id, name: spell.name } : null });
+	if (!cast) return;
+	const next = onMe ? startOnCharacter(cast, spell, { ...onMe, castBy: "self", ...(spell.concentration ? { concentration: true } : {}) }) : cast;
 	void store.saveState(next);
 	void recordStateChange(
 		{
@@ -480,6 +529,8 @@ export function AddSpellPanel({
 
 const styles = StyleSheet.create({
 	castList: { gap: 8 },
+	onMe: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 4 },
+	onMeText: { flex: 1 },
 	stat: { flexDirection: "row", gap: 8, paddingVertical: 2 },
 	statLabel: { fontSize: 14, width: 104 },
 	statValue: { flex: 1, fontFamily: FONTS.body, fontSize: 16 },

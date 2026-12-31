@@ -1,5 +1,5 @@
 /**
- * The 9-type mechanical effects system.
+ * The mechanical effects system.
  * Developer decided to pull this forward from deferred — all types designed upfront.
  * Effects are stored as JSON arrays on content rows (contentFeatures.mechanicalEffects,
  * nested in contentRaces.traits, etc.) and resolved at runtime by the engine.
@@ -43,7 +43,8 @@ export interface SpeedModifierEffect extends BaseEffect {
 	type: "SpeedModifier";
 	mode: "walk" | "fly" | "swim" | "climb" | "burrow";
 	amount: number;
-	operation: "set" | "add";
+	/** "multiply" is for the walking speed, after everything that adds to it (Haste: 2, Slow: 0.5). */
+	operation: "set" | "add" | "multiply";
 	/** What the character can't wear for it to count. A Monk's speed needs no armor and no shield. */
 	condition?: "noArmor" | "noArmorOrShield" | "noHeavyArmor";
 	/** The speed is the same as the walking speed, whatever that is now ("a Climb Speed equal to your Speed"); the amount is unused. */
@@ -70,6 +71,8 @@ export interface FlatBonusEffect extends BaseEffect {
 	/** Adds the proficiency bonus on top of the amount, like the Alert feat, so it grows with the level. */
 	proficiency?: boolean;
 	skillKey?: string;
+	/** A bonus to all saving throws that is only for one ability's (Slow: −2 to Dexterity saves). */
+	ability?: AbilityKey;
 	/** An attack or damage bonus of one weapon only, by inventory entry id (a Longsword +1). */
 	weaponId?: string;
 	/** An attack or damage bonus for some kinds of weapon only, by name ("longbow", for Bracers of Archery). */
@@ -84,7 +87,8 @@ export interface DamageResistanceEffect extends BaseEffect {
 
 export interface ACEffect extends BaseEffect {
 	type: "AC";
-	mode: "formula" | "bonus";
+	/** "minimum" raises a lower total to the amount, whatever it's made of (Barkskin: 17). */
+	mode: "formula" | "bonus" | "minimum";
 	formula?: string;
 	amount?: number;
 	/** Abilities whose modifiers a formula adds to its amount (Unarmored Defense: 10 with DEX and CON), so it follows the scores. */
@@ -114,6 +118,20 @@ export interface ResourceGrantEffect extends BaseEffect {
 	scaling?: { level: number; max: number }[];
 }
 
+/** Dice rolled along with other rolls (Bless: 1d4 with attack rolls and saving throws). */
+export interface DiceBonusEffect extends BaseEffect {
+	type: "DiceBonus";
+	/** The rolls it's for. "weaponDamage" is extra damage of its own type. */
+	target: "attack" | "save" | "check" | "weaponDamage";
+	/** "1d4" */
+	dice: string;
+	/** The dice are taken off the roll (Bane). */
+	subtract?: boolean;
+	/** Only checks with this skill (Guidance). */
+	skillKey?: string;
+	damageType?: string;
+}
+
 export interface CustomEffect extends BaseEffect {
 	type: "Custom";
 	description: string;
@@ -128,4 +146,5 @@ export type MechanicalEffect =
 	| ACEffect
 	| SenseGrantEffect
 	| ResourceGrantEffect
+	| DiceBonusEffect
 	| CustomEffect;

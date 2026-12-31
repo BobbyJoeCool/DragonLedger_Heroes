@@ -154,7 +154,7 @@ function update(change: (state: CharacterState) => CharacterState): Promise<Char
  * The combat bar.
  *
  * Side effects: the chips, movement, End turn and Leave combat save the character's state;
- * End turn may open a popup naming conditions that ran out.
+ * End turn may open a popup naming conditions and spells that ran out.
  *
  * @param props.controls - From {@link useCombatControls}.
  * @param props.compact - Two rows (phone).
@@ -169,7 +169,7 @@ export function CombatBar({ controls, compact, popup }: { controls: CombatContro
 	if (!inCombat) return null;
 
 	/**
-	 * Ends the turn and names any conditions that ran out.
+	 * Ends the turn and names any conditions and spells that ran out.
 	 *
 	 * Side effects: saves the character's state; may open a popup.
 	 *
@@ -177,17 +177,19 @@ export function CombatBar({ controls, compact, popup }: { controls: CombatContro
 	 */
 	const finishTurn = async () => {
 		let expired: string[] = [];
+		let spells: string[] = [];
 		const state = await update((s) => {
 			const r = endTurn(s);
-			expired = r.expired;
+			expired = r.expired.map(controls.conditionName);
+			spells = r.endedSpells;
 			return r.state;
 		});
-		if (state && expired.length) {
+		if (state && expired.length + spells.length) {
 			popup.open({
 				title: `Round ${state.combat.round}`,
-				subtitle: "Conditions ended",
+				subtitle: !spells.length ? "Conditions ended" : !expired.length ? "Spells ended" : "Conditions and spells ended",
 				testID: "combat-expired",
-				children: <PopupText>{expired.map(controls.conditionName).join(", ")} ended.</PopupText>,
+				children: <PopupText>{[...expired, ...spells].join(", ")} ended.</PopupText>,
 				actions: [{ label: "OK" }],
 			});
 		}

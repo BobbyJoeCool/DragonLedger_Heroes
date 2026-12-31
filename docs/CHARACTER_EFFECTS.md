@@ -120,7 +120,7 @@ flowchart TD
 | Custom feature | Notes, or an import | Delete, in Notes | No change |
 | Item | Inventory, Compendium, or starting equipment | Take it off, end attunement or remove it, and its effects stop. Or switch off its effects, in its actions. | No change |
 | Known spell | Spells pane, Compendium, or a choice | Remove it from the spell list | No change |
-| Active spell | Not possible | Not possible | Start it on the character, also when someone else cast it; end it by hand, when its time runs out, or when concentration drops |
+| Active spell | On me when casting it, or + in the Conditions box, also when someone else cast it | End it by hand; it also ends when its time runs out or concentration drops. Or switch off its effects, on its card. | No change |
 | Condition | Conditions box | Remove it, or let its time run out | No change |
 
 Effects can be switched off one by one, or all at once with the whole feature.
@@ -133,18 +133,18 @@ Effects can be switched off one by one, or all at once with the whole feature.
 
 | Number on the sheet | Set as a basic | Features, feats and traits | Items | Active spells | Conditions |
 |---|---|---|---|---|---|
-| Ability scores | yes: starting scores | yes | yes | planned | planned |
-| Maximum HP | yes: hit die, each level | yes | yes | planned | planned |
-| Armor Class | no | yes | yes | planned | planned |
-| Initiative | no | yes | yes | planned | advantage and Exhaustion: yes |
-| Speed, and fly, climb, swim, burrow | yes: species | yes | yes, and too much weight | planned | Exhaustion: yes; others: planned |
-| Saving throws | yes: the first class's two saves | planned | yes | planned | disadvantage and Exhaustion: yes |
-| Skills and tools | yes: class and background | proficiency from a choice: yes; bonuses: planned | bonuses: yes | planned | disadvantage and Exhaustion: yes |
-| Attack rolls | no | planned | yes | planned | advantage, disadvantage and Exhaustion: yes |
-| Damage rolls | no | planned | yes | planned | no |
-| Spell save DC and spell attack | no | planned | yes | planned | planned |
-| Resistances and immunities | no | yes | yes | planned | planned |
-| Darkvision and other senses | no | yes | yes | planned | no |
+| Ability scores | yes: starting scores | yes | yes | yes | planned |
+| Maximum HP | yes: hit die, each level | yes | yes | yes | planned |
+| Armor Class | no | yes | yes | yes | planned |
+| Initiative | no | yes | yes | yes | advantage and Exhaustion: yes |
+| Speed, and fly, climb, swim, burrow | yes: species | yes | yes, and too much weight | yes | Exhaustion: yes; others: planned |
+| Saving throws | yes: the first class's two saves | planned | yes | yes, also dice | disadvantage and Exhaustion: yes |
+| Skills and tools | yes: class and background | proficiency from a choice: yes; bonuses: planned | bonuses: yes | bonuses: yes, also dice | disadvantage and Exhaustion: yes |
+| Attack rolls | no | planned | yes | yes, also dice | advantage, disadvantage and Exhaustion: yes |
+| Damage rolls | no | planned | yes | yes, also dice | no |
+| Spell save DC and spell attack | no | planned | yes | yes | planned |
+| Resistances and immunities | no | yes | yes | yes | planned |
+| Darkvision and other senses | no | yes | yes | yes | no |
 | Carrying capacity | no | planned | planned | planned | no |
 | Attunement slots | no | planned | planned | no | no |
 | Resource pools, such as Rage | no | planned; uses set by hand in Notes: yes | charges: planned | no | no |
@@ -194,7 +194,7 @@ flowchart TD
 | Shield of Faith | +2 | Active spell | End the spell |
 | **Total** | **22** | | |
 
-Tapping a line opens its source. Today this popup shows all of them but the spell, which comes with Phase 10.2.
+Tapping a line opens its source. A spell the character concentrates on is also ended by dropping concentration.
 
 ## What the wizard offers
 
@@ -231,10 +231,9 @@ flowchart TD
 | Gap | Fixed in |
 |---|---|
 | Resource pools aren't made from class features; the player sets up each one in Notes | Phase 10.10 |
-| Advantage and disadvantage from items don't count | Phase 10.2 |
-| Spells can't be active on a character, so their bonuses don't count | Phase 10.2 |
+| Advantage and disadvantage from items and active spells don't count | Phase 10.2 |
 | Conditions only affect rolls, and Exhaustion also speed; the rules for them are fixed in the code | Phase 10.2 |
-| Bonuses are only found when a feature's or an item's text matches a known sentence ([Numbers from features and items](UI_DESIGN.md)) | Phase 10.4 |
+| Bonuses are only found when a feature's, an item's or a spell's text matches a known sentence ([Numbers from features, items and active spells](UI_DESIGN.md)) | Phase 10.4 |
 
 ## Decided for custom content
 

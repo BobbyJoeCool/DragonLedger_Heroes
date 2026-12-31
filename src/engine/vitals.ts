@@ -10,6 +10,7 @@
  */
 
 import type { CharacterState, CombatState, Concentration, ConditionEntry, KnownSpellEntry } from "../types/character";
+import { activeSpellsOf, endLostSpells } from "./activeSpells";
 import { sameEntry, setFreeCastsUsed } from "./freeCasts";
 import { conditionKey } from "./rolls";
 
@@ -102,6 +103,7 @@ export function isDying(state: Pick<CharacterState, "currentHp" | "deathSaveSucc
  * - Above 0 HP: death-save marks clear, and the Unconscious the sheet added at 0 HP goes.
  * - At 0 HP: Unconscious is added (marked as the sheet's) unless already there.
  * - An incapacitating condition (Unconscious included) ends concentration.
+ * - A spell on the character that they concentrated on ends when that concentration is gone.
  *
  * @param state - The state after a change.
  * @returns The consistent state (the same object when nothing changes).
@@ -122,7 +124,7 @@ export function normalizeVitals(state: CharacterState): CharacterState {
 	if (combat.concentration && next.conditions.some((c) => INCAPACITATING.has(conditionKey(c.conditionContentId)))) {
 		next = { ...next, combat: { ...combat, concentration: null } };
 	}
-	return next;
+	return endLostSpells(next);
 }
 
 /** What taking damage did. */
@@ -247,18 +249,24 @@ export function revive(state: CharacterState): CharacterState {
 // ─── Concentration and casting ──────────────────────────────────────────────
 
 /**
- * Starts concentrating on a spell, ending any concentration held.
+ * Starts concentrating on a spell, ending any concentration held and what it kept active on the character
+ * (also for the same spell: cast again, it can be on someone else).
  *
  * @param state - The state.
  * @param spell - The spell.
  * @returns The state after.
  */
 export function startConcentration(state: CharacterState, spell: Concentration): CharacterState {
-	return { ...state, combat: { ...(state.combat ?? EMPTY_COMBAT), concentration: { spellId: spell.spellId, name: spell.name } } };
+	const spells = activeSpellsOf(state);
+	return {
+		...state,
+		activeSpells: spells.some((s) => s.concentration) ? spells.filter((s) => !s.concentration) : spells,
+		combat: { ...(state.combat ?? EMPTY_COMBAT), concentration: { spellId: spell.spellId, name: spell.name } },
+	};
 }
 
 /**
- * Ends concentration.
+ * Ends concentration, and the spell it kept active on the character.
  *
  * @param state - The state.
  * @returns The state after (the same object when not concentrating).
@@ -266,7 +274,7 @@ export function startConcentration(state: CharacterState, spell: Concentration):
 export function dropConcentration(state: CharacterState): CharacterState {
 	const combat = state.combat ?? EMPTY_COMBAT;
 	if (!combat.concentration) return state;
-	return { ...state, combat: { ...combat, concentration: null } };
+	return endLostSpells({ ...state, combat: { ...combat, concentration: null } });
 }
 
 /** How a spell is cast. */

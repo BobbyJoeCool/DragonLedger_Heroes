@@ -1,17 +1,17 @@
 /**
  * The Character pane's Conditions box (docs/UI_DESIGN.md, "Character pane"):
- * active conditions as badges, a + that opens the Conditions picker, and the
+ * active spells and conditions as badges, a + that adds either, and the
  * always-visible six-segment Exhaustion capsule.
  *
- * - Tap a badge: offer to remove it. Long press: its rules card.
+ * - Tap a badge: offer to remove or end it. Long press: its rules card, for a spell with what it changes.
  * - While concentrating, a "Concentrating: Bless ✕" chip comes first (✕ drops it, long press shows the spell).
  * - Tap an Exhaustion segment: set the level (tap the current top segment to lower it by one).
  * - Long press the capsule: what Exhaustion does (its penalties apply automatically).
  */
 
-import React from "react";
+import React, { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { SubBox, Chip, usePopup, type PopupController } from "../ui";
+import { SubBox, Chip, SegmentedControl, usePopup, type PopupController } from "../ui";
 import { Touchable } from "../gestures";
 import { useTheme } from "../../theme/ThemeContext";
 import { FIXED_COLORS, FONTS } from "../../theme/tokens";
@@ -20,6 +20,7 @@ import { applyCondition, removeCondition } from "../../engine/conditions";
 import { conditionKey } from "../../engine/rolls";
 import { PopupText } from "../rolls/RollViews";
 import { ConcentrationChip } from "./concentration";
+import { ActiveSpellBadges, ActiveSpellPicker, openActiveSpell } from "../spells/activeSpells";
 import { openSpellDetail } from "../spells/spellPopups";
 import { getById } from "../../db/contentDb";
 import type { ContentCondition, ContentSpell } from "../../types/content";
@@ -42,7 +43,7 @@ export function conditionName(id: string, all: ContentCondition[]): string {
 }
 
 /**
- * Opens the card of the spell being concentrated on.
+ * Opens the card of the spell being concentrated on, with its effects when it's active on the character.
  *
  * Side effects: reads the spell's content row; opens a popup.
  *
@@ -51,6 +52,10 @@ export function conditionName(id: string, all: ContentCondition[]): string {
  * @returns Resolves once the card is open (or the spell isn't found).
  */
 async function showSpell(popup: PopupController, spellId: string): Promise<void> {
+	if (useCharacterStore.getState().activeState?.activeSpells?.some((s) => s.concentration && s.spellId === spellId)) {
+		openActiveSpell(popup, spellId);
+		return;
+	}
 	const spell = await getById<ContentSpell>("contentSpells", spellId).catch(() => null);
 	if (spell) openSpellDetail(popup, spell, { note: "Concentrating" });
 }
@@ -137,7 +142,8 @@ export function ConditionsBox({ conditions }: { conditions: ContentCondition[] }
 		<SubBox label="Conditions" testID="conditions-box">
 			<View style={styles.badges}>
 				<ConcentrationChip onShowSpell={(id) => void showSpell(popup, id)} />
-				{state.conditions.length === 0 && !state.combat?.concentration ? (
+				<ActiveSpellBadges popup={popup} />
+				{state.conditions.length === 0 && !state.activeSpells?.length && !state.combat?.concentration ? (
 					<Text testID="conditions-none" style={[styles.none, { color: t.muted }]}>
 						No conditions
 					</Text>
@@ -157,7 +163,7 @@ export function ConditionsBox({ conditions }: { conditions: ContentCondition[] }
 				<View style={styles.spacer} />
 				<Touchable
 					testID="conditions-add"
-					accessibilityLabel="Add a condition"
+					accessibilityLabel="Add a condition or active spell"
 					onPress={() => openPicker(popup, conditions)}
 					style={[styles.add, { borderColor: t.accent, backgroundColor: t.surface }]}
 				>
@@ -205,20 +211,43 @@ export function ConditionsBox({ conditions }: { conditions: ContentCondition[] }
 }
 
 /**
- * Opens the Conditions picker: every condition not already active; picking one adds it.
+ * Opens the picker for the box: every condition not already active, or a spell; picking one adds it.
  *
- * Side effect: adding saves the character's conditions.
+ * Side effect: adding saves the character's state.
  *
  * @param popup - The popup controller.
  * @param all - Every condition content row.
  */
 function openPicker(popup: PopupController, all: ContentCondition[]) {
 	const close = popup.open({
-		title: "Add a Condition",
-		subtitle: "Conditions",
+		title: "Add a Condition or Spell",
+		subtitle: "On this character",
 		testID: "condition-picker",
-		children: <ConditionPicker all={all} onPicked={() => close()} />,
+		children: <AddPicker all={all} onPicked={() => close()} />,
 	});
+}
+
+/** What the picker can add. */
+const ADD_KINDS = [
+	{ value: "condition" as const, label: "Condition" },
+	{ value: "spell" as const, label: "Spell" },
+];
+
+/**
+ * The picker: conditions first, with a switch to spells.
+ *
+ * @param props.all - Every condition content row.
+ * @param props.onPicked - Called after something is added.
+ * @returns The picker.
+ */
+function AddPicker({ all, onPicked }: { all: ContentCondition[]; onPicked: () => void }) {
+	const [kind, setKind] = useState<"condition" | "spell">("condition");
+	return (
+		<View style={styles.picker}>
+			<SegmentedControl options={ADD_KINDS} value={kind} onChange={setKind} grow testID="add-kind" />
+			{kind === "condition" ? <ConditionPicker all={all} onPicked={onPicked} /> : <ActiveSpellPicker onStarted={onPicked} />}
+		</View>
+	);
 }
 
 /**
@@ -291,5 +320,6 @@ const styles = StyleSheet.create({
 	level: { fontFamily: FONTS.bodyBold, fontSize: 15 },
 	capsule: { flexDirection: "row", height: 30, borderRadius: 15, borderWidth: 2, overflow: "hidden" },
 	segment: { flex: 1 },
+	picker: { gap: 12 },
 	pickerList: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });

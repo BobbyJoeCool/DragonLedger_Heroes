@@ -108,6 +108,7 @@ export function describePatch(patch: UndoPatch): string[] {
 		["deathSaveSuccesses", "death saves"],
 		["deathSaveFailures", "death saves"],
 		["conditions", "conditions"],
+		["activeSpells", "active spells"],
 		["hitDiceUsed", "hit dice"],
 		["spellSlots", "spell slots"],
 		["knownSpells", "free casts"],

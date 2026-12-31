@@ -30,6 +30,7 @@ it("reads back everything an export holds", () => {
 				spellSlots: { "1": { current: 1, max: 2 } },
 				money: { pp: 0, gp: 7, ep: 0, sp: 0, cp: 3 },
 				numberOverrides: { armorClass: 18, "slots:1": 2 },
+				activeSpells: [{ id: "a1", spellId: "srd_bless", name: "Bless", castBy: "other", timeLeft: { amount: 8, unit: "rounds" } }],
 			}),
 			notes: [{ id: OLD.note, characterId: OLD.character, title: "Phandalin", body: "Met Gundren", sortOrder: 0, updatedAt: 5, tags: ["Session"], pinned: true, noteDate: 9, sessionNumber: 1 }],
 			settings: { levelUpHp: "roll", spellLists: { wizard: "all", bard: 3 as never }, openChoices: [{ slot: OPEN_SLOT, characterLevel: 4, turnedDown: true }, { slot: { key: 1 } }] },

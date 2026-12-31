@@ -14,6 +14,7 @@ import { ruleFeaturesFrom, type FeatureOwner } from "./ruleFeatures";
 import type { Gear } from "./gear";
 import { characterEffects } from "../engine/featureText";
 import { countingItemEffects } from "../engine/itemEffects";
+import { countingSpellEffects } from "../engine/spellEffects";
 import { grantedSpells } from "../engine/spellbook";
 import { isRangedWeapon, isWeaponProficient } from "../engine/sheetStats";
 import { abilityModifier, effectiveAbilityScores } from "../engine/abilities";
@@ -1101,9 +1102,9 @@ function afterLevelUp(
 }
 
 /**
- * What a character's features and items come to.
+ * What a character's features, items and active spells come to.
  *
- * @param gear - Their inventory and its item rows.
+ * @param gear - What they carry and the spells active on them.
  * @param byHand - The numbers set by hand.
  * @param args - Their features, rules features, classes and changes, as characterEffects takes them.
  * @returns The resolved effects.
@@ -1111,14 +1112,15 @@ function afterLevelUp(
 function effectsWithGear(gear: Gear, byHand: NumberOverrides, ...args: Parameters<typeof characterEffects>): ResolvedEffects {
 	const [, , classes, overrides] = args;
 	const items = countingItemEffects(gear.inventory, gear.items, classes, overrides).map((e) => e.effect);
-	return resolveMechanicalEffects([...characterEffects(...args), ...items], classes.reduce((sum, c) => sum + c.level, 0), byHand);
+	const spells = countingSpellEffects(gear.activeSpells, gear.spells, classes, overrides).map((e) => e.effect);
+	return resolveMechanicalEffects([...characterEffects(...args), ...items, ...spells], classes.reduce((sum, c) => sum + c.level, 0), byHand);
 }
 
 /**
  * What features and items add to maximum HP because of one level-up: more from
  * the ones the character has, and all of what the new level brings.
  *
- * @param gear - The character's inventory and its item rows.
+ * @param gear - What the character carries and the spells active on them.
  * @param args - The character and the level-up, as {@link afterLevelUp} takes them.
  * @returns The hit points gained.
  */
@@ -1137,7 +1139,7 @@ export function levelUpFeatureHp(gear: Gear, ...args: Parameters<typeof afterLev
  *
  * @param base - The character's base scores.
  * @param byHand - The numbers set by hand; a score set by hand doesn't change.
- * @param gear - The character's inventory and its item rows (Gauntlets of Ogre Power can hide a pick).
+ * @param gear - What the character carries and the spells active on them (Gauntlets of Ogre Power can hide a pick).
  * @param args - The character and the level-up, as {@link afterLevelUp} takes them.
  * @returns The scores.
  */
@@ -1465,6 +1467,7 @@ export async function finishDraft(id: string, draft: WizardState, content: Build
 		inspiration: false,
 		maxHpOverride: null,
 		numberOverrides: {},
+		activeSpells: [],
 		money: { ...EMPTY_PURSE, gp },
 		combat: EMPTY_COMBAT,
 	};

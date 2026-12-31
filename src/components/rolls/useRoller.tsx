@@ -4,6 +4,7 @@
  * - Tap a bonus: a fast roll, with automatic advantage from conditions when the setting is on.
  * - Long press: the bonus breakdown, then Roll / Roll with Advantage / Roll with Disadvantage.
  * - After an attack: Roll damage and Roll crit (highlighted on a natural 20).
+ * - Dice from active spells (Bless, Bane, Guidance) are rolled along and named in the result.
  * - Damage: tap rolls; long press shows the breakdown with Roll damage / Roll crit.
  *
  * Every roll is written to Roll history: the open character's, or, for a
@@ -21,6 +22,9 @@ import { useSettingsStore } from "../../store/settingsStore";
 import type { AdvantageState } from "../../engine/dice";
 import {
 	conditionAdvantage,
+	describeBonusDice,
+	diceForTest,
+	rollBonusDice,
 	describeAdvantage,
 	describeCritRule,
 	exhaustionParts,
@@ -33,6 +37,7 @@ import {
 	type D20TestResult,
 	type DamageSpec,
 } from "../../engine/rolls";
+import type { DiceBonus } from "../../engine/mechanicalEffects";
 import type { CritRule } from "../../types/character";
 import { openSource } from "../notes/sourcePopups";
 import { ByHand, type HandNumber } from "../character/numberByHand";
@@ -45,6 +50,8 @@ export interface DamageRequest {
 	spec: DamageSpec;
 	/** Where the modifier comes from, for the breakdown. */
 	parts: BonusPart[];
+	/** Something to say under the breakdown (which spell adds dice). */
+	note?: string | null;
 	/** The damage modifier as a number that can be set by hand; omit when it can't. */
 	number?: HandNumber;
 	/** Test id prefix for the damage popups. */
@@ -70,6 +77,8 @@ export interface D20Request {
 	number?: HandNumber;
 	/** For saves: the ability, so Restrained applies to Dexterity saves. */
 	saveAbility?: string;
+	/** For skill checks: the skill ("stealth"), so Guidance knows the ones it's for. */
+	skillKey?: string;
 	/** Roll history type ("attack", "initiative", "abilityCheck", "savingThrow"). */
 	rollType: string;
 	/** Damage offered after an attack roll. */
@@ -169,7 +178,7 @@ export function useRoller(): Roller {
 		(req: D20Request, chosen: AdvantageState, useAuto: boolean) => {
 			const own = !req.characterId;
 			const sources = useAuto && own ? conditionAdvantage(conditionsNow(), req.kind, req.saveAbility) : [];
-			const parts = own ? [...req.parts, ...exhaustionParts(exhaustionNow())] : req.parts;
+			const parts = own ? [...req.parts, ...exhaustionParts(exhaustionNow()), ...rollBonusDice(ownDice(req.kind, req.skillKey))] : req.parts;
 			const result: D20TestResult = rollD20Test(parts, chosen, sources);
 			req.onResult?.(result);
 			// Explain automatic sources together with the player's choice, so a cancelled roll says so.
@@ -226,6 +235,7 @@ export function useRoller(): Roller {
 		(req: D20Request) => {
 			const parts = req.characterId ? req.parts : [...req.parts, ...exhaustionParts(exhaustionNow())];
 			const total = parts.reduce((s, p) => s + p.amount, 0);
+			const dice = req.characterId ? null : describeBonusDice(ownDice(req.kind, req.skillKey));
 			/**
 			 * Makes the handler for one of the three roll buttons.
 			 *
@@ -240,6 +250,7 @@ export function useRoller(): Roller {
 				children: (
 					<View>
 						<BreakdownTable parts={parts} totalLabel={req.bonusLabel} onSource={(s) => openSource(popup, s)} testID={`${req.testID}-breakdown`} />
+						{dice ? <PopupText testID={`${req.testID}-dice-note`}>{dice}</PopupText> : null}
 						{req.number ? <ByHand popup={popup} number={req.number} /> : null}
 					</View>
 				),
@@ -270,6 +281,7 @@ export function useRoller(): Roller {
 							onSource={(s) => openSource(popup, s)}
 							testID={`${req.testID}-damage-breakdown`}
 						/>
+						{req.note ? <PopupText testID={`${req.testID}-damage-note`}>{req.note}</PopupText> : null}
 						{req.number ? <ByHand popup={popup} number={req.number} /> : null}
 						<Button
 							label="Critical hit rule…"
@@ -314,6 +326,17 @@ export function useRoller(): Roller {
  */
 function conditionsNow(): string[] {
 	return (useCharacterStore.getState().activeState?.conditions ?? []).map((c) => c.conditionContentId);
+}
+
+/**
+ * Reads the dice the active character's effects add to a d20 test, at roll time.
+ *
+ * @param kind - The kind of test.
+ * @param skillKey - For a skill check, the skill.
+ * @returns The dice; none when no character is loaded.
+ */
+export function ownDice(kind: D20TestKind, skillKey?: string): DiceBonus[] {
+	return diceForTest(useCharacterStore.getState().resolvedEffects?.diceBonuses ?? [], kind, skillKey);
 }
 
 /**

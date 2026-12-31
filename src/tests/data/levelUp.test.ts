@@ -75,6 +75,7 @@ const STATE = {
 	knownSpells: [{ contentId: "cure", isPrepared: true, source: "class", sourceClassId: "pal", usesSlot: true }],
 	spellSlots: { "1": { current: 2, max: 4 }, "2": { current: 2, max: 2 } },
 	numberOverrides: {},
+	activeSpells: [],
 } as unknown as CharacterState;
 
 beforeEach(() => {

@@ -74,6 +74,7 @@ function references({ character, state, companions, transforms }: CharacterBundl
 		...(character.backgroundId ? [{ kind: "background" as const, id: character.backgroundId }] : []),
 		...state.knownSpells.map((s) => ({ kind: "spell" as const, id: s.contentId })),
 		// Concentration can be on a spell that has since left the spellbook.
+		...(state.activeSpells ?? []).map((s) => ({ kind: "spell" as const, id: s.spellId, name: s.name })),
 		...(state.combat.concentration ? [{ kind: "spell" as const, id: state.combat.concentration.spellId, name: state.combat.concentration.name }] : []),
 		...state.inventory.filter((e) => e.itemContentId !== CUSTOM_ITEM).map((e) => ({ kind: "item" as const, id: e.itemContentId, name: e.customName, holds: holders.has(e.id), weightless: !!e.custom?.contentsWeightless })),
 		...state.skillEntries.flatMap((s) => (s.kind === "tool" && s.baseKey ? [{ kind: "item" as const, id: s.baseKey, tool: true }] : [])),
@@ -657,6 +658,11 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 			return [key, value];
 		}),
 	);
+	// A spell on the character without a match is left out: nothing could show what it does.
+	const activeSpells = (state.activeSpells ?? []).flatMap((s) => {
+		const id = fix("spell", s.spellId);
+		return id ? [{ ...s, spellId: id, name: spellName(s.spellId, id, s.name) }] : [];
+	});
 	const transforms = creatures(bundle.transforms);
 	const transformed = transforms.some((x) => x.id !== "" && x.id === state.activeTransformId);
 	return {
@@ -682,6 +688,7 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 			classResources,
 			hitDiceUsed,
 			numberOverrides,
+			activeSpells,
 			knownSpells,
 			inventory,
 			skillEntries,

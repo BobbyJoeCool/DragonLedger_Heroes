@@ -153,6 +153,7 @@ function seed(change: Partial<CharacterState> = {}) {
 			inspiration: false,
 			maxHpOverride: null,
 			numberOverrides: {},
+			activeSpells: [],
 			money: { pp: 1, gp: 7, ep: 0, sp: 3, cp: 8 },
 			combat: { concentration: null, round: 1, initiative: null, actionUsed: false, bonusUsed: false, reactionUsed: false, movementUsed: 0 },
 			...change,

@@ -100,7 +100,7 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 			plan.hp.rollValue,
 			plan.conBefore,
 			plan.conAfter,
-			levelUpFeatureHp(await loadGear(state.inventory), character, withEditedText(features, settings.featureOverrides), classes, plan.classId, plan.choices, content, settings.featureOverrides),
+			levelUpFeatureHp(await loadGear(state), character, withEditedText(features, settings.featureOverrides), classes, plan.classId, plan.choices, content, settings.featureOverrides),
 		);
 		const currentHp = (state.maxHpOverride ?? null) === null ? hpAfterLevelUp(state.currentHp, hpGain) : state.currentHp;
 		const className = content.classes.find((c) => c.id === plan.classId)?.name ?? "class";
@@ -247,7 +247,7 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 		const out = withoutGain(newer, currentHp, { currentGain: record.currentGain ?? record.hpGain, hpGain: record.hpGain });
 		currentHp = out.currentHp;
 		newer = out.later;
-		const [rulesNow, gear] = await Promise.all([loadRuleFeatures(character, classes), loadGear(state.inventory)]);
+		const [rulesNow, gear] = await Promise.all([loadRuleFeatures(character, classes), loadGear(state)]);
 		const computedAfter = computedMaxHpFor(
 			character,
 			after,

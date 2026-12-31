@@ -97,8 +97,8 @@ export async function undoChange(entry: RollHistoryEntry, patch: UndoPatch): Pro
 	if (!state || store.activeCharacterId !== id) return;
 	// Level-ups don't raise a maximum set by hand, so they gave no HP to keep.
 	const kept = state.maxHpOverride === null ? gains : [];
-	// HP that came down with a lower Constitution goes back up to the maximum it's put back with.
-	const computed = numbers ? activeNumbersWith(numbers).computedMaxHp : store.computedMaxHp;
+	// HP that came down with a lower Constitution, or when Aid ended, goes back up to the maximum it's put back with.
+	const computed = numbers || patch.activeSpells ? activeNumbersWith({ numberOverrides: numbers, activeSpells: patch.activeSpells }).computedMaxHp : store.computedMaxHp;
 	const undone = applyUndo(state, patch, effectiveMaxHp(computed, state.maxHpOverride), kept);
 	await store.saveState(numbers ? { ...undone, spellSlots: slotsAfterNumbers(undone.spellSlots, state.numberOverrides, numbers, classSlots) } : undone);
 	await charDb.deleteRollHistoryEntry(entry.id);

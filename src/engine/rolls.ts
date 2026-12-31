@@ -8,9 +8,9 @@
  */
 
 import type { CritRule } from "../types/character";
-import { rollDie, type AdvantageState } from "./dice";
+import { rollDice, rollDie, type AdvantageState } from "./dice";
 import { EXHAUSTION_EFFECTS } from "./conditions";
-import type { EffectSource } from "./mechanicalEffects";
+import type { DiceBonus, EffectSource } from "./mechanicalEffects";
 
 /** What kind of d20 test is being rolled; decides which conditions apply. */
 export type D20TestKind = "attack" | "check" | "save" | "initiative";
@@ -21,6 +21,8 @@ export interface BonusPart {
 	amount: number;
 	/** The feature or item it comes from, when the player can open it. */
 	source?: EffectSource;
+	/** The dice the amount was rolled with ("1d4", for Bless); missing for a fixed amount. */
+	dice?: string;
 }
 
 /** Advantage or disadvantage from one source, with the reason shown to the player. */
@@ -135,6 +137,46 @@ export function describeAdvantage(sources: AdvantageSource[]): string | null {
 export function exhaustionParts(exhaustionLevel: number): BonusPart[] {
 	const penalty = EXHAUSTION_EFFECTS.d20Penalty(exhaustionLevel);
 	return penalty > 0 ? [{ label: `Exhaustion ${exhaustionLevel}`, amount: -penalty }] : [];
+}
+
+/**
+ * The dice that are rolled along with a d20 test (Bless, Bane, Guidance).
+ *
+ * @param bonuses - The character's dice, from their effects.
+ * @param kind - The kind of test. Initiative is an ability check.
+ * @param skillKey - For a skill check, the skill ("stealth").
+ * @returns The ones that apply.
+ */
+export function diceForTest(bonuses: readonly DiceBonus[], kind: D20TestKind, skillKey?: string): DiceBonus[] {
+	const target = kind === "initiative" ? "check" : kind;
+	return bonuses.filter((b) => b.target === target && (b.skillKey === undefined || b.skillKey === skillKey));
+}
+
+/**
+ * Rolls the dice that go with a d20 test.
+ *
+ * @param bonuses - The dice, from {@link diceForTest}.
+ * @returns A part for each, named after what gives it: "Bless (1d4)".
+ */
+export function rollBonusDice(bonuses: readonly DiceBonus[]): BonusPart[] {
+	return bonuses.map(({ dice, subtract, source }) => {
+		const rolled = (parseDamageFormula(dice)?.dice ?? []).reduce((sum, d) => sum + rollDice(d.count, d.sides).reduce((a, b) => a + b, 0), 0);
+		return { label: `${source?.name ?? "Bonus"} (${dice})`, amount: subtract ? -rolled : rolled, dice, ...(source ? { source } : {}) };
+	});
+}
+
+/**
+ * Says which dice will be rolled along, for the popup before a roll.
+ *
+ * @param bonuses - The dice that apply.
+ * @returns "Bless adds 1d4 to this roll.", one sentence each, or null when there are none.
+ */
+export function describeBonusDice(bonuses: readonly DiceBonus[]): string | null {
+	const lines = bonuses.map(({ dice, subtract, damageType, source }) => {
+		const what = `${dice}${damageType ? ` ${damageType}` : ""}`;
+		return `${source?.name ?? "An effect"} ${subtract ? `takes ${what} off` : `adds ${what} to`} this roll.`;
+	});
+	return lines.length ? lines.join(" ") : null;
 }
 
 /** The outcome of a d20 test. */

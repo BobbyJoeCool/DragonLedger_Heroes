@@ -151,6 +151,31 @@ export interface ConditionEntry {
 	};
 }
 
+/** Time a spell has left. */
+export interface SpellTime {
+	amount: number;
+	unit: "rounds" | "minutes" | "hours";
+}
+
+/** A spell that is active on the character, whoever cast it (engine/activeSpells). */
+export interface ActiveSpell {
+	/** The entry's own id: the same spell can be on the character twice, from two casters. */
+	id: string;
+	/** The spell's content id. */
+	spellId: string;
+	/** The spell's name, for when the content isn't there. */
+	name: string;
+	castBy: "self" | "other";
+	/** The slot level it was cast with, when a higher one does more; unset for the spell's own level. */
+	castLevel?: number;
+	/** What was picked when it started: a damage type, skill, ability or one of the character's weapons (its inventory entry id). */
+	choice?: { value: string; label: string };
+	/** The character concentrates on it, so it ends with their concentration. */
+	concentration?: boolean;
+	/** Time left, or null when only the player or the GM knows when it ends. */
+	timeLeft: SpellTime | null;
+}
+
 export interface SpellSlotLevel {
 	current: number;
 	max: number;
@@ -219,6 +244,8 @@ export interface CharacterState {
 	knownSpells: KnownSpellEntry[];
 	classResources: Record<string, ClassResourcePool>;
 	conditions: ConditionEntry[];
+	/** Spells active on the character, cast by them or someone else (schema v16). */
+	activeSpells: ActiveSpell[];
 	loadouts: Loadout[];
 	deathSaveSuccesses: number;
 	deathSaveFailures: number;

@@ -26,7 +26,7 @@ import {
 	type WeaponAttack,
 	type WeaponSet,
 } from "../../engine/sheetStats";
-import { formatDamage, signed } from "../../engine/rolls";
+import { describeBonusDice, formatDamage, signed } from "../../engine/rolls";
 import type { InventoryEntry } from "../../types/character";
 import type { ContentClass, ContentItem } from "../../types/content";
 import { numberKeys } from "../../engine/byHand";
@@ -148,6 +148,7 @@ export function AttacksBox({
 						title: attack.name,
 						spec: attack.damage,
 						parts: attack.damageParts,
+						note: describeBonusDice(resolved.diceBonuses.filter((b) => b.target === "weaponDamage")),
 						number: { key: numberKeys.damage(attack.entryId), name: `${attack.name} damage modifier`, value: attack.damage.modifier, worked: attack.damageWorked, signed: true },
 						testID,
 					};

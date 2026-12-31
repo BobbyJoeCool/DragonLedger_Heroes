@@ -100,6 +100,7 @@ Every element follows the same gesture rules. Sketches: boards 11, 12.
 
 - Tap any bonus (attack, skill, check, save, initiative) for a fast normal roll.
 - Fast rolls apply automatic advantage or disadvantage from conditions and say why (setting, on by default).
+- Dice from an active spell are rolled along: Bless adds its d4 to attack rolls and saving throws, Guidance to the chosen skill, Bane takes a d4 off, and Divine Favor adds 1d4 Radiant damage to weapons. The result has a line for each, by the spell’s name, and the roll options say it before the roll.
 - Long press a to-hit or check for Roll / Roll with Advantage / Roll with Disadvantage.
 - After a hit roll, the result offers **Roll damage** and **Roll crit**. A natural 20 highlights Roll crit.
 - Long press damage for Roll damage / Roll crit.
@@ -155,7 +156,7 @@ The sheet is a header, an optional combat bar, the panes, and one bottom tab bar
 | Play | In combat (switch), Dice roller, Roll history |
 | Character | Level up, Choices to make (only while some are open or turned down, or an increase or feat can be taken back), Edit character, Export as JSON, Theme, Settings |
 
-**Combat bar** (when In combat is on) sits under the header: round + “your turn” + initiative · Action / Bonus / Reaction chips (tap to mark used) · movement left (bar, −/+ 5 ft) · concentration chip with ✕ · **End turn** · Leave combat. End turn resets the three actions and movement and counts down timed conditions.
+**Combat bar** (when In combat is on) sits under the header: round + “your turn” + initiative · Action / Bonus / Reaction chips (tap to mark used) · movement left (bar, −/+ 5 ft) · concentration chip with ✕ · **End turn** · Leave combat. End turn resets the three actions and movement and counts down timed conditions and active spells. A popup names the spells that ended.
 
 **Dice button:** a floating crimson ⚂ button bottom right, above the tab bar, on every sheet screen.
 
@@ -177,7 +178,8 @@ The Character pane holds everything used turn to turn, in five boxes. Sketch: Pa
 
 **2. Conditions**
 
-- Active conditions are badges. Tap: offer to remove. Long press: the condition’s rules card. **+** opens the Conditions picker.
+- Active conditions are badges. Tap: offer to remove. Long press: the condition’s rules card. **+** opens the picker for a condition or a spell.
+- Spells that are active on the character are badges here too, with the time left: “Mage Armor · 8 h”. Tap: offer to end it. Long press: its card, with a switch for each effect. See Active spells in the Spells pane.
 - Exhaustion: always-visible 6-segment capsule, green to red, no penalty text. Long press explains it; penalties apply automatically.
 
 **3. Core stats** (3 × 2 colorable frames, value inside, name below)
@@ -233,7 +235,24 @@ These work for features and items:
 
 What has to be turned on, lasts for a time or needs a choice (a Ring of Resistance's damage type) stays text. Two of the same item count once. The sentences are kept in `src/engine/itemEffects.ts`.
 
-**Where a number comes from.** The breakdown behind a long press has a line per feature, by name, and says which class, background or feature gives a proficiency, or that it was set by hand. A line with › opens its source: a feature shows its effects, each with a switch, plus one for the **Whole feature** when it has several; an item shows its item actions (Take off, End attunement, Effects). **Effects** has the same switches for an item, one for the **Whole item**, and says when they don't count because the item isn't worn or attuned. The switches belong to that one item on that character. An effect switched off doesn't count for this character, and the feature stays on the sheet. The switches are only on the source, never in the breakdown.
+**Numbers from active spells.** A spell counts while it's active on the character, read from its own text. Only sentences about the target count ("you" for a spell with a range of Self), and a sentence that starts with a condition ("While in this cloud form") doesn't. The wordings above work, and these:
+
+| Changes | Wording |
+| --- | --- |
+| Armor Class | The target's base AC becomes N plus its Dexterity modifier. *(without armor)* |
+| Armor Class | The target has an Armor Class of N if its AC is lower than that. |
+| Armor Class, saving throws, one ability's saves | It gains a +N bonus to Armor Class. It takes a −N penalty to AC and Dexterity saving throws. |
+| Speed | The target's Speed is doubled. *(or halved; the other speeds change by as many feet)* |
+| Other speeds | The target gains a Fly Speed of N feet. |
+| Maximum HP | Each target's Hit Point maximum and current Hit Points increase by N. *(more from a higher slot)* |
+| Attack rolls, saving throws, checks | The target adds 1d4 to the attack roll or save. *(or subtracts; rolled with the d20)* |
+| Weapon damage | Your attacks with weapons deal an extra 1d4 Radiant damage. |
+| A chosen weapon's attack and damage | That weapon becomes a magic weapon with a +N bonus to attack rolls and damage rolls. |
+| Resistances | The creature has Resistance to one damage type of your choice. |
+
+The same spell twice counts once, the stronger one. Advantage and disadvantage from a spell, a changed size, and options to choose from (Alter Self) stay text. The sentences are kept in `src/engine/spellEffects.ts`.
+
+**Where a number comes from.** The breakdown behind a long press has a line per feature, by name, and says which class, background or feature gives a proficiency, or that it was set by hand. A line with › opens its source: a feature shows its effects, each with a switch, plus one for the **Whole feature** when it has several; an item shows its item actions (Take off, End attunement, Effects); an active spell shows its card with its switches and **End spell**. **Effects** has the same switches for an item, one for the **Whole item**, and says when they don't count because the item isn't worn or attuned. The switches belong to that one item on that character. An effect switched off doesn't count for this character, and the feature stays on the sheet. The switches are only on the source, never in the breakdown.
 
 **Set by hand.** Any number can be set by the player: ability scores, checks, saves, skills, tools, passive scores, proficiency bonus, Armor Class, Initiative, speeds, a weapon's attack and damage modifiers, spell save DC and attack, prepared spells, spell slots, hit dice, carrying capacity, the drag limit and the attunement limit. Its breakdown (long press) ends with a **Set by hand** button that opens a popup with the number, **Set** and **Clear**. A number set by hand has a small ✎ on the sheet. Its breakdown keeps every line, adds a "Set by hand" line for the difference, and says what the number would be.
 
@@ -306,6 +325,15 @@ Spells granted by features (Divine Smite, Find Steed, subclass spells) arrive as
 
 **Casting:** Cast on the detail card lists every way to cast the spell. Each feature that gives free casts of it has its own line with its name and what’s left (“Free cast · Favored Enemy (2 left)”, “Free cast · Fey Touched (1 left)”), whichever source the spell was opened from and even when the class’s own copy isn’t prepared, and only the chosen one is spent. Free casts saved without a name show the class or species instead.
 
+**Active spells:** any spell that lasts can be active on the character, also when it changes no numbers.
+
+- **Casting:** the Cast popup has an **On me** switch for a spell that lasts. It starts on for a range of Self and off for the rest.
+- **From someone else:** **+** in the Conditions box, then Spell: search and tap. It asks for the slot level only when that matters.
+- **A choice** (Protection from Energy's damage type, Guidance's skill, Magic Weapon's weapon) is picked when the spell starts, and the badge shows it: “Protection from Energy (Fire)”.
+- **Time:** End turn counts rounds and minutes (a minute is 10 rounds). A Short rest takes an hour off and a Long rest eight, and both list the spells that end. A spell without a set time stays until it's ended.
+- **Concentration:** a spell the character concentrates on shows on the concentration chip, with its time, instead of on a badge of its own. Losing concentration ends it, and ending it drops concentration. Someone else's concentration isn't known, so the player ends that spell.
+- Starting and ending a spell are in Roll history and can be undone.
+
 **All together view:** one list by spell level, each spell with a source badge; a pinned bar on top holds one stats line per source.
 
 **Filters:** Prepared = prepared + always prepared. Known = spells learned or added (Wizard spellbook, Sorcerer/Bard known list); for Cleric/Paladin, All is the full class list.
@@ -374,8 +402,8 @@ These popups and modes cover health, recovery and turn-by-turn play. Sketches: b
 | Long press HP bar | Hit point maximum | Max HP breakdown, recent HP changes, Set max override |
 | HP reaches 0 | Death saves (replaces the HP box) | 3 successes, 3 failures, Roll death save; Unconscious added automatically |
 | Long press hit die | Spend hit dice | Count stepper, “Rolls 2d10 + 4”, Roll & heal, then a result card |
-| ☰ → Short rest | Short rest | Hit dice stepper, HP preview, list of short-rest resets |
-| ☰ → Long rest | Long rest | Before → after for HP, hit dice (all back), slots, resources, exhaustion −1, temp HP; Interrupted rest switch |
+| ☰ → Short rest | Short rest | Hit dice stepper, HP preview, list of short-rest resets and active spells |
+| ☰ → Long rest | Long rest | Before → after for HP, hit dice (all back), slots, resources, exhaustion −1, temp HP, active spells; Interrupted rest switch |
 | ⚂ button | Dice roller | Expression, die buttons d4–d100 with counts, modifier, Normal/Advantage/Disadvantage, Save as preset, Roll |
 | ☰ → Roll history | Roll history | Every roll with dice, filter chips (Attacks, Damage, Saves, Checks, HP), Undo last HP change, Undo level up, Undo last choice |
 | Damage while concentrating | Concentration check | DC (10 or half the damage), bonus breakdown, Roll save / Drop concentration |
@@ -395,7 +423,7 @@ All “add” flows use pickers that share one detail card with the Compendium. 
 
 **Pickers**
 
-- **Conditions:** 2-column grid of the 14 conditions, active ones filled with ✓; Exhaustion −/+; Lasts (until removed, a number of rounds counted down by End turn, until end of next turn). Always lists every condition, also when its source is switched off in Settings.
+- **Conditions and active spells:** Condition | Spell on top. Spells: search over every spell that lasts, then its choice and slot level when they matter. Conditions: 2-column grid of the 14 conditions, active ones filled with ✓; Exhaustion −/+; Lasts (until removed, a number of rounds counted down by End turn, until end of next turn). Always lists every condition, also when its source is switched off in Settings.
 - **Add spell:** search; chips for the source’s list vs All classes, level, Ritual, Concentration; rows with + Add or ✓ Known (also for a spell the class or subclass always has prepared); Add to (source). Off-list spells get a small badge.
 - **Add item:** search; category chips (Weapons, Armor, Gear, Tools, Magic, Packs); rows with weight and cost; Into (container) and Qty; Pay for it switch; + Custom item. Packs unpack into their items.
 - **Detail card:** stat lines (casting time, range, components, duration), text, then Back / + Add to \[source\].

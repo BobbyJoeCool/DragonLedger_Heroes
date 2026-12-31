@@ -4,6 +4,7 @@
  * broken entries are dropped and missing fields get the app's defaults.
  */
 
+import { toActiveSpells } from "../../engine/activeSpells";
 import { readNumberOverrides } from "../../engine/byHand";
 import { toFreeCasts } from "../../engine/freeCasts";
 import { readSpellLists } from "../../engine/spellLists";
@@ -295,6 +296,7 @@ function readState(v: unknown): CharacterState {
 		inspiration: s.inspiration === true,
 		maxHpOverride: s.maxHpOverride == null ? null : int(s.maxHpOverride, 1, 1),
 		numberOverrides: readNumberOverrides(s.numberOverrides),
+		activeSpells: toActiveSpells(s.activeSpells),
 		money: isObject(s.money) ? toPurse(s.money) : { ...EMPTY_PURSE },
 		combat: isObject(s.combat) ? toCombatState(s.combat) : { ...EMPTY_COMBAT },
 	};
@@ -311,20 +313,22 @@ type FieldRule = "string" | "number" | "boolean" | "strings" | "abilities" | rea
 const EFFECT_FIELDS: Record<MechanicalEffect["type"], Record<string, FieldRule>> = {
 	AbilityScoreBonus: { ability: [...ABILITY_KEYS, "CHOICE"], amount: "number", "choiceCount?": "number", "max?": "number", "atLeast?": "boolean" },
 	ProficiencyGrant: { category: ["skill", "tool", "weapon", "armor", "savingThrow", "language"], options: "strings", "count?": "number", "proficiencyLevel?": ["half", "full", "expertise"] },
-	SpeedModifier: { mode: ["walk", "fly", "swim", "climb", "burrow"], amount: "number", operation: ["set", "add"], "condition?": ["noArmor", "noArmorOrShield", "noHeavyArmor"], "equalsWalk?": "boolean" },
+	SpeedModifier: { mode: ["walk", "fly", "swim", "climb", "burrow"], amount: "number", operation: ["set", "add", "multiply"], "condition?": ["noArmor", "noArmorOrShield", "noHeavyArmor"], "equalsWalk?": "boolean" },
 	FlatBonus: {
 		target: ["maxHp", "initiative", "savingThrowAll", "skillCheck", "attackRoll", "damageRoll", "carryCapacity", "attunementSlots", "abilityCheck", "spellAttack", "spellSaveDc"],
 		amount: "number",
 		"perLevel?": "boolean",
 		"proficiency?": "boolean",
 		"skillKey?": "string",
+		"ability?": ABILITY_KEYS,
 		"weaponId?": "string",
 		"weapons?": "strings",
 	},
 	DamageResistance: { damageTypes: "strings", level: ["resistance", "immunity", "vulnerability"] },
-	AC: { mode: ["formula", "bonus"], "formula?": "string", "amount?": "number", "requiresUnarmored?": "boolean", "requiresNoShield?": "boolean", "requiresArmor?": "boolean", "abilities?": "abilities" },
+	AC: { mode: ["formula", "bonus", "minimum"], "formula?": "string", "amount?": "number", "requiresUnarmored?": "boolean", "requiresNoShield?": "boolean", "requiresArmor?": "boolean", "abilities?": "abilities" },
 	SenseGrant: { sense: ["darkvision", "blindsight", "tremorsense", "truesight"], range: "number", operation: ["set", "add", "max"], "orAdd?": "number" },
 	ResourceGrant: { resourceKey: "string", displayName: "string", maxFormula: "string", resetOn: ["shortRest", "longRest", "dawn", "never"] },
+	DiceBonus: { target: ["attack", "save", "check", "weaponDamage"], dice: "string", "subtract?": "boolean", "skillKey?": "string", "damageType?": "string" },
 	Custom: { description: "string" },
 };
 

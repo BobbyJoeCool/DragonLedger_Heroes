@@ -1,23 +1,26 @@
 /**
- * Opens what a line of a breakdown comes from: a feature with its switches, or
- * an item with its actions (Take off, End attunement, Effects).
+ * Opens what a line of a breakdown comes from: a feature with its switches, an
+ * item with its actions (Take off, End attunement, Effects), or an active spell
+ * with its switches and End spell.
  */
 
 import type { PopupController } from "../ui";
 import { getById } from "../../db/contentDb";
 import { entryOfSource } from "../../engine/itemEffects";
 import type { EffectSource } from "../../engine/mechanicalEffects";
+import { spellOfSource } from "../../engine/spellEffects";
 import { useCharacterStore } from "../../store/characterStore";
 import type { ContentRace } from "../../types/content";
 import { openItemActions } from "../inventory/itemPopups";
+import { openActiveSpell } from "../spells/activeSpells";
 import { openFeatureEffects } from "./featurePopups";
 
 /**
- * Opens the feature or item a number's line comes from. The breakdown closes
+ * Opens the feature, item or active spell a number's line comes from. The breakdown closes
  * first: what's done there can change its number, and it doesn't update.
  *
  * Side effects: closes the top popup and opens another; may read the
- * character's species. Does nothing for an item that's no longer there.
+ * character's species. Does nothing for an item or a spell that's no longer there.
  *
  * @param popup - The popup controller.
  * @param source - The line's source.
@@ -27,6 +30,12 @@ export function openSource(popup: PopupController, source: EffectSource, size?: 
 	if (source.kind === "feature") {
 		popup.closeTop();
 		openFeatureEffects(popup, source);
+		return;
+	}
+	const spellId = spellOfSource(source.key);
+	if (spellId !== null) {
+		popup.closeTop();
+		openActiveSpell(popup, spellId);
 		return;
 	}
 	const { activeState, activeCharacter, activeItems } = useCharacterStore.getState();

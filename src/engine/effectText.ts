@@ -3,7 +3,7 @@
  * armor"), for the switches that turn them off. Pure functions.
  */
 
-import type { FlatBonusEffect, MechanicalEffect, SpeedModifierEffect } from "../types/mechanicalEffects";
+import type { DiceBonusEffect, FlatBonusEffect, MechanicalEffect, SpeedModifierEffect } from "../types/mechanicalEffects";
 import { flatAmount } from "./mechanicalEffects";
 import { signed } from "./rolls";
 import { ABILITY_NAMES } from "./sheetStats";
@@ -37,6 +37,14 @@ const SPEED_LIMITS: Record<NonNullable<SpeedModifierEffect["condition"]>, string
 	noHeavyArmor: " without heavy armor",
 };
 
+/** What the dice of a spell like Bless are rolled with. */
+const DICE_NAMES: Record<DiceBonusEffect["target"], string> = {
+	attack: "to attack rolls",
+	save: "to saving throws",
+	check: "to ability checks",
+	weaponDamage: "damage with weapons",
+};
+
 const PROFICIENCY_NAMES = { half: "Half proficiency", full: "Proficiency", expertise: "Expertise" };
 
 /**
@@ -59,12 +67,14 @@ export function describeEffect(effect: MechanicalEffect, level: number): string 
 		}
 		case "SpeedModifier": {
 			const name = SPEED_NAMES[effect.mode];
+			if (effect.operation === "multiply") return effect.amount === 2 ? `${name} doubled` : effect.amount === 0.5 ? `${name} halved` : `${name} × ${effect.amount}`;
 			if (effect.equalsWalk) return `${name} equal to your Speed`;
 			const limit = effect.condition ? (SPEED_LIMITS[effect.condition] ?? "") : "";
 			return effect.operation === "set" ? `${name} ${effect.amount} ft${limit}` : `${signed(effect.amount)} ft ${name}${limit}`;
 		}
 		case "FlatBonus": {
 			const amount = signed(flatAmount(effect, level));
+			if (effect.target === "savingThrowAll" && effect.ability) return `${amount} to ${ABILITY_NAMES[effect.ability]} saving throws`;
 			const only = effect.weaponId !== undefined ? " with this weapon" : effect.weapons ? ` with ${effect.weapons.join(" or ")}` : "";
 			return effect.skillKey ? `${amount} ${SKILL_NAMES[effect.skillKey] ?? effect.skillKey}` : `${amount} ${FLAT_NAMES[effect.target]}${only}`;
 		}
@@ -72,6 +82,7 @@ export function describeEffect(effect: MechanicalEffect, level: number): string 
 			return `${effect.level[0].toUpperCase()}${effect.level.slice(1)}: ${effect.damageTypes.join(", ")}`;
 		case "AC": {
 			const limit = effect.requiresNoShield ? " without armor or a shield" : effect.requiresUnarmored ? " without armor" : "";
+			if (effect.mode === "minimum") return `Armor Class ${effect.amount ?? 0}, when it's lower`;
 			if (effect.mode === "bonus") return `${signed(effect.amount ?? 0)} Armor Class${effect.requiresArmor ? " in armor" : limit}`;
 			return `Armor Class ${[effect.amount ?? 0, ...(effect.abilities ?? []).map((a) => ABILITY_NAMES[a])].join(" + ")}${limit}`;
 		}
@@ -79,6 +90,10 @@ export function describeEffect(effect: MechanicalEffect, level: number): string 
 			return `${effect.sense[0].toUpperCase()}${effect.sense.slice(1)} ${effect.operation === "add" ? signed(effect.range) : effect.range} ft${effect.orAdd === undefined ? "" : `, or ${effect.orAdd} ft more`}`;
 		case "ResourceGrant":
 			return `Uses: ${effect.displayName}`;
+		case "DiceBonus": {
+			const what = effect.skillKey ? `to ${SKILL_NAMES[effect.skillKey] ?? effect.skillKey} checks` : DICE_NAMES[effect.target];
+			return `${effect.subtract ? "−" : "+"}${effect.dice} ${effect.damageType ? `${effect.damageType} ` : ""}${what}`;
+		}
 		case "Custom":
 			return effect.description;
 	}

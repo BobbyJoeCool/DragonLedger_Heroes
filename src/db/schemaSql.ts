@@ -137,6 +137,7 @@ CREATE TABLE IF NOT EXISTS characterState (
   money                TEXT NOT NULL DEFAULT '{"pp":0,"gp":0,"ep":0,"sp":0,"cp":0}',  -- v8, JSON: Purse
   combat               TEXT NOT NULL DEFAULT '{"concentration":null,"round":1,"initiative":null,"actionUsed":false,"bonusUsed":false,"reactionUsed":false,"movementUsed":0}',  -- v9, JSON: CombatState
   numberOverrides      TEXT NOT NULL DEFAULT '{}',  -- v15, JSON: numbers set by hand, {"armorClass":18,"speed":40}
+  activeSpells         TEXT NOT NULL DEFAULT '[]',  -- v16, JSON: ActiveSpell[], spells active on the character
   FOREIGN KEY (characterId) REFERENCES characters(id)
 );
 

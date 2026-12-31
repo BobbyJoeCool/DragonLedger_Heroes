@@ -275,6 +275,19 @@ export async function migrateV14ToV15(db: MigrationDb): Promise<void> {
 	await addColumnIfMissing(db, "characterState", "numberOverrides", "TEXT NOT NULL DEFAULT '{}'");
 }
 
+/**
+ * v15 → v16: adds characterState.activeSpells, the spells active on a
+ * character, a JSON list, default `[]`.
+ *
+ * Side effect: alters the characterState table (only when the column is missing).
+ *
+ * @param db - Database to migrate.
+ * @returns Resolves when done; a missing table is left for CREATE TABLE.
+ */
+export async function migrateV15ToV16(db: MigrationDb): Promise<void> {
+	await addColumnIfMissing(db, "characterState", "activeSpells", "TEXT NOT NULL DEFAULT '[]'");
+}
+
 /** No concentration and a fresh turn, as stored JSON. */
 export const EMPTY_COMBAT_JSON =
 	'{"concentration":null,"round":1,"initiative":null,"actionUsed":false,"bonusUsed":false,"reactionUsed":false,"movementUsed":0}';
