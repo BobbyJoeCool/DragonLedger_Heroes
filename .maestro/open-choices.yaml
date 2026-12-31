@@ -1,6 +1,6 @@
 # Choices left for later (#72): Lyra (Rogue 5 / Warlock 3) takes a level of Fighter and leaves both of
-# its choices open. The Character pane's card opens them: she picks a Fighting Style, turns Weapon
-# Mastery down and brings it back, then takes the style back from Roll history. The level-up is undone
+# its choices open. The Character pane's card opens them: she picks a Fighting Style, takes it back
+# (#97) and picks it again, turns Weapon Mastery down and brings it back, then takes the style back from Roll history. The level-up is undone
 # at the end, or by the clean-up when a step before that fails, so later runs still find her at level 8.
 # Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
 appId: host.exp.Exponent
@@ -79,6 +79,30 @@ onFlowComplete:
 - assertNotVisible:
     id: "open-choice-srd-2024-fighter-fightingStyle-1"
 
+# It's listed under Chosen, and Take back opens it again.
+- assertVisible: "Chosen"
+- assertVisible: "Fighting Style · Fighter 1"
+- takeScreenshot: choices-chosen
+- tapOn:
+    id: "take-back-srd-2024-fighter-fightingStyle-1"
+- takeScreenshot: choices-take-back
+- tapOn:
+    id: "take-back-confirm-action-1"
+- assertNotVisible: "Chosen"
+- tapOn:
+    id: "open-choice-srd-2024-fighter-fightingStyle-1"
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-fighter-fightingStyle-1-list-srd-2024_archery"
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: "choice-srd-2024-fighter-fightingStyle-1-list-srd-2024_archery"
+- tapOn:
+    id: "open-choices-save"
+- assertVisible: "Chosen"
+
 # Turned down, it stops counting; Bring back opens it again.
 - tapOn:
     id: "open-choice-srd-2024-fighter-weaponMastery-1"
@@ -110,6 +134,24 @@ onFlowComplete:
 - tapOn:
     id: "open-choices-done"
 - assertVisible: "1 choice to make"
+
+# The feat in Notes leads to the same window.
+- tapOn:
+    id: "sheet-tab-notes"
+- scrollUntilVisible:
+    element: "Archery.*"
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- longPressOn: "Archery.*"
+- tapOn:
+    id: "feature-action-take-back"
+- assertVisible:
+    id: "take-back-srd-2024-fighter-fightingStyle-1"
+- tapOn:
+    id: "open-choices-done"
+- tapOn:
+    id: "sheet-tab-character"
 
 # Undoing the style opens it again; undoing the level takes both away.
 - tapOn:

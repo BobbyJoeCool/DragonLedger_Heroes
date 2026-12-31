@@ -1,9 +1,11 @@
 /**
  * Choices left for later (docs/UI_DESIGN.md, "Choices left for later"): the
  * list a character keeps of level-based choices the player went past in Level
- * up or the Character Builder. Pure functions, no side effects.
+ * up or the Character Builder, and the increases and feats already chosen,
+ * which can be taken back. Pure functions, no side effects.
  */
 
+import type { CharacterFeature, FeatureOverride } from "../types/character";
 import type { ChoiceKind, ChoiceSlot } from "./builder";
 
 /** One choice left for later. */
@@ -113,6 +115,62 @@ export function openChoicesFor(raw: unknown, classes: readonly { classId: string
 export function withOpenChoices(list: readonly OpenChoice[], added: readonly OpenChoice[]): OpenChoice[] {
 	const byKey = new Map([...list, ...added].map((c) => [c.slot.key, c]));
 	return [...byKey.values()].sort((a, b) => a.characterLevel - b.characterLevel);
+}
+
+/** An ability score increase or feat picked for a level, which can be taken back. */
+export interface MadeChoice {
+	/** The character feature row that holds it. */
+	rowId: string;
+	/** What was picked ("+2 Strength", "Grappler"). */
+	picked: string;
+	/** The choice, as it goes back in the list. */
+	choice: OpenChoice;
+}
+
+/** The slot key of a choice that gives an increase or a feat: class id, kind, class level, and a subclass feature's id. */
+const INCREASE_OR_FEAT = /^(.+):(asi|epicBoon|fightingStyle):(\d+)(?::.+)?$/;
+
+/**
+ * The increases and feats picked for a character's levels. The choice is read
+ * from the row's slot key, so no rules content is needed.
+ *
+ * @param features - The character's feature rows.
+ * @param classes - Their classes; picks for a class they no longer have are left out.
+ * @returns The picks, by the character level they came at.
+ */
+export function madeChoices(features: readonly CharacterFeature[], classes: readonly { classId: string }[]): MadeChoice[] {
+	return features
+		.flatMap((f): MadeChoice[] => {
+			const options = (f.chosenOptions ?? {}) as { slotKey?: unknown; via?: unknown; summary?: unknown };
+			const key = options.slotKey;
+			const [, classId, kind, level] = (typeof key === "string" && INCREASE_OR_FEAT.exec(key)) || [];
+			if (typeof key !== "string" || !classId || !classes.some((c) => c.classId === classId)) return [];
+			const slot: ChoiceSlot = { key, kind: kind as ChoiceKind, classId, level: Number(level), count: 1, featureId: typeof options.via === "string" ? options.via : null };
+			return [{ rowId: f.id, picked: typeof options.summary === "string" && options.summary ? options.summary : f.name, choice: { slot, characterLevel: f.grantedAtLevel ?? slot.level } }];
+		})
+		.sort((a, b) => a.choice.characterLevel - b.choice.characterLevel);
+}
+
+/**
+ * Feature overrides without what belonged to a pick that was taken back: its
+ * own row's, and its effects switched off on the feature it was picked for.
+ * Otherwise the next pick could start switched off.
+ *
+ * @param overrides - The character's feature overrides.
+ * @param rowId - The pick's feature row.
+ * @param slotKey - The choice's key.
+ * @returns The overrides to save.
+ */
+export function overridesWithoutPick(overrides: Record<string, FeatureOverride>, rowId: string, slotKey: string): Record<string, FeatureOverride> {
+	return Object.fromEntries(
+		Object.entries(overrides)
+			.filter(([key]) => key !== `saved:${rowId}`)
+			.map(([key, o]) => {
+				if (!o.effectsOff) return [key, o];
+				// An effect's key ends in "@<slot key>", with "#2" after it for a second one of the same kind.
+				return [key, { ...o, effectsOff: o.effectsOff.filter((e) => !e.replace(/#\d+$/, "").endsWith(`@${slotKey}`)) }];
+			}),
+	);
 }
 
 /**

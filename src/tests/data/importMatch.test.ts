@@ -80,6 +80,12 @@ it("moves everything tied to a class to its match, and drops a subclass of the o
 	expect(b.character.classes[0].classId).toBe("x_knight");
 });
 
+it("moves what was picked for a class's level along with the class", () => {
+	const pick = { id: "f", name: "Ability Score Improvement", grantSource: "class", chosenOptions: { slotKey: "x_knight:asi:4", via: null, summary: "+2 Strength" } } as never;
+	const b = bundle({ features: [pick] }, { classes: [cls("x_knight")] });
+	expect(applyFixes(b, { "class:x_knight": "srd_paladin" }, CATALOG).features[0].chosenOptions).toEqual({ slotKey: "srd_paladin:asi:4", via: null, summary: "+2 Strength" });
+});
+
 it("moves numbers set by hand along with the class and the tool they belong to", () => {
 	const kit = { id: "i2", itemContentId: "x_kit", quantity: 1, equipped: false, attuned: false };
 	const numberOverrides = { armorClass: 18, "spellDc:x_knight": 15, "prepared:srd_wizard": 9, "skill:x_kit": 7, "skill:stealth": 4, "hit:i2": 3 };

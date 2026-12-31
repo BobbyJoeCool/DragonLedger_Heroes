@@ -5,7 +5,7 @@
  */
 
 import React from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import { OpenChoicesCard } from "../../components/character/OpenChoicesCard";
 import { OpenChoicesScreen } from "../../screens/wizard/OpenChoicesScreen";
 import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
@@ -15,6 +15,7 @@ import { CHOICE_CONTENT } from "../helpers/choiceFixtures";
 const mockLoad = jest.fn(async (_owned: string[]) => CHOICE_CONTENT);
 const mockMake = jest.fn(async (..._args: unknown[]) => true);
 const mockTurnDown = jest.fn(async (..._args: unknown[]) => {});
+const mockTakeBack = jest.fn(async (..._args: unknown[]) => true);
 const mockNavigate = jest.fn();
 jest.mock("@react-navigation/native", () => ({ ...jest.requireActual("@react-navigation/native"), useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock("../../data/builder", () => ({ ...jest.requireActual("../../data/builder"), loadBuilderContent: (owned: string[]) => mockLoad(owned) }));
@@ -22,6 +23,7 @@ jest.mock("../../data/openChoices", () => ({
 	...jest.requireActual("../../data/openChoices"),
 	makeOpenChoice: (...args: unknown[]) => mockMake(...args),
 	turnDownChoice: (...args: unknown[]) => mockTurnDown(...args),
+	takeBackChoice: (...args: unknown[]) => mockTakeBack(...args),
 }));
 
 const STYLE = { slot: { key: "fig:fightingStyle:1", kind: "fightingStyle", classId: "fig", level: 1, count: 1, featureId: "fig_style" }, characterLevel: 1 };
@@ -110,6 +112,26 @@ it("turns a choice down and brings one back", async () => {
 		fireEvent.press(screen.getByTestId("bring-back-fig-fightingStyle-1"));
 	});
 	expect(mockTurnDown).toHaveBeenCalledWith("c1", "fig:fightingStyle:1", false);
+});
+
+it("lists what was chosen, and takes one back after asking", async () => {
+	seed([]);
+	const row = { id: "r1", name: "Ability Score Improvement", grantedAtLevel: 4, chosenOptions: { slotKey: "fig:asi:4", via: "fig_asi", summary: "+2 Strength" } };
+	useCharacterStore.setState({ activeFeatures: [row] as never });
+	renderWindow();
+	expect(await screen.findByText("Chosen")).toBeTruthy();
+	expect(screen.getByText("Ability Score Improvement · Fighter 4")).toBeTruthy();
+	fireEvent.press(screen.getByTestId("take-back-fig-asi-4"));
+	fireEvent.press(within(screen.getByTestId("take-back-confirm")).getByText("Cancel"));
+	expect(mockTakeBack).not.toHaveBeenCalled();
+	fireEvent.press(screen.getByTestId("take-back-fig-asi-4"));
+	await act(async () => fireEvent.press(within(screen.getByTestId("take-back-confirm")).getByText("Take back")));
+	expect(mockTakeBack).toHaveBeenCalledWith("c1", "r1", CHOICE_CONTENT);
+	// A failed save says so, and the pick stays.
+	mockTakeBack.mockRejectedValueOnce(new Error("locked"));
+	fireEvent.press(screen.getByTestId("take-back-fig-asi-4"));
+	await act(async () => fireEvent.press(within(screen.getByTestId("take-back-confirm")).getByText("Take back")));
+	expect(screen.getByTestId("open-choices-error")).toBeTruthy();
 });
 
 it("says when saving fails and keeps the pick", async () => {

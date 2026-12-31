@@ -153,7 +153,7 @@ The sheet is a header, an optional combat bar, the panes, and one bottom tab bar
 | --- | --- |
 | Rest | Short rest, Long rest |
 | Play | In combat (switch), Dice roller, Roll history |
-| Character | Level up, Choices to make (only while some are open or turned down), Edit character, Export as JSON, Theme, Settings |
+| Character | Level up, Choices to make (only while some are open or turned down, or an increase or feat can be taken back), Edit character, Export as JSON, Theme, Settings |
 
 **Combat bar** (when In combat is on) sits under the header: round + “your turn” + initiative · Action / Bonus / Reaction chips (tap to mark used) · movement left (bar, −/+ 5 ft) · concentration chip with ✕ · **End turn** · Leave combat. End turn resets the three actions and movement and counts down timed conditions.
 
@@ -452,6 +452,7 @@ All three are step-by-step flows with Back / Next and a draft saved automaticall
 - A subclass picked late brings its features, hit points and own choices, including those from levels gained since.
 - **Not taking this** turns a choice down: it stops counting and stays under “Turned down”, where **Bring back** opens it again.
 - Each choice gets its own Roll history entry. **Undo last choice** takes it back and opens it again, until the next long rest or level-up.
+- **Chosen** lists the ability score increases and feats picked for a level (Epic Boons and Fighting Styles too), each with **Take back**. It works at any time: the pick comes off the character and its choice is open again. Current HP only changes when it's above the new maximum. In Notes, the long-press actions of such a feature have **Take back a choice**, which opens this window.
 
 **Import** (Create New → Import character)
 

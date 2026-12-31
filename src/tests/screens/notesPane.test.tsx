@@ -18,6 +18,9 @@ import { EMPTY_COMBAT } from "../../engine/vitals";
 import type { CharacterFeature, CharacterNote, CharacterState } from "../../types/character";
 import * as charDb from "../../db/characterDb";
 
+const mockNavigate = jest.fn();
+jest.mock("@react-navigation/native", () => ({ ...jest.requireActual("@react-navigation/native"), useNavigation: () => ({ navigate: mockNavigate }) }));
+
 jest.mock("../../db/characterDb", () => ({
 	saveCharacterState: jest.fn(async () => {}),
 	saveCharacterSettings: jest.fn(async () => {}),
@@ -372,6 +375,18 @@ describe("Added feats", () => {
 		await act(async () => {});
 		expect(await screen.findByTestId("feature-remove-failed")).toBeTruthy();
 		expect(store().activeSettings.featureOverrides).toEqual({ "saved:fa": { pinned: true } });
+	});
+
+	it("leads from a feat picked for a level to the choices window, where it can be taken back", async () => {
+		const picked = { id: "fa", characterId: "c1", grantSource: "feat", sourceContentId: "gwm", grantedById: null, grantedAtLevel: 4, isAutomatic: true, chosenOptions: { via: "asi", slotKey: "paladin:asi:4", summary: "Great Weapon Master" }, mechanicalEffectsOverride: null, snapshot: null, name: "Great Weapon Master", description: "Heavy hits." };
+		seed([], [picked as never]);
+		await renderPane();
+		longPress("feature-loh");
+		expect(screen.queryByTestId("feature-action-take-back")).toBeNull();
+		fireEvent.press(screen.getByTestId("feature-actions-close"));
+		longPress("feature-saved:fa");
+		fireEvent.press(screen.getByTestId("feature-action-take-back"));
+		expect(mockNavigate).toHaveBeenCalledWith("OpenChoices", { characterId: "c1" });
 	});
 
 	it("offers only Hide, not Remove, for a background's feat", async () => {

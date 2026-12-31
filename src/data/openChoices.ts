@@ -1,8 +1,8 @@
 /**
  * Choices left for later, on a finished character: what each can pick from
  * (as at the level it came from), making one with its Roll history entry,
- * undoing the latest one until the next long rest or level-up, and turning one
- * down or bringing it back. Writes run in the character's queue so they don't
+ * undoing the latest one until the next long rest or level-up, turning one
+ * down or bringing it back, and taking back an increase or feat at any time. Writes run in the character's queue so they don't
  * race other saves.
  */
 
@@ -10,13 +10,14 @@ import * as charDb from "../db/characterDb";
 import { inTransaction } from "../db/transaction";
 import { levelChoices, type ChoiceSlot } from "../engine/builder";
 import { effectiveMaxHp } from "../engine/hp";
-import { CHOICE_ROLL_TYPE, choiceRecordOf, hpAfterUndo, undoableChoice, withoutGain, type ChoiceRecord } from "../engine/levelUp";
-import { characterLevelAt, readOpenChoices, withOpenChoices, type OpenChoice } from "../engine/openChoices";
+import { CHOICE_ROLL_TYPE, choiceRecordOf, hpAfterUndo, levelUpRecordOf, undoableChoice, undoWindow, withoutGain, type ChoiceRecord } from "../engine/levelUp";
+import { characterLevelAt, madeChoices, overridesWithoutPick, readOpenChoices, withOpenChoices, type OpenChoice } from "../engine/openChoices";
+import { featureResourceKey } from "../engine/features";
 import type { ResolvedEffects } from "../engine/mechanicalEffects";
 import type { SpellLists } from "../engine/spellLists";
 import type { ChoiceValue } from "../screens/wizard/WizardState";
 import { computedMaxHpFor } from "../store/characterStore";
-import type { AbilityScores, Character, CharacterClass, CharacterFeature, CharacterHpRoll, CharacterState, RollHistoryEntry } from "../types/character";
+import type { AbilityScores, Character, CharacterClass, CharacterFeature, CharacterHpRoll, CharacterSettings, CharacterState, NumberOverrides, RollHistoryEntry } from "../types/character";
 import {
 	alreadyTaken,
 	choiceClass,
@@ -264,6 +265,128 @@ export async function undoOpenChoice(characterId: string, entry: RollHistoryEntr
 			await charDb.saveCharacterSettings(characterId, { ...settings, openChoices: withOpenChoices(list, [record.choice]) }, tx);
 			for (const e of later) if (!history.includes(e)) await charDb.updateRollHistoryContext(e.id, e.context, tx);
 			await charDb.deleteRollHistoryEntry(saved.id, tx);
+		});
+		return true;
+	});
+	await reloadCharacter(characterId);
+	return done;
+}
+
+/**
+ * What each level-up and later choice that can still be undone adds to maximum
+ * HP, from the character as it is: they're taken off one by one, newest first.
+ *
+ * Side effect: reads the features the classes give.
+ *
+ * @param window - The entries, newest first (engine/levelUp undoWindow).
+ * @param who - The character with everything they have now.
+ * @returns The gain of each entry, in the same order.
+ * @throws When a read fails.
+ */
+async function gainsOf(
+	window: readonly RollHistoryEntry[],
+	who: { character: Character; classes: CharacterClass[]; features: CharacterFeature[]; hpRolls: CharacterHpRoll[]; settings: CharacterSettings; byHand: NumberOverrides },
+): Promise<number[]> {
+	let { classes, features, hpRolls } = who;
+	/**
+	 * Maximum HP with what's left.
+	 *
+	 * @returns The maximum.
+	 */
+	const max = async () => computedMaxHpFor(who.character, classes, features, hpRolls, who.settings, await loadRuleFeatures(who.character, classes), who.byHand);
+	const out: number[] = [];
+	let now = await max();
+	for (const entry of window) {
+		const level = levelUpRecordOf(entry);
+		const made = choiceRecordOf(entry);
+		const ids = level?.featureIds ?? made?.featureIds ?? [];
+		features = features.filter((f) => !ids.includes(f.id));
+		if (level) {
+			hpRolls = hpRolls.filter((h) => h.id !== level.hpRollId);
+			classes = classes.flatMap((c) => (c.classId !== level.classId ? [c] : level.fromLevel ? [{ ...c, level: level.fromLevel, subclassId: level.subclassBefore }] : []));
+		} else if (made?.choice.slot.kind === "subclass") {
+			classes = classes.map((c) => (c.classId === made.choice.slot.classId ? { ...c, subclassId: null } : c));
+		}
+		const before = await max();
+		out.push(now - before);
+		now = before;
+	}
+	return out;
+}
+
+/**
+ * Takes back an ability score increase or feat picked for a level, however long
+ * ago, and opens the choice again. Current HP only changes when it's above the
+ * new maximum. Choices made since stay, also a feat that needed the score.
+ *
+ * Side effects: in one transaction, deletes the characterFeatures row, writes
+ * characterState and characterSettings, adds a Roll history entry, and corrects
+ * the entries of a level-up or choice that can still be undone; then reloads
+ * the open character and Home's list.
+ *
+ * @param characterId - The character.
+ * @param rowId - The feature row that holds the pick (engine/openChoices madeChoices).
+ * @param content - The builder content, for the choice as its class or subclass lists it.
+ * @returns True when taken back; false when the pick isn't there any more.
+ * @throws When a read or write fails (nothing is changed).
+ */
+export async function takeBackChoice(characterId: string, rowId: string, content: Pick<BuilderContent, "classes" | "subclasses" | "features">): Promise<boolean> {
+	const done = await oneAtATime(characterId, async () => {
+		const [classes, state, settings, hpRolls, character, features, history] = await Promise.all([
+			charDb.getCharacterClasses(characterId),
+			charDb.getCharacterState(characterId),
+			charDb.getCharacterSettings(characterId),
+			charDb.getCharacterHpRolls(characterId),
+			charDb.getCharacter(characterId),
+			charDb.getCharacterFeatures(characterId),
+			charDb.getRollHistory(characterId, UNDO_LOOKBACK),
+		]);
+		const made = madeChoices(features, classes).find((m) => m.rowId === rowId);
+		if (!made) return false;
+		const cls = classes.find((c) => c.classId === made.choice.slot.classId)!;
+		const row = content.classes.find((c) => c.id === cls.classId);
+		const subclass = content.subclasses.find((s) => s.id === cls.subclassId);
+		// The content's own version has a subclass feature's heading; without that class here, the one read from the key works too.
+		const slot = (row && levelChoices(choiceClass(row, subclass), content.features, 0, cls.level).find((s) => s.key === made.choice.slot.key)) ?? made.choice.slot;
+		const left = features.filter((f) => f.id !== rowId);
+		const who = { character, classes, features, hpRolls, settings, byHand: state.numberOverrides };
+		const maxAfter = computedMaxHpFor(character, classes, left, hpRolls, settings, await loadRuleFeatures(character, classes), state.numberOverrides);
+
+		// Undoing a level-up or choice later takes its hit points back, so the part that goes now comes out of its record.
+		const window = undoWindow(history);
+		const [gains, gainsLeft] = await Promise.all([gainsOf(window, who), gainsOf(window, { ...who, features: left })]);
+		const corrected = new Map<string, unknown>();
+		window.forEach((entry, i) => {
+			const level = levelUpRecordOf(entry);
+			const record = level ?? choiceRecordOf(entry)!;
+			const less = Math.min(record.hpGain, Math.max(0, gains[i] - gainsLeft[i]));
+			if (!less && !record.featureIds.includes(rowId)) return;
+			const smaller = { ...record, hpGain: record.hpGain - less, currentGain: Math.max(0, (record.currentGain ?? record.hpGain) - less), featureIds: record.featureIds.filter((id) => id !== rowId) };
+			corrected.set(entry.id, { ...(entry.context as object), [level ? "levelUp" : "choice"]: smaller });
+		});
+		// The entry of the pick itself, when it was made later, stays in the list but has nothing left to undo.
+		const own = history.find((e) => choiceRecordOf(e)?.featureIds.includes(rowId));
+		if (own) corrected.set(own.id, null);
+
+		const classResources = { ...state.classResources };
+		delete classResources[featureResourceKey(`saved:${rowId}`)];
+		await inTransaction(async (tx) => {
+			await charDb.removeCharacterFeature(rowId, tx);
+			await charDb.saveCharacterState(characterId, { ...state, classResources, currentHp: Math.min(state.currentHp, effectiveMaxHp(maxAfter, state.maxHpOverride)) }, tx);
+			await charDb.saveCharacterSettings(
+				characterId,
+				{
+					...settings,
+					openChoices: withOpenChoices(readOpenChoices(settings.openChoices), [{ ...made.choice, slot }]),
+					...(settings.featureOverrides ? { featureOverrides: overridesWithoutPick(settings.featureOverrides, rowId, slot.key) } : {}),
+				},
+				tx,
+			);
+			for (const [id, context] of corrected) await charDb.updateRollHistoryContext(id, context, tx);
+			await charDb.addRollHistoryEntry(
+				{ characterId, rollType: CHOICE_ROLL_TYPE, label: `Took back ${choiceTitle(slot)}: ${made.picked}`, components: [], grandTotal: null, advantageState: null, rawD20Rolls: null, modifiers: null, context: null },
+				tx,
+			);
 		});
 		return true;
 	});

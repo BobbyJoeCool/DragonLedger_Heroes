@@ -333,6 +333,24 @@ onFlowComplete:
 - tapOn:
     id: "roll-history-close"
 
+# A class skill picked in the builder says the class gave it (#97).
+- tapOn:
+    id: "sheet-tab-stats"
+- scrollUntilVisible:
+    element:
+      id: "skill-perception-bonus"
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- longPressOn:
+    id: "skill-perception-bonus"
+- assertVisible: "Proficiency: Fighter skills \\(level 1\\).*"
+- takeScreenshot: builder-class-skill
+- tapOn:
+    id: "skill-perception-options-close"
+- tapOn:
+    id: "sheet-tab-character"
+
 # The new character is on Home; onFlowComplete deletes it and puts the limit back.
 - tapOn:
     id: "sheet-home"

@@ -471,16 +471,23 @@ describe("drafts", () => {
 			[4, "average", 6, 2],
 		]);
 		const rows = jest.mocked(charDb.addCharacterFeature).mock.calls.map(([r]) => r.name);
-		expect(rows).toEqual(["Ability Score Increases", "Weapon Mastery", "Defense", "Ability Score Improvement"]);
+		expect(rows).toEqual(["Ability Score Increases", "Weapon Mastery", "Defense", "Ability Score Improvement", "Paladin skills"]);
 		const state = jest.mocked(charDb.saveCharacterState).mock.calls[0][1];
 		expect(state.currentHp).toBe(36);
 		expect(state.money.gp).toBe(59);
 		expect(state.knownSpells).toEqual([{ contentId: "bless", isPrepared: true, source: "class", sourceClassId: "pal", usesSlot: true }]);
 		expect(state.spellSlots).toEqual({ "1": { current: 3, max: 3 } });
-		expect(state.skillEntries.map((e) => [e.id, e.ability, e.proficiency])).toEqual([
-			["athletics", "STR", "full"],
-			["insight", "WIS", "full"],
-		]);
+		// Class skills come from the class; nothing is set by hand on a new character.
+		expect(state.skillEntries).toEqual([]);
+		expect(jest.mocked(charDb.addCharacterFeature).mock.calls.at(-1)![0]).toMatchObject({
+			grantSource: "class",
+			grantedAtLevel: 1,
+			description: "Athletics, Insight",
+			mechanicalEffectsOverride: [
+				{ type: "ProficiencyGrant", category: "skill", options: ["athletics"] },
+				{ type: "ProficiencyGrant", category: "skill", options: ["insight"] },
+			],
+		});
 		expect(charDb.updateCharacterIdentity).toHaveBeenCalledWith("c1", {
 			name: "Drake",
 			raceId: "dwarf",
@@ -494,7 +501,7 @@ describe("drafts", () => {
 
 	it("leaves choices not made for later", async () => {
 		await finishDraft("c1", { ...fullDraft(), choices: { "pal:asi:4": { scores: {} } } }, CONTENT);
-		expect(jest.mocked(charDb.addCharacterFeature).mock.calls.map(([r]) => r.name)).toEqual(["Ability Score Increases"]);
+		expect(jest.mocked(charDb.addCharacterFeature).mock.calls.map(([r]) => r.name)).toEqual(["Ability Score Increases", "Paladin skills"]);
 		expect(jest.mocked(charDb.saveCharacterSettings).mock.calls[0][1].openChoices).toContainEqual({ slot: expect.objectContaining({ key: "pal:asi:4", count: 1 }), characterLevel: 4 });
 	});
 
