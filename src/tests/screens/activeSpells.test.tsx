@@ -29,6 +29,7 @@ jest.mock("../../utils/uuid", () => ({ newId: () => `spell-${++mockNextId}` }));
 
 jest.mock("../../db/characterDb", () => ({
 	saveCharacterState: jest.fn(async () => {}),
+	saveStateWithHistory: jest.fn(async () => {}),
 	saveCharacterSettings: jest.fn(async () => {}),
 	getCharacterSettings: jest.fn(async () => ({})),
 	addRollHistoryEntry: jest.fn(async () => "roll-id"),
@@ -75,8 +76,8 @@ const current = () => useCharacterStore.getState().activeState!;
 const effects = () => useCharacterStore.getState().resolvedEffects!;
 /** The active spells by name, with who cast them and the time left. */
 const active = () => current().activeSpells.map((s) => [s.name, s.castBy, s.timeLeft?.amount ?? null, s.timeLeft?.unit ?? null]);
-/** The latest Roll history entry. */
-const lastRoll = () => (charDb.addRollHistoryEntry as jest.Mock).mock.calls.at(-1)![0];
+/** The latest Roll history entry saved together with the state. */
+const lastRoll = () => (charDb.saveStateWithHistory as jest.Mock).mock.calls.at(-1)![2];
 
 /**
  * The Conditions box and combat bar with buttons that open the Cast popup and roll.
@@ -264,6 +265,25 @@ describe("the + in the Conditions box", () => {
 		expect(screen.queryByTestId("active-spell-choice-magic")).toBeNull();
 	});
 
+	it("says so when there's no nonmagical weapon for Magic Weapon, and doesn't start it", async () => {
+		seed({ inventory: [] });
+		show(SPELLS.magicWeapon);
+		await openPicker();
+		await press("active-spell-pick-magic-weapon");
+		expect(screen.getByText("This character has no nonmagical weapon for this spell.")).toBeTruthy();
+		expect(screen.getByTestId("active-spell-start")).toBeDisabled();
+	});
+
+	it("casts Magic Weapon without a weapon of the character's own only on someone else's", async () => {
+		seed({ inventory: [] });
+		show(SPELLS.magicWeapon);
+		await press("open-cast");
+		expect(screen.getByTestId("spell-cast-on-me")).toBeDisabled();
+		expect(screen.getByText("This character has no nonmagical weapon for this spell.")).toBeTruthy();
+		await press("spell-cast-option-0");
+		expect(current()).toMatchObject({ activeSpells: [], spellSlots: { "2": { current: 2 } } });
+	});
+
 	it("asks who cast the spell the character concentrates on, and ties only their own to that concentration", async () => {
 		seed({ combat: { ...freshState().combat, concentration: { spellId: SPELLS.bless.id, name: "Bless" } } });
 		show();
@@ -335,6 +355,10 @@ describe("an active spell", () => {
 		show();
 		await press("combat-end-turn");
 		expect(screen.getByText("Haste ended.")).toBeTruthy();
+		// The turn and the entry that can undo it are saved together, or neither is.
+		expect(charDb.saveStateWithHistory).toHaveBeenCalledTimes(1);
+		expect(charDb.saveCharacterState).not.toHaveBeenCalled();
+		expect(charDb.addRollHistoryEntry).not.toHaveBeenCalled();
 		expect(current().activeSpells).toEqual([]);
 		expect(effects().ac.bonuses).toBe(0);
 		// Undo brings the spell back, and doesn't go back a turn.
@@ -342,6 +366,14 @@ describe("an active spell", () => {
 		expect(entry).toMatchObject({ rollType: "cast", label: "Haste ended" });
 		await act(async () => undoChange({ ...entry, id: "r1" }, entry.context.undoPatch as UndoPatch));
 		expect(current()).toMatchObject({ activeSpells: [haste], combat: { round: 2 } });
+	});
+
+	it("undoes an entry from before entries kept only the spells that changed", async () => {
+		show();
+		await act(async () => undoChange({ id: "old", label: "Haste ended" } as never, { activeSpells: [haste] }));
+		expect(current().activeSpells).toEqual([haste]);
+		// Its text was read too, so it counts again.
+		expect(effects().ac.bonuses).toBe(2);
 	});
 
 	it("takes Aid's hit points when End turn ends it, and Undo gives them back with the concentration of another spell left alone", async () => {
@@ -372,5 +404,5 @@ it("rolls Bless's d4 with an attack, and names it before and after", async () =>
 	// Exhaustion, conditions and dice are rolled in order: here the d4 comes first.
 	expect(screen.getByTestId("hit-bonus-dice")).toHaveTextContent("Bless (1d4): +3");
 	expect(screen.getByTestId("hit-total")).toHaveTextContent("14");
-	expect(lastRoll().modifiers).toMatchObject([{ label: "Bless (1d4)", amount: 3 }]);
+	expect((charDb.addRollHistoryEntry as jest.Mock).mock.calls.at(-1)![0].modifiers).toMatchObject([{ label: "Bless (1d4)", amount: 3 }]);
 });

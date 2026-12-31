@@ -114,14 +114,17 @@ describe("spellChoice", () => {
 	it("offers what the text lists, every skill, or the character's weapons", () => {
 		expect(spellChoice(SPELLS.protectionFromEnergy, [])).toMatchObject({ title: "Damage type", options: [{ value: "acid", label: "Acid" }, { value: "cold" }, { value: "fire" }, { value: "lightning" }, { value: "thunder" }] });
 		expect(spellChoice(SPELLS.guidance, [])!.options).toHaveLength(18);
-		expect(spellChoice(SPELLS.magicWeapon, sword)).toEqual({ title: "Weapon", options: [{ value: "sword", label: "Longsword" }] });
+		expect(spellChoice(SPELLS.magicWeapon, sword)).toMatchObject({ title: "Weapon", options: [{ value: "sword", label: "Longsword" }] });
 		const enhance = spellRow("Enhance Ability", "You touch a creature and choose Strength, Dexterity, Intelligence, Wisdom, or Charisma. For the duration, the target has Advantage on ability checks using the chosen ability.");
 		expect(spellChoice(enhance, [])).toMatchObject({ title: "Ability", options: [{ value: "STR", label: "Strength" }, { value: "DEX" }, { value: "INT" }, { value: "WIS" }, { value: "CHA" }] });
 	});
 
 	it("asks nothing when there's nothing to pick", () => {
 		expect(spellChoice(SPELLS.bless, sword)).toBeNull();
-		expect(spellChoice(SPELLS.magicWeapon, [])).toBeNull();
+	});
+
+	it("says what's missing when the character has no weapon for the spell", () => {
+		expect(spellChoice(SPELLS.magicWeapon, [])).toEqual({ title: "Weapon", options: [], none: "This character has no nonmagical weapon for this spell." });
 	});
 
 	it("knows which spells are always on the caster", () => {

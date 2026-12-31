@@ -5,7 +5,7 @@
 
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { loadCatalog } from "../../data/import/save";
+import { loadCatalog, withFeatures } from "../../data/import/save";
 import { setDownloads } from "../helpers/contentStatus";
 import { ImportScreen } from "../../screens/import/ImportScreen";
 import { useCharacterStore } from "../../store/characterStore";
@@ -133,6 +133,7 @@ it("imports a file that matches completely without a fix step, then opens the sh
 	expect(screen.getByTestId("import-title").props.children).toBe("Drake.json");
 	expect(screen.getByLabelText("Drake, Dwarf • Paladin, level 1")).toBeTruthy();
 	expect(screen.queryByTestId("import-check-unmatched")).toBeNull();
+	expect(withFeatures).not.toHaveBeenCalled();
 	await tap("import-confirm");
 	expect(mockSave).toHaveBeenCalledTimes(1);
 	expect(mockSave.mock.calls[0][0][0]).toMatchObject({ bundle: { character: { name: "Drake" } }, origin: { source: "dragonLedger", fileName: "Drake.json" } });
@@ -164,6 +165,8 @@ it("won't import until an unknown class is matched", async () => {
 	await pick(fileText(bundle({ hpRolls: [] }, { classes: [{ id: "c", characterId: "", classId: "x_zzz", subclassId: null, level: 1, order: 0 }] })));
 	await tap("import-next");
 	expect(screen.getByTestId("import-problem").props.children).toBe("Pick a class to use for Zzz.");
+	// What the matched class gives is read, for the changes the player made to its features.
+	expect(withFeatures).toHaveBeenCalledTimes(1);
 	expect(screen.getByTestId("import-confirm").props.accessibilityState).toMatchObject({ disabled: true });
 	await tap("import-fix-class:x_zzz");
 	expect(screen.queryByTestId("import-match-none")).toBeNull();

@@ -12,13 +12,19 @@
  * Pure functions, no side effects.
  */
 
-import type { ActiveSpell, CharacterState, SpellTime } from "../types/character";
+import type { ActiveSpell, CharacterState, FeatureOverride, SpellTime } from "../types/character";
 
 /** Rounds in one minute (a round is 6 seconds). */
 export const ROUNDS_PER_MINUTE = 10;
 
 /** How many rounds one of each unit is. */
 const UNIT_ROUNDS: Record<SpellTime["unit"], number> = { rounds: 1, minutes: ROUNDS_PER_MINUTE, hours: 60 * ROUNDS_PER_MINUTE };
+
+/** The start of a source key for a spell's effects; the rest is the active spell's entry id. */
+export const SPELL_KEY = "spell:";
+
+/** The ids the app gives its own rows, so also active spells. A spell's content id ("srd-2024_aid") never looks like one. */
+const ENTRY_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 /** The hours a rest takes off every spell. */
 export const REST_HOURS = { short: 1, long: 8 } as const;
@@ -77,6 +83,34 @@ export function toActiveSpells(raw: unknown): ActiveSpell[] {
 			},
 		];
 	});
+}
+
+/**
+ * Moves the switches of a spell's effects to its castings. They used to be kept
+ * by the spell's content id, for every casting at once. The castings active now
+ * keep them; later ones start with everything on.
+ *
+ * @param overrides - The character's changes to features, items and spells, by source key.
+ * @param active - The active spells.
+ * @returns The changes (the same object when there was nothing to move).
+ */
+export function switchesByCasting(overrides: Record<string, FeatureOverride>, active: readonly Pick<ActiveSpell, "id" | "spellId">[]): Record<string, FeatureOverride> {
+	/**
+	 * Whether a key is one of the old ones.
+	 *
+	 * @param key - The source key.
+	 * @returns True for a spell's content id.
+	 */
+	const old = (key: string) => {
+		const id = key.slice(SPELL_KEY.length);
+		return key.startsWith(SPELL_KEY) && !ENTRY_ID.test(id) && !active.some((s) => s.id === id);
+	};
+	const entries = Object.entries(overrides);
+	if (!entries.some(([key]) => old(key))) return overrides;
+	return Object.fromEntries([
+		...entries.flatMap(([key, o]) => (old(key) ? active.filter((s) => `${SPELL_KEY}${s.spellId}` === key).map((s) => [`${SPELL_KEY}${s.id}`, o] as const) : [])),
+		...entries.filter(([key]) => !old(key)),
+	]);
 }
 
 /**

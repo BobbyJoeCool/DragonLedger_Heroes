@@ -240,7 +240,9 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 		const listed = await loadCatalog();
 		// Another app's file names its content instead of using ids, and brings features of its own.
 		const foreign = from !== "dragonLedger";
-		const catalog = foreign ? await withFeatures(listed) : listed;
+		// A class matched to another one takes the player's changes to its features along, so those are needed then too.
+		const classMissing = !foreign && findUnmatched(found.map((c) => c.bundle), listed).some((u) => u.kind === "class" || u.kind === "subclass");
+		const catalog = foreign || classMissing ? await withFeatures(listed) : listed;
 		const characters = foreign ? found.map((c) => ({ ...c, bundle: matchNames(c.bundle, catalog) })) : found;
 		if (!keepPicked) answered.current = {};
 		setFixes(answersAgain(characters.map((c) => c.bundle), catalog, answered.current));

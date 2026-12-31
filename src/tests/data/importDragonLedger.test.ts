@@ -151,6 +151,14 @@ it("keeps which feature a spell was picked for, and drops a broken one", () => {
 	expect(read.state.knownSpells.map((k) => k.pickedFor)).toEqual([undefined, undefined]);
 });
 
+it("gives a spell's switches from an older file to its castings", () => {
+	const read = readChanged((r) => {
+		r.state.activeSpells = [{ id: "a", spellId: "srd_bless", name: "Bless", castBy: "other", timeLeft: null }];
+		r.settings.featureOverrides = { "spell:srd_bless": { effectsOff: ["x"] }, "spell:srd_aid": { switchedOff: true } };
+	});
+	expect(read.settings.featureOverrides).toEqual({ "spell:a": { effectsOff: ["x"] } });
+});
+
 it("opens files of the version before this one", () => {
 	const file = JSON.parse(sampleFileText());
 	expect(readDragonLedger(JSON.stringify({ ...file, version: 1 })).characters).toHaveLength(1);

@@ -4,7 +4,7 @@
  * and by rests.
  */
 
-import { activeSpellName, addActiveSpell, endActiveSpells, spellDuration, timeLabel, toActiveSpells } from "../../engine/activeSpells";
+import { activeSpellName, addActiveSpell, endActiveSpells, spellDuration, switchesByCasting, timeLabel, toActiveSpells } from "../../engine/activeSpells";
 import { endTurn, enterCombat, leaveCombat } from "../../engine/combatTurn";
 import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
 import { applyRest, restPlan, type RestContext } from "../../engine/rest";
@@ -150,6 +150,21 @@ describe("time", () => {
 		[null, null],
 	] as [SpellTime | null, string | null][])("writes %p as %p", (time, label) => {
 		expect(timeLabel(time)).toBe(label);
+	});
+});
+
+describe("switchesByCasting", () => {
+	const off = { switchedOff: true };
+	it("gives a spell's old switches to its castings, and leaves everything else alone", () => {
+		const active = [{ id: "a", spellId: "srd_bless" }, { id: "b", spellId: "srd_bless" }];
+		expect(switchesByCasting({ "spell:srd_bless": off, "spell:srd_aid": off, "item:x": off }, active)).toEqual({ "spell:a": off, "spell:b": off, "item:x": off });
+	});
+
+	it("keeps switches that are by casting already, also of a spell that ended", () => {
+		const overrides = { "spell:a": off, "spell:11111111-1111-4111-8111-111111111111": off };
+		expect(switchesByCasting(overrides, [{ id: "a", spellId: "srd_bless" }])).toBe(overrides);
+		// One set since then wins over the old one.
+		expect(switchesByCasting({ "spell:a": {}, "spell:srd_bless": off }, [{ id: "a", spellId: "srd_bless" }])).toEqual({ "spell:a": {} });
 	});
 });
 

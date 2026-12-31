@@ -8,7 +8,8 @@
  */
 
 import type { AbilityKey } from "../types/mechanicalEffects";
-import { ABILITY_KEYS, type SkillEntry } from "../types/character";
+import { switchesByCasting, toActiveSpells } from "../engine/activeSpells";
+import { ABILITY_KEYS, type ActiveSpell, type CharacterSettings, type SkillEntry } from "../types/character";
 
 /** The database methods a migration step needs (a subset of expo-sqlite's API). */
 export interface MigrationDb {
@@ -286,6 +287,38 @@ export async function migrateV14ToV15(db: MigrationDb): Promise<void> {
  */
 export async function migrateV15ToV16(db: MigrationDb): Promise<void> {
 	await addColumnIfMissing(db, "characterState", "activeSpells", "TEXT NOT NULL DEFAULT '[]'");
+}
+
+/**
+ * v16 → v17: keeps the switches of a spell's effects by casting instead of by
+ * spell (characterSettings.preferences.featureOverrides, see
+ * engine/activeSpells switchesByCasting). The tables don't change.
+ *
+ * Side effect: rewrites the settings of characters that switched off a spell's effects in v16.
+ *
+ * @param db - Database to migrate.
+ * @returns Resolves when done; nothing happens before both tables exist.
+ */
+export async function migrateV16ToV17(db: MigrationDb): Promise<void> {
+	if (!(await hasColumn(db, "characterSettings", "preferences")) || !(await hasColumn(db, "characterState", "activeSpells"))) return;
+	const rows = await db.getAllAsync<{ characterId: string; preferences: string; activeSpells: string }>(
+		`SELECT p.characterId, p.preferences, s.activeSpells FROM characterSettings p JOIN characterState s ON s.characterId = p.characterId WHERE p.preferences LIKE '%"spell:%'`,
+	);
+	for (const { characterId, preferences, activeSpells } of rows) {
+		let settings: CharacterSettings;
+		let active: ActiveSpell[];
+		try {
+			settings = JSON.parse(preferences) as CharacterSettings;
+			active = toActiveSpells(JSON.parse(activeSpells));
+		} catch {
+			// Settings that can't be read are left as they are; the sheet starts with none.
+			continue;
+		}
+		const overrides = settings?.featureOverrides;
+		const featureOverrides = overrides && switchesByCasting(overrides, active);
+		if (featureOverrides === overrides) continue;
+		await db.runAsync(`UPDATE characterSettings SET preferences = ? WHERE characterId = ?`, [JSON.stringify({ ...settings, featureOverrides }), characterId]);
+	}
 }
 
 /** No concentration and a fresh turn, as stored JSON. */

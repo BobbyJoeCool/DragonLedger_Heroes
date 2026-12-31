@@ -176,6 +176,29 @@ describe("combat bar", () => {
 		expect(screen.getByLabelText("Initiative 15, roll again")).toBeTruthy();
 	});
 
+	it("takes Exhaustion off the Initiative it rolls, but not off one set by hand", async () => {
+		/**
+		 * Starts combat with a 14 on the die and two levels of Exhaustion.
+		 *
+		 * @param byHand - The numbers set by hand.
+		 * @returns The Initiative rolled.
+		 */
+		const start = async (byHand: Record<string, number>) => {
+			// The button uses the numbers it was drawn with, so the new ones are drawn first.
+			act(() => {
+				seed({ exhaustionLevel: 2, numberOverrides: byHand });
+				useCharacterStore.setState({ resolvedEffects: resolveMechanicalEffects([], 5, byHand) });
+			});
+			rollFaces(20, 14);
+			await act(async () => void fireEvent.press(screen.getByTestId("start-combat")));
+			fireEvent.press(screen.getByTestId("combat-initiative-roll-result-close"));
+			return current().combat!.initiative;
+		};
+		await renderHarness();
+		expect(await start({})).toBe(11);
+		expect(await start({ initiative: 6 })).toBe(20);
+	});
+
 	it("marks actions used, spends movement, and End turn resets them", async () => {
 		seed({ inCombat: true, combat: { ...EMPTY_COMBAT, initiative: 12 } });
 		await renderHarness();

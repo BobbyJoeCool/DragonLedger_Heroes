@@ -76,8 +76,8 @@ export async function loadCatalog(): Promise<Catalog> {
 
 /**
  * Adds which features each class, subclass, species and background gives, and each background's skills.
- * Only needed for files that carry features of their own, so it's read apart
- * from the names.
+ * Only needed for files that carry features of their own and for a class or subclass
+ * that needs a match, so it's read apart from the names.
  *
  * Side effect: reads the content tables.
  *

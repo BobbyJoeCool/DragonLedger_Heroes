@@ -329,7 +329,7 @@ Spells granted by features (Divine Smite, Find Steed, subclass spells) arrive as
 
 - **Casting:** the Cast popup has an **On me** switch for a spell that lasts. It starts on for a range of Self and off for the rest.
 - **From someone else:** **+** in the Conditions box, then Spell: search and tap. It asks for the slot level only when that matters, and who cast it only when the character is concentrating on that spell and it isn’t on them yet.
-- **A choice** (Protection from Energy's damage type, Guidance's skill, Magic Weapon's weapon, from the nonmagical ones) is picked when the spell starts, and the badge shows it: “Protection from Energy (Fire)”.
+- **A choice** (Protection from Energy's damage type, Guidance's skill, Magic Weapon's weapon, from the nonmagical ones) is picked when the spell starts, and the badge shows it: “Protection from Energy (Fire)”. A character without a nonmagical weapon is told so, and can only cast Magic Weapon on someone else's.
 - **Time:** End turn counts rounds and minutes (a minute is 10 rounds). A Short rest takes an hour off and a Long rest eight, and both list the spells that end. A spell without a set time stays until it's ended.
 - **Concentration:** a spell the character concentrates on shows on the concentration chip, with its time, instead of on a badge of its own. Losing concentration ends it, and ending it drops concentration. Someone else's concentration isn't known, so the player ends that spell.
 - **The same spell twice:** each casting has its own badge, card, switches and time. The strongest one counts, and the card of the other says so.

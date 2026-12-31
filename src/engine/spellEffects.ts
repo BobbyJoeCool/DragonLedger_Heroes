@@ -33,7 +33,7 @@
 import type { ActiveSpell, CharacterClass, FeatureOverride } from "../types/character";
 import type { ContentSpell } from "../types/content";
 import type { AbilityKey, FlatBonusEffect, MechanicalEffect } from "../types/mechanicalEffects";
-import { activeSpellName } from "./activeSpells";
+import { SPELL_KEY, activeSpellName } from "./activeSpells";
 import { ABILITY_WORDS, OFFERS_OPTIONS, effectKind, sentencesOf, type SourcedEffect, type TextContext } from "./featureText";
 import { DAMAGE_TYPES } from "./hp";
 import { bonusesTo, readStatement } from "./itemEffects";
@@ -50,11 +50,11 @@ export interface SpellEffect extends SourcedEffect {
 export interface SpellChoice {
 	/** Asked above the options. */
 	title: string;
+	/** What can be picked; empty when the spell needs something the character doesn't have. */
 	options: { value: string; label: string }[];
+	/** Said instead of the options when there are none. */
+	none?: string;
 }
-
-/** The start of a source key for a spell's effects; the rest is the active spell's entry id. */
-const SPELL_KEY = "spell:";
 
 /** Time that every sentence of a spell has, so it says nothing extra. */
 const LASTING_FIRST = /^(?:until (?:the spell ends|the (?:start|end) of your next turn)|for the duration|while the target is within \d+ feet of you|while in the aura), /;
@@ -272,7 +272,7 @@ export function spellChoice(spell: Pick<ContentSpell, "description">, weapons: {
 	const text = spell.description;
 	if (!text || OFFERS_OPTIONS.test(text)) return null;
 	for (const s of sentencesOf(text)) {
-		if (/^you touch a nonmagical weapon\b/.test(s)) return weapons.length ? { title: "Weapon", options: weapons.map((w) => ({ value: w.id, label: w.name })) } : null;
+		if (/^you touch a nonmagical weapon\b/.test(s)) return { title: "Weapon", options: weapons.map((w) => ({ value: w.id, label: w.name })), none: "This character has no nonmagical weapon for this spell." };
 		if (/\bchoose a skill\b/.test(s)) return { title: "Skill", options: Object.entries(SKILL_NAMES).map(([value, label]) => ({ value, label })) };
 		const listed = LISTED.exec(s)?.[1].split(/,? (?:or|and) |, /);
 		if (listed?.every((w) => (DAMAGE_TYPES as readonly string[]).includes(w))) return { title: "Damage type", options: listed.map((w) => ({ value: w, label: w[0].toUpperCase() + w.slice(1) })) };

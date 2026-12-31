@@ -23,7 +23,12 @@ export interface SpellChanges {
 }
 
 /** The fields a change touched, as they were before it. */
-export type UndoPatch = Partial<Omit<CharacterState, "combat" | "activeSpells">> & { combat?: Partial<CombatState>; spellChanges?: SpellChanges };
+export type UndoPatch = Partial<Omit<CharacterState, "combat">> & {
+	combat?: Partial<CombatState>;
+	spellChanges?: SpellChanges;
+	/** Entries from before spellChanges have the whole list of active spells instead. */
+	activeSpells?: ActiveSpell[];
+};
 
 /**
  * Whether two JSON-like values are equal (states hold only plain data).
@@ -60,7 +65,7 @@ function spellChangesOf(before: ActiveSpell[], after: ActiveSpell[]): SpellChang
  * @returns The spells (the same list when the change didn't touch any).
  */
 export function spellsAfterUndo(now: ActiveSpell[], patch: UndoPatch): ActiveSpell[] {
-	if (!patch.spellChanges) return now;
+	if (!patch.spellChanges) return patch.activeSpells ?? now;
 	const { before, started } = patch.spellChanges;
 	const kept = now.filter((s) => !started.includes(s.id)).map((s) => before.find((b) => b.id === s.id) ?? s);
 	return [...kept, ...before.filter((b) => !now.some((s) => s.id === b.id))];
@@ -154,6 +159,7 @@ export function describePatch(patch: UndoPatch): string[] {
 		["deathSaveFailures", "death saves"],
 		["conditions", "conditions"],
 		["spellChanges", "active spells"],
+		["activeSpells", "active spells"],
 		["hitDiceUsed", "hit dice"],
 		["spellSlots", "spell slots"],
 		["knownSpells", "free casts"],

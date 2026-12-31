@@ -213,12 +213,26 @@ export function suggestFixes(bundles: CharacterBundle[], catalog: Catalog, given
  * @returns All the answers.
  */
 export function answersAgain(bundles: CharacterBundle[], catalog: Catalog, picked: Fixes): Fixes {
-	const open = new Map(findUnmatched(bundles, catalog, picked).map((u) => [u.key, u.kind]));
-	const kept = Object.entries(picked).filter(([key, id]) => {
-		const kind = open.get(key);
-		return kind && (id === null || catalog[kind].some((e) => e.id === id));
-	});
-	return suggestFixes(bundles, catalog, Object.fromEntries(kept));
+	/**
+	 * The player's answers that still fit.
+	 *
+	 * @param fixes - The answers that decide which subclasses need one, and of which class.
+	 * @returns The answers for things that still need a match, to something that is still there.
+	 */
+	const still = (fixes: Fixes): Fixes => {
+		const open = new Map(findUnmatched(bundles, catalog, fixes).map((u) => [u.key, u]));
+		return Object.fromEntries(
+			Object.entries(picked).filter(([key, id]) => {
+				const u = open.get(key);
+				if (!u) return false;
+				const classId = u.classId && (fixes[`class:${u.classId}`] ?? u.classId);
+				return id === null || catalog[u.kind].some((e) => e.id === id && (u.kind !== "subclass" || e.classId === classId));
+			}),
+		);
+	};
+	// Classes first: once a class is here itself, a subclass picked for its match doesn't fit it anymore.
+	const classes = Object.fromEntries(Object.entries(still(picked)).filter(([key]) => key.startsWith("class:")));
+	return suggestFixes(bundles, catalog, { ...still(classes), ...classes });
 }
 
 /**
@@ -680,7 +694,39 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 	});
 	const { openChoices: _old, ...others } = withLists;
 	const withChoices = left.length ? { ...others, openChoices: left } : others;
-	const settings = withChoices.featureOverrides ? { ...withChoices, featureOverrides: Object.fromEntries(Object.entries(withChoices.featureOverrides).map(([key, o]) => [key, withClassKeys(o)])) } : withChoices;
+	/**
+	 * The features each class matched to another one gives now, by the class's id in the file. A class
+	 * that stayed what it was, with its subclass, isn't in here, and neither is one whose features weren't read.
+	 */
+	const givenNow = new Map(
+		character.classes.flatMap((was, i): [string, Set<string>][] => {
+			const now = classes[i];
+			if (now.classId === was.classId && now.subclassId === was.subclassId) return [];
+			const own = catalog.class.find((x) => x.id === now.classId)?.features;
+			const sub = now.subclassId ? catalog.subclass.find((x) => x.id === now.subclassId)?.features : [];
+			return own && sub ? [[was.classId, new Set([...own, ...sub].filter((f) => f.level <= now.level).map((f) => f.id))]] : [];
+		}),
+	);
+	/**
+	 * What the player changed about a feature, moved to the picks made for it when the matched class doesn't
+	 * give that feature: each pick has a row of its own in Notes then (engine/featureText).
+	 */
+	const moved = rows.flatMap((row): [string, string][] => {
+		const featureId = row.grantedById ?? row.sourceContentId;
+		const slotKey = (row.chosenOptions as { slotKey?: unknown } | null)?.slotKey;
+		if (row.grantSource !== "class" || !row.id || !featureId || typeof slotKey !== "string" || !withChoices.featureOverrides?.[featureId]) return [];
+		// The class is the first part of a choice's key.
+		const given = [...givenNow].find(([classId]) => slotKey.startsWith(`${classId}:`))?.[1];
+		return given && !given.has(featureId) ? [[featureId, `saved:${row.id}`]] : [];
+	});
+	const movedIds = new Set(moved.map(([from]) => from));
+	const overrides = Object.fromEntries(Object.entries(withChoices.featureOverrides ?? {}).map(([key, o]) => [key, withClassKeys(o)]));
+	const settings = withChoices.featureOverrides
+		? { ...withChoices, featureOverrides: { ...Object.fromEntries(Object.entries(overrides).filter(([key]) => !movedIds.has(key))), ...Object.fromEntries(moved.map(([from, to]) => [to, overrides[from]])) } }
+		: withChoices;
+	// Tracked uses are a pool named after the feature's key, so they move along.
+	const pools = Object.fromEntries(Object.entries(classResources).filter(([key]) => ![...movedIds].some((id) => featureResourceKey(id) === key)));
+	for (const [from, to] of moved) if (classResources[featureResourceKey(from)]) pools[featureResourceKey(to)] = classResources[featureResourceKey(from)];
 	const features = rows.map((row) => {
 		// So does what was picked for a class's level, or it couldn't be taken back.
 		const slotKey = (row.chosenOptions as { slotKey?: unknown } | null)?.slotKey;
@@ -736,7 +782,7 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 		settings,
 		state: {
 			...state,
-			classResources,
+			classResources: pools,
 			hitDiceUsed,
 			numberOverrides,
 			activeSpells,

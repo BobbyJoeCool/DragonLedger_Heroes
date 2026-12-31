@@ -128,6 +128,45 @@ it("keeps the player's answers when the file is checked again, except for things
 	expect(answersAgain([b], CATALOG, { [second]: "gone" })).toEqual(suggestFixes([b], CATALOG));
 });
 
+it("asks about a subclass again when its class arrived too, so the one picked for the class's match doesn't fit", () => {
+	const b = bundle({}, { classes: [cls("x_knight", "x_order")] });
+	const picked = { "class:x_knight": "srd_paladin", "subclass:x_order@x_knight": "srd_devotion" };
+	expect(answersAgain([b], CATALOG, picked)).toEqual(picked);
+	const knight = { ...CATALOG, class: [...CATALOG.class, { id: "x_knight", name: "Knight", hitDie: 10 }] };
+	expect(answersAgain([b], knight, picked)).toEqual({ "subclass:x_order@x_knight": null });
+	// With both here there is nothing left to answer.
+	expect(answersAgain([b], { ...knight, subclass: [...CATALOG.subclass, { id: "x_order", name: "Order", classId: "x_knight" }] }, picked)).toEqual({});
+});
+
+it("moves a feature's switches and uses to the picks made for it when the matched class doesn't have the feature", () => {
+	/**
+	 * A pick made for a class feature.
+	 *
+	 * @param id - The row.
+	 * @param featureId - The feature it was made for.
+	 * @returns The row.
+	 */
+	const pick = (id: string, featureId: string) => ({ id, characterId: "", grantSource: "class" as const, sourceContentId: featureId, grantedById: featureId, grantedAtLevel: 4, isAutomatic: false, chosenOptions: { slotKey: `x_knight:feat:4:${id}` }, mechanicalEffectsOverride: null, snapshot: { name: "Ability Score Improvement", text: null, mechanicalEffects: null }, name: "Ability Score Improvement", description: null });
+	const gives: Catalog = { ...CATALOG, class: [{ id: "srd_paladin", name: "Paladin", features: [{ id: "f_shared", name: "Shared", level: 1 }] }] };
+	const b = bundle(
+		{
+			features: [pick("p1", "x_asi"), pick("p2", "f_shared")],
+			settings: { featureOverrides: { x_asi: { switchedOff: true }, f_shared: { hidden: true }, other: { pinned: true } } },
+			state: state({ classResources: { "feature:x_asi": { current: 1, max: 2 }, "feature:f_shared": { current: 0, max: 1 } } }),
+		},
+		{ classes: [cls("x_knight")] },
+	);
+	const fixes = { "class:x_knight": "srd_paladin" };
+	const out = applyFixes(b, fixes, gives);
+	expect(out.settings.featureOverrides).toEqual({ "saved:p1": { switchedOff: true }, f_shared: { hidden: true }, other: { pinned: true } });
+	expect(out.state.classResources).toEqual({ "feature:saved:p1": { current: 1, max: 2 }, "feature:f_shared": { current: 0, max: 1 } });
+	// Everything stays where it was when the class is here itself, or when its features weren't read.
+	for (const kept of [applyFixes(b, {}, { ...gives, class: [{ id: "x_knight", name: "Knight", features: [] }] }), applyFixes(b, fixes, CATALOG)]) {
+		expect(kept.settings.featureOverrides).toEqual(b.settings.featureOverrides);
+		expect(kept.state.classResources).toEqual(b.state.classResources);
+	}
+});
+
 it("moves numbers set by hand along with the class and the tool they belong to", () => {
 	const kit = { id: "i2", itemContentId: "x_kit", quantity: 1, equipped: false, attuned: false };
 	const numberOverrides = { armorClass: 18, "spellDc:x_knight": 15, "prepared:srd_wizard": 9, "skill:x_kit": 7, "skill:stealth": 4, "hit:i2": 3 };

@@ -35,7 +35,7 @@ export interface LevelUpRecord {
 	/** Feature rows added (ASI, feats, Weapon Mastery, skills). */
 	featureIds: string[];
 	/** Spells added to the spell list. */
-	addedSpells: { contentId: string; sourceClassId: string }[];
+	addedSpells: AddedSpell[];
 	/** Spells already in the spellbook that it prepared. Missing when there were none. */
 	preparedSpells?: { contentId: string; sourceClassId: string }[];
 	/** Skills it gave that were set by hand to less than proficient, and to what. Missing when there were none. */
@@ -44,6 +44,17 @@ export interface LevelUpRecord {
 	slotsBefore?: Record<string, SpellSlotLevel>;
 	/** Set when a later level-up was undone: that later one already ended this one's undo, for good. */
 	superseded?: boolean;
+}
+
+/** A spell a set of picks added to the spell list. */
+export interface AddedSpell {
+	contentId: string;
+	sourceClassId: string;
+	/**
+	 * The feature it was picked for (Magical Discoveries), or null for one learned with the class. It tells apart
+	 * a spell that was swapped since and the same spell learned the usual way. Missing on older records.
+	 */
+	pickedFor?: string | null;
 }
 
 /** The Roll history type of a choice made after its level-up. */
@@ -58,7 +69,7 @@ export interface ChoiceRecord {
 	/** Current HP gained: hpGain, or 0 when the character was at 0 HP or the maximum was set by hand. */
 	currentGain: number;
 	featureIds: string[];
-	addedSpells: { contentId: string; sourceClassId: string }[];
+	addedSpells: AddedSpell[];
 	preparedSpells: { contentId: string; sourceClassId: string }[];
 	skillsByHand: { id: string; proficiency: ProficiencyChoice }[];
 	/** Keys of the choices a subclass brought with it. */

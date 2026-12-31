@@ -55,7 +55,7 @@ export function withPicks(state: CharacterState, choices: readonly ChosenPick[],
 		skillEntries,
 		changes: {
 			// New spells go on the end of the list; the ones before them stay in place.
-			addedSpells: knownSpells.slice(had.length).map(ids),
+			addedSpells: knownSpells.slice(had.length).map((k) => ({ ...ids(k), pickedFor: k.pickedFor?.featureId ?? null })),
 			preparedSpells: knownSpells
 				.slice(0, had.length)
 				.filter((k, i) => k.isPrepared && !had[i].isPrepared)
@@ -77,16 +77,20 @@ export function withPicks(state: CharacterState, choices: readonly ChosenPick[],
  * @returns The new spells and skill entries.
  */
 export function withoutPicks(state: Pick<CharacterState, "knownSpells" | "skillEntries">, changes: Partial<StateChanges>): Pick<CharacterState, "knownSpells" | "skillEntries"> {
-	const removed = new Set((changes.addedSpells ?? []).map(spellKey));
+	const removed = changes.addedSpells ?? [];
 	const swapped = new Set(state.knownSpells.flatMap((k) => (k.pickedFor?.first ? [spellKey({ ...k, contentId: k.pickedFor.first })] : [])));
 	/**
-	 * Whether these picks added an entry. A spell that was swapped is known by the one first picked; the
-	 * first one can be on the list again by itself, and that copy isn't theirs.
+	 * Whether these picks added an entry. A spell that was swapped is known by the one first picked, and by the
+	 * feature it was picked for: the first one can be on the list again, learned the usual way. A record from before
+	 * features were kept takes the swapped one then.
 	 *
 	 * @param k - The entry.
 	 * @returns True when it goes.
 	 */
-	const added = (k: KnownSpellEntry) => (k.pickedFor?.first ? removed.has(spellKey({ ...k, contentId: k.pickedFor.first })) : removed.has(spellKey(k)) && !swapped.has(spellKey(k)));
+	const added = (k: KnownSpellEntry) => {
+		const key = spellKey({ ...k, contentId: k.pickedFor?.first ?? k.contentId });
+		return removed.some((r) => spellKey(r) === key && (r.pickedFor === undefined ? !!k.pickedFor?.first || !swapped.has(key) : r.pickedFor === (k.pickedFor?.featureId ?? null)));
+	};
 	const unprepared = new Set((changes.preparedSpells ?? []).map(spellKey));
 	const byHand = new Map((changes.skillsByHand ?? []).map((s) => [s.id, s.proficiency]));
 	return {

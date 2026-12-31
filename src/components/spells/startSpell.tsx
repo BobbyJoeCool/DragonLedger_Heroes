@@ -8,19 +8,18 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Chip } from "../ui";
 import { useTheme } from "../../theme/ThemeContext";
+import { FONTS } from "../../theme/tokens";
 import { activeNumbersWith, useCharacterStore } from "../../store/characterStore";
 import { activeSpellName, activeSpellsOf, addActiveSpell, endActiveSpells, spellDuration } from "../../engine/activeSpells";
 import { isMagicItem } from "../../engine/compendium";
-import { effectiveMaxHp } from "../../engine/hp";
 import { itemFor, itemName } from "../../engine/inventory";
 import { isWeapon } from "../../engine/sheetStats";
 import { spellChoice, type SpellChoice } from "../../engine/spellEffects";
 import { isDead } from "../../engine/vitals";
 import { newId } from "../../utils/uuid";
-import { endTurn, type EndTurnOutcome } from "../../engine/combatTurn";
 import type { ActiveSpell, CharacterState } from "../../types/character";
 import type { ContentSpell } from "../../types/content";
-import { recordStateChange } from "../character/stateHistory";
+import { stateChangeEntry } from "../character/stateHistory";
 
 /** How a spell starts on the character. */
 export type SpellStart = Pick<ActiveSpell, "castBy" | "castLevel" | "choice" | "concentration">;
@@ -70,7 +69,23 @@ export function startOnCharacter(state: CharacterState, spell: ContentSpell, sta
 }
 
 /**
- * Saves a change to the active spells and logs it, so it can be undone.
+ * A Roll history entry for a change to the active spells.
+ *
+ * @param label - What happened ("Mage Armor ended").
+ * @param before - The state before it.
+ * @param after - The state after it, as saved.
+ * @param computedMaxHp - Maximum HP after it.
+ * @returns The entry, which can undo the change.
+ */
+function spellEntry(label: string, before: CharacterState, after: CharacterState, computedMaxHp: number): ReturnType<typeof stateChangeEntry> {
+	return stateChangeEntry({ rollType: "cast", label, components: [], grandTotal: null, advantageState: null, rawD20Rolls: null, modifiers: null }, before, after, computedMaxHp);
+}
+
+/**
+ * Saves a change to the active spells with the Roll history entry that undoes it, both or neither.
+ *
+ * When Aid ends, saving lowers current HP only if it's above the new maximum, as the
+ * rules are usually read. The entry is made from the saved state, so Undo gives those back.
  *
  * Side effects: saves the character's state and adds a Roll history row.
  *
@@ -81,71 +96,29 @@ function saveSpellChange(label: string, change: (state: CharacterState) => Chara
 	const store = useCharacterStore.getState();
 	const before = store.activeState;
 	if (!before) return;
-	const changed = change(before);
-	if (changed === before) return;
-	const after = withinMaxHp(changed);
-	void store.saveState(after);
-	void logSpellChange(label, before, after);
+	const after = change(before);
+	if (after === before) return;
+	void store.saveState(after, (saved, computedMaxHp) => spellEntry(label, before, saved, computedMaxHp));
 }
 
 /**
- * A state with current HP no higher than its maximum, for when the active spells changed.
- * Aid's hit points go this way when it ends: the maximum comes down, and current HP only
- * when it's above that, as the rules are usually read.
- *
- * Saving does the same. Doing it before puts it in the log, so Undo gives it back.
- *
- * @param state - The state.
- * @returns The state (the same object when nothing is lowered).
- */
-function withinMaxHp(state: CharacterState): CharacterState {
-	const max = effectiveMaxHp(activeNumbersWith(state).computedMaxHp, state.maxHpOverride);
-	return state.currentHp > max ? { ...state, currentHp: max } : state;
-}
-
-/**
- * Logs a change to the active spells, so it can be undone.
- *
- * Side effect: adds a Roll history row.
- *
- * @param label - What happened.
- * @param before - The state before it.
- * @param after - The state after it.
- * @returns Resolves when saved.
- */
-function logSpellChange(label: string, before: CharacterState, after: CharacterState): Promise<void> {
-	return recordStateChange({ rollType: "cast", label, components: [], grandTotal: null, advantageState: null, rawD20Rolls: null, modifiers: null }, before, after);
-}
-
-/**
- * Ends the turn, with current HP no higher than a maximum that came down with a spell.
- *
- * @param state - The state, in combat.
- * @returns What ending the turn did.
- */
-export function endTurnWithSpells(state: CharacterState): EndTurnOutcome {
-	const turn = endTurn(state);
-	return turn.endedSpells.length ? { ...turn, state: withinMaxHp(turn.state) } : turn;
-}
-
-/**
- * Logs the spells that ran out at the end of a turn. Undo brings those back, with
- * the round they had left, but doesn't go back a turn.
- *
- * Side effect: adds a Roll history row.
+ * The Roll history entry for spells that ran out at the end of a turn. Undo brings those back,
+ * with the round they had left, but doesn't go back a turn.
  *
  * @param before - The state before the turn ended.
- * @param turn - What ending it did.
- * @returns Resolves when saved.
+ * @param ended - The spells that ran out.
+ * @returns What builds the entry from the saved state, for the character store's saveState.
  */
-export function logEndedSpells(before: CharacterState, { state, endedSpells }: EndTurnOutcome): Promise<void> {
-	const back: CharacterState = {
-		...state,
-		currentHp: before.currentHp,
-		activeSpells: [...state.activeSpells, ...endedSpells],
-		combat: { ...state.combat, concentration: before.combat?.concentration ?? null },
+export function endedSpellsLog(before: CharacterState, ended: readonly ActiveSpell[]): (saved: CharacterState, computedMaxHp: number) => ReturnType<typeof stateChangeEntry> {
+	return (saved, computedMaxHp) => {
+		const back: CharacterState = {
+			...saved,
+			currentHp: before.currentHp,
+			activeSpells: [...saved.activeSpells, ...ended],
+			combat: { ...saved.combat, concentration: before.combat?.concentration ?? null },
+		};
+		return spellEntry(`${ended.map(activeSpellName).join(", ")} ended`, back, saved, computedMaxHp);
 	};
-	return logSpellChange(`${endedSpells.map(activeSpellName).join(", ")} ended`, back, state);
 }
 
 /**
@@ -187,20 +160,22 @@ export function endSpells(name: string, ids: readonly string[]): void {
 }
 
 /**
- * A title with a chip for each option.
+ * A title with a chip for each option, or why there are none.
  *
  * @param props.title - What is picked ("Damage type").
  * @param props.options - The options.
+ * @param props.none - Said when there are no options.
  * @param props.value - The picked one, or undefined.
  * @param props.onPick - Called with the option tapped.
  * @param props.testID - Test id prefix; each chip gets `${testID}-${value}`.
  * @returns The chips.
  */
-export function ChoiceChips({ title, options, value, onPick, testID }: { title: string; options: SpellChoice["options"]; value?: string; onPick: (option: SpellChoice["options"][number]) => void; testID: string }) {
+export function ChoiceChips({ title, options, none, value, onPick, testID }: { title: string; options: SpellChoice["options"]; none?: string; value?: string; onPick: (option: SpellChoice["options"][number]) => void; testID: string }) {
 	const t = useTheme();
 	return (
 		<View testID={testID}>
 			<Text style={[styles.title, { color: t.accent, fontFamily: t.fontDisplay }]}>{title}</Text>
+			{options.length || !none ? null : <Text style={[styles.none, { color: t.muted }]}>{none}</Text>}
 			<View style={styles.chips}>
 				{options.map((o) => (
 					<Chip key={o.value} label={o.label} size="md" variant={o.value === value ? "filled" : "outline"} onPress={() => onPick(o)} testID={`${testID}-${o.value}`} />
@@ -212,5 +187,6 @@ export function ChoiceChips({ title, options, value, onPick, testID }: { title: 
 
 const styles = StyleSheet.create({
 	title: { fontSize: 14, marginBottom: 4 },
+	none: { fontFamily: FONTS.bodyItalic, fontSize: 14 },
 	chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
 });

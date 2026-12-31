@@ -242,7 +242,7 @@ function SpellPicks({ spell, onBack, onStarted }: { spell: ContentSpell; onBack:
 	return (
 		<View style={styles.panel} testID="active-spell-picks">
 			<Text style={[styles.name, { color: t.ink }]}>{spell.name}</Text>
-			{needed ? <ChoiceChips title={needed.title} options={needed.options} value={choice?.value} onPick={setChoice} testID="active-spell-choice" /> : null}
+			{needed ? <ChoiceChips title={needed.title} options={needed.options} none={needed.none} value={choice?.value} onPick={setChoice} testID="active-spell-choice" /> : null}
 			{levels.length > 1 ? (
 				<ChoiceChips
 					title="Cast at level"
