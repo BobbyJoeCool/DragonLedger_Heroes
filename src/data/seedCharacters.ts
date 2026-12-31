@@ -7,6 +7,7 @@
 
 import * as charDb from "../db/characterDb";
 import type { AbilityScores, CharacterHpRoll, CharacterState, InventoryEntry, KnownSpellEntry, Purse } from "../types/character";
+import { newId } from "../utils/uuid";
 import { EMPTY_COMBAT } from "../engine/vitals";
 import { EMPTY_PURSE } from "../engine/money";
 import { abilityModifier } from "../engine/abilities";
@@ -217,20 +218,27 @@ export const SEEDS: SeedDef[] = [
  * Side effect: writes characters, their classes, HP rolls and state to the database,
  * and marks each one complete (not a draft).
  *
+ * @param onIds - Called with the samples' ids before any of them is saved.
  * @returns True when it added them, false when there were characters already.
  * @throws When a write fails, e.g. a foreign key to content not yet imported.
  */
-export async function seedCharactersIfEmpty(): Promise<boolean> {
+export async function seedCharactersIfEmpty(onIds: (ids: string[]) => void = () => {}): Promise<boolean> {
 	const existing = await charDb.getAllCharacters();
 	if (existing.length > 0) return false;
 
-	for (const seed of samplesFor(__DEV__)) {
-		const character = await charDb.createCharacter({
-			name: seed.name,
-			baseAbilityScores: seed.scores,
-			raceId: seed.raceId,
-			backgroundId: seed.backgroundId,
-		});
+	const samples = samplesFor(__DEV__).map((seed) => ({ seed, id: newId() }));
+	onIds(samples.map((s) => s.id));
+	for (const { seed, id } of samples) {
+		const character = await charDb.createCharacter(
+			{
+				name: seed.name,
+				baseAbilityScores: seed.scores,
+				raceId: seed.raceId,
+				backgroundId: seed.backgroundId,
+			},
+			null,
+			id,
+		);
 
 		for (let i = 0; i < seed.classes.length; i++) {
 			const cls = seed.classes[i];

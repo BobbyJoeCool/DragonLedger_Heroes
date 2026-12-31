@@ -134,7 +134,12 @@ export interface KnownSpellEntry {
 	 * The class or subclass feature the player picked the spell for (Magical Discoveries). It keeps the spell prepared,
 	 * and the sheet offers to swap it. Unset for spells picked before the app kept track of this. The name still shows when the feature isn't in the content.
 	 */
-	pickedFor?: { featureId: string; name: string };
+	pickedFor?: {
+		featureId: string;
+		name: string;
+		/** The spell first picked, once it was swapped for this one: what the level-up or choice that gave it wrote down, so undoing that finds it. */
+		first?: string;
+	};
 	/** Free casts, each feature's counted on its own. Saved data can have an older form: see engine/freeCasts. */
 	freeCasts?: FreeCasts[];
 	/** Casting ability for a species' or feat's spell (chosen with it); unset uses the best of INT, WIS and CHA. */
@@ -179,6 +184,10 @@ export interface ActiveSpell {
 export interface SpellSlotLevel {
 	current: number;
 	max: number;
+	/** Used slots that don't fit in a maximum that was lowered by hand, so they still count as used when it goes up again. A long rest clears it. */
+	over?: number;
+	/** For a pool set by hand: its maximum before that (null when there was no pool). Clearing the number goes back to it, also when an imported character's slots aren't what the class table gives. */
+	own?: number | null;
 }
 
 export interface ClassResourcePool {

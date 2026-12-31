@@ -4,8 +4,8 @@
  *
  * - The latest rolls and state changes, newest first, with their dice and total.
  * - Filter chips: All, Attacks, Damage, Saves, Checks, HP.
- * - Undo last HP change: puts back the fields the latest HP change, rest, potion,
- *   hit die, death save, concentration change or cast touched, and removes it from
+ * - Undo last change: puts back the fields the latest HP change, rest, potion,
+ *   hit die, death save, concentration change or cast touched, or a number set by hand, and removes it from
  *   the list. Tapping again steps further back.
  * - Undo level up: shown while the latest level-up can still be undone (no long
  *   rest since); puts the character back to the level before.
@@ -337,7 +337,7 @@ function RollHistoryPanel({ popup, onClose }: { popup: PopupController; onClose:
 			{choice ? <Button label="Undo last choice" variant="secondary" onPress={offerChoiceUndo} testID="roll-undo-choice" /> : null}
 			{levelUp ? <Button label="Undo level up" variant="secondary" onPress={offerLevelUndo} testID="roll-undo-level" /> : null}
 			<View style={styles.buttons}>
-				<Button label="Undo last HP change" variant="secondary" grow disabled={!undoable} onPress={offerUndo} testID="roll-undo" />
+				<Button label="Undo last change" variant="secondary" grow disabled={!undoable} onPress={offerUndo} testID="roll-undo" />
 				<Button label="Close" grow onPress={onClose} testID="roll-history-done" />
 			</View>
 		</View>

@@ -8,6 +8,7 @@
  */
 
 import type { CharacterState, CombatState, KnownSpellEntry } from "../types/character";
+import { slotPool, usedSlots } from "./byHand";
 import { sameEntry, toFreeCasts } from "./freeCasts";
 import { hpAfterLevelUp } from "./levelUp";
 
@@ -88,7 +89,8 @@ export function applyUndo(current: CharacterState, patch: UndoPatch, maxHp?: num
 		const slots: CharacterState["spellSlots"] = {};
 		for (const [key, now] of Object.entries(current.spellSlots)) {
 			const was = rest.spellSlots[key];
-			slots[key] = was ? { ...now, current: Math.max(0, Math.min(now.max, now.max - (was.max - was.current))) } : now;
+			const { over: _used, ...pool } = now;
+			slots[key] = was ? { ...pool, ...slotPool(now.max, usedSlots(was)) } : now;
 		}
 		out.spellSlots = slots;
 	}

@@ -245,6 +245,8 @@ export interface GrantedSpell {
 	by: string;
 	/** Whether it comes from the subclass. */
 	fromSubclass: boolean;
+	/** Set when its feature has a table for each of several options, and which one the character uses isn't known (Circle of the Land). */
+	oneOf?: true;
 }
 
 /**
@@ -265,22 +267,24 @@ export function grantedSpells(progression: string | null | undefined, subclassPr
 	}
 	for (const fid of featuresUpTo(subclassProgression, level)) {
 		const f = features[fid];
-		for (const name of [...subclassTableSpells(f?.description ?? null, level), ...alwaysPreparedSpells(f?.description ?? null)]) {
-			out.push({ name, by: f!.name, fromSubclass: true });
-		}
+		// "Table: Arid Land", "Table: Polar Land", …: the character has the spells of one of them.
+		const oneOf = (f?.description?.match(/^\s*\|\s*1?\d\s*\|/gm) ?? []).length > 0 && (f?.description?.match(/^\s*\|[\s|:-]*-[\s|:-]*\|\s*$/gm) ?? []).length > 1;
+		for (const name of subclassTableSpells(f?.description ?? null, level)) out.push({ name, by: f!.name, fromSubclass: true, ...(oneOf ? { oneOf } : {}) });
+		for (const name of alwaysPreparedSpells(f?.description ?? null)) out.push({ name, by: f!.name, fromSubclass: true });
 	}
 	return out;
 }
 
 /**
- * The grant that gives a spell. Features name their spells, so any source's spell with that name counts.
+ * The grant that gives a spell for sure, so it needn't be added or picked. Features name their spells, so any source's
+ * spell with that name counts; one from only one of a feature's tables (a land the Druid may not have chosen) doesn't.
  *
  * @param granted - What a class and subclass grant ({@link grantedSpells}).
  * @param spell - The spell.
  * @returns The first grant of it, or null when the character's class doesn't grant it.
  */
 export function grantOf(granted: readonly GrantedSpell[], spell: Pick<ContentSpell, "name">): GrantedSpell | null {
-	return granted.find((g) => g.name.toLowerCase() === spell.name.toLowerCase()) ?? null;
+	return granted.find((g) => !g.oneOf && g.name.toLowerCase() === spell.name.toLowerCase()) ?? null;
 }
 
 /**
@@ -354,11 +358,12 @@ export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): Sour
 		const entries = known.filter((k) => k.source === "class" && k.sourceClassId === cc.classId);
 
 		// Granted spells: feature prose, then the subclass spell table.
-		const grants = new Map<string, { by: string; fromSubclass: boolean }>();
+		const grants = new Map<string, Omit<GrantedSpell, "name">>();
 		const granted = grantedSpells(row.progression, sub?.progression, cc.level, features);
 		for (const g of granted) {
 			const sp = byName.get(g.name.toLowerCase());
-			if (sp) grants.set(sp.id, { by: g.by, fromSubclass: g.fromSubclass });
+			// One the character surely has wins over one that depends on an option.
+			if (sp && !(g.oneOf && grants.has(sp.id))) grants.set(sp.id, g);
 		}
 		if (!ability && entries.length === 0 && grants.size === 0) continue;
 
@@ -380,7 +385,9 @@ export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): Sour
 		 * @param entry - Its known-spell entry, or null.
 		 */
 		const add = (spell: ContentSpell, entry: KnownSpellEntry | null) => {
-			const grant = grants.get(spell.id) ?? null;
+			const found = grants.get(spell.id) ?? null;
+			// A spell the player added counts as theirs when the feature may not give it: it can be prepared and removed.
+			const grant = found?.oneOf && entry ? null : found;
 			const state: SpellState =
 				spell.level === 0 || grant || entry?.pickedFor || entry?.alwaysPrepared ? "always" : entry?.isPrepared ? "prepared" : "unprepared";
 			rows.set(spell.id, {
@@ -388,7 +395,8 @@ export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): Sour
 				sourceId: cc.classId,
 				state,
 				known: !!entry,
-				grantedBy: grant?.by ?? entry?.pickedFor?.name ?? null,
+				// Both, when a feature gives a spell that was picked for another one: Swap changes the pick.
+				grantedBy: [...new Set([grant?.by, entry?.pickedFor?.name].filter(Boolean))].join(" and ") || null,
 				fromSubclass: grant?.fromSubclass ?? subclassFeatures.has(entry?.pickedFor?.featureId ?? ""),
 				entry,
 				casting: null,
@@ -582,6 +590,8 @@ export function toggleAlwaysPrepared(known: KnownSpellEntry[], row: SpellRow, so
  * @returns True when dropping the entry keeps the spell visible.
  */
 function droppable(row: SpellRow, source: SpellSource): boolean {
+	// Without its entry, a spell from one of a feature's tables would show as always prepared again.
+	if (source.granted?.some((g) => g.oneOf && g.name.toLowerCase() === row.spell.name.toLowerCase())) return false;
 	return source.fullList && source.kind === "class" && onClassList(row.spell, source.id) && row.spell.level <= source.maxLevel;
 }
 
@@ -643,6 +653,19 @@ export function removeSpell(known: KnownSpellEntry[], spellId: string, source: P
 }
 
 /**
+ * What a swapped spell remembers of the pick it stands in for.
+ *
+ * @param pick - The pick, from the spell it replaces.
+ * @param oldId - The spell it replaces.
+ * @param newId - The new spell.
+ * @returns The pick, with the spell first picked; without it when that one is back.
+ */
+function swappedPick({ first = "", ...pick }: NonNullable<KnownSpellEntry["pickedFor"]>, oldId: string, newId: string): NonNullable<KnownSpellEntry["pickedFor"]> {
+	const original = first || oldId;
+	return original === newId ? pick : { ...pick, first: original };
+}
+
+/**
  * Puts another spell in the place of one picked for a feature (Magical Discoveries). It stays picked for that feature.
  *
  * @param known - Current known spells.
@@ -653,7 +676,14 @@ export function removeSpell(known: KnownSpellEntry[], spellId: string, source: P
 export function swapSpell(known: KnownSpellEntry[], entry: KnownSpellEntry, spell: ContentSpell): KnownSpellEntry[] {
 	const { alwaysPrepared: _star, freeCasts: _casts, ...kept } = entry;
 	// Cantrips are always ready; only leveled spells can be always prepared.
-	const next: KnownSpellEntry = { ...kept, contentId: spell.id, isPrepared: spell.level === 0, usesSlot: spell.level > 0, ...(spell.level > 0 ? { alwaysPrepared: true } : {}) };
+	const next: KnownSpellEntry = {
+		...kept,
+		contentId: spell.id,
+		isPrepared: spell.level === 0,
+		usesSlot: spell.level > 0,
+		...(spell.level > 0 ? { alwaysPrepared: true } : {}),
+		...(kept.pickedFor ? { pickedFor: swappedPick(kept.pickedFor, entry.contentId, spell.id) } : {}),
+	};
 	if (known.some((k) => sameEntry(k, next))) return known;
 	return known.map((k) => (sameEntry(k, entry) ? next : k));
 }

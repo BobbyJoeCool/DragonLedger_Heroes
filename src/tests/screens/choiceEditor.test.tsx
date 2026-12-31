@@ -260,6 +260,33 @@ describe("spellbook, prepared and extra spells", () => {
 		expect(names(slot, { classLevel: 5, book: ["Alarm", "Fireball"] })).toEqual(["Alarm", "Fireball"]);
 	});
 
+	it("stop at the room left under the prepared limit, and say why", () => {
+		const slot: ChoiceSlot = { ...base, key: "p", kind: "prepared", count: 3 };
+		const onChange = jest.fn();
+		/**
+		 * The editor with some room left.
+		 *
+		 * @param room - How many more spells can be prepared.
+		 * @param ids - The spells picked.
+		 * @returns The editor.
+		 */
+		const editor = (room: number, ids: string[] = []) => (
+			<ChoiceEditor slot={slot} value={{ ids }} onChange={onChange} content={CHOICE_CONTENT} scores={TENS} casterType="FULL" classLevel={3} book={["Alarm", "Shield", "Sleep"]} room={room} />
+		);
+		const view = render(editor(1));
+		expect(screen.getByTestId("choice-p-room")).toHaveTextContent(/Only 1 more spell can be prepared now/);
+		fireEvent.press(screen.getByTestId("choice-p-list-Alarm"));
+		expect(onChange).toHaveBeenLastCalledWith({ ids: ["Alarm"] });
+		onChange.mockClear();
+		view.rerender(editor(1, ["Alarm"]));
+		fireEvent.press(screen.getByTestId("choice-p-list-Sleep"));
+		expect(onChange).not.toHaveBeenCalledWith({ ids: ["Alarm", "Sleep"] });
+		view.rerender(editor(0));
+		expect(screen.getByTestId("choice-p-room")).toHaveTextContent(/No more spells can be prepared now/);
+		view.rerender(editor(3));
+		expect(screen.queryByTestId("choice-p-room")).toBeNull();
+	});
+
 	it("offer only the spellbook's spells to prepare", () => {
 		const slot: ChoiceSlot = { ...base, key: "p", kind: "prepared", count: 2 };
 		expect(names(slot, { book: ["Shield", "Alarm"] })).toEqual(["Alarm", "Shield"]);

@@ -19,6 +19,7 @@ import { grantedSpells } from "../engine/spellbook";
 import { isRangedWeapon, isWeaponProficient } from "../engine/sheetStats";
 import { abilityModifier, effectiveAbilityScores } from "../engine/abilities";
 import { addItem, isPack, unpackPack } from "../engine/inventory";
+import { numberKeys } from "../engine/byHand";
 import { EMPTY_PURSE } from "../engine/money";
 import { EMPTY_COMBAT } from "../engine/vitals";
 import { jsonList } from "../engine/compendium";
@@ -41,6 +42,7 @@ import {
 	withBonuses,
 	type ChoiceClass,
 	type ChoiceSlot,
+	preparedCount,
 } from "../engine/builder";
 import { classToolSlot, equipmentGroups, equipmentPlan, pickedItem, planPicks, toolLabel, type EquipmentPlan } from "../engine/startingEquipment";
 import { DEFAULT_SCORES, abilitiesDone, baseScores, choiceDone, finalScores, parseDraft, scoresWithBackground, type ChoiceValue, type WizardState } from "../screens/wizard/WizardState";
@@ -507,7 +509,7 @@ export function unavailableIds(who: Chooser, slot: ChoiceSlot, content: BuilderC
 			const own = who.classes.find((c) => c.classId === slot.classId);
 			const cls = content.classes.find((c) => c.id === slot.classId);
 			const sub = content.subclasses.find((s) => s.id === own?.subclassId);
-			const names = new Set(grantedSpells(cls?.progression, sub?.progression, own?.level ?? 0, content.features).map((g) => g.name.toLowerCase()));
+			const names = new Set(grantedSpells(cls?.progression, sub?.progression, own?.level ?? 0, content.features).flatMap((g) => (g.oneOf ? [] : g.name.toLowerCase())));
 			return content.spells.filter((s) => names.has(s.name.toLowerCase())).map((s) => s.id);
 		}
 		case "asi":
@@ -570,6 +572,27 @@ export function alreadyTaken(features: readonly CharacterFeature[], known: reado
  */
 export function unpreparedSpells(known: readonly KnownSpellEntry[], classId: string | null): string[] {
 	return known.filter((k) => k.source === "class" && k.sourceClassId === classId && !k.isPrepared && !k.alwaysPrepared).map((k) => k.contentId);
+}
+
+/**
+ * How many more spells a class can prepare: its limit (the class table's, or
+ * the one set by hand) less the ones prepared now, counted as the Spells pane
+ * does. Cantrips, always prepared spells and ones a feature gives don't count.
+ *
+ * @param who - Who is choosing, with the class at the level that decides the limit.
+ * @param slot - The prepared spells choice.
+ * @param state - The character's spells and numbers set by hand.
+ * @param content - The builder content.
+ * @returns The number, 0 or more; Infinity when the class's table isn't there to say.
+ */
+export function preparedRoom(who: Chooser, slot: ChoiceSlot, state: Pick<CharacterState, "knownSpells" | "numberOverrides">, content: BuilderContent): number {
+	const cls = content.classes.find((c) => c.id === slot.classId);
+	const level = who.classes.find((c) => c.classId === slot.classId)?.level ?? 0;
+	const limit = state.numberOverrides[numberKeys.prepared(slot.classId)] ?? ((cls && preparedCount(choiceClass(cls), content.features, level)) || null);
+	if (limit === null) return Infinity;
+	const granted = new Set(unavailableIds(who, slot, content));
+	const used = state.knownSpells.filter((k) => k.source === "class" && k.sourceClassId === slot.classId && k.isPrepared && k.usesSlot && !k.alwaysPrepared && !k.pickedFor && !granted.has(k.contentId));
+	return Math.max(0, limit - used.length);
 }
 
 /**

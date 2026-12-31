@@ -71,6 +71,16 @@ onFlowComplete:
     element: "Lucky Coin.*"
     timeout: 60000
 
+# Back on Home the new card glows for about 2 seconds. That's too short to check here, so the
+# screenshot shows it.
+- tapOn:
+    id: "sheet-tab-character"
+- tapOn:
+    id: "sheet-home"
+- takeScreenshot: import-new-card
+- assertVisible:
+    id: "home-create-new"
+
 # Import again starts from the kept file. The app restarts first: when a page opens repeatedly in one
 # run of the app, Maestro can read it as an empty screen (the app itself is fine).
 - runFlow: subflows/open-app.yaml

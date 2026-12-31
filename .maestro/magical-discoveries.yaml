@@ -1,5 +1,5 @@
 # Magical Discoveries (#71): a College of Lore Bard's two picked spells say which feature gives them,
-# a long press doesn't drop their star, and one can be swapped for another spell.
+# a long press doesn't drop their star, and one can be swapped for another spell or removed.
 # The Bard is a development-only sample file (Maestro Lore, level 6), deleted at the end.
 # The 4 samples fill the free tier, so the flow lifts the character limit first.
 appId: host.exp.Exponent
@@ -44,7 +44,19 @@ onFlowComplete:
 - assertVisible: ".*ALWAYS PREPARED: MAGICAL DISCOVERIES.*"
 - assertNotVisible: "Remove"
 
+# Closing the window changes nothing. (Cancel is below the whole list, so this uses the ×.)
+- tapOn: "Swap"
+- assertVisible:
+    id: "swap-spell"
+- tapOn:
+    id: "swap-spell-close"
+- assertNotVisible:
+    id: "swap-spell"
+- assertVisible: "Shield, always prepared"
+
 # Swap Shield for Sleep, from the Wizard's list.
+- tapOn:
+    id: "spell-srd-2024_bard-srd-2024_shield-name"
 - tapOn: "Swap"
 - assertVisible:
     id: "swap-spell"
@@ -60,3 +72,20 @@ onFlowComplete:
     element: "Sleep, always prepared"
     timeout: 60000
 - assertNotVisible: "Shield, always prepared"
+
+# Remove takes Sleep off with nothing in its place.
+- waitForAnimationToEnd
+- tapOn:
+    id: "spell-srd-2024_bard-srd-2024_sleep-name"
+- tapOn: "Swap"
+- assertVisible:
+    id: "swap-spell"
+# Remove is below the list; a search makes the list short enough to see it.
+- tapOn:
+    id: "add-spell-search"
+- inputText: "Sleep"
+- pressKey: Enter
+- tapOn: "Remove"
+- assertNotVisible:
+    id: "swap-spell"
+- assertNotVisible: "Sleep, always prepared"

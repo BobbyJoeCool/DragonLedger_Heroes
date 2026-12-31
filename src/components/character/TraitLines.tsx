@@ -92,7 +92,7 @@ function TraitSources({ popup, line, size }: { popup: PopupController; line: Tra
 						{entry.sources.map((source, n) => (
 							<Touchable
 								key={`${source.key}-${n}`}
-								onPress={() => openSource(popup, source, size)}
+								onPress={() => openSource(popup, source, { size })}
 								accessibilityLabel={`${entry.label}, ${sourceLabel(source)}`}
 								accessibilityHint="Opens where it comes from"
 								style={styles.source}

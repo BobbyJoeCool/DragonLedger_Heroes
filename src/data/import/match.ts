@@ -7,7 +7,7 @@
 import type { CharacterBundle } from "../characterExport";
 import { readOpenChoices } from "../../engine/openChoices";
 import { MAX_LEVEL, fixedHp, itemStackSize } from "../../engine/builder";
-import type { CharacterClass, CharacterFeature, CharacterHpRoll, InventoryEntry, KnownSpellEntry, SkillEntry } from "../../types/character";
+import type { CharacterClass, CharacterFeature, CharacterHpRoll, FeatureOverride, InventoryEntry, KnownSpellEntry, SkillEntry } from "../../types/character";
 import { SKILLS } from "../../engine/abilities";
 import { addFreeCasts } from "../../engine/freeCasts";
 import { featureResourceKey } from "../../engine/features";
@@ -201,6 +201,24 @@ export function suggestFixes(bundles: CharacterBundle[], catalog: Catalog, given
 		}
 	}
 	return fixes;
+}
+
+/**
+ * The answers when a file is checked again with more content on the device: what
+ * the player picked stays for things that still need a match, and the rest is suggested anew.
+ *
+ * @param bundles - The characters being imported.
+ * @param catalog - What's on this device now.
+ * @param picked - The answers the player gave.
+ * @returns All the answers.
+ */
+export function answersAgain(bundles: CharacterBundle[], catalog: Catalog, picked: Fixes): Fixes {
+	const open = new Map(findUnmatched(bundles, catalog, picked).map((u) => [u.key, u.kind]));
+	const kept = Object.entries(picked).filter(([key, id]) => {
+		const kind = open.get(key);
+		return kind && (id === null || catalog[kind].some((e) => e.id === id));
+	});
+	return suggestFixes(bundles, catalog, Object.fromEntries(kept));
 }
 
 /**
@@ -619,17 +637,50 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 		return { ...c, classId, subclassId: subclassId && subclassClass.get(subclassId) === classId ? subclassId : null };
 	});
 	const { features: rows, classResources, settings: settled } = settleFreeCasts(bundle, listed);
+	/**
+	 * Whether a class still has the subclass it had in the file, also as another source's copy with the same name.
+	 *
+	 * @param fileClassId - The class's id in the file.
+	 * @returns True when it does.
+	 */
+	const sameSubclass = (fileClassId: string) => {
+		const was = character.classes.find((c) => c.classId === fileClassId)?.subclassId;
+		const now = classes.find((_, i) => character.classes[i].classId === fileClassId)?.subclassId;
+		return !!was && !!now && (was === now || catalog.subclass.find((s) => s.id === now)?.name.toLowerCase() === idName(was).toLowerCase());
+	};
+	/**
+	 * A feature's switched off effects, with the keys of picks for a class's level under the class it was matched to:
+	 * "…@<classId>:…" is how such an effect is told apart (engine/featureText).
+	 *
+	 * @param o - The player's changes to the feature.
+	 * @returns The changes; the same object when nothing is switched off by itself.
+	 */
+	const withClassKeys = (o: FeatureOverride): FeatureOverride =>
+		o.effectsOff
+			? {
+					...o,
+					effectsOff: o.effectsOff.map((key) => {
+						const at = key.indexOf("@") + 1;
+						const from = at ? [...classIds.keys()].find((id) => key.startsWith(`${id}:`, at)) : undefined;
+						return from === undefined ? key : key.slice(0, at) + classIds.get(from)! + key.slice(at + from.length);
+					}),
+				}
+			: o;
 	// The spell list picked for a class follows it to its match, and so does a list
 	// that is a matched class's, even when only another character in the file has that class.
 	const withLists = settled.spellLists
 		? { ...settled, spellLists: Object.fromEntries(Object.entries(settled.spellLists).map(([id, listId]) => [classIds.get(id) ?? id, fix("class", listId) ?? listId])) }
 		: settled;
 	// Choices left for later follow their class too; the class is part of a choice's key.
-	const left = readOpenChoices(settled.openChoices).map((c) => {
+	// One a subclass's feature gave (its key names the feature) goes when that subclass didn't come along.
+	const left = readOpenChoices(settled.openChoices).flatMap((c) => {
+		if (c.slot.featureId && c.slot.key.endsWith(`:${c.slot.featureId}`) && !sameSubclass(c.slot.classId)) return [];
 		const classId = classIds.get(c.slot.classId) ?? c.slot.classId;
-		return { ...c, slot: { ...c.slot, classId, key: classId + c.slot.key.slice(c.slot.classId.length) } };
+		return [{ ...c, slot: { ...c.slot, classId, key: classId + c.slot.key.slice(c.slot.classId.length) } }];
 	});
-	const settings = left.length ? { ...withLists, openChoices: left } : withLists;
+	const { openChoices: _old, ...others } = withLists;
+	const withChoices = left.length ? { ...others, openChoices: left } : others;
+	const settings = withChoices.featureOverrides ? { ...withChoices, featureOverrides: Object.fromEntries(Object.entries(withChoices.featureOverrides).map(([key, o]) => [key, withClassKeys(o)])) } : withChoices;
 	const features = rows.map((row) => {
 		// So does what was picked for a class's level, or it couldn't be taken back.
 		const slotKey = (row.chosenOptions as { slotKey?: unknown } | null)?.slotKey;

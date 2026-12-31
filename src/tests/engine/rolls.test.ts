@@ -81,6 +81,10 @@ describe("exhaustionParts", () => {
 		expect(exhaustionParts(0)).toEqual([]);
 		expect(exhaustionParts(3)).toEqual([{ label: "Exhaustion 3", amount: -6 }]);
 	});
+
+	it("takes nothing off a bonus set by hand", () => {
+		expect(exhaustionParts(3, true)).toEqual([]);
+	});
 });
 
 describe("rollD20Test", () => {

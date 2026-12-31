@@ -321,14 +321,22 @@ export function openSwapSpell(popup: PopupController, spells: ContentSpell[], so
 	 * @returns The known spells.
 	 */
 	const known = () => useCharacterStore.getState().activeState?.knownSpells ?? [];
+	let close = () => {};
 	/**
-	 * Saves the known spells.
+	 * Saves the known spells and closes the window. It stays open when that fails, to try again.
 	 *
 	 * @param next - The new list.
+	 * @returns Resolves when saved, or when the error is shown.
 	 */
-	const save = (next: KnownSpellEntry[]) => void useCharacterStore.getState().updateKnownSpells(next);
+	const save = async (next: KnownSpellEntry[]) => {
+		try {
+			await useCharacterStore.getState().updateKnownSpells(next);
+			close();
+		} catch {
+			popup.open({ title: "Couldn't save", testID: "swap-spell-error", children: <PopupText>{`${spell.name} is still there. Try again.`}</PopupText>, actions: [{ label: "OK" }] });
+		}
+	};
 	const feature = entry.pickedFor?.name ?? "Extra spell";
-	let close = () => {};
 	close = popup.open({
 		title: `Swap ${spell.name}`,
 		subtitle: feature,
@@ -341,15 +349,12 @@ export function openSwapSpell(popup: PopupController, spells: ContentSpell[], so
 				swap={{
 					feature,
 					listNames,
-					onPick: (next) => {
-						save(swapSpell(known(), entry, next));
-						close();
-					},
+					onPick: (next) => void save(swapSpell(known(), entry, next)),
 				}}
 			/>
 		),
 		actions: [
-			{ label: "Remove", variant: "secondary", onPress: () => save(removeSpell(known(), entry.contentId, source)) },
+			{ label: "Remove", variant: "secondary", closes: false, onPress: () => void save(removeSpell(known(), entry.contentId, source)) },
 			{ label: "Cancel", variant: "secondary" },
 		],
 	});

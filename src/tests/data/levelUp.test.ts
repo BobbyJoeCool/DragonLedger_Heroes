@@ -14,6 +14,7 @@ import type { ContentClass, ContentFeature, ContentSpell } from "../../types/con
 let mockInTransaction = false;
 jest.mock("../../db/schema", () => ({
 	getDb: () => ({
+		getAllAsync: async () => [],
 		withTransactionAsync: async (fn: () => Promise<void>) => {
 			mockInTransaction = true;
 			try {

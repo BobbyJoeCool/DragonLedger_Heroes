@@ -17,6 +17,9 @@ import { levelUpGainsSince, type HpLimit } from "../../engine/levelUp";
 /** The Roll history types whose entries can be undone. */
 export const UNDOABLE_ROLL_TYPES = ["hp", "healing", "rest", "deathSave", "hitDie", "concentration", "cast", "byHand"] as const;
 
+/** A state change to log, before its undo patch is added. */
+type StateChange = Omit<RollHistoryEntry, "id" | "createdAt" | "characterId" | "context"> & { context?: Record<string, unknown> };
+
 /** How far back Undo looks for a change to undo. */
 const UNDO_LOOKBACK = 1000;
 
@@ -33,15 +36,27 @@ const UNDO_LOOKBACK = 1000;
  * @returns Resolves when saved.
  */
 export function recordStateChange(
-	entry: Omit<RollHistoryEntry, "id" | "createdAt" | "characterId" | "context"> & { context?: Record<string, unknown> },
+	entry: StateChange,
 	before: CharacterState,
 	after: CharacterState,
 ): Promise<void> {
-	const patch = undoPatch(before, normalizeVitals(after));
 	const store = useCharacterStore.getState();
-	const maxHp: HpLimit = { computed: store.computedMaxHp, byHand: after.maxHpOverride };
-	const context = { ...(entry.context ?? {}), ...(patch.currentHp !== undefined ? { maxHp } : {}), ...(Object.keys(patch).length ? { undoPatch: patch } : {}) };
-	return store.recordRoll({ ...entry, context });
+	return store.recordRoll(stateChangeEntry(entry, before, after, store.computedMaxHp));
+}
+
+/**
+ * A Roll history entry for a state change, with the fields it changed as they were.
+ *
+ * @param entry - The entry, without its id, character or time.
+ * @param before - The state before the change.
+ * @param after - The state after it (normalized here, as saving does).
+ * @param computedMaxHp - Maximum HP after it, from levels and effects.
+ * @returns The entry to save.
+ */
+export function stateChangeEntry(entry: StateChange, before: CharacterState, after: CharacterState, computedMaxHp: number): Omit<RollHistoryEntry, "id" | "createdAt" | "characterId"> {
+	const patch = undoPatch(before, normalizeVitals(after));
+	const maxHp: HpLimit = { computed: computedMaxHp, byHand: after.maxHpOverride };
+	return { ...entry, context: { ...(entry.context ?? {}), ...(patch.currentHp !== undefined ? { maxHp } : {}), ...(Object.keys(patch).length ? { undoPatch: patch } : {}) } };
 }
 
 /**

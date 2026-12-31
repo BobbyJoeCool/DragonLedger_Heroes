@@ -190,7 +190,7 @@ describe("numbers set by hand", () => {
 		await useCharacterStore.getState().updateSpellSlots({ "1": { current: 2, max: 3 } });
 		const first = { key: "slots:1", name: "1st Level slots", value: 3 };
 		await saveNumber(first, 6);
-		expect((await open(id)).state.spellSlots).toEqual({ "1": { current: 5, max: 6 } });
+		expect((await open(id)).state.spellSlots).toEqual({ "1": { current: 5, max: 6, own: 3 } });
 
 		await applyLevelUp(id, { classId: "wiz", ...LEVEL }, WITH_WIZARD);
 		await useCharacterStore.getState().loadCharacter(id);
@@ -207,6 +207,33 @@ describe("numbers set by hand", () => {
 		await saveNumber(first, 0);
 		await saveNumber({ ...first, worked: 3 }, null);
 		expect((await open(id)).state).toMatchObject({ numberOverrides: {}, spellSlots: { "1": { max: 3 } } });
+	});
+
+	it("saves a number and its Roll history entry together, or neither", async () => {
+		const id = await fighter();
+		await useCharacterStore.getState().loadCharacter(id);
+		const before = await open(id);
+		mockDb.exec("CREATE TRIGGER full BEFORE INSERT ON rollHistory BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+		// better-sqlite3's own errors aren't always seen as errors by toThrow, so this passes the message on.
+		await expect(saveNumber({ key: "armorClass", name: "Armor Class", value: 12 }, 18).catch((e: Error) => Promise.reject(new Error(e.message)))).rejects.toThrow("disk full");
+		// Neither the sheet nor the database has the new number.
+		expect(await open(id)).toEqual(before);
+		mockDb.exec("DROP TRIGGER full");
+		await saveNumber({ key: "armorClass", name: "Armor Class", value: 12 }, 18);
+		expect((await open(id)).state.numberOverrides).toEqual({ armorClass: 18 });
+		expect(await charDb.getRollHistory(id)).toHaveLength(1);
+	});
+
+	it("goes back to a character's own slots when the number set by hand is cleared", async () => {
+		const id = await fighter();
+		await useCharacterStore.getState().loadCharacter(id);
+		// A Fighter's classes give none, so these came with the character (a sample or an import).
+		await useCharacterStore.getState().updateSpellSlots({ "1": { current: 1, max: 4 } });
+		const first = { key: "slots:1", name: "1st Level slots", value: 4 };
+		await saveNumber(first, 1);
+		expect((await open(id)).state.spellSlots).toEqual({ "1": { current: 0, max: 1, over: 2, own: 4 } });
+		await saveNumber({ ...first, worked: 4 }, null);
+		expect((await open(id)).state.spellSlots).toEqual({ "1": { current: 1, max: 4 } });
 	});
 
 	it("keeps a number set after a level-up when that level-up is undone", async () => {

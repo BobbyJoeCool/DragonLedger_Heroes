@@ -35,9 +35,11 @@ function byId<T extends { id: string }>(rows: T[]): Record<string, T> {
  *
  * @param owner - The character's species, lineage and background.
  * @param classes - Their classes.
+ * @param strict - For a save that uses the numbers: a failed read stops it, instead of saving hit points without Dwarven Toughness.
  * @returns The features; none when the content can't be read, so the sheet still opens with the numbers it has.
+ * @throws When the content can't be read and strict is set.
  */
-export async function loadRuleFeatures(owner: FeatureOwner, classes: OwnedClass[]): Promise<RuleFeature[]> {
+export async function loadRuleFeatures(owner: FeatureOwner, classes: OwnedClass[], strict = false): Promise<RuleFeature[]> {
 	try {
 		const [classRows, subclassRows, races, backgrounds] = await Promise.all([
 			getByIds<ContentClass>("contentClasses", classes.map((c) => c.classId)),
@@ -51,7 +53,8 @@ export async function loadRuleFeatures(owner: FeatureOwner, classes: OwnedClass[
 		for (const c of classes) for (const source of [c.classId, c.subclassId]) for (const id of featuresUpTo((source && progressions[source]?.progression) || null, c.level).keys()) ids.add(id);
 		const [rows, feats] = await Promise.all([getByIds<ContentFeature>("contentFeatures", [...ids]), backgrounds.length ? getFeats<ContentFeature>() : []]);
 		return ruleFeaturesOf({ classes, progressions, otherIds, features: byId(rows), feats });
-	} catch {
+	} catch (e) {
+		if (strict) throw e;
 		return [];
 	}
 }

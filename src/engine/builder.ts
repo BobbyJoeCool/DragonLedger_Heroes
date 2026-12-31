@@ -11,7 +11,7 @@
 
 import type { AbilityKey, AbilityScores, NumberOverrides, SpellSlotLevel } from "../types/character";
 import type { ContentFeature } from "../types/content";
-import { numberKeys, withSlotsByHand } from "./byHand";
+import { numberKeys, withSlotMax, withSlotsByHand } from "./byHand";
 import { classTableValue } from "./spellbook";
 import { effectiveCasterLevel, maxSpellSlots, pactMagicSlots } from "./spells";
 
@@ -519,7 +519,7 @@ export function spellSlotsFor(classes: SlotClass[], before: Record<string, Spell
 	const out: Record<string, SpellSlotLevel> = {};
 	for (const [key, slot] of Object.entries(fresh)) {
 		const old = before[key];
-		out[key] = old ? { max: slot.max, current: Math.max(0, Math.min(slot.max, old.current + (slot.max - old.max))) } : slot;
+		out[key] = withSlotMax(old, slot.max);
 	}
 	for (const [key, slot] of Object.entries(withSlotsByHand(before, byHand))) if (numberKeys.slots(key) in byHand) out[key] = slot;
 	return out;

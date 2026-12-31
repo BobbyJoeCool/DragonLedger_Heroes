@@ -38,6 +38,7 @@ const SCHOOL_USED_UP = "No more spells of this school to add. If one is in your 
  * @param props.taken - Ids picked by other choices (left out of the lists).
  * @param props.featBlocks - Why feats can't be taken, by id (shown greyed out).
  * @param props.book - Unprepared spells in the spellbook, for a prepared spells choice.
+ * @param props.room - How many more spells can be prepared, for a prepared spells choice.
  * @param props.spellLists - The spell lists switched to, by class id.
  * @param props.onSpellList - Called with the list picked for the slot's class; without it the list can't be switched.
  * @returns The editor.
@@ -54,6 +55,7 @@ export function ChoiceEditor({
 	taken,
 	featBlocks,
 	book,
+	room = Infinity,
 	spellLists,
 	onSpellList,
 }: {
@@ -68,6 +70,7 @@ export function ChoiceEditor({
 	taken?: string[];
 	featBlocks?: Record<string, string>;
 	book?: string[];
+	room?: number;
 	spellLists?: SpellLists;
 	onSpellList?: (listId: string) => void;
 }) {
@@ -166,7 +169,7 @@ export function ChoiceEditor({
 				: slot.school
 					? SCHOOL_USED_UP
 				: "Nothing to pick from. The content sources that have them may be switched off.";
-	const max = slot.kind === "subclass" || slot.kind === "fightingStyle" ? 1 : slot.kind === "tools" ? Math.min(slot.count, options.length) : slot.count;
+	const max = slot.kind === "subclass" || slot.kind === "fightingStyle" ? 1 : Math.min(slot.count, slot.kind === "tools" ? options.length : room);
 	// Everything on the list is picked and there are picks left, which Level up may be waiting for.
 	const usedUp = (!!switchList || !!slot.school) && !search && options.length > 0 && picked.length < max && options.every((o) => picked.includes(o.id));
 	return (
@@ -174,6 +177,7 @@ export function ChoiceEditor({
 			<Hint>
 				{slot.kind === "tools" ? `${choiceTitle(slot)}: ` : ""}{picked.length}/{max} picked
 			</Hint>
+			{room < slot.count ? <Hint testID={`${testID}-room`}>{`${room ? `Only ${room} more spell${room === 1 ? "" : "s"} can be prepared now` : "No more spells can be prepared now"}. Unprepare one on the Spells pane to make room; the rest stays open.`}</Hint> : null}
 			{switchList ? <SpellListButton classId={slot.classId} content={content} spellLists={spellLists} onPick={switchList} testID={`${testID}-spell-list`} /> : null}
 			{searchable ? (
 				<TextInput

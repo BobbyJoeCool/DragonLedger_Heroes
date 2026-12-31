@@ -295,7 +295,7 @@ export function SettingsPage({ onImport, onContentHelp }: { onImport: () => void
 						);
 					})}
 					<Text style={[styles.note, { color: t.muted }]}>
-						A source switched off is hidden in pickers, the Compendium and the builder. Conditions can always be added to a character, and characters keep everything they already have.
+						A source switched off is hidden in pickers, the Compendium and the builder. Downloaded conditions can still be added to a character, and characters keep everything they already have.
 					</Text>
 					<View style={styles.buttons}>
 						<Button label="How to write your own" variant="secondary" size="sm" onPress={onContentHelp} testID="settings-content-help" />

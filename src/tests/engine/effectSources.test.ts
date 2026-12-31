@@ -6,7 +6,7 @@
 
 import { effectiveAbilityScores } from "../../engine/abilities";
 import { describeEffect } from "../../engine/effectText";
-import { characterEffectList, characterEffects, type RuleFeature } from "../../engine/featureText";
+import { characterEffectList, characterEffects, isSwitchedOff, withSwitch, type RuleFeature } from "../../engine/featureText";
 import { resolveMechanicalEffects, resolveSourcedEffects, type EffectSource } from "../../engine/mechanicalEffects";
 import { armorClass, featureParts, initiativeBreakdown, scoreBreakdown, speed } from "../../engine/sheetStats";
 import { saveBreakdown, skillBreakdown, withContentProficiencies } from "../../engine/skills";
@@ -78,7 +78,7 @@ describe("where an effect comes from", () => {
 	it("uses the key the feature has in Notes", () => {
 		const list = characterEffectList(
 			[own("mine", { description: TOUGH, name: "Mine" }), own("feat", { grantSource: "feat", sourceContentId: "srd_tough", name: "Tough", description: TOUGH }), asi(4)],
-			[rule("srd_alert", "Alert", ALERT, { rowKey: "srd_soldier_feat" })],
+			[rule("srd_alert", "Alert", ALERT, { rowKey: "srd_soldier_feat" }), rule("srd_asi", "Ability Score Improvement", "")],
 			CLASSES,
 		);
 		expect(new Set(list.map((e) => e.source.key))).toEqual(new Set(["custom:mine", "saved:feat", "srd_asi", "srd_soldier_feat"]));
@@ -87,6 +87,13 @@ describe("where an effect comes from", () => {
 	it("puts an imported copy's saved number on the matched class feature", () => {
 		const row = own("copy", { grantSource: "class", sourceContentId: "srd_x", name: "Something", mechanicalEffectsOverride: [{ type: "AC", id: "a", mode: "bonus", amount: 1 }] });
 		expect(characterEffectList([row], [rule("srd_x", "Something", "No numbers.")], CLASSES)[0].source.key).toBe("srd_x");
+	});
+
+	it("uses the row itself when the feature that gave it isn't on the character", () => {
+		// Imported and matched to another class: Notes lists the pick on a row of its own.
+		expect(characterEffectList([asi(4)], [rule("srd_other", "Other", "")], CLASSES)[0].source.key).toBe("saved:asi4");
+		// Without any rules (they couldn't be read) the saved feature stands.
+		expect(characterEffectList([asi(4)], [], CLASSES)[0].source.key).toBe("srd_asi");
 	});
 });
 
@@ -191,6 +198,23 @@ describe("switching effects off", () => {
 		const hp = (overrides?: Record<string, FeatureOverride>) => resolveMechanicalEffects(characterEffects([], rules, CLASSES, overrides), 8).flatBonuses.maxHp;
 		expect(hp()).toBe(8);
 		expect(hp({ srd_tough: { effectsOff: [at(3).effectKey] } })).toBe(0);
+	});
+
+	it("tells a growing bonus from a fixed one of the same kind, and still reads switches saved before that", () => {
+		const both = [rule("srd_x", "Mixed", `${TOUGH} Your Hit Point maximum increases by 3.`)];
+		const grows = [rule("srd_x", "Mixed", TOUGH)];
+		const [scaling] = characterEffectList([], grows, CLASSES);
+		expect(scaling.effectKey).toBe("flat:maxHp:~scales");
+		// Saved as "flat:maxHp:" by an earlier version: it still switches the only one off.
+		const older = { srd_x: { effectsOff: ["flat:maxHp:"] } };
+		expect(characterEffectList([], grows, CLASSES, older)[0].off).toBe(true);
+		const keys = characterEffectList([], both, CLASSES).map((e) => e.effectKey);
+		expect(new Set(keys).size).toBe(keys.length);
+		// With a fixed one beside it, that key is the fixed one's.
+		expect(isSwitchedOff(["flat:maxHp:"], "flat:maxHp:~scales", ["flat:maxHp:~scales", "flat:maxHp:"])).toBe(false);
+		expect(withSwitch(["flat:maxHp:", "speed:walk"], "flat:maxHp:~scales", true, ["flat:maxHp:~scales"])).toEqual(["speed:walk"]);
+		expect(withSwitch(["flat:maxHp:"], "flat:maxHp:~scales", false, ["flat:maxHp:~scales"])).toEqual(["flat:maxHp:~scales"]);
+		expect(withSwitch(undefined, "speed:walk", true, ["speed:walk"])).toBeUndefined();
 	});
 
 	it("gives two changes to the same number different keys", () => {

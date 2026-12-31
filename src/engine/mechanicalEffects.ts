@@ -350,6 +350,8 @@ export function resolveSourcedEffects(effects: readonly EffectWithSource[], char
 				resolveProficiency(profMap, effect, source);
 				break;
 			case "SpeedModifier":
+				// No amount (so not through note, which skips those): only which source gives a speed besides walking, for the Speed popup.
+				if (source && effect.mode !== "walk" && effect.operation !== "multiply") result.parts.push({ target: `mode:${effect.mode}`, amount: 0, source });
 				if (effect.operation === "multiply") result.speedFactors.push({ factor: effect.amount, ...named });
 				else if (effect.equalsWalk) result.speedModifiers[effect.mode].equalsWalk = true;
 				else if (SPEED_CONDITIONS.has(effect.condition) && effect.mode === "walk" && effect.operation === "add") {

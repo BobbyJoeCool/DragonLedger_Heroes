@@ -8,7 +8,7 @@
 
 import type { AbilityScores, CharacterClass, InventoryEntry, Loadout, NumberOverrides } from "../types/character";
 import type { ContentClass, ContentItem } from "../types/content";
-import type { AcFormula, ConditionalSpeed, EffectSource, ResolvedEffects, WeaponBonus } from "./mechanicalEffects";
+import type { AcFormula, ConditionalSpeed, EffectSource, ResolvedEffects, ResolvedProficiency, WeaponBonus } from "./mechanicalEffects";
 import { abilityModifier, characterProficiency, lowestMaximumFirst } from "./abilities";
 import { BY_HAND_LABEL, numberKeys, withHandSet } from "./byHand";
 import type { AbilityKey } from "../types/mechanicalEffects";
@@ -167,7 +167,7 @@ export interface SpeedInfo {
 	/** The walking speed worked out, when it was set by hand; missing otherwise. */
 	worked?: number;
 	/** The other speeds the character has, e.g. { mode: "fly", feet: 30 }, with what was worked out for one set by hand. */
-	others: { mode: string; feet: number; worked?: number }[];
+	others: { mode: "fly" | "climb" | "swim" | "burrow"; feet: number; worked?: number }[];
 	parts: BonusPart[];
 }
 
@@ -255,14 +255,27 @@ export function speed(
 }
 
 /**
+ * The features, items and spells that give a speed besides walking.
+ *
+ * @param resolved - Resolved effects.
+ * @param mode - The speed.
+ * @returns The sources, each once.
+ */
+export function speedSources(resolved: Pick<ResolvedEffects, "parts">, mode: SpeedInfo["others"][number]["mode"]): EffectSource[] {
+	const byKey = new Map(resolved.parts.flatMap((p) => (p.target === `mode:${mode}` ? [[`${p.source.key}|${p.source.detail ?? ""}`, p.source] as const] : [])));
+	return [...byKey.values()];
+}
+
+/**
  * The speeds besides walking as short lines, with equal ones together: "climb, swim 40 ft".
+ * One set by hand has the ✎ mark.
  *
  * @param others - The speeds, from {@link speed}.
  * @returns A line per different number of feet, in the order given.
  */
 export function speedLines(others: SpeedInfo["others"]): string[] {
 	const byFeet = new Map<number, string[]>();
-	for (const { mode, feet } of others) byFeet.set(feet, [...(byFeet.get(feet) ?? []), mode]);
+	for (const { mode, feet, worked } of others) byFeet.set(feet, [...(byFeet.get(feet) ?? []), worked === undefined ? mode : `${mode} ✎`]);
 	return [...byFeet].map(([feet, modes]) => `${modes.join(", ")} ${feet} ft`);
 }
 
@@ -337,8 +350,11 @@ export const CLASS_WEAPONS: Record<string, WeaponTraining> = {
 /** Classes whose multiclass proficiencies include Martial weapons (2024 rules). */
 export const MULTICLASS_MARTIAL = new Set(["barbarian", "fighter", "paladin", "ranger"]);
 
+/** What gives a weapon proficiency: a class by name, or a feature. */
+export type WeaponProficiency = Partial<Pick<ResolvedProficiency, "from" | "source">>;
+
 /**
- * Tells whether the character is proficient with a weapon: the first class
+ * What makes the character proficient with a weapon: the first class
  * gives its full weapon training, later classes give Martial weapons only for
  * Barbarian, Fighter, Paladin and Ranger. Feature proficiencies (category
  * "weapon", keyed by weapon name or "simple"/"martial") also count.
@@ -346,13 +362,13 @@ export const MULTICLASS_MARTIAL = new Set(["barbarian", "fighter", "paladin", "r
  * @param item - The weapon.
  * @param classes - The character's classes, with their content rows' names.
  * @param resolved - Resolved feature effects.
- * @returns True when proficient.
+ * @returns The class's name (`from`) or the feature's proficiency; null when not proficient.
  */
-export function isWeaponProficient(
+export function weaponProficiency(
 	item: ContentItem,
 	classes: { name: string; order: number }[],
 	resolved: Pick<ResolvedEffects, "proficiencies">,
-): boolean {
+): WeaponProficiency | null {
 	const simple = isSimpleWeapon(item);
 	const { properties } = weaponProperties(item);
 	/**
@@ -366,14 +382,28 @@ export function isWeaponProficient(
 		const key = c.name.toLowerCase();
 		if (c.order === 0) {
 			const t = CLASS_WEAPONS[key] ?? { simple: true, martial: false };
-			if (simple ? t.simple : t.martial || (t.martialWith ? hasProp(t.martialWith) : false)) return true;
+			if (simple ? t.simple : t.martial || (t.martialWith ? hasProp(t.martialWith) : false)) return { from: c.name };
 		} else if (!simple && MULTICLASS_MARTIAL.has(key)) {
-			return true;
+			return { from: c.name };
 		}
 	}
-	return resolved.proficiencies.some(
-		(p) => p.category === "weapon" && ([item.id.toLowerCase(), simple ? "simple" : "martial"].includes(p.key.toLowerCase()) || isWeaponNamed(item, [p.key])),
+	return (
+		resolved.proficiencies.find(
+			(p) => p.category === "weapon" && ([item.id.toLowerCase(), simple ? "simple" : "martial"].includes(p.key.toLowerCase()) || isWeaponNamed(item, [p.key])),
+		) ?? null
 	);
+}
+
+/**
+ * Tells whether the character is proficient with a weapon. See {@link weaponProficiency}.
+ *
+ * @param item - The weapon.
+ * @param classes - The character's classes, with their content rows' names.
+ * @param resolved - Resolved feature effects.
+ * @returns True when proficient.
+ */
+export function isWeaponProficient(item: ContentItem, classes: { name: string; order: number }[], resolved: Pick<ResolvedEffects, "proficiencies">): boolean {
+	return weaponProficiency(item, classes, resolved) !== null;
 }
 
 /**
@@ -441,7 +471,7 @@ export interface WeaponAttack {
  * @param item - Its content row (must be a weapon).
  * @param scores - Effective ability scores.
  * @param level - Character level.
- * @param proficient - Whether the character is proficient with it.
+ * @param proficient - Whether the character is proficient with it, or what makes them so, to name it (from {@link weaponProficiency}).
  * @param resolved - Resolved feature effects.
  * @returns The attack, or null when the item has no usable damage dice.
  */
@@ -450,7 +480,7 @@ export function weaponAttack(
 	item: ContentItem,
 	scores: AbilityScores,
 	level: number,
-	proficient: boolean,
+	proficient: boolean | WeaponProficiency | null,
 	resolved: ResolvedEffects,
 ): WeaponAttack | null {
 	const dice = parseDamageFormula(item.damageDice ?? "");
@@ -482,7 +512,11 @@ export function weaponAttack(
 		return featureParts({ parts: [...resolved.parts, ...named] }, [`flat:${target}`], own.reduce((sum, b) => sum + b.amount, resolved.flatBonuses[target]));
 	};
 	const hitParts: BonusPart[] = [{ label: abilityLabel, amount: mod }];
-	if (proficient) hitParts.push({ label: "Proficiency", amount: characterProficiency(level, resolved.byHand) });
+	if (proficient) {
+		const { source, from } = proficient === true ? {} : proficient;
+		const by = source ? sourceLabel(source) : from;
+		hitParts.push({ label: by ? `Proficiency: ${by}` : "Proficiency", amount: characterProficiency(level, resolved.byHand), ...(source ? { source } : {}) });
+	}
 	hitParts.push(...bonusesWith("attackRoll"));
 
 	const damageParts: BonusPart[] = [{ label: abilityLabel, amount: mod }];

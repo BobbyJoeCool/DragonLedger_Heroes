@@ -132,9 +132,12 @@ export function describeAdvantage(sources: AdvantageSource[]): string | null {
  * The bonus parts Exhaustion adds to a d20 test (2024: −2 per level).
  *
  * @param exhaustionLevel - Current Exhaustion level, 0–6.
+ * @param setByHand - Whether the roll's bonus was set by hand.
  * @returns One "Exhaustion" part, or none at level 0.
  */
-export function exhaustionParts(exhaustionLevel: number): BonusPart[] {
+export function exhaustionParts(exhaustionLevel: number, setByHand = false): BonusPart[] {
+	// The player's own number is the last word (engine/byHand), so nothing comes off it.
+	if (setByHand) return [];
 	const penalty = EXHAUSTION_EFFECTS.d20Penalty(exhaustionLevel);
 	return penalty > 0 ? [{ label: `Exhaustion ${exhaustionLevel}`, amount: -penalty }] : [];
 }

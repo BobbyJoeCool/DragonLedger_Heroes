@@ -26,6 +26,7 @@ import {
 	featBlocks,
 	prerequisiteContext,
 	proficientSkills,
+	preparedRoom,
 	proficientTools,
 	unavailableIds,
 	unpreparedSpells,
@@ -59,9 +60,9 @@ export interface ChoosingCharacter {
  * @param choice - The open choice.
  * @param who - The character.
  * @param content - The builder content.
- * @returns The ids left out, why feats can't be taken, and the spellbook's unprepared spells.
+ * @returns The ids left out, why feats can't be taken, the spellbook's unprepared spells, and for prepared spells how many more the class can prepare.
  */
-export function openChoiceLimits(choice: OpenChoice, who: ChoosingCharacter, content: BuilderContent): { taken: string[]; featBlocks: Record<string, string>; book: string[] } {
+export function openChoiceLimits(choice: OpenChoice, who: ChoosingCharacter, content: BuilderContent): { taken: string[]; featBlocks: Record<string, string>; book: string[]; room?: number } {
 	const { slot, characterLevel } = choice;
 	const known = who.state.knownSpells;
 	const entries = who.state.skillEntries ?? [];
@@ -86,6 +87,7 @@ export function openChoiceLimits(choice: OpenChoice, who: ChoosingCharacter, con
 		// A character without hit point records (an import) is checked as it is now.
 		featBlocks: featBlocks(slot, prerequisiteContext(then.length ? then : classes, characterLevel, who.scores, content), content),
 		book: unpreparedSpells(known, slot.classId),
+		...(slot.kind === "prepared" ? { room: preparedRoom({ classes, backgroundId: who.character.backgroundId }, slot, who.state, content) } : {}),
 	};
 }
 
@@ -136,7 +138,7 @@ function pickedNames(slot: ChoiceSlot, value: ChoiceValue, content: BuilderConte
  * @param value - What was picked.
  * @param content - The builder content.
  * @param spellLists - Spell lists switched to while choosing, by class id, remembered for the next time.
- * @returns True when saved; false when the choice isn't open any more.
+ * @returns True when saved; false when the choice isn't open any more, or no more spells can be prepared.
  * @throws When a read or write fails (nothing is saved).
  */
 export async function makeOpenChoice(characterId: string, key: string, value: ChoiceValue, content: BuilderContent, spellLists: SpellLists = {}): Promise<boolean> {
@@ -154,15 +156,18 @@ export async function makeOpenChoice(characterId: string, key: string, value: Ch
 		const cls = classes.find((c) => c.classId === choice?.slot.classId);
 		if (!choice || !cls) return false;
 		const { slot } = choice;
-		const pick: ChoiceValue = value.ids ? { ...value, ids: value.ids.slice(0, slot.count) } : value;
+		// Spells prepared on the Spells pane since can have used up the limit; what doesn't fit stays open.
+		const room = slot.kind === "prepared" ? preparedRoom({ classes, backgroundId: character.backgroundId }, slot, state, content) : Infinity;
+		const pick: ChoiceValue = value.ids ? { ...value, ids: value.ids.slice(0, Math.min(slot.count, room)) } : value;
+		if (pick.ids && !pick.ids.length) return false;
 		const rows = choiceFeatureRows(characterId, slot, pick, content, choice.characterLevel);
 		const { changes, ...picked } = withPicks(state, [{ slot, value: pick }], content);
 		const chosen = slot.kind === "subclass" && pick.subclassId ? { ...cls, subclassId: pick.subclassId } : cls;
 		const after = classes.map((c) => (c === cls ? chosen : c));
 		const brought = chosen === cls ? [] : subclassBrings(chosen, hpRolls, content);
-		const gear = await loadGear(state);
-		const max = computedMaxHpFor(character, classes, features, hpRolls, settings, await loadRuleFeatures(character, classes), state.numberOverrides, gear);
-		const maxAfter = computedMaxHpFor(character, after, [...features, ...rows.map((r) => ({ ...r, id: "" }))], hpRolls, settings, await loadRuleFeatures(character, after), state.numberOverrides, gear);
+		const gear = await loadGear(state, true);
+		const max = computedMaxHpFor(character, classes, features, hpRolls, settings, await loadRuleFeatures(character, classes, true), state.numberOverrides, gear);
+		const maxAfter = computedMaxHpFor(character, after, [...features, ...rows.map((r) => ({ ...r, id: "" }))], hpRolls, settings, await loadRuleFeatures(character, after, true), state.numberOverrides, gear);
 		const hpGain = Math.max(0, maxAfter - max);
 		// Like leveling up, this isn't healing: a character at 0 HP is still dying.
 		const currentGain = state.currentHp > 0 && (state.maxHpOverride ?? null) === null ? hpGain : 0;
@@ -256,9 +261,9 @@ export async function undoOpenChoice(characterId: string, entry: RollHistoryEntr
 			features.filter((f) => !record.featureIds.includes(f.id)),
 			hpRolls,
 			settings,
-			await loadRuleFeatures(character, after),
+			await loadRuleFeatures(character, after, true),
 			state.numberOverrides,
-			await loadGear(state),
+			await loadGear(state, true),
 		);
 		const list = readOpenChoices(settings.openChoices).filter((c) => !record.addedChoices.includes(c.slot.key));
 		await inTransaction(async (tx) => {
@@ -296,7 +301,7 @@ async function gainsOf(
 	 *
 	 * @returns The maximum.
 	 */
-	const max = async () => computedMaxHpFor(who.character, classes, features, hpRolls, who.settings, await loadRuleFeatures(who.character, classes), who.byHand, who.gear);
+	const max = async () => computedMaxHpFor(who.character, classes, features, hpRolls, who.settings, await loadRuleFeatures(who.character, classes, true), who.byHand, who.gear);
 	const out: number[] = [];
 	let now = await max();
 	for (const entry of window) {
@@ -352,12 +357,27 @@ export async function takeBackChoice(characterId: string, rowId: string, content
 		// The content's own version has a subclass feature's heading; without that class here, the one read from the key works too.
 		const slot = (row && levelChoices(choiceClass(row, subclass), content.features, 0, cls.level).find((s) => s.key === made.choice.slot.key)) ?? made.choice.slot;
 		const left = features.filter((f) => f.id !== rowId);
-		const gear = await loadGear(state);
+		const gear = await loadGear(state, true);
 		const who = { character, classes, features, hpRolls, settings, byHand: state.numberOverrides, gear };
-		const maxAfter = computedMaxHpFor(character, classes, left, hpRolls, settings, await loadRuleFeatures(character, classes), state.numberOverrides, gear);
+		const maxAfter = computedMaxHpFor(character, classes, left, hpRolls, settings, await loadRuleFeatures(character, classes, true), state.numberOverrides, gear);
 
 		// Undoing a level-up or choice later takes its hit points back, so the part that goes now comes out of its record.
 		const window = undoWindow(history);
+		const currentHp = Math.min(state.currentHp, effectiveMaxHp(maxAfter, state.maxHpOverride));
+		/** Current HP that goes now, still to be taken out of what the entries below gave. */
+		let lost = state.currentHp - currentHp;
+		/**
+		 * The part of an entry's current HP that stays although the pick goes. Undoing damage
+		 * from before the entry needs it, or that HP would be gone twice.
+		 *
+		 * @param gave - The current HP the pick gave through the entry.
+		 * @returns The HP kept.
+		 */
+		const keptOf = (gave: number) => {
+			const gone = Math.min(gave, lost);
+			lost -= gone;
+			return gave - gone;
+		};
 		const [gains, gainsLeft] = await Promise.all([gainsOf(window, who), gainsOf(window, { ...who, features: left })]);
 		const corrected = new Map<string, unknown>();
 		window.forEach((entry, i) => {
@@ -365,18 +385,24 @@ export async function takeBackChoice(characterId: string, rowId: string, content
 			const record = level ?? choiceRecordOf(entry)!;
 			const less = Math.min(record.hpGain, Math.max(0, gains[i] - gainsLeft[i]));
 			if (!less && !record.featureIds.includes(rowId)) return;
+			const was = (entry.context as { hpKept?: number }).hpKept ?? 0;
+			const hpKept = was + keptOf(Math.min(less, record.currentGain ?? record.hpGain));
 			const smaller = { ...record, hpGain: record.hpGain - less, currentGain: Math.max(0, (record.currentGain ?? record.hpGain) - less), featureIds: record.featureIds.filter((id) => id !== rowId) };
-			corrected.set(entry.id, { ...(entry.context as object), [level ? "levelUp" : "choice"]: smaller });
+			corrected.set(entry.id, { ...(entry.context as object), [level ? "levelUp" : "choice"]: smaller, ...(hpKept ? { hpKept } : {}) });
 		});
 		// The entry of the pick itself, when it was made later, stays in the list but has nothing left to undo.
 		const own = history.find((e) => choiceRecordOf(e)?.featureIds.includes(rowId));
-		if (own) corrected.set(own.id, null);
+		if (own) {
+			const inWindow = corrected.get(own.id) as { hpKept?: number } | undefined;
+			const hpKept = inWindow ? (inWindow.hpKept ?? 0) : keptOf(choiceRecordOf(own)!.currentGain);
+			corrected.set(own.id, hpKept ? { hpKept } : null);
+		}
 
 		const classResources = { ...state.classResources };
 		delete classResources[featureResourceKey(`saved:${rowId}`)];
 		await inTransaction(async (tx) => {
 			await charDb.removeCharacterFeature(rowId, tx);
-			await charDb.saveCharacterState(characterId, { ...state, classResources, currentHp: Math.min(state.currentHp, effectiveMaxHp(maxAfter, state.maxHpOverride)) }, tx);
+			await charDb.saveCharacterState(characterId, { ...state, classResources, currentHp }, tx);
 			await charDb.saveCharacterSettings(
 				characterId,
 				{

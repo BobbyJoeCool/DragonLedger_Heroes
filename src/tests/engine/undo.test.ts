@@ -70,6 +70,10 @@ describe("applyUndo past a level-up still in effect", () => {
 	it("gives back the slot used and keeps the slots the level added", () => {
 		// Cast at Wizard 2 (3 slots, 1 used), then level 3 (4 slots, 1 used).
 		const now = state({ spellSlots: { "1": { current: 3, max: 4 }, "2": { current: 2, max: 2 } } });
+		// Slots used past the maximum come back as used, too, and a leftover mark goes.
+		const past = state({ spellSlots: { "1": { current: 0, max: 1, over: 2 } } });
+		expect(applyUndo(past, { spellSlots: { "1": { current: 2, max: 4 } } }).spellSlots).toEqual({ "1": { current: 0, max: 1, over: 1 } });
+		expect(applyUndo(past, { spellSlots: { "1": { current: 4, max: 4 } } }).spellSlots).toEqual({ "1": { current: 1, max: 1 } });
 		const out = applyUndo(now, { spellSlots: { "1": { current: 3, max: 3 } } });
 		expect(out.spellSlots).toEqual({ "1": { current: 4, max: 4 }, "2": { current: 2, max: 2 } });
 	});

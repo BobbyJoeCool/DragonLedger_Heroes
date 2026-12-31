@@ -178,7 +178,7 @@ export function useRoller(): Roller {
 		(req: D20Request, chosen: AdvantageState, useAuto: boolean) => {
 			const own = !req.characterId;
 			const sources = useAuto && own ? conditionAdvantage(conditionsNow(), req.kind, req.saveAbility) : [];
-			const parts = own ? [...req.parts, ...exhaustionParts(exhaustionNow()), ...rollBonusDice(ownDice(req.kind, req.skillKey))] : req.parts;
+			const parts = own ? [...req.parts, ...exhaustionParts(exhaustionNow(), req.number?.worked !== undefined), ...rollBonusDice(ownDice(req.kind, req.skillKey))] : req.parts;
 			const result: D20TestResult = rollD20Test(parts, chosen, sources);
 			req.onResult?.(result);
 			// Explain automatic sources together with the player's choice, so a cancelled roll says so.
@@ -233,7 +233,7 @@ export function useRoller(): Roller {
 
 	const rollOptions = useCallback(
 		(req: D20Request) => {
-			const parts = req.characterId ? req.parts : [...req.parts, ...exhaustionParts(exhaustionNow())];
+			const parts = req.characterId ? req.parts : [...req.parts, ...exhaustionParts(exhaustionNow(), req.number?.worked !== undefined)];
 			const total = parts.reduce((s, p) => s + p.amount, 0);
 			const dice = req.characterId ? null : describeBonusDice(ownDice(req.kind, req.skillKey));
 			/**

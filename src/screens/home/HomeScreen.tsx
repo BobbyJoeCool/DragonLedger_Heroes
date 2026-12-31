@@ -93,7 +93,7 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 	const popup = usePopup();
 	const { width, height } = useWindowDimensions();
 	const characters = useCharacterStore((s) => s.characters);
-	const listStarts = useCharacterStore((s) => s.listStarts);
+	const listLoaded = useCharacterStore((s) => s.listLoaded);
 	const loadList = useCharacterStore((s) => s.loadCharacterList);
 	const purchaseState = useEntitlementStore((s) => s.purchaseState);
 	const capOverride = useSettingsStore((s) => s.settings?.characterCapOverride ?? null);
@@ -105,7 +105,8 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 	const [glowId, setGlowId] = useState<string | null>(null);
 	const [importedIds, setImportedIds] = useState<string[]>([]);
 	const [inView, setInView] = useState(true);
-	const known = useRef<{ ids: Set<string>; starts: number }>({ ids: new Set(), starts: 0 });
+	/** The characters Home has seen; null until the list is read. */
+	const known = useRef<Set<string> | null>(null);
 	const wide = Math.min(width, height) >= 600;
 
 	// Load the list now, and again whenever Home comes back into view: play on a
@@ -128,16 +129,18 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 		if (route.params?.tab) setTab(route.params.tab);
 	}, [route.params]);
 
-	// A character that wasn't there before (new or imported) gets a glowing card. A list that just
-	// started over (the app's first load, or the samples being added) has no new characters in it.
+	// A character that wasn't there before (new or imported) gets a glowing card. The first ones
+	// read when the app starts aren't new, and neither are the samples, whichever reload shows them first.
 	useEffect(() => {
+		if (!listLoaded) return;
 		const before = known.current;
-		if (listStarts === before.starts) {
-			const added = characters.filter((c) => !before.ids.has(c.id));
+		if (before) {
+			const { sampleIds } = useCharacterStore.getState();
+			const added = characters.filter((c) => !before.has(c.id) && !sampleIds.includes(c.id));
 			if (added.length) setGlowId(added[added.length - 1].id);
 		}
-		known.current = { ids: new Set(characters.map((c) => c.id)), starts: listStarts };
-	}, [characters, listStarts]);
+		known.current = new Set(characters.map((c) => c.id));
+	}, [characters, listLoaded]);
 
 	/** Forgets the new card once it glows. Otherwise it would glow again whenever its card is drawn anew, as when the player comes back from Settings. */
 	const handleGlow = useCallback(() => setGlowId(null), []);

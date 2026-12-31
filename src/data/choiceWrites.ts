@@ -68,8 +68,9 @@ export function withPicks(state: CharacterState, choices: readonly ChosenPick[],
 
 /**
  * The spells and skills without what a set of picks changed: spells it added
- * go, spells it prepared are unprepared, and skills it raised go back to what
- * was set by hand (one set by hand again since then stays as it is).
+ * go, spells it prepared are unprepared, and skills and tools it raised go back to what
+ * was set by hand (one set by hand again since then stays as it is). A spell
+ * swapped for another one since goes too, whichever spell it is now.
  *
  * @param state - The play state now.
  * @param changes - What to take back; anything missing counts as nothing.
@@ -77,11 +78,20 @@ export function withPicks(state: CharacterState, choices: readonly ChosenPick[],
  */
 export function withoutPicks(state: Pick<CharacterState, "knownSpells" | "skillEntries">, changes: Partial<StateChanges>): Pick<CharacterState, "knownSpells" | "skillEntries"> {
 	const removed = new Set((changes.addedSpells ?? []).map(spellKey));
+	const swapped = new Set(state.knownSpells.flatMap((k) => (k.pickedFor?.first ? [spellKey({ ...k, contentId: k.pickedFor.first })] : [])));
+	/**
+	 * Whether these picks added an entry. A spell that was swapped is known by the one first picked; the
+	 * first one can be on the list again by itself, and that copy isn't theirs.
+	 *
+	 * @param k - The entry.
+	 * @returns True when it goes.
+	 */
+	const added = (k: KnownSpellEntry) => (k.pickedFor?.first ? removed.has(spellKey({ ...k, contentId: k.pickedFor.first })) : removed.has(spellKey(k)) && !swapped.has(spellKey(k)));
 	const unprepared = new Set((changes.preparedSpells ?? []).map(spellKey));
 	const byHand = new Map((changes.skillsByHand ?? []).map((s) => [s.id, s.proficiency]));
 	return {
-		knownSpells: state.knownSpells.filter((k) => !removed.has(spellKey(k))).map((k) => (unprepared.has(spellKey(k)) ? { ...k, isPrepared: false } : k)),
-		skillEntries: (state.skillEntries ?? []).map((e) => (e.kind === "skill" && !e.proficiency && byHand.has(e.id) ? { ...e, proficiency: byHand.get(e.id)! } : e)),
+		knownSpells: state.knownSpells.filter((k) => !added(k)).map((k) => (unprepared.has(spellKey(k)) ? { ...k, isPrepared: false } : k)),
+		skillEntries: (state.skillEntries ?? []).map((e) => (!e.proficiency && byHand.has(e.id) ? { ...e, proficiency: byHand.get(e.id)! } : e)),
 	};
 }
 

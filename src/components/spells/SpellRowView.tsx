@@ -131,7 +131,7 @@ export function SpellRowView({
 				testID={`${id}-state`}
 				accessibilityLabel={`${spell.name}, ${STATE_WORDS[row.state]}`}
 				accessibilityHint={row.state === "always" ? undefined : row.state === "prepared" ? "Unprepare" : "Prepare"}
-				longPressLabel={row.state === "always" ? "Back to not prepared" : "Make always prepared"}
+				longPressLabel={row.grantedBy ? "Show spell details" : row.state === "always" ? "Back to not prepared" : "Make always prepared"}
 				onPress={onToggle}
 				onLongPress={onLongToggle}
 				style={styles.state}

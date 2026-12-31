@@ -39,7 +39,7 @@ function conSaveParts(classes: Record<string, ContentClass>): BonusPart[] | null
 	const firstId = [...s.activeClasses].sort((a, b) => a.order - b.order)[0]?.classId;
 	const effects = withContentProficiencies(s.resolvedEffects, firstId ? classes[firstId] ?? null : null, null);
 	const save = saveBreakdown("CON", s.effectiveScores, s.characterLevel, effects);
-	return [...save.parts, ...exhaustionParts(s.activeState.exhaustionLevel)];
+	return [...save.parts, ...exhaustionParts(s.activeState.exhaustionLevel, save.worked !== undefined)];
 }
 
 /**
@@ -55,10 +55,7 @@ function conSaveParts(classes: Record<string, ContentClass>): BonusPart[] | null
  */
 export function openConcentrationCheck(popup: PopupController, dc: number, damage: number, classes: Record<string, ContentClass>): void {
 	const spell = useCharacterStore.getState().activeState?.combat?.concentration;
-	const parts = conSaveParts(classes);
-	if (!spell || !parts) return;
-	const total = parts.reduce((n, p) => n + p.amount, 0);
-	const dice = describeBonusDice(ownDice("save"));
+	if (!spell || !conSaveParts(classes)) return;
 	/** Closes the popup; set once it is open. */
 	let close = () => {};
 	close = popup.open({
@@ -74,8 +71,7 @@ export function openConcentrationCheck(popup: PopupController, dc: number, damag
 					unsigned
 					testID="concentration-dc"
 				/>
-				<BreakdownTable parts={parts} totalLabel="Total bonus" total={total} onSource={(s) => openSource(popup, s)} testID="concentration-bonus" />
-				{dice ? <PopupText testID="concentration-dice-note">{dice}</PopupText> : null}
+				<SaveBonus popup={popup} classes={classes} />
 			</View>
 		),
 		actions: [
@@ -94,6 +90,27 @@ export function openConcentrationCheck(popup: PopupController, dc: number, damag
 			},
 		],
 	});
+}
+
+/**
+ * The Constitution save's bonus, up to date: a line opens its source on top of the check, where it can change the bonus.
+ *
+ * @param props.popup - The popup controller.
+ * @param props.classes - Class content rows by id.
+ * @returns The breakdown and the dice rolled along.
+ */
+function SaveBonus({ popup, classes }: { popup: PopupController; classes: Record<string, ContentClass> }) {
+	// Read again whenever the numbers or the state change.
+	useCharacterStore((s) => s.resolvedEffects);
+	useCharacterStore((s) => s.activeState);
+	const parts = conSaveParts(classes) ?? [];
+	const dice = describeBonusDice(ownDice("save"));
+	return (
+		<>
+			<BreakdownTable parts={parts} totalLabel="Total bonus" total={parts.reduce((n, p) => n + p.amount, 0)} onSource={(s) => openSource(popup, s, { over: true })} testID="concentration-bonus" />
+			{dice ? <PopupText testID="concentration-dice-note">{dice}</PopupText> : null}
+		</>
+	);
 }
 
 /**

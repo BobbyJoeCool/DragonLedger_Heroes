@@ -33,6 +33,12 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
 
+      # The Mac runners' Python. The unit tests run scripts/ci/startup_failures.py with the python3 on PATH, so
+      # syntax or types that need a newer one fail here and not halfway through an end-to-end run.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+
       - name: Unit tests (jest-expo)
         run: npm test -- --ci
 

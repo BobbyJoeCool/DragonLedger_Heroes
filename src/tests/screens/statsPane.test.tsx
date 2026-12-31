@@ -21,6 +21,7 @@ import * as contentDb from "../../db/contentDb";
 
 jest.mock("../../db/characterDb", () => ({
 	saveCharacterState: jest.fn(async () => {}),
+	saveStateWithHistory: jest.fn(async () => {}),
 	saveCharacterSettings: jest.fn(async () => {}),
 	addRollHistoryEntry: jest.fn(async () => "roll-id"),
 	getRollHistory: jest.fn(async () => []),
@@ -191,7 +192,7 @@ describe("proficiency and abilities", () => {
 		expect(screen.getByLabelText("Strength save +15, set by hand")).toHaveTextContent("+15 ✎");
 		// The check beside it has its own number.
 		expect(screen.getByLabelText("Strength check +4")).toBeTruthy();
-		expect(lastRoll()).toMatchObject({ rollType: "byHand", label: "Strength save set by hand to +15", context: { undoPatch: { numberOverrides: {} } } });
+		expect((charDb.saveStateWithHistory as jest.Mock).mock.calls.at(-1)[2]).toMatchObject({ rollType: "byHand", label: "Strength save set by hand to +15", context: { undoPatch: { numberOverrides: {} } } });
 
 		rollD20(10);
 		fireEvent.press(screen.getByTestId("save-STR"));

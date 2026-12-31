@@ -1,6 +1,6 @@
 /** Unit tests for matching an imported character to the compendium. */
 
-import { applyFixes, candidates, changeFix, checkRows, completeHpRolls, findUnmatched, dropCovered, fixProblem, keepSkills, matchNames, plainName, suggestFixes } from "../../data/import/match";
+import { answersAgain, applyFixes, candidates, changeFix, checkRows, completeHpRolls, findUnmatched, dropCovered, fixProblem, keepSkills, matchNames, plainName, suggestFixes } from "../../data/import/match";
 import { nameId, type Catalog } from "../../data/import/types";
 import { CATALOG, bundle, state } from "../helpers/importFixtures";
 
@@ -84,6 +84,47 @@ it("moves what was picked for a class's level along with the class", () => {
 	const pick = { id: "f", name: "Ability Score Improvement", grantSource: "class", chosenOptions: { slotKey: "x_knight:asi:4", via: null, summary: "+2 Strength" } } as never;
 	const b = bundle({ features: [pick] }, { classes: [cls("x_knight")] });
 	expect(applyFixes(b, { "class:x_knight": "srd_paladin" }, CATALOG).features[0].chosenOptions).toEqual({ slotKey: "srd_paladin:asi:4", via: null, summary: "+2 Strength" });
+});
+
+it("keeps effects of a pick switched off when its class is matched to another one", () => {
+	const featureOverrides = { srd_asi: { effectsOff: ["score:STR@x_knight:asi:4", "score:DEX@srd_wizard:asi:4", "speed:walk#2"] }, srd_tough: { switchedOff: true } };
+	const b = bundle({ settings: { featureOverrides } }, { classes: [cls("x_knight"), cls("srd_wizard", null, 1)] });
+	expect(applyFixes(b, { "class:x_knight": "srd_paladin" }, CATALOG).settings.featureOverrides).toEqual({
+		srd_asi: { effectsOff: ["score:STR@srd_paladin:asi:4", "score:DEX@srd_wizard:asi:4", "speed:walk#2"] },
+		srd_tough: { switchedOff: true },
+	});
+});
+
+it("drops a choice left for later that a subclass gave, when that subclass doesn't come along", () => {
+	const left = [
+		{ slot: { key: "x_wizard:asi:4", kind: "asi", classId: "x_wizard", level: 4, count: 1, featureId: "x_asi" }, characterLevel: 4 },
+		{ slot: { key: "x_wizard:spellbook:3:x_savant", kind: "spellbook", classId: "x_wizard", level: 3, count: 2, featureId: "x_savant", title: "Savant" }, characterLevel: 3 },
+	] as never;
+	const b = bundle({ settings: { openChoices: left } }, { classes: [cls("x_wizard", "x_evoker")] });
+	/**
+	 * The keys of the choices left after matching.
+	 *
+	 * @param subclassId - The subclass's match, or null.
+	 * @returns The keys.
+	 */
+	const keys = (subclassId: string | null) => (applyFixes(b, { "class:x_wizard": "srd_wizard", "subclass:x_evoker@x_wizard": subclassId }, CATALOG).settings.openChoices as { slot: { key: string } }[] | undefined ?? []).map((c) => c.slot.key);
+	expect(findUnmatched([b], CATALOG).map((u) => u.key)).toContain("subclass:x_evoker@x_wizard");
+	expect(keys(null)).toEqual(["srd_wizard:asi:4"]);
+	expect(keys("srd_evoker")).toEqual(["srd_wizard:asi:4", "srd_wizard:spellbook:3:x_savant"]);
+});
+
+it("keeps the player's answers when the file is checked again, except for things that are here now", () => {
+	const coin = { ...pack, id: "i2", itemContentId: "x_lucky-coin" };
+	const b = bundle({ state: state({ inventory: [pack, coin] }) });
+	const [first, second] = ["item:other_explorers-pack", "item:x_lucky-coin"];
+	// Picked by hand: no match for the pack, although one is suggested, and a rope for the coin.
+	const picked = { [first]: null, [second]: "srd_rope" };
+	expect(answersAgain([b], CATALOG, picked)).toEqual(picked);
+	expect(answersAgain([b], CATALOG, {})).toEqual(suggestFixes([b], CATALOG));
+	const more = { ...CATALOG, item: [...CATALOG.item, { id: "x_lucky-coin", name: "Lucky Coin" }] } as typeof CATALOG;
+	expect(answersAgain([b], more, picked)).toEqual({ [first]: null });
+	// An answer that isn't in the compendium any more is suggested anew.
+	expect(answersAgain([b], CATALOG, { [second]: "gone" })).toEqual(suggestFixes([b], CATALOG));
 });
 
 it("moves numbers set by hand along with the class and the tool they belong to", () => {

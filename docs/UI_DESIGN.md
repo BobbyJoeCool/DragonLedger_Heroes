@@ -256,7 +256,7 @@ The same spell twice counts once, the stronger one. Advantage and disadvantage f
 
 **Set by hand.** Any number can be set by the player: ability scores, checks, saves, skills, tools, passive scores, proficiency bonus, Armor Class, Initiative, speeds, a weapon's attack and damage modifiers, spell save DC and attack, prepared spells, spell slots, hit dice, carrying capacity, the drag limit and the attunement limit. Its breakdown (long press) ends with a **Set by hand** button that opens a popup with the number, **Set** and **Clear**. A number set by hand has a small ✎ on the sheet. Its breakdown keeps every line, adds a "Set by hand" line for the difference, and says what the number would be.
 
-The number stays the same until it's cleared, through level-ups too. Numbers that use it follow it: a Strength set by hand changes Athletics, and a Constitution set by hand changes maximum HP. Each change is in Roll history and can be undone. Maximum HP keeps its own Set and Clear in its breakdown. For spell slots, long press the spell level's title; for the attunement limit, the count in Equipment.
+The number stays the same until it's cleared, through level-ups too. Numbers that use it follow it: a Strength set by hand changes Athletics, and a Constitution set by hand changes maximum HP. Each change is in Roll history and can be undone. A roll set by hand is the final number: Exhaustion doesn’t come off it again. Lowering a number of spell slots keeps the used ones in mind, so clearing it doesn’t give them back. A drag limit below the carrying capacity counts as the capacity too. Maximum HP keeps its own Set and Clear in its breakdown. For spell slots, long press the spell level's title; for the attunement limit, the count in Equipment.
 
 A feature the character has twice (imported, and from the matched class) counts once. Scores imported from another app already have everything in them, so Import takes these increases off the saved scores and the sheet shows the file's numbers. The sentences are kept in `src/engine/featureText.ts`.
 
@@ -321,7 +321,7 @@ The Spellbook groups spells by where they come from, each source with its own st
 
 Spells granted by features (Divine Smite, Find Steed, subclass spells) arrive as stars automatically. Tap a spell name for its detail card.
 
-**Spells picked for a feature** (Magical Discoveries) are stars too, with the feature’s name on their card. A long press opens the card instead of dropping the star. **Swap** on the card replaces the spell at any time: the list starts on the feature’s own spell lists, at levels the class can cast, and **All spells** goes past both. **Remove** is in the Swap window.
+**Spells picked for a feature** (Magical Discoveries) are stars too, with the feature’s name on their card. A long press opens the card instead of dropping the star. **Swap** on the card replaces the spell at any time: the list starts on the feature’s own spell lists, at levels the class can cast, and **All spells** goes past both. **Remove** is in the Swap window. Spells the class always has can’t be swapped in. When a class feature gives the picked spell as well, the card names both.
 
 **Casting:** Cast on the detail card lists every way to cast the spell. Each feature that gives free casts of it has its own line with its name and what’s left (“Free cast · Favored Enemy (2 left)”, “Free cast · Fey Touched (1 left)”), whichever source the spell was opened from and even when the class’s own copy isn’t prepared, and only the chosen one is spent. Free casts saved without a name show the class or species instead.
 
@@ -334,7 +334,7 @@ Spells granted by features (Divine Smite, Find Steed, subclass spells) arrive as
 - **Concentration:** a spell the character concentrates on shows on the concentration chip, with its time, instead of on a badge of its own. Losing concentration ends it, and ending it drops concentration. Someone else's concentration isn't known, so the player ends that spell.
 - Starting and ending a spell are in Roll history and can be undone.
 
-**All together view:** one list by spell level, each spell with a source badge; a pinned bar on top holds one stats line per source.
+**All together view:** one list by spell level, each spell with a source badge; a pinned bar on top holds one stats line per source, with the same chips as the source headers: a long press shows where a number comes from and sets it by hand. **Pact** beside a Warlock’s slots does the same for how many there are.
 
 **Filters:** Prepared = prepared + always prepared. Known = spells learned or added (Wizard spellbook, Sorcerer/Bard known list); for Cleric/Paladin, All is the full class list.
 
@@ -405,7 +405,7 @@ These popups and modes cover health, recovery and turn-by-turn play. Sketches: b
 | ☰ → Short rest | Short rest | Hit dice stepper, HP preview, list of short-rest resets and active spells |
 | ☰ → Long rest | Long rest | Before → after for HP, hit dice (all back), slots, resources, exhaustion −1, temp HP, active spells; Interrupted rest switch |
 | ⚂ button | Dice roller | Expression, die buttons d4–d100 with counts, modifier, Normal/Advantage/Disadvantage, Save as preset, Roll |
-| ☰ → Roll history | Roll history | Every roll with dice, filter chips (Attacks, Damage, Saves, Checks, HP), Undo last HP change, Undo level up, Undo last choice |
+| ☰ → Roll history | Roll history | Every roll with dice, filter chips (Attacks, Damage, Saves, Checks, HP), Undo last change (HP, rests, casts, numbers set by hand…), Undo level up, Undo last choice |
 | Damage while concentrating | Concentration check | DC (10 or half the damage), bonus breakdown, Roll save / Drop concentration |
 
 **HP rules shown in the UI:** damage comes off Temp HP first; healing stops at max; Temp HP replaces, never stacks; a natural 20 on a death save returns 1 HP; damage at 0 HP adds a failure (a crit adds two).
@@ -423,7 +423,7 @@ All “add” flows use pickers that share one detail card with the Compendium. 
 
 **Pickers**
 
-- **Conditions and active spells:** Condition | Spell on top. Spells: search over every spell that lasts, then its choice and slot level when they matter. Conditions: 2-column grid of the 14 conditions, active ones filled with ✓; Exhaustion −/+; Lasts (until removed, a number of rounds counted down by End turn, until end of next turn). Always lists every condition, also when its source is switched off in Settings.
+- **Conditions and active spells:** Condition | Spell on top. Spells: search over every spell that lasts, then its choice and slot level when they matter. Conditions: 2-column grid of the 14 conditions, active ones filled with ✓; Exhaustion −/+; Lasts (until removed, a number of rounds counted down by End turn, until end of next turn). Lists every downloaded condition, also when its source is switched off in Settings.
 - **Add spell:** search; chips for the source’s list vs All classes, level, Ritual, Concentration; rows with + Add or ✓ Known (also for a spell the class or subclass always has prepared); Add to (source). Off-list spells get a small badge.
 - **Add item:** search; category chips (Weapons, Armor, Gear, Tools, Magic, Packs); rows with weight and cost; Into (container) and Qty; Pay for it switch; + Custom item. Packs unpack into their items.
 - **Detail card:** stat lines (casting time, range, components, duration), text, then Back / + Add to \[source\].
@@ -496,7 +496,7 @@ All three are step-by-step flows with Back / Next and a draft saved automaticall
 
 1. Class: this class or another (multiclass checks the 13+ requirement). Hit points: fixed value or roll; preview of the new max.
 2. What’s new: features, slots, spellbook spells and prepared-spell count at the new level.
-3. Choices, only when the level has any (subclass, ASI or feat, Fighting Style, new spells). They work as in the builder: spells start on the list picked last time, and a subclass picked here shows its own choices right below. A Wizard’s Prepared spells lists the unprepared spells in the spellbook, old and new. Next always works: anything not picked is left for later.
+3. Choices, only when the level has any (subclass, ASI or feat, Fighting Style, new spells). They work as in the builder: spells start on the list picked last time, and a subclass picked here shows its own choices right below. A Wizard’s Prepared spells lists the unprepared spells in the spellbook, old and new, and stops at the prepared limit of the new level (or the one set by hand); what doesn’t fit is left for later. Next always works: anything not picked is left for later.
 4. Summary before → after, with what’s left for later, then Level up. Undoable until the next long rest, together with choices made since for that level.
 
 **Choices left for later** (the card at the top of the Character pane, or ☰ → Choices to make)
@@ -511,7 +511,7 @@ All three are step-by-step flows with Back / Next and a draft saved automaticall
 **Import** (Create New → Import character)
 
 1. Source: Dragon Ledger JSON, Fight Club 5e, Character Craft, with one line of “where to find the export” help; Choose file. “More apps coming soon” is plain text.
-2. What was read: name, species, class, and a ✓ / ⚠ checklist (abilities, skills, spells, items, features). A file with several characters lists them all, ticked; untick the ones to leave out. When a character needs rules content that isn’t here, the step says whether it is still downloading or failed, with Try again after a failure and Continue anyway to match by hand (not when there are no classes at all: a character needs one). When the content arrives, the step updates by itself.
+2. What was read: name, species, class, and a ✓ / ⚠ checklist (abilities, skills, spells, items, features). A file with several characters lists them all, ticked; untick the ones to leave out. When a character needs rules content that isn’t here, the step says whether it is still downloading or failed, with Try again after a failure (after either, the file is checked again and the matches picked by hand stay) and Continue anyway to match by hand (not when there are no classes at all: a character needs one). When the content arrives, the step updates by itself.
 3. Fix what didn’t match: a best-guess match for each item to confirm, or keep as custom; offer to update 2014 options to 2024. A class must be matched. Species, background and subclass can be left blank; a spell, condition or creature without a match is left out. Skipped when everything matched.
 4. Done: card preview, Back to Home / Open sheet. The original file is kept in the database so the import can be redone: card ⋮ menu → Import again, which adds a new character.
 

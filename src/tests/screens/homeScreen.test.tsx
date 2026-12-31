@@ -171,7 +171,7 @@ beforeEach(() => {
 	mockShare.mockClear();
 	jest.mocked(charDb.updateCharacterIdentity).mockClear();
 	jest.mocked(charDb.saveCharacterOrder).mockClear();
-	useCharacterStore.setState({ characters: [], listStarts: 0, activeCharacter: null, activeCharacterId: null } as never);
+	useCharacterStore.setState({ characters: [], listLoaded: false, sampleIds: [], activeCharacter: null, activeCharacterId: null } as never);
 	useEntitlementStore.setState({ purchaseState: { oneTime: ["adventurer_unlock"], subscription: null, proTrialActive: false } } as never);
 	useSettingsStore.setState({
 		settings: {
@@ -292,8 +292,20 @@ describe("Home cards", () => {
 		await renderHome();
 		expect(screen.getByText("No heroes yet")).toBeTruthy();
 		mockList = samples;
-		await act(async () => useCharacterStore.getState().loadCharacterList({ startOver: true }));
+		useCharacterStore.setState({ sampleIds: samples.map((c) => c.id) });
+		// Home can reload while they're still being added.
+		await act(async () => focusListener?.());
 		expect(["d", "n", "v"].map(glowOf)).toEqual([0, 0, 0]);
+	});
+
+	it("glows a character made while the samples are being added", async () => {
+		const samples = mockList;
+		mockList = [];
+		await renderHome();
+		useCharacterStore.setState({ sampleIds: samples.map((c) => c.id) });
+		mockList = [...samples, { ...samples[0], id: "z" }];
+		await act(async () => useCharacterStore.getState().loadCharacterList());
+		expect(["d", "n", "v", "z"].map(glowOf)).toEqual([0, 0, 0, 1]);
 	});
 
 	it("glows a new character's card, but not again after another tab", async () => {

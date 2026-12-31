@@ -2,11 +2,35 @@
 # see that adding it again is refused, find it on his sheet under Notes → Background &
 # feats, then long-press it, choose Remove feat, and see that it's gone.
 # Theron is an Acolyte, whose background grants Magic Initiate (Cleric) and not Alert.
-# It takes the feat off again, so the other flows find Theron as he was.
+# It takes the feat off again, so the other flows find Theron as he was. One left by a run that failed
+# goes first, so adding it here is always a real addition.
 appId: host.exp.Exponent
 name: Compendium feat
 ---
 - runFlow: subflows/open-app.yaml
+
+- tapOn: "Theron Dawnforge.*"
+- tapOn:
+    id: "sheet-tab-notes"
+- scrollUntilVisible:
+    element:
+      id: "feature-group-background"
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      visible: "Alert, level 17"
+    commands:
+      - longPressOn: "Alert, level 17"
+      - tapOn:
+          id: "feature-action-remove"
+      - tapOn: "Remove"
+      - assertNotVisible: "Alert, level 17"
+- tapOn:
+    id: "sheet-tab-character"
+- tapOn:
+    id: "sheet-home"
 
 - tapOn:
     id: "home-tab-compendium"
@@ -26,16 +50,21 @@ name: Compendium feat
     id: "compendium-search"
 - inputText: "Alert"
 - pressKey: Enter
+# On a fresh install feats arrive after the sample characters, so they can still be downloading.
+- extendedWaitUntil:
+    visible:
+      id: "compendium-row-feats-srd-2024_alert"
+    timeout: 300000
 - tapOn:
     id: "compendium-row-feats-srd-2024_alert"
 - assertVisible:
     id: "compendium-entry-title"
 
-# Add it to Theron (on a retry he may have it already, from the run that failed).
+# Add it to Theron.
 - tapOn:
     id: "compendium-add"
 - tapOn: "Theron Dawnforge"
-- assertVisible: "(Added Alert to Theron Dawnforge's feats.|Theron Dawnforge already has Alert.)"
+- assertVisible: "Added Alert to Theron Dawnforge's feats."
 - tapOn: "OK"
 
 # A second time it isn't added again.

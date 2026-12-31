@@ -20,6 +20,9 @@ jest.mock("../../db/characterDb", () => ({
 	addHpRoll: jest.fn(async () => "roll"),
 }));
 
+let mockNextId = 0;
+jest.mock("../../utils/uuid", () => ({ newId: () => `new-${++mockNextId}` }));
+
 const KEY = /^srd-2024_[a-z0-9-]+$/;
 
 describe("sample characters", () => {
@@ -51,6 +54,16 @@ describe("seedCharactersIfEmpty", () => {
 		for (const seed of SEEDS) {
 			expect(charDb.updateCharacterIdentity).toHaveBeenCalledWith(`id-${seed.name}`, { isDraft: false });
 		}
+	});
+
+	it("tells the samples' ids before the first one is saved", async () => {
+		const create = charDb.createCharacter as jest.Mock;
+		create.mockClear();
+		const onIds = jest.fn(() => expect(create).not.toHaveBeenCalled());
+		await seedCharactersIfEmpty(onIds);
+		expect(onIds).toHaveBeenCalledTimes(1);
+		expect(onIds).toHaveBeenCalledWith(create.mock.calls.map((call) => call[2]));
+		expect(new Set(create.mock.calls.map((call) => call[2])).size).toBe(SEEDS.length);
 	});
 
 	it("adds nothing when characters already exist", async () => {

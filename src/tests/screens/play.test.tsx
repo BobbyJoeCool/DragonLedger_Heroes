@@ -396,6 +396,8 @@ describe("roll history", () => {
 		await act(async () => {
 			fireEvent.press(screen.getByTestId("open-history"));
 		});
+		// It names what it does, since not every change it undoes is to HP.
+		expect(screen.getByTestId("roll-undo")).toHaveTextContent("Undo last change");
 		fireEvent.press(screen.getByTestId("roll-undo"));
 		expect(screen.getByTestId("roll-undo-fields")).toHaveTextContent("Puts back HP as it was before “Took 12 damage”.");
 		history.mockResolvedValue([attack, potion]);

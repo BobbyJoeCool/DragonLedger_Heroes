@@ -28,6 +28,7 @@ import {
 	type KnownSpellEntry,
 	type QuickAccessPin,
 	type SkillEntry,
+	SpellSlotLevel,
 } from "../../types/character";
 import type { MechanicalEffect } from "../../types/mechanicalEffects";
 import { ImportError, type ImportedCharacter, type ReadFile } from "./types";
@@ -97,6 +98,21 @@ function pools(v: unknown): Record<string, { current: number; max: number }> {
 		out[key] = { current: int(pool.current, max, 0, max), max };
 	}
 	return out;
+}
+
+/**
+ * Spell slots, with what a maximum set by hand keeps on them.
+ *
+ * @param v - Any parsed JSON value.
+ * @returns The pools.
+ */
+function slotPools(v: unknown): Record<string, SpellSlotLevel> {
+	return Object.fromEntries(
+		Object.entries(pools(v)).map(([key, pool]) => {
+			const { over, own } = (v as Record<string, Record<string, unknown>>)[key];
+			return [key, { ...pool, ...(typeof over === "number" && over > 0 ? { over: int(over, 0) } : {}), ...(own === null || typeof own === "number" ? { own: own === null ? null : int(own, 0, 0) } : {}) }];
+		}),
+	);
 }
 
 /**
@@ -266,7 +282,7 @@ function readState(v: unknown): CharacterState {
 		tempHp: int(s.tempHp, 0),
 		exhaustionLevel: int(s.exhaustionLevel, 0, 0, 6),
 		inventory: inventory(s.inventory),
-		spellSlots: pools(s.spellSlots),
+		spellSlots: slotPools(s.spellSlots),
 		knownSpells: knownSpells(s.knownSpells),
 		classResources: pools(s.classResources),
 		conditions: conditions(s.conditions),

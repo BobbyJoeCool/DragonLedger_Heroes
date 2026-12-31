@@ -58,18 +58,18 @@ const FILTER_OPTIONS: SegmentOption<SpellFilter>[] = [
 ];
 
 /**
- * A source's sticky header: name, kind chip and stat chips.
+ * A source's save DC, spell attack bonus and prepared count as chips. A long press shows where a
+ * number comes from, and sets it by hand.
  *
  * @param props.source - The source.
- * @param props.speciesName - The species name, for the SPECIES chip.
- * @returns The header.
+ * @param props.idPrefix - Test id prefix; each chip adds "-dc", "-attack" or "-prepared".
+ * @param props.short - Shorter labels, for All together's one line per source.
+ * @returns The chips.
  */
-function SourceHeader({ source, speciesName }: { source: SpellSource; speciesName: string | null }) {
+function SourceNumbers({ source, idPrefix, short = false }: { source: SpellSource; idPrefix: string; short?: boolean }) {
 	const t = useTheme();
 	const popup = usePopup();
 	const { numbers, prepared } = source;
-	const title = source.subclassName ? `${source.name} · ${source.subclassName}` : source.name;
-	const kind = source.kind !== "species" ? source.kind.toUpperCase() : `SPECIES${speciesName ? ` · ${speciesName.toUpperCase()}` : ""}`;
 	/**
 	 * One outlined stat chip. A long press shows where its number comes from.
 	 *
@@ -101,7 +101,7 @@ function SourceHeader({ source, speciesName }: { source: SpellSource; speciesNam
 			longPressLabel="Show where it comes from"
 			accessibilityLabel={`${label}${handWords(number.worked)}`}
 			style={[styles.statChip, { borderColor: t.surface }]}
-			testID={`spell-source-${source.id}-${id}`}
+			testID={`${idPrefix}-${id}`}
 		>
 			<Text style={[styles.statChipText, { color: t.surface }]}>
 				{label}
@@ -109,6 +109,42 @@ function SourceHeader({ source, speciesName }: { source: SpellSource; speciesNam
 			</Text>
 		</Touchable>
 	);
+	return (
+		<>
+			{numbers
+				? chip(`${short ? "DC" : "Save DC"} ${source.saveDc}`, "dc", { key: numberKeys.spellDc(source.id), name: `${source.name} spell save DC`, value: source.saveDc, worked: numbers.saveDc.worked }, numbers.saveDc)
+				: null}
+			{numbers
+				? chip(
+						short ? signed(source.attackBonus) : `Attack ${signed(source.attackBonus)}`,
+						"attack",
+						{ key: numberKeys.spellAttack(source.id), name: `${source.name} spell attack bonus`, value: source.attackBonus, worked: numbers.attack.worked, signed: true },
+						numbers.attack,
+					)
+				: null}
+			{prepared
+				? chip(
+						short ? `Prepared ${prepared.count}/${prepared.max}` : `Prepared ${prepared.count} / ${prepared.max}`,
+						"prepared",
+						{ key: numberKeys.prepared(source.id), name: `${source.name} prepared spells`, value: prepared.max, worked: prepared.worked },
+						null,
+					)
+				: null}
+		</>
+	);
+}
+
+/**
+ * A source's sticky header: name, kind chip and stat chips.
+ *
+ * @param props.source - The source.
+ * @param props.speciesName - The species name, for the SPECIES chip.
+ * @returns The header.
+ */
+function SourceHeader({ source, speciesName }: { source: SpellSource; speciesName: string | null }) {
+	const t = useTheme();
+	const title = source.subclassName ? `${source.name} · ${source.subclassName}` : source.name;
+	const kind = source.kind !== "species" ? source.kind.toUpperCase() : `SPECIES${speciesName ? ` · ${speciesName.toUpperCase()}` : ""}`;
 	return (
 		<View style={[styles.sourceHeader, { backgroundColor: t.accent }]} testID={`spell-source-${source.id}`}>
 			<View style={styles.sourceTitleRow}>
@@ -123,25 +159,7 @@ function SourceHeader({ source, speciesName }: { source: SpellSource; speciesNam
 				<View style={[styles.statChip, { borderColor: t.surface }]}>
 					<Text style={[styles.statChipText, { color: t.surface }]}>{source.ability}</Text>
 				</View>
-				{numbers
-					? chip(`Save DC ${source.saveDc}`, "dc", { key: numberKeys.spellDc(source.id), name: `${source.name} spell save DC`, value: source.saveDc, worked: numbers.saveDc.worked }, numbers.saveDc)
-					: null}
-				{numbers
-					? chip(
-							`Attack ${signed(source.attackBonus)}`,
-							"attack",
-							{ key: numberKeys.spellAttack(source.id), name: `${source.name} spell attack bonus`, value: source.attackBonus, worked: numbers.attack.worked, signed: true },
-							numbers.attack,
-						)
-					: null}
-				{prepared
-					? chip(
-							`Prepared ${prepared.count} / ${prepared.max}`,
-							"prepared",
-							{ key: numberKeys.prepared(source.id), name: `${source.name} prepared spells`, value: prepared.max, worked: prepared.worked },
-							null,
-						)
-					: null}
+				<SourceNumbers source={source} idPrefix={`spell-source-${source.id}`} />
 			</View>
 		</View>
 	);
@@ -360,7 +378,9 @@ export function SpellsPane() {
 		 */
 		const change = (current: number) => {
 			const slots = useCharacterStore.getState().activeState?.spellSlots ?? {};
-			void updateSpellSlots({ ...slots, [key]: { ...slots[key], current } });
+			const { over, ...pool } = slots[key];
+			// A slot given back by hand starts over: used slots hidden by a lower maximum are forgotten.
+			void updateSpellSlots({ ...slots, [key]: { ...pool, current, ...(over && current <= pool.current ? { over } : {}) } });
 		};
 		return (
 			<View style={styles.slots}>
@@ -395,7 +415,8 @@ export function SpellsPane() {
 		if (!slot) return;
 		const own = numberKeys.slots(key);
 		// Without the class rows the popup still opens, to change or clear the number.
-		const worked = own in byHand ? ((await classSlotsFor(classes, byHand, {}).catch((): typeof state.spellSlots => ({})))[key]?.max ?? 0) : undefined;
+		const before = slot.own;
+		const worked = own in byHand ? ((before !== undefined ? before : (await classSlotsFor(classes, byHand, {}).catch((): typeof state.spellSlots => ({})))[key]?.max) ?? 0) : undefined;
 		popup.open({
 			title: name,
 			subtitle: `${slot.current} of ${slot.max} left`,
@@ -511,7 +532,16 @@ export function SpellsPane() {
 			<PinnedBar
 				key="pinned"
 				book={book}
-				pactPips={(source) => (usesPactSlots(source) ? slotPips("pact", "Pact slots", "spell-slots-pact") : null)}
+				pactPips={(source) =>
+					usesPactSlots(source) && state.spellSlots.pact ? (
+						<>
+							<Touchable onLongPress={() => void openSlots("pact", "Pact slots")} longPressLabel="Show how many slots" hitSlop={10} testID="spell-slots-pact-title">
+								<Text style={[styles.pinnedBadgeText, { color: t.accent }]}>Pact</Text>
+							</Touchable>
+							{slotPips("pact", "Pact slots", "spell-slots-pact")}
+						</>
+					) : null
+				}
 			/>,
 		);
 		children.push(
@@ -536,7 +566,7 @@ export function SpellsPane() {
 }
 
 /**
- * The All together view's pinned bar: one stats line per source.
+ * The All together view's pinned bar: one stats line per source, with the same number chips as By source's headers.
  *
  * Pact Magic slots don't belong to a spell level, so a Warlock's pact pips sit on its line here.
  *
@@ -550,13 +580,7 @@ function PinnedBar({ book, pactPips }: { book: SourceSpells[]; pactPips: (source
 		<View style={[styles.pinned, { backgroundColor: t.accent }]} testID="spells-pinned">
 			{book.map(({ source }) => {
 				const pips = pactPips(source);
-				const parts = [
-					source.ability,
-					`DC ${source.saveDc}`,
-					signed(source.attackBonus),
-					source.prepared ? `Prepared ${source.prepared.count}/${source.prepared.max}` : null,
-					source.kind !== "class" ? "free casts" : source.subclassName,
-				].filter(Boolean);
+				const parts = [source.ability, source.kind !== "class" ? "free casts" : source.subclassName].filter(Boolean);
 				return (
 					<View key={source.id} style={styles.pinnedLine}>
 						<View style={[styles.pinnedBadge, { borderColor: t.surface, backgroundColor: t.surface }]}>
@@ -565,6 +589,7 @@ function PinnedBar({ book, pactPips }: { book: SourceSpells[]; pactPips: (source
 						<Text style={[styles.pinnedText, { color: t.surface }]} numberOfLines={1}>
 							{parts.join(" · ")}
 						</Text>
+						<SourceNumbers source={source} idPrefix={`spell-pinned-${source.id}`} short />
 						{pips ? <View style={[styles.pinnedPips, { backgroundColor: t.surface }]}>{pips}</View> : null}
 					</View>
 				);
@@ -623,9 +648,10 @@ const styles = StyleSheet.create({
 	moreText: { fontFamily: FONTS.bodyItalic, fontSize: 16 },
 	none: { fontFamily: FONTS.body, fontSize: 15, paddingVertical: 8 },
 	pinned: { paddingHorizontal: 12, paddingVertical: 6, gap: 4 },
-	pinnedLine: { flexDirection: "row", alignItems: "center", gap: 8 },
+	// Wraps: a long subclass name and three chips don't fit on a phone's line.
+	pinnedLine: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8, rowGap: 4 },
 	pinnedBadge: { borderWidth: 1, borderRadius: radii.full, paddingHorizontal: 8 },
 	pinnedBadgeText: { fontFamily: FONTS.bodyBold, fontSize: 12 },
-	pinnedPips: { borderRadius: radii.full, paddingHorizontal: 6, paddingVertical: 3 },
-	pinnedText: { flex: 1, fontFamily: FONTS.bodySemiBold, fontSize: 14 },
+	pinnedPips: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: radii.full, paddingHorizontal: 6, paddingVertical: 3 },
+	pinnedText: { flexShrink: 1, fontFamily: FONTS.bodySemiBold, fontSize: 14 },
 });

@@ -133,6 +133,10 @@ describe("levelUpGainsSince", () => {
 		const entries = [up("u2", 7), up("u1", 5), { id: "cast", rollType: "cast", context: null }, up("u0", 9)] as never;
 		expect(levelUpGainsSince(entries, "cast")).toEqual([5, 7]);
 		expect(levelUpGainsSince(entries, "gone")).toEqual([]);
+		// So does HP that stayed after a pick was taken back.
+		const back = { id: "b", rollType: "choice", context: { hpKept: 4 } };
+		const none = { id: "n", rollType: "choice", context: { hpKept: 0 } };
+		expect(levelUpGainsSince([none, back, ...(entries as unknown as object[])] as never, "cast")).toEqual([5, 7, 4]);
 	});
 });
 
@@ -141,6 +145,8 @@ describe("slotsAfterUndo", () => {
 		const now = { "1": { current: 2, max: 4 }, "2": { current: 1, max: 2 } };
 		expect(slotsAfterUndo(now, { "1": { current: 3, max: 3 } })).toEqual({ "1": { current: 1, max: 3 } });
 		expect(slotsAfterUndo(now, {})).toEqual({});
+		// Slots used past the old maximum are remembered.
+		expect(slotsAfterUndo({ "1": { current: 0, max: 4 } }, { "1": { current: 3, max: 3 } })).toEqual({ "1": { current: 0, max: 3, over: 1 } });
 	});
 });
 

@@ -55,7 +55,7 @@ flowchart LR
     hand --> condition
 
     feature -->|"while the character has it"| effect
-    item -->|"while worn, held or attuned"| effect
+    item -->|"while worn or held, and attuned if it needs it"| effect
     spell -->|"while active"| effect
     condition -->|"while on the character"| effect
     effect --> stat
@@ -69,8 +69,10 @@ Basics are the starting numbers a character is built on. They are the only numbe
 
 | Giver | Its basics |
 |---|---|
-| Class level | Hit die, proficiency bonus, spell slots, class table numbers such as Sneak Attack dice |
+| Class level | Hit die, Pact Magic slots, class table numbers such as Sneak Attack dice |
+| All class levels together | Proficiency bonus (from the character level) and shared spell slots (from the combined caster level) |
 | First class | Two saving throw proficiencies, armor, weapon and skill proficiencies |
+| Every class added later | The smaller multiclass training it lists: some armor, weapons, a skill or a tool, but no saving throws |
 | Species | Size and base speed |
 | Background | Two skills and a tool |
 | Player | The six starting ability scores |
@@ -106,22 +108,24 @@ flowchart TD
     sheet --> effects(["Their effects, if they have any"])
 ```
 
-**Level basics** are traced to the class and level ("Fighter 6"). Everything else a level gives is a feature.
+**Level basics** are traced to the class and level ("Fighter 6"), and the shared ones to the character level or the combined caster level. Everything else a level gives is a feature.
 
 ## How everything gets added and removed
 
 | What | How it's added | How it's removed today | Planned |
 |---|---|---|---|
-| Class or subclass feature | Gaining the level | Undo the level-up, until the next long rest, or switch off its effects in Notes at any time. Hiding it doesn't stop its effect. | No change |
-| Ability Score Improvement, or a feat picked for a level | Builder, Level up, or a choice made later | Take the choice back at any time, in Choices to make; it returns to the choices to make. Also Undo, until the next long rest | No change |
+| Class or subclass feature | Gaining the level | Undo the level-up, until the next long rest or level-up, or switch off its effects in Notes at any time. Hiding it doesn't stop its effect. | No change |
+| Ability Score Improvement, or a feat picked for a level | Builder, Level up, or a choice made later | Take the choice back at any time, in Choices to make; it returns to the choices to make. Also Undo, until the next long rest or level-up | No change |
 | Feat added from the Compendium | Add to character | Remove feat, in Notes | No change |
 | Species trait | Picking the species | Switch off its effects, or hide it | No change |
 | Background feature, feat and ability scores | Picking the background | Switch off its effects, or hide it | No change |
 | Custom feature | Notes, or an import | Delete, in Notes | No change |
 | Item | Inventory, Compendium, or starting equipment | Take it off, end attunement or remove it, and its effects stop. Or switch off its effects, in its actions. | No change |
-| Known spell | Spells pane, Compendium, or a choice | Remove it from the spell list | No change |
-| Active spell | On me when casting it, or + in the Conditions box, also when someone else cast it | End it by hand; it also ends when its time runs out or concentration drops. Or switch off its effects, on its card. | No change |
-| Condition | Conditions box | Remove it, or let its time run out | No change |
+| Something with a duration from a used item, such as a Potion of Resistance | Not counted yet | | Using the item starts it with a timer. It keeps the item's name and lasts until the time runs out or the player ends it, also when that was the last one. |
+| Known spell | Spells pane, Compendium, or a choice | Remove it from the spell list; one picked for a feature is swapped or removed on its card | No change |
+| Spell a class or subclass always gives, such as a Paladin's Divine Smite | Gaining the level | Goes with the level; it has no Remove | No change |
+| Active spell | On me when casting it, or + in the Conditions box, also when someone else cast it | End it by hand; it also ends when its time runs out. One the character cast also ends when the character drops concentration on it; one from someone else doesn't. Or switch off its effects, on its card. | No change |
+| Condition | Conditions box | Remove it. One with a timer also ends when its rounds run out; one added from the box has no timer. | No change |
 
 Effects can be switched off one by one, or all at once with the whole feature.
 
@@ -135,8 +139,9 @@ Effects can be switched off one by one, or all at once with the whole feature.
 |---|---|---|---|---|---|
 | Ability scores | yes: starting scores | yes | yes | yes | planned |
 | Maximum HP | yes: hit die, each level | yes | yes | yes | planned |
+| Current HP | no | goes up with the maximum when leveling up or making a choice | no | goes up with the maximum when the spell starts (Aid) | no |
 | Armor Class | no | yes | yes | yes | planned |
-| Initiative | no | yes | yes | yes | advantage and Exhaustion: yes |
+| Initiative | no | yes | yes | yes | advantage, disadvantage and Exhaustion: yes |
 | Speed, and fly, climb, swim, burrow | yes: species | yes | yes, and too much weight | yes | Exhaustion: yes; others: planned |
 | Saving throws | yes: the first class's two saves | planned | yes | yes, also dice | disadvantage and Exhaustion: yes |
 | Skills and tools | yes: class and background | proficiency from a choice: yes; bonuses: planned | bonuses: yes | bonuses: yes, also dice | disadvantage and Exhaustion: yes |
@@ -159,8 +164,10 @@ Some of the "planned" cells already count when the effect comes from an imported
 | Class or subclass level | yes | yes, through a feature |
 | Species, background | yes | yes, through a feature |
 | Feature with a choice | yes, the feat or option picked | yes |
-| Item | **no**, it carries its own effects | planned, while worn or attuned |
+| Item | **no**, it carries its own effects | planned: while worn or held, and attuned if it needs it, for the charges it asks |
 | Active spell, condition | **no** | **no** |
+
+When a spell that raised current HP ends, current HP only comes down to the lower maximum, so damage and healing in between stay as they were.
 
 Something temporary never adds a feature, so taking off a ring or ending a spell can't leave anything behind.
 
@@ -180,7 +187,9 @@ flowchart TD
 ```
 
 - **Best base value:** two ways to set the same number don't add up. A character with two kinds of Unarmored Defense uses the better one.
-- **Same effect:** the same feature or spell from two places counts once.
+- **Same effect:** one grant that shows up twice, such as an imported copy of a class feature, counts once. Two grants of the same feature, such as Ability Score Improvements at levels 4 and 8, both count.
+- **Same spell twice:** two casts of one spell don't add up. Both stay active with their own time, the stronger one counts, and the weaker one takes over if it's still active when the stronger one ends.
+- **Increases with a maximum:** the one with the lowest maximum goes first. A score of 18 with +2 (at most 20) and +4 (at most 24) becomes 24, in whatever order they were added.
 - **Set by hand:** the player can always overrule the math, and clear it again. Every number on the sheet has this (`src/engine/byHand.ts`), and so do hit dice, spell slots and skill proficiencies.
 
 ### Example: Armor Class
@@ -190,11 +199,11 @@ flowchart TD
 | Chain Mail | 16 | Item | Take it off |
 | Shield | +2 | Item | Take it off |
 | Hardened Skin | +1 | Feature, Custom class 6 | Switch it off on the feature |
-| Ring of Protection | +1 | Item, attuned | End attunement |
+| Ring of Protection | +1 | Item, worn and attuned | Take it off or end attunement |
 | Shield of Faith | +2 | Active spell | End the spell |
 | **Total** | **22** | | |
 
-Tapping a line opens its source. A spell the character concentrates on is also ended by dropping concentration.
+Tapping a line opens its source. A spell the character cast and concentrates on is also ended by dropping concentration.
 
 ## What the wizard offers
 
@@ -221,7 +230,7 @@ flowchart TD
 | Species | Size, base speed | Yes | **No** |
 | Background | Skills, tool, equipment, ability score options | Yes, and one feat | **No** |
 | Feature, feat, species trait | Name, text, prerequisite, uses | Only through a choice | Yes |
-| Equipment, magic item | Weight, cost, damage, base Armor Class, rarity, attunement | **No** | Yes, while worn, held or attuned |
+| Equipment, magic item | Weight, cost, damage, base Armor Class, rarity, attunement | **No** | Yes, while worn or held, and attuned if it needs it |
 | Spell | Level, school, casting time, range, duration, damage | **No** | Yes, while active |
 | Condition | Name, text | **No** | Yes, while on the character |
 | Monster | Its whole stat block | **No** | **No**, not on a character |

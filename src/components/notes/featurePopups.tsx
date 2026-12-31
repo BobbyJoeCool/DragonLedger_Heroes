@@ -15,7 +15,7 @@ import { useCharacterStore } from "../../store/characterStore";
 import { getCharacterSettings, getCharacterState, saveCharacterSettings, saveCharacterState } from "../../db/characterDb";
 import { featureResourceKey, setFeatureOverride, type CustomFeatureOptions, type FeatureRow } from "../../engine/features";
 import { describeEffect } from "../../engine/effectText";
-import { characterEffectList, withEditedText, type RuleFeature, type SourcedEffect } from "../../engine/featureText";
+import { characterEffectList, isSwitchedOff, withEditedText, withSwitch, type RuleFeature, type SourcedEffect } from "../../engine/featureText";
 import type { EffectSource } from "../../engine/mechanicalEffects";
 import { madeChoices } from "../../engine/openChoices";
 import { itemEffectList, itemSourceKey, type ItemEffect } from "../../engine/itemEffects";
@@ -325,6 +325,19 @@ export function EffectSwitches({ sourceKey, effects, what, text, note = null }: 
 	const override = useCharacterStore((s) => s.activeSettings.featureOverrides?.[sourceKey]);
 	const level = useCharacterStore((s) => s.characterLevel);
 	const allOff = !!override?.switchedOff;
+	const [failed, setFailed] = useState(false);
+	const keys = effects.map((e) => e.effectKey);
+	/**
+	 * Saves a switch, and says so when that fails: the store puts it back as it was.
+	 *
+	 * Side effect: saves the character's settings.
+	 *
+	 * @param change - What changes.
+	 */
+	const save = (change: Parameters<typeof saveFeatureOverride>[1]) => {
+		setFailed(false);
+		saveFeatureOverride(sourceKey, change).catch(() => setFailed(true));
+	};
 	if (!effects.length) return <PopupText testID="feature-effects-none">{`This ${what} doesn't change any numbers.`}</PopupText>;
 
 	/**
@@ -336,11 +349,7 @@ export function EffectSwitches({ sourceKey, effects, what, text, note = null }: 
 	 * @param on - Whether it counts.
 	 */
 	const setEffect = (effectKey: string, on: boolean) =>
-		void saveFeatureOverride(sourceKey, (now) => {
-			const off = (now.effectsOff ?? []).filter((k) => k !== effectKey);
-			if (!on) off.push(effectKey);
-			return { effectsOff: off.length ? off : undefined };
-		});
+		save((now) => ({ effectsOff: withSwitch(now.effectsOff, effectKey, on, keys) }));
 
 	// With one effect, a second switch for the whole source would do the same thing. It stays while it's
 	// off, or one that lost its other effects could never be switched back on.
@@ -348,12 +357,13 @@ export function EffectSwitches({ sourceKey, effects, what, text, note = null }: 
 	return (
 		<View style={notesStyles.form}>
 			{note ? <PopupText testID="feature-effects-note">{note}</PopupText> : null}
+			{failed ? <PopupText testID="feature-effects-failed">That didn't save, so nothing changed. Try again.</PopupText> : null}
 			{showAll ? (
 				<View style={notesStyles.row}>
 					<Text style={[notesStyles.body, notesStyles.flex, { color: t.ink, fontFamily: FONTS.bodySemiBold }]}>{`Whole ${what}`}</Text>
 					<Switch
 						value={!allOff}
-						onValueChange={(on) => void saveFeatureOverride(sourceKey, { switchedOff: !on })}
+						onValueChange={(on) => save({ switchedOff: !on })}
 						accessibilityLabel={`Whole ${what}`}
 						testID="feature-effects-all"
 					/>
@@ -365,7 +375,7 @@ export function EffectSwitches({ sourceKey, effects, what, text, note = null }: 
 					<View key={e.effectKey} style={notesStyles.row}>
 						<Text style={[notesStyles.body, notesStyles.flex, { color: e.off ? t.muted : t.ink }]}>{label}</Text>
 						<Switch
-							value={!override?.effectsOff?.includes(e.effectKey)}
+							value={!isSwitchedOff(override?.effectsOff, e.effectKey, keys)}
 							disabled={allOff}
 							onValueChange={(on) => setEffect(e.effectKey, on)}
 							accessibilityLabel={label}

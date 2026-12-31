@@ -337,6 +337,12 @@ it("lets a caster who knows their whole list level up without learning another c
 	fireEvent.press(screen.getByTestId("choice-wiz-spells-2-spell-list-bard"));
 	expect(screen.getByText("Bane")).toBeTruthy();
 	expect(screen.getByTestId("level-up-next")).toBeEnabled();
+	// Switched to a list with spells left, the choice can be made later too.
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	await act(async () => {
+		fireEvent.press(screen.getByTestId("level-up-confirm"));
+	});
+	expect(mockApply.mock.calls[0][1]).toMatchObject({ spellLists: { wiz: "bard" }, choices: [], open: [{ key: "wiz:spells:2" }] });
 });
 
 /**
@@ -398,6 +404,26 @@ it("lets a Wizard add two spells to the spellbook and prepare one from all of it
 			{ slot: { kind: "prepared" }, value: { ids: ["Alarm"] } },
 		],
 	});
+});
+
+it("prepares no more spells than the limit at the new level, and leaves the rest open", async () => {
+	mockLoad.mockResolvedValueOnce(CHOICE_CONTENT);
+	// 5 at level 2, and 5 were prepared on the Spells pane already.
+	const used = ["Shield", "Mage Armor", "Magic Missile", "Burning Hands", "Detect Magic"].map((id) => inBook(id, true));
+	renderLevelUp([fixtureClass("wiz", 1)], { activeState: { currentHp: 8, spellSlots: {}, numberOverrides: {}, knownSpells: [...used, inBook("Alarm", false)] } });
+	await screen.findByText("Wizard 1 → 2");
+	toChoices();
+	expect(screen.getByTestId("choice-wiz-prepared-2-room")).toHaveTextContent(/No more spells can be prepared now/);
+	fireEvent.press(screen.getByTestId("choice-wiz-prepared-2-list-Alarm"));
+	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-2-list-Sleep"));
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	await act(async () => {
+		fireEvent.press(screen.getByTestId("level-up-confirm"));
+	});
+	const plan = mockApply.mock.calls[0][1] as { choices: { slot: { kind: string } }[]; open: { kind: string }[] };
+	expect(plan.choices.map((c) => c.slot.kind)).toEqual(["spellbook"]);
+	// Sleep was the last spell the book could get, so only the prepared one is open.
+	expect(plan.open.map((s) => s.kind)).toEqual(["prepared"]);
 });
 
 it("can prepare a book spell whose source is switched off, without offering it as new", async () => {

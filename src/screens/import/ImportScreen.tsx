@@ -21,7 +21,7 @@ import { classIconKey } from "../../components/sheet/SheetHeader";
 import { cardColorOf, cardMarbleOf, cardText } from "../../engine/home";
 import { canCreateCharacter } from "../../purchases/entitlements";
 import { useCharacterStore } from "../../store/characterStore";
-import { overallStatus, useContentStore } from "../../store/contentStore";
+import { overallStatus, useContentStore, type ContentStatus } from "../../store/contentStore";
 import { useEntitlementStore } from "../../store/entitlementStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { retryDownloads } from "../../data/contentDownload";
@@ -33,7 +33,7 @@ import { portraitAddress } from "../../data/portraits";
 import type { CharacterBundle } from "../../data/characterExport";
 import { pickFile } from "../../data/import/file";
 import { linkSite } from "../../data/import/shared";
-import { applyFixes, candidates, changeFix, checkRows, dropCovered, findUnmatched, fixProblem, keepSkills, matchNames, suggestFixes, type Fixes, type Unmatched } from "../../data/import/match";
+import { answersAgain, applyFixes, candidates, changeFix, checkRows, dropCovered, findUnmatched, fixProblem, keepSkills, matchNames, type Fixes, type Unmatched } from "../../data/import/match";
 import { SAMPLES, loreBardSampleText } from "../../data/import/sampleFile";
 import { DOWNLOADS, loadCatalog, pendingKinds, saveImports, withFeatures } from "../../data/import/save";
 import { ImportError, type Catalog, type ImportSource, type ImportedCharacter, type ReadFile, type RefKind } from "../../data/import/types";
@@ -159,6 +159,10 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 	const [loaded, setLoaded] = useState<Loaded | null>(null);
 	const [picked, setPicked] = useState<number[]>([]);
 	const [fixes, setFixes] = useState<Fixes>({});
+	/** The answers the player picked, which a new check keeps; the other ones are suggestions. */
+	const answered = useRef<Fixes>({});
+	/** The downloads as they were when the file was last checked. */
+	const checkedFor = useRef<ContentStatus | null>(null);
 	const [saved, setSaved] = useState<{ id: string; character: Character }[]>([]);
 	/** The names of the saved characters whose picture couldn't be downloaded or stored. */
 	const [noPicture, setNoPicture] = useState<string[]>([]);
@@ -230,13 +234,16 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 		if (!read) throw new ImportError("This app version can't read that kind of file yet.");
 		const { characters: found, problems } = read(text);
 		// Asked before the names are read: content that arrives in between then only leads to one more check, never to a miss.
-		const pending = pendingKinds(useContentStore.getState().status);
+		const status = useContentStore.getState().status;
+		checkedFor.current = status;
+		const pending = pendingKinds(status);
 		const listed = await loadCatalog();
 		// Another app's file names its content instead of using ids, and brings features of its own.
 		const foreign = from !== "dragonLedger";
 		const catalog = foreign ? await withFeatures(listed) : listed;
 		const characters = foreign ? found.map((c) => ({ ...c, bundle: matchNames(c.bundle, catalog) })) : found;
-		setFixes(suggestFixes(characters.map((c) => c.bundle), catalog));
+		if (!keepPicked) answered.current = {};
+		setFixes(answersAgain(characters.map((c) => c.bundle), catalog, answered.current));
 		setLoaded({ fileName, text, source: from, characters, problems, catalog, pending });
 		if (!keepPicked) {
 			setPicked(characters.map((_, i) => i));
@@ -265,12 +272,12 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 	}, [redoId]);
 
 	// When content a character waits for has arrived, the file is checked again, so nobody has to open it a second time.
+	// A download that failed can have brought some of it (ordinary items without the magic ones), so that counts too.
 	// Only on step 2: on step 3 it would undo the matches the player is making.
-	const arrived = step === "check" && missing.some((k) => contentStatus[DOWNLOADS[k]] === "ready");
-	const checkedFor = useRef<typeof contentStatus | null>(null);
+	const arrived = step === "check" && missing.some((k) => ["ready", "failed"].includes(contentStatus[DOWNLOADS[k]]) && checkedFor.current?.[DOWNLOADS[k]] !== contentStatus[DOWNLOADS[k]]);
 	useEffect(() => {
 		// Once per change of the downloads, or a check that keeps failing would run forever.
-		if (!arrived || busy || checkedFor.current === contentStatus) return;
+		if (!arrived || busy) return;
 		checkedFor.current = contentStatus;
 		void run(() => readText(loaded!.source, loaded!.fileName, loaded!.text, true), "The file couldn't be checked again. Go back and choose it once more.");
 		// The functions it uses only change with this screen's own state.
@@ -470,7 +477,12 @@ function ImportScreenBody({ navigation, route }: RootStackProps<"Import">) {
 									entries: candidates(item, loaded!.catalog, fixes),
 									noneLabel: NO_MATCH[item.kind],
 									picked: fixes[item.key] ?? null,
-									onPick: (id) => setFixes(changeFix(loaded!.characters.map((c) => c.bundle), loaded!.catalog, fixes, item, id)),
+									onPick: (id) => {
+										const changed = changeFix(loaded!.characters.map((c) => c.bundle), loaded!.catalog, fixes, item, id);
+										// Another class suggests its subclasses again, so an earlier pick for one is gone.
+										answered.current = Object.fromEntries(Object.entries({ ...answered.current, [item.key]: id }).filter(([key, was]) => changed[key] === was));
+										setFixes(changed);
+									},
 								})
 							}
 							accessibilityLabel={`${item.name}: ${answer(item)}. Change match`}

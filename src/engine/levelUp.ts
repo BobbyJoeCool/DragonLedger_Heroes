@@ -6,7 +6,7 @@
  */
 
 import type { NumberOverrides, ProficiencyChoice, RollHistoryEntry, SpellSlotLevel } from "../types/character";
-import { numberKeys } from "./byHand";
+import { numberKeys, slotPool, usedSlots } from "./byHand";
 import { effectiveMaxHp, levelHp } from "./hp";
 import type { OpenChoice } from "./openChoices";
 import type { UndoPatch } from "./undo";
@@ -278,7 +278,7 @@ export function withoutGain<T extends Pick<RollHistoryEntry, "context">>(later: 
 /**
  * Maximum HP gained by each level-up, and each choice made later, after a Roll
  * history entry and still in effect (undoing one deletes its entry), so undoing
- * that older entry can keep them.
+ * that older entry can keep them. HP that stayed after a pick was taken back counts too.
  *
  * @param entries - Roll history, newest first.
  * @param entryId - The older entry.
@@ -289,7 +289,12 @@ export function levelUpGainsSince(entries: readonly Pick<RollHistoryEntry, "id" 
 	if (at < 0) return [];
 	return entries
 		.slice(0, at)
-		.map((e) => levelUpRecordOf(e)?.hpGain ?? (choiceRecordOf(e)?.hpGain || undefined))
+		.map((e) => {
+			// HP that stayed when a pick was taken back (data/openChoices takeBackChoice).
+			const kept = (e.context as { hpKept?: number } | null)?.hpKept ?? 0;
+			const leveled = levelUpRecordOf(e)?.hpGain;
+			return leveled === undefined ? (choiceRecordOf(e)?.hpGain ?? 0) + kept || undefined : leveled + kept;
+		})
 		.filter((g): g is number => typeof g === "number")
 		.reverse();
 }
@@ -305,8 +310,7 @@ export function levelUpGainsSince(entries: readonly Pick<RollHistoryEntry, "id" 
 export function slotsAfterUndo(now: Record<string, SpellSlotLevel>, before: Record<string, SpellSlotLevel>): Record<string, SpellSlotLevel> {
 	const out: Record<string, SpellSlotLevel> = {};
 	for (const [key, was] of Object.entries(before)) {
-		const slot = now[key] ?? was;
-		out[key] = { max: was.max, current: Math.max(0, was.max - Math.max(0, slot.max - slot.current)) };
+		out[key] = slotPool(was.max, usedSlots(now[key] ?? was));
 	}
 	return out;
 }

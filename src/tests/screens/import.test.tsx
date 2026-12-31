@@ -257,6 +257,38 @@ it.each(["failed", "downloading"] as const)("goes on without content that's %s, 
 	expect(mockSave.mock.calls[0][0][0].bundle.state.inventory).toMatchObject([{ itemContentId: "custom" }, { itemContentId: "custom", customName: "Lucky Coin" }]);
 });
 
+it("keeps the player's answers when the file is checked again, and asks no more about what's here now", async () => {
+	setDownloads({ items: "downloading" });
+	mockCatalog = { ...CATALOG, item: CATALOG.item.filter((i) => i.id === "srd_rope") };
+	await pick(fileText(WITH_ITEMS));
+	await tap("import-go-on");
+	await tap("import-next");
+	await tap("import-fix-item:x_lucky-coin");
+	await tap("import-match-srd_rope");
+	await tap("import-back");
+	mockCatalog = CATALOG;
+	await act(async () => setDownloads());
+	await tap("import-next");
+	// The coin stays the rope the player picked; the pack, only suggested, has its new match.
+	expect(screen.getByLabelText("Lucky Coin: Rope. Change match")).toBeTruthy();
+	expect(screen.getByLabelText("Explorers Pack: Explorer’s Pack. Change match")).toBeTruthy();
+});
+
+it("checks the file again when a download fails, for the part of it that arrived", async () => {
+	setDownloads({ items: "downloading" });
+	mockCatalog = { ...CATALOG, item: [] };
+	await pick(fileText(WITH_ITEMS));
+	jest.mocked(loadCatalog).mockClear();
+	mockCatalog = CATALOG;
+	await act(async () => setDownloads({ items: "failed" }));
+	// Once, not over and over.
+	expect(loadCatalog).toHaveBeenCalledTimes(1);
+	expect(screen.getByTestId("import-waiting-text")).toHaveTextContent(/didn’t download/);
+	await tap("import-go-on");
+	await tap("import-next");
+	expect(screen.getByLabelText("Explorers Pack: Explorer’s Pack. Change match")).toBeTruthy();
+});
+
 it("can't go on without any classes, because a character needs one", async () => {
 	setDownloads({ classes: "failed" });
 	mockCatalog = { ...CATALOG, class: [] };

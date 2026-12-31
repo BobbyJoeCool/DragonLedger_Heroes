@@ -12,7 +12,7 @@ import { PopupProvider } from "../../components/ui/Popup";
 import { NotesPane } from "../../screens/sheet/NotesPane";
 import { saveDetail } from "../../components/notes/CharacterBox";
 import { addCustomFeature, saveFeatureOverride } from "../../components/notes/featurePopups";
-import { useCharacterStore } from "../../store/characterStore";
+import { activeNumbersWith, useCharacterStore } from "../../store/characterStore";
 import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
 import { EMPTY_COMBAT } from "../../engine/vitals";
 import type { CharacterFeature, CharacterNote, CharacterState } from "../../types/character";
@@ -342,6 +342,24 @@ describe("Switching effects off", () => {
 			fireEvent.press(screen.getByTestId("feature-effect-1"));
 		});
 		expect(store().activeSettings.featureOverrides?.["custom:b1"].effectsOff).toEqual(["score:STR", "flat:initiative:"]);
+	});
+
+	it("says so when a switch can't be saved, and leaves it as it was", async () => {
+		seed([], [BLESSED]);
+		// The numbers with Blessed counted, as opening the character works them out.
+		useCharacterStore.setState(activeNumbersWith({}));
+		await renderPane();
+		longPress("feature-custom:b1");
+		fireEvent.press(screen.getByTestId("feature-action-effects"));
+		jest.mocked(charDb.saveCharacterSettings).mockRejectedValueOnce(new Error("locked"));
+		await act(async () => fireEvent.press(screen.getByTestId("feature-effect-0")));
+		expect(screen.getByTestId("feature-effects-failed")).toBeTruthy();
+		expect(store().activeSettings.featureOverrides ?? {}).toEqual({});
+		expect(store().effectiveScores?.STR).toBe(18);
+		// The next one that works takes the message away.
+		await act(async () => fireEvent.press(screen.getByTestId("feature-effect-0")));
+		expect(screen.queryByTestId("feature-effects-failed")).toBeNull();
+		expect(store().effectiveScores?.STR).toBe(16);
 	});
 
 	it("has no Effects action for a feature that changes nothing", async () => {
