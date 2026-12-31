@@ -80,6 +80,14 @@ it("moves everything tied to a class to its match, and drops a subclass of the o
 	expect(b.character.classes[0].classId).toBe("x_knight");
 });
 
+it("moves numbers set by hand along with the class and the tool they belong to", () => {
+	const kit = { id: "i2", itemContentId: "x_kit", quantity: 1, equipped: false, attuned: false };
+	const numberOverrides = { armorClass: 18, "spellDc:x_knight": 15, "prepared:srd_wizard": 9, "skill:x_kit": 7, "skill:stealth": 4, "hit:i2": 3 };
+	const b = bundle({ state: state({ numberOverrides, inventory: [kit] }) }, { classes: [cls("x_knight")] });
+	const out = applyFixes(b, { "class:x_knight": "srd_paladin", "item:x_kit": "srd_rope" }, CATALOG);
+	expect(out.state.numberOverrides).toEqual({ armorClass: 18, "spellDc:srd_paladin": 15, "prepared:srd_wizard": 9, "skill:srd_rope": 7, "skill:stealth": 4, "hit:i2": 3 });
+});
+
 it("without a match, keeps items and tools as custom, blanks species and background, and leaves out the rest", () => {
 	const b = bundle(
 		{

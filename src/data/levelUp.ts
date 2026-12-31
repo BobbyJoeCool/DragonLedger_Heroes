@@ -14,12 +14,13 @@ import { withEditedText } from "../engine/featureText";
 import { choiceFeatureRows, levelUpFeatureHp, type BuilderContent } from "./builder";
 import { reloadCharacter, spellKey, withPicks, withoutPicks } from "./choiceWrites";
 import { spellSlotsFor, type ChoiceSlot } from "../engine/builder";
+import { slotsAfterNumbers, withSlotsByHand } from "../engine/byHand";
 import { LEVEL_UP_ROLL_TYPE, choiceRecordOf, clampHitDiceUsed, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, slotsAfterUndo, undoableLevelUp, withoutGain, type LevelUpRecord } from "../engine/levelUp";
 import { effectiveMaxHp } from "../engine/hp";
 import type { SpellLists } from "../engine/spellLists";
 import { readOpenChoices, withOpenChoices } from "../engine/openChoices";
 import type { UndoPatch } from "../engine/undo";
-import type { CharacterClass, RollComponent, RollHistoryEntry } from "../types/character";
+import type { CharacterClass, NumberOverrides, RollComponent, RollHistoryEntry } from "../types/character";
 import type { ChoiceValue } from "../screens/wizard/WizardState";
 import { inTransaction } from "../db/transaction";
 
@@ -50,12 +51,14 @@ const UNDO_LOOKBACK = 1000;
  * @param classes - The character's classes.
  * @param content - The builder content (caster types).
  * @param before - The slots now.
+ * @param byHand - The numbers set by hand.
  * @returns The new slots.
  */
-function slotsFor(classes: Pick<CharacterClass, "classId" | "level">[], content: Pick<BuilderContent, "classes">, before: Parameters<typeof spellSlotsFor>[1]) {
+function slotsFor(classes: Pick<CharacterClass, "classId" | "level">[], content: Pick<BuilderContent, "classes">, before: Parameters<typeof spellSlotsFor>[1], byHand: NumberOverrides) {
 	return spellSlotsFor(
 		classes.map((c) => ({ casterType: content.classes.find((x) => x.id === c.classId)?.casterType ?? null, level: c.level })),
 		before,
+		byHand,
 	);
 }
 
@@ -108,6 +111,8 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 			readOpenChoices(settings.openChoices),
 			(plan.open ?? []).map((slot) => ({ slot, characterLevel })),
 		);
+		// Without the numbers set by hand: they can be cleared before the level-up is undone.
+		const slotsBefore = slotsAfterNumbers(state.spellSlots, state.numberOverrides, {}, slotsFor(classes, content, {}, {}));
 		const featureIds: string[] = [];
 		let hpRollId = "";
 		let out: LevelUpRecord | null = null;
@@ -129,7 +134,7 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 				currentHp,
 				knownSpells,
 				skillEntries,
-				spellSlots: slotsFor(after, content, state.spellSlots),
+				spellSlots: slotsFor(after, content, state.spellSlots, state.numberOverrides),
 			}, tx);
 			await charDb.saveCharacterSettings(characterId, {
 				...settings,
@@ -137,7 +142,7 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 				...(Object.keys(plan.spellLists ?? {}).length ? { spellLists: { ...settings.spellLists, ...plan.spellLists } } : {}),
 				...(openChoices.length ? { openChoices } : {}),
 			}, tx);
-			out = { classId: plan.classId, fromLevel, order, subclassBefore, characterLevel, hpRollId, hpGain, currentGain: currentHp - state.currentHp, featureIds, addedSpells, ...(preparedSpells.length ? { preparedSpells } : {}), ...(skillsByHand.length ? { skillsByHand } : {}), slotsBefore: state.spellSlots };
+			out = { classId: plan.classId, fromLevel, order, subclassBefore, characterLevel, hpRollId, hpGain, currentGain: currentHp - state.currentHp, featureIds, addedSpells, ...(preparedSpells.length ? { preparedSpells } : {}), ...(skillsByHand.length ? { skillsByHand } : {}), slotsBefore };
 			// The record is the only way back, so it commits with the level-up or not at all.
 			await charDb.addRollHistoryEntry({
 				characterId,
@@ -249,11 +254,12 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 			hpRolls.filter((h) => h.id !== record.hpRollId),
 			settings,
 			await loadRuleFeatures(character, after),
+			state.numberOverrides,
 		);
 		// HP healed since can be above the maximum the character goes back to.
 		const maxAfter = effectiveMaxHp(computedAfter, state.maxHpOverride);
 		// A Constitution increase chosen since for an earlier level counted this level too, and that part goes with the level.
-		let extra = computedMaxHpFor(character, classes, features, hpRolls, settings, rulesNow) - computedAfter - record.hpGain - own.reduce((sum, { choice }) => sum + choice.hpGain, 0);
+		let extra = computedMaxHpFor(character, classes, features, hpRolls, settings, rulesNow, state.numberOverrides) - computedAfter - record.hpGain - own.reduce((sum, { choice }) => sum + choice.hpGain, 0);
 		const removed = new Set([...own.flatMap(({ choice }) => choice.addedSpells), ...record.addedSpells].map(spellKey));
 		let openChoices = readOpenChoices(settings.openChoices).filter((c) => c.characterLevel !== record.characterLevel);
 		for (const { entry: made, choice } of kept) {
@@ -277,7 +283,7 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 		 * @returns The spent dice to save.
 		 */
 		const keepDice = (used: Record<string, number>) =>
-			dice.every((d): d is { hitDie: number; level: number } => typeof d.hitDie === "number") ? clampHitDiceUsed(used, dice) : used;
+			dice.every((d): d is { hitDie: number; level: number } => typeof d.hitDie === "number") ? clampHitDiceUsed(used, dice, state.numberOverrides) : used;
 		const ownEntries = new Set(own.map((c) => c.entry.id));
 		const later = newer
 			.map((e) => {
@@ -295,7 +301,9 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 				...state,
 				...picks,
 				currentHp: hpAfterUndo(currentHp, 0, maxAfter),
-				spellSlots: record.slotsBefore ? slotsAfterUndo(state.spellSlots, record.slotsBefore) : slotsFor(after, content, state.spellSlots),
+				spellSlots: record.slotsBefore
+					? withSlotsByHand(slotsAfterUndo(state.spellSlots, record.slotsBefore), state.numberOverrides)
+					: slotsFor(after, content, state.spellSlots, state.numberOverrides),
 				hitDiceUsed: keepDice(state.hitDiceUsed ?? {}),
 			}, tx);
 			if (settings.openChoices) await charDb.saveCharacterSettings(characterId, { ...settings, openChoices }, tx);

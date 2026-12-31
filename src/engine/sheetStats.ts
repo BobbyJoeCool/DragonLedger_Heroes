@@ -6,10 +6,11 @@
  * Pure functions over the character's data and the content rows it uses.
  */
 
-import type { AbilityScores, CharacterClass, InventoryEntry, Loadout } from "../types/character";
+import type { AbilityScores, CharacterClass, InventoryEntry, Loadout, NumberOverrides } from "../types/character";
 import type { ContentClass, ContentItem } from "../types/content";
 import type { AcFormula, ConditionalSpeed, EffectSource, ResolvedEffects } from "./mechanicalEffects";
-import { abilityModifier, lowestMaximumFirst, proficiencyBonus } from "./abilities";
+import { abilityModifier, characterProficiency, lowestMaximumFirst } from "./abilities";
+import { BY_HAND_LABEL, numberKeys, withHandSet } from "./byHand";
 import type { AbilityKey } from "../types/mechanicalEffects";
 import { EXHAUSTION_EFFECTS } from "./conditions";
 import { parseDamageFormula, sumParts, type BonusPart, type DamageSpec } from "./rolls";
@@ -21,6 +22,8 @@ const ABILITY_LABELS: Record<AbilityKey, string> = { STR: "Strength", DEX: "Dext
 export interface Breakdown {
 	total: number;
 	parts: BonusPart[];
+	/** What was worked out, when the player set the total by hand; missing otherwise. */
+	worked?: number;
 }
 
 /**
@@ -75,7 +78,7 @@ export function scoreBreakdown(ability: AbilityKey, base: AbilityScores, resolve
 		const added = Math.max(now, Math.min(max, now + amount)) - now;
 		if (added) parts.push({ label: `${source ? sourceLabel(source) : "Features"}, up to ${max}`, amount: added, ...(source ? { source } : {}) });
 	}
-	return { total: sumParts(parts), parts };
+	return withHandSet({ total: sumParts(parts), parts }, numberKeys.score(ability), resolved.byHand);
 }
 
 /**
@@ -142,15 +145,17 @@ export function armorClass(scores: AbilityScores, resolved: ResolvedEffects, equ
 	}
 	if (shield) parts.push({ label: shield.name, amount: shield.baseAc ?? 2, source: { kind: "item", key: shield.id, name: shield.name } });
 	parts.push(...featureParts(resolved, armor ? ["ac", "acInArmor"] : ["ac"], resolved.ac.bonuses + (armor ? resolved.ac.armorBonuses : 0)));
-	return { total: sumParts(parts), parts };
+	return withHandSet({ total: sumParts(parts), parts }, numberKeys.armorClass, resolved.byHand);
 }
 
 /** Walking speed and any other movement modes. */
 export interface SpeedInfo {
-	/** Walking speed in feet after Exhaustion. */
+	/** Walking speed in feet after Exhaustion, or as set by hand. */
 	walk: number;
-	/** The other speeds the character has, e.g. { mode: "fly", feet: 30 }. */
-	others: { mode: string; feet: number }[];
+	/** The walking speed worked out, when it was set by hand; missing otherwise. */
+	worked?: number;
+	/** The other speeds the character has, e.g. { mode: "fly", feet: 30 }, with what was worked out for one set by hand. */
+	others: { mode: string; feet: number; worked?: number }[];
 	parts: BonusPart[];
 }
 
@@ -160,6 +165,9 @@ export interface SpeedInfo {
  * Other movement modes come from features, as a number or as the walking
  * speed, and lose the same 5 ft per Exhaustion level, never below 0. A carrying limit caps every speed. Some
  * bonuses stop with armor or a shield (a Monk's Unarmored Movement).
+ *
+ * A speed set by hand is final: Exhaustion and the load don't change it. A mode
+ * that equals the walking speed follows a walking speed set by hand.
  *
  * @param baseSpeed - The species' speed in feet (30 when unknown).
  * @param resolved - Resolved feature effects.
@@ -199,15 +207,27 @@ export function speed(
 		parts.push({ label: limit.label, amount: limit.feet - walkFeet });
 		walkFeet = limit.feet;
 	}
+	const byHand = resolved.byHand;
+	const walkByHand = byHand[numberKeys.speed];
 	const others = (["fly", "climb", "swim", "burrow"] as const).flatMap((mode) => {
 		const { add, equalsWalk } = resolved.speedModifiers[mode];
+		const modeByHand = byHand[numberKeys.speedMode(mode)];
 		// A number of its own can be higher than the walking speed.
 		const feet = equalsWalk ? Math.max(normal + add, resolved.speeds[mode]) : resolved.speeds[mode];
-		if (feet <= 0) return [];
-		const left = Math.max(0, feet - slow);
-		return [{ mode, feet: limit ? Math.min(left, limit.feet) : left }];
+		/**
+		 * A speed after Exhaustion and the load.
+		 *
+		 * @param full - The speed before them.
+		 * @returns What's left.
+		 */
+		const slowed = (full: number) => Math.min(Math.max(0, full - slow), limit?.feet ?? Infinity);
+		const worked = equalsWalk && walkByHand !== undefined ? Math.max(walkByHand + add, slowed(resolved.speeds[mode])) : slowed(feet);
+		// Still listed when it's set to 0 or no longer comes from anything, so it can be cleared.
+		if (modeByHand !== undefined) return [{ mode, feet: modeByHand, worked }];
+		return feet > 0 ? [{ mode, feet: worked }] : [];
 	});
-	return { walk: walkFeet, others, parts };
+	const { total, parts: lines, worked } = withHandSet({ total: walkFeet, parts }, numberKeys.speed, byHand);
+	return { walk: total, others, parts: lines, ...(worked === undefined ? {} : { worked }) };
 }
 
 /**
@@ -364,6 +384,8 @@ export interface WeaponAttack {
 	damage: DamageSpec;
 	/** Where the damage modifier comes from, for the damage breakdown. */
 	damageParts: BonusPart[];
+	/** The damage modifier worked out, when it was set by hand; missing otherwise. */
+	damageWorked?: number;
 	/** The ability the attack uses. */
 	ability: "STR" | "DEX";
 }
@@ -401,20 +423,24 @@ export function weaponAttack(
 	const abilityLabel = ability === "DEX" ? "Dexterity modifier" : "Strength modifier";
 
 	const hitParts: BonusPart[] = [{ label: abilityLabel, amount: mod }];
-	if (proficient) hitParts.push({ label: "Proficiency", amount: proficiencyBonus(level) });
+	if (proficient) hitParts.push({ label: "Proficiency", amount: characterProficiency(level, resolved.byHand) });
 	hitParts.push(...featureParts(resolved, ["flat:attackRoll"], resolved.flatBonuses.attackRoll));
 
 	const damageParts: BonusPart[] = [{ label: abilityLabel, amount: mod }];
 	damageParts.push(...featureParts(resolved, ["flat:damageRoll"], resolved.flatBonuses.damageRoll));
+
+	const hit = withHandSet({ total: sumParts(hitParts), parts: hitParts }, numberKeys.hit(entry.id), resolved.byHand);
+	const damage = withHandSet({ total: dice.modifier + sumParts(damageParts), parts: damageParts }, numberKeys.damage(entry.id), resolved.byHand);
 
 	return {
 		entryId: entry.id,
 		name: entry.customName ?? item.name,
 		properties,
 		mastery,
-		hit: { total: sumParts(hitParts), parts: hitParts },
-		damage: { dice: dice.dice, modifier: dice.modifier + sumParts(damageParts), damageType: item.damageType },
-		damageParts,
+		hit,
+		damage: { dice: dice.dice, modifier: damage.total, damageType: item.damageType },
+		damageParts: damage.parts,
+		...(damage.worked === undefined ? {} : { damageWorked: damage.worked }),
 		ability,
 	};
 }
@@ -487,6 +513,8 @@ export interface HitDicePool {
 	die: string;
 	sides: number;
 	total: number;
+	/** How many the classes give, when the total was set by hand; missing otherwise. */
+	worked?: number;
 	remaining: number;
 	/** Classes that give this die, e.g. ["Paladin"]. */
 	classNames: string[];
@@ -499,12 +527,14 @@ export interface HitDicePool {
  * @param classes - The character's classes.
  * @param content - Content rows by class id (for hitDie and name).
  * @param used - Hit dice spent, keyed by die.
+ * @param byHand - The numbers set by hand (how many dice of a size there are).
  * @returns Pools from the largest die down.
  */
 export function hitDicePools(
 	classes: CharacterClass[],
 	content: Record<string, Pick<ContentClass, "hitDie" | "name">>,
 	used: Record<string, number>,
+	byHand: NumberOverrides,
 ): HitDicePool[] {
 	const pools = new Map<number, HitDicePool>();
 	for (const c of classes) {
@@ -517,6 +547,10 @@ export function hitDicePools(
 		pools.set(row.hitDie, pool);
 	}
 	return [...pools.values()]
+		.map((p) => {
+			const total = byHand[numberKeys.hitDice(p.die)];
+			return total === undefined ? p : { ...p, total, worked: p.total };
+		})
 		.map((p) => ({ ...p, remaining: Math.max(0, p.total - (used[p.die] ?? 0)) }))
 		.sort((a, b) => b.sides - a.sides);
 }
@@ -570,11 +604,15 @@ export const ABILITY_NAMES: Record<string, string> = {
  * A passive score: 10 plus the skill's bonus.
  *
  * @param skill - The skill's breakdown.
+ * @param key - The skill's key ("perception").
+ * @param byHand - The numbers set by hand.
  * @returns The passive score and its parts.
  */
-export function passiveBreakdown(skill: Breakdown): Breakdown {
-	const parts = [{ label: "Base", amount: 10 }, ...skill.parts];
-	return { total: sumParts(parts), parts };
+export function passiveBreakdown(skill: Breakdown, key: string, byHand: NumberOverrides): Breakdown {
+	// Says which number was set, since the passive score can be set by hand too.
+	const lines = skill.parts.map((p) => (p.label === BY_HAND_LABEL ? { ...p, label: "Skill bonus set by hand" } : p));
+	const parts = [{ label: "Base", amount: 10 }, ...lines];
+	return withHandSet({ total: sumParts(parts), parts }, numberKeys.passive(key), byHand);
 }
 
 /**
@@ -589,5 +627,5 @@ export function initiativeBreakdown(scores: AbilityScores, resolved: ResolvedEff
 		{ label: "Dexterity modifier", amount: abilityModifier(scores.DEX) },
 		...featureParts(resolved, ["flat:initiative"], resolved.flatBonuses.initiative),
 	];
-	return { total: sumParts(parts), parts };
+	return withHandSet({ total: sumParts(parts), parts }, numberKeys.initiative, resolved.byHand);
 }

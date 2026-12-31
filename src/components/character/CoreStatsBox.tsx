@@ -20,7 +20,9 @@ import { armorClass, initiativeBreakdown, passiveBreakdown, speed, speedLines, t
 import { skillBreakdown } from "../../engine/skills";
 import { signed } from "../../engine/rolls";
 import type { ContentBackground, ContentClass, ContentItem, ContentRace } from "../../types/content";
+import { numberKeys } from "../../engine/byHand";
 import { useSheetEffects } from "./useCharacterContent";
+import { ByHand, HandMark, handWords, type HandNumber } from "./numberByHand";
 import { BreakdownTable, PopupText } from "../rolls/RollViews";
 import { useRoller } from "../rolls/useRoller";
 import { openFeatureSource } from "../notes/featurePopups";
@@ -32,6 +34,8 @@ interface StatCell {
 	kind: StatFrameKind;
 	label: string;
 	value: string;
+	/** What was worked out, when the value was set by hand (shows the mark). */
+	worked?: number;
 	/** Smaller text under the label ("[climb, swim 30 ft]"), one line or more. The frame is too small for it. */
 	sub?: string;
 	dimmed?: boolean;
@@ -77,10 +81,10 @@ export function CoreStatsBox({
 	const init = initiativeBreakdown(scores, resolved);
 	// The over-capacity rule caps Speed when the load is over carrying capacity.
 	const load = carriedWeight(state.inventory, items, settings?.trackCoinWeight ? state.money : undefined);
-	const carrying = carryingStatus(load, carryingLimits(scores.STR, race?.size));
+	const carrying = carryingStatus(load, carryingLimits(scores.STR, race?.size, resolved.byHand));
 	const spd = speed(race?.speed ?? 30, resolved, state.exhaustionLevel, carryingSpeedLimit(carrying, settings?.overCapacityRule ?? true), equipped);
-	const perception = passiveBreakdown(skillBreakdown("perception", scores, level, resolved, state.skillEntries));
-	const insight = passiveBreakdown(skillBreakdown("insight", scores, level, resolved, state.skillEntries));
+	const perception = passiveBreakdown(skillBreakdown("perception", scores, level, resolved, state.skillEntries), "perception", resolved.byHand);
+	const insight = passiveBreakdown(skillBreakdown("insight", scores, level, resolved, state.skillEntries), "insight", resolved.byHand);
 
 	/**
 	 * Opens what a breakdown line comes from: a feature with its switches, or a
@@ -98,7 +102,18 @@ export function CoreStatsBox({
 		openItemActions(popup, entry.id, items, race?.size ?? null);
 	};
 
-	const explain = (title: string, intro: string, b: Breakdown, totalLabel: string, unsigned = true) =>
+	/**
+	 * Opens a stat's explanation and breakdown.
+	 *
+	 * Side effect: opens a popup.
+	 *
+	 * @param title - The stat.
+	 * @param intro - What it's for.
+	 * @param b - Its breakdown.
+	 * @param totalLabel - The total row's label.
+	 * @param numbers - The numbers that can be set by hand, the stat's own first.
+	 */
+	const explain = (title: string, intro: string, b: Breakdown, totalLabel: string, numbers: HandNumber[]) =>
 		popup.open({
 			title,
 			subtitle: totalLabel,
@@ -106,7 +121,10 @@ export function CoreStatsBox({
 			children: (
 				<View>
 					<PopupText>{intro}</PopupText>
-					<BreakdownTable parts={b.parts} totalLabel={totalLabel} total={b.total} unsigned={unsigned} onSource={openSource} testID="stat-breakdown" />
+					<BreakdownTable parts={b.parts} totalLabel={totalLabel} total={b.total} unsigned onSource={openSource} testID="stat-breakdown" />
+					{numbers.map((n, i) => (
+						<ByHand key={n.key} popup={popup} number={n} label={i ? `Set ${n.name.toLowerCase()} by hand` : undefined} />
+					))}
 				</View>
 			),
 		});
@@ -117,6 +135,7 @@ export function CoreStatsBox({
 		bonusLabel: "Initiative bonus",
 		kind: "initiative" as const,
 		parts: init.parts,
+		number: { key: numberKeys.initiative, name: "Initiative", value: init.total, worked: init.worked, signed: true },
 		rollType: "initiative",
 		testID: "initiative",
 	};
@@ -126,14 +145,18 @@ export function CoreStatsBox({
 			kind: "armorClass",
 			label: "Armor Class",
 			value: String(ac.total),
-			a11y: `Armor Class ${ac.total}`,
-			onLongPress: () => explain("Armor Class", "How hard you are to hit. Attacks that meet or beat it hit you.", ac, "Armor Class"),
+			worked: ac.worked,
+			a11y: `Armor Class ${ac.total}${handWords(ac.worked)}`,
+			onLongPress: () => explain("Armor Class", "How hard you are to hit. Attacks that meet or beat it hit you.", ac, "Armor Class", [
+					{ key: numberKeys.armorClass, name: "Armor Class", value: ac.total, worked: ac.worked },
+				]),
 		},
 		{
 			kind: "initiative",
 			label: "Initiative",
 			value: signed(init.total),
-			a11y: `Initiative ${signed(init.total)}`,
+			worked: init.worked,
+			a11y: `Initiative ${signed(init.total)}${handWords(init.worked)}`,
 			onPress: () => roller.fastRoll(initiativeRequest),
 			onLongPress: () => roller.rollOptions(initiativeRequest),
 		},
@@ -141,31 +164,42 @@ export function CoreStatsBox({
 			kind: "speed",
 			label: "Speed",
 			value: `${spd.walk} ft`,
+			worked: spd.worked,
 			sub: speedLines(spd.others).map((line) => `[${line}]`).join("\n") || undefined,
-			a11y: [`Speed ${spd.walk} feet`, ...spd.others.map((o) => `${o.mode} ${o.feet} feet`)].join(", "),
+			a11y: [`Speed ${spd.walk} feet${handWords(spd.worked)}`, ...spd.others.map((o) => `${o.mode} ${o.feet} feet${handWords(o.worked)}`)].join(", "),
 			onLongPress: () =>
 				explain(
 					"Speed",
 					["How far you can move on your turn.", ...spd.others.map((o) => `Your ${o.mode} speed is ${o.feet} ft.`)].join(" "),
 					{ total: spd.walk, parts: spd.parts },
 					"Walking speed (ft)",
+					[
+						{ key: numberKeys.speed, name: "Speed", value: spd.walk, worked: spd.worked, unit: "ft" },
+						...spd.others.map((o) => ({ key: numberKeys.speedMode(o.mode), name: `${o.mode[0].toUpperCase()}${o.mode.slice(1)} speed`, value: o.feet, worked: o.worked, unit: "ft" })),
+					],
 				),
 		},
 		{
 			kind: "passivePerception",
 			label: "Passive Perception",
 			value: String(perception.total),
-			a11y: `Passive Perception ${perception.total}`,
+			worked: perception.worked,
+			a11y: `Passive Perception ${perception.total}${handWords(perception.worked)}`,
 			onLongPress: () =>
-				explain("Passive Perception", "What you notice without trying: 10 plus your Perception bonus.", perception, "Passive Perception"),
+				explain("Passive Perception", "What you notice without trying: 10 plus your Perception bonus.", perception, "Passive Perception", [
+					{ key: numberKeys.passive("perception"), name: "Passive Perception", value: perception.total, worked: perception.worked },
+				]),
 		},
 		{
 			kind: "passiveInsight",
 			label: "Passive Insight",
 			value: String(insight.total),
-			a11y: `Passive Insight ${insight.total}`,
+			worked: insight.worked,
+			a11y: `Passive Insight ${insight.total}${handWords(insight.worked)}`,
 			onLongPress: () =>
-				explain("Passive Insight", "How well you read people without trying: 10 plus your Insight bonus.", insight, "Passive Insight"),
+				explain("Passive Insight", "How well you read people without trying: 10 plus your Insight bonus.", insight, "Passive Insight", [
+					{ key: numberKeys.passive("insight"), name: "Passive Insight", value: insight.total, worked: insight.worked },
+				]),
 		},
 		{
 			kind: "inspiration",
@@ -214,6 +248,7 @@ export function CoreStatsBox({
 								style={[styles.value, { color: t.ink, fontFamily: FONTS.bodyBold, fontSize: frame / 3.4 }]}
 							>
 								{c.value}
+								<HandMark worked={c.worked} size={frame / 7} />
 							</Text>
 						</ColorFrame>
 						<Text style={[styles.label, { color: c.dimmed ? t.muted : t.accent, fontFamily: t.fontDisplay }]}>{c.label}</Text>

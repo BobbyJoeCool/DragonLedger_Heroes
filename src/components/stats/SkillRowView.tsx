@@ -14,6 +14,8 @@ import { useTheme } from "../../theme/ThemeContext";
 import { FONTS, radii } from "../../theme/tokens";
 import { signed } from "../../engine/rolls";
 import { ABILITY_NAMES } from "../../engine/sheetStats";
+import { numberKeys } from "../../engine/byHand";
+import { handWords } from "../character/numberByHand";
 import type { SkillRow } from "../../engine/skills";
 import type { D20Request } from "../rolls/useRoller";
 import { AbilityBadge, D20Outline, PROFICIENCY_WORDS, ProficiencyPip } from "./StatsGlyphs";
@@ -32,6 +34,7 @@ export function skillRequest(row: SkillRow): D20Request {
 		bonusLabel: row.kind === "tool" ? "Tool bonus" : "Skill bonus",
 		kind: "check",
 		parts: row.breakdown.parts,
+		number: { key: numberKeys.skill(row.id), name: row.name, value: row.breakdown.total, worked: row.breakdown.worked, signed: true },
 		rollType: "skillCheck",
 		testID: `skill-${row.id}`,
 	};
@@ -66,13 +69,13 @@ export function SkillRowView({
 		<View style={styles.row} testID={`skill-row-${row.id}`}>
 			<Touchable
 				testID={`skill-${row.id}-bonus`}
-				accessibilityLabel={`${row.name} (${row.ability}) ${bonus}, roll`}
+				accessibilityLabel={`${row.name} (${row.ability}) ${bonus}${handWords(row.breakdown.worked)}, roll`}
 				longPressLabel="Show the breakdown and ways to roll"
 				onPress={onRoll}
 				onLongPress={onRollOptions}
 				style={styles.d20}
 			>
-				<D20Outline label={bonus} />
+				<D20Outline label={row.breakdown.worked === undefined ? bonus : `${bonus}✎`} />
 			</Touchable>
 			<Touchable
 				testID={`skill-${row.id}-name`}

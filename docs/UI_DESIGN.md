@@ -209,6 +209,10 @@ Long press any stat: explanation and calculation. Frame, box and number colors a
 
 **Where a number comes from.** The breakdown behind a long press has a line per feature, by name, and says which class, background or feature gives a proficiency, or that it was set by hand. A line with › opens its source: a feature shows its effects, each with a switch, plus one for the **Whole feature** when it has several; worn armor shows its item actions (Take off). An effect switched off doesn't count for this character, and the feature stays on the sheet. The switches are only on the source, never in the breakdown.
 
+**Set by hand.** Any number can be set by the player: ability scores, checks, saves, skills, tools, passive scores, proficiency bonus, Armor Class, Initiative, speeds, a weapon's attack and damage modifiers, spell save DC and attack, prepared spells, spell slots, hit dice, carrying capacity, the drag limit and the attunement limit. Its breakdown (long press) ends with a **Set by hand** button that opens a popup with the number, **Set** and **Clear**. A number set by hand has a small ✎ on the sheet. Its breakdown keeps every line, adds a "Set by hand" line for the difference, and says what the number would be.
+
+The number stays the same until it's cleared, through level-ups too. Numbers that use it follow it: a Strength set by hand changes Athletics, and a Constitution set by hand changes maximum HP. Each change is in Roll history and can be undone. Maximum HP keeps its own Set and Clear in its breakdown. For spell slots, long press the spell level's title; for the attunement limit, the count in Equipment.
+
 A feature the character has twice (imported, and from the matched class) counts once. Scores imported from another app already have everything in them, so Import takes these increases off the saved scores and the sheet shows the file's numbers. The sentences are kept in `src/engine/featureText.ts`.
 
 **4. Resources:** class, species and custom pools. Up to 5 uses = pips (with Short rest / Long rest label). Bigger pools (Lay on Hands) = − value + and **Set** for manual entry.

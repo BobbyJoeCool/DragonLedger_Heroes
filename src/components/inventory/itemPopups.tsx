@@ -23,7 +23,7 @@ import { isWeapon } from "../../engine/sheetStats";
 import {
 	attunementCount,
 	containerInfo,
-	DEFAULT_ATTUNEMENT_CAP,
+	attunementCap,
 	deleteItem,
 	healingRoll,
 	itemFor,
@@ -387,23 +387,29 @@ export function openItemActions(popup: PopupController, entryId: string, items: 
 	if (entry.quantity > 1) rows.push({ key: "split", icon: "✂", label: "Split stack", run: () => openSplit(popup, entryId, items) });
 	if (item?.requiresAttunement) {
 		const used = attunementCount(inventory);
+		/**
+		 * The attunement limit now.
+		 *
+		 * @returns How many items.
+		 */
+		const cap = () => attunementCap(useCharacterStore.getState().activeState?.numberOverrides ?? {});
 		rows.push({
 			key: "attune",
 			icon: "✦",
 			label: entry.attuned ? "End attunement" : "Attune",
-			hint: `${used} / ${DEFAULT_ATTUNEMENT_CAP} used`,
+			hint: `${used} / ${cap()} used`,
 			run: () => {
-				if (!entry.attuned && attunementCount(currentInventory()) >= DEFAULT_ATTUNEMENT_CAP) {
+				if (!entry.attuned && attunementCount(currentInventory()) >= cap()) {
 					popup.open({
 						title: "Attunement full",
 						subtitle: name,
 						testID: "item-attune-full",
-						children: <Text style={[formStyles.previewText]}>You're attuned to {DEFAULT_ATTUNEMENT_CAP} items already. End attunement to one first.</Text>,
+						children: <Text style={[formStyles.previewText]}>{`You can be attuned to ${cap()} ${cap() === 1 ? "item" : "items"}, and you already are. End attunement to one first.`}</Text>,
 						actions: [{ label: "OK" }],
 					});
 					return;
 				}
-				saveIfCarryable(popup, toggleAttune(currentInventory(), entryId), items, size);
+				saveIfCarryable(popup, toggleAttune(currentInventory(), entryId, cap()), items, size);
 			},
 		});
 	}

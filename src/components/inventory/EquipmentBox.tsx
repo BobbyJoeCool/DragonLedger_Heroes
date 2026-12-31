@@ -15,7 +15,10 @@ import { FONTS, radii } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
 import { newId } from "../../utils/uuid";
 import { equipWeaponSet, isShield, isWeapon, weaponSets, type WeaponSet } from "../../engine/sheetStats";
-import { attunementCount, DEFAULT_ATTUNEMENT_CAP, itemFor, itemName, unitWeight } from "../../engine/inventory";
+import { attunementCap, attunementCount, DEFAULT_ATTUNEMENT_CAP, itemFor, itemName, unitWeight } from "../../engine/inventory";
+import { numberKeys } from "../../engine/byHand";
+import { ByHand, HandMark, handWords, type HandNumber } from "../character/numberByHand";
+import { PopupText } from "../rolls/RollViews";
 import type { InventoryEntry, Loadout } from "../../types/character";
 import type { ContentItem } from "../../types/content";
 import { currentInventory, formStyles, GroupHeading, ItemRow, saveInventory, weightText } from "./inventoryShared";
@@ -36,6 +39,13 @@ export function EquipmentBox({ worn, items, size }: { worn: InventoryEntry[]; it
 	const t = useTheme();
 	const popup = usePopup();
 	const inventory = useCharacterStore((s) => s.activeState?.inventory ?? []);
+	const byHand = useCharacterStore((s) => s.activeState?.numberOverrides);
+	const cap: HandNumber = {
+		key: numberKeys.attunement,
+		name: "Attunement limit",
+		value: attunementCap(byHand ?? {}),
+		worked: byHand && numberKeys.attunement in byHand ? DEFAULT_ATTUNEMENT_CAP : undefined,
+	};
 	const loadouts = useCharacterStore((s) => s.activeState?.loadouts ?? []);
 	const sets = loadouts.length ? weaponSets(loadouts, inventory) : [];
 	// Show sets in the order they were made, not equipped-first.
@@ -61,9 +71,20 @@ export function EquipmentBox({ worn, items, size }: { worn: InventoryEntry[]; it
 					/>
 				);
 			})}
-			<Text style={[styles.attune, { color: t.muted }]} testID="attunement-count">
-				Attunement <Text style={{ color: t.ink, fontFamily: FONTS.bodyBold }}>{attunementCount(inventory)} / {DEFAULT_ATTUNEMENT_CAP}</Text>
-			</Text>
+			<Touchable
+				onLongPress={() => openAttunement(popup, attunementCount(inventory), cap)}
+				longPressLabel="Show the attunement limit"
+				accessibilityLabel={`Attunement ${attunementCount(inventory)} of ${cap.value}${handWords(cap.worked)}`}
+				testID="attunement"
+			>
+				<Text style={[styles.attune, { color: t.muted }]} testID="attunement-count">
+					Attunement{" "}
+					<Text style={{ color: t.ink, fontFamily: FONTS.bodyBold }}>
+						{attunementCount(inventory)} / {cap.value}
+						<HandMark worked={cap.worked} />
+					</Text>
+				</Text>
+			</Touchable>
 			<GroupHeading
 				title="Weapon sets"
 				right={
@@ -78,6 +99,29 @@ export function EquipmentBox({ worn, items, size }: { worn: InventoryEntry[]; it
 			))}
 		</SubBox>
 	);
+}
+
+/**
+ * Opens the attunement limit, where it can be set by hand.
+ *
+ * Side effect: opens a popup.
+ *
+ * @param popup - The popup controller.
+ * @param used - How many items are attuned.
+ * @param cap - The limit.
+ */
+function openAttunement(popup: PopupController, used: number, cap: HandNumber): void {
+	popup.open({
+		title: "Attunement",
+		subtitle: `${used} of ${cap.value} used`,
+		testID: "attunement-explain",
+		children: (
+			<View>
+				<PopupText>{`Some magic items only work once you attune to them. The rules allow ${DEFAULT_ATTUNEMENT_CAP} at a time.`}</PopupText>
+				<ByHand popup={popup} number={cap} />
+			</View>
+		),
+	});
 }
 
 /**

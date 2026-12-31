@@ -117,6 +117,7 @@ function makeState(change: Partial<CharacterState> = {}): CharacterState {
 		hitDiceUsed: {},
 		inspiration: false,
 		maxHpOverride: null,
+		numberOverrides: {},
 		money: { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 },
 		combat: { concentration: null, round: 1, initiative: null, actionUsed: false, bonusUsed: false, reactionUsed: false, movementUsed: 0 },
 		...change,
@@ -190,6 +191,52 @@ beforeEach(() => {
 });
 
 afterEach(() => jest.restoreAllMocks());
+
+describe("numbers set by hand", () => {
+	/**
+	 * Raises the number in the open Set by hand popup by one step and saves it.
+	 */
+	const raise = async () => {
+		fireEvent.press(screen.getByTestId("set-by-hand-value-plus"));
+		await act(async () => fireEvent.press(screen.getByTestId("set-by-hand-set")));
+	};
+
+	it("sets Armor Class from its breakdown, and only it", async () => {
+		await renderPane();
+		fireEvent(screen.getByTestId("stat-armorClass"), "longPress");
+		fireEvent.press(screen.getByTestId("by-hand-armorClass"));
+		await raise();
+		expect(current().numberOverrides).toEqual({ armorClass: 17 });
+		expect(screen.getByTestId("stat-armorClass-value")).toHaveTextContent("17 ✎");
+		expect(screen.getByLabelText("Armor Class 17, set by hand")).toBeTruthy();
+		expect(screen.getByTestId("stat-initiative-value")).toHaveTextContent("+0");
+		// The breakdown still lists the armor, and a line for the difference.
+		fireEvent(screen.getByTestId("stat-armorClass"), "longPress");
+		expect(within(screen.getByTestId("stat-breakdown")).getByText("Set by hand")).toBeTruthy();
+		expect(screen.getByTestId("by-hand-note-armorClass")).toHaveTextContent("Armor Class is set by hand to 17. Worked out, it would be 16.");
+	});
+
+	it("sets a weapon's attack bonus, and rolls with it", async () => {
+		await renderPane();
+		fireEvent(screen.getByTestId("attack-greataxe-hit"), "longPress");
+		fireEvent.press(screen.getByTestId("by-hand-hit:greataxe"));
+		await raise();
+		expect(screen.getByLabelText("Greataxe attack, +8, set by hand")).toBeTruthy();
+		rollFaces(20, 9);
+		fireEvent.press(screen.getByTestId("attack-greataxe-hit"));
+		expect(screen.getByTestId("attack-greataxe-total")).toHaveTextContent("17");
+	});
+
+	it("says so when saving fails, and keeps the number it had", async () => {
+		await renderPane();
+		(charDb.saveCharacterState as jest.Mock).mockRejectedValueOnce(new Error("locked"));
+		fireEvent(screen.getByTestId("stat-armorClass"), "longPress");
+		fireEvent.press(screen.getByTestId("by-hand-armorClass"));
+		await raise();
+		expect(screen.getByTestId("set-by-hand-failed")).toBeTruthy();
+		expect(current().numberOverrides).toEqual({});
+	});
+});
 
 describe("what the pane shows", () => {
 	it("shows a spinner until content loads", async () => {
@@ -394,7 +441,7 @@ describe("hit points", () => {
 			fireEvent.press(screen.getByTestId("hp-max-set"));
 		});
 		expect(current().maxHpOverride).toBe(53);
-		expect(screen.getByText("40 / 53", { includeHiddenElements: true })).toBeTruthy();
+		expect(screen.getByText("40 / 53 ✎", { includeHiddenElements: true })).toBeTruthy();
 	});
 });
 

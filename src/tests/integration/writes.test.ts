@@ -17,6 +17,8 @@ import { applyUndo, undoPatch, type UndoPatch } from "../../engine/undo";
 import { initialWizardState, type WizardState } from "../../screens/wizard/WizardState";
 import type { ContentBackground, ContentClass, ContentFeature, ContentRace } from "../../types/content";
 import { useCharacterStore } from "../../store/characterStore";
+import { saveNumber } from "../../components/character/numberByHand";
+import { latestUndoable, undoChange } from "../../components/character/stateHistory";
 import { useContentStore } from "../../store/contentStore";
 
 let mockDb: Database.Database;
@@ -130,7 +132,7 @@ it("raises two scores at level 20, with the hit points Constitution brings, and 
 	expect(await sheet()).toEqual([17, 14, 156, 156]);
 
 	const base = (await charDb.getCharacter(id)).baseAbilityScores;
-	const after = levelUpScores(base, { raceId: "dwarf", subraceId: null, backgroundId: "soldier" }, await charDb.getCharacterFeatures(id), await charDb.getCharacterClasses(id), "fig", [], content);
+	const after = levelUpScores(base, {}, { raceId: "dwarf", subraceId: null, backgroundId: "soldier" }, await charDb.getCharacterFeatures(id), await charDb.getCharacterClasses(id), "fig", [], content);
 	await applyLevelUp(id, { classId: "fig", hp: { method: "average", rollValue: 6, die: 10 }, conBefore: 2, conAfter: abilityModifier(after.CON), choices: [] }, content);
 	// Constitution 18 is +4 for all 20 levels: 14, then 19 of 10. Full hit points stay full.
 	expect(await sheet()).toEqual([21, 18, 204, 204]);
@@ -138,6 +140,83 @@ it("raises two scores at level 20, with the hit points Constitution brings, and 
 	expect(await undoLevelUp(id, (await latestUndoableLevelUp(id))!, content)).toBe(true);
 	expect(await sheet()).toEqual([17, 14, 156, 156]);
 	useCharacterStore.getState().clearActiveCharacter();
+});
+
+describe("numbers set by hand", () => {
+	/**
+	 * The open character's state, scores and maximum HP, after checking the saved state is the same.
+	 *
+	 * @param id - The character.
+	 * @returns The state, scores and maximum.
+	 */
+	const open = async (id: string) => {
+		const { activeState, effectiveScores, computedMaxHp } = useCharacterStore.getState();
+		expect(await charDb.getCharacterState(id)).toEqual(activeState);
+		return { state: activeState!, scores: effectiveScores!, max: computedMaxHp };
+	};
+	/** Undoes the latest change in Roll history. */
+	const undo = async () => {
+		const { entry, patch } = (await latestUndoable())!;
+		await undoChange(entry, patch);
+	};
+
+	afterEach(() => useCharacterStore.getState().clearActiveCharacter());
+
+	it("moves maximum HP with Constitution, keeps current HP within it, and puts both back on undo", async () => {
+		const id = await fighter();
+		await useCharacterStore.getState().loadCharacter(id);
+		const con = { key: "score:CON", name: "Constitution score", value: 14 };
+		await saveNumber(con, 8);
+		// 10 − 1, then 6 − 1.
+		let now = await open(id);
+		expect([now.scores.CON, now.max, now.state.currentHp]).toEqual([8, 14, 14]);
+		// It's still there after opening the character again.
+		await useCharacterStore.getState().loadCharacter(id);
+		expect(await open(id)).toEqual(now);
+		await undo();
+		now = await open(id);
+		expect([now.scores.CON, now.max, now.state.currentHp]).toEqual([14, 20, 20]);
+		expect(now.state.numberOverrides).toEqual({});
+		expect(await charDb.getRollHistory(id)).toEqual([]);
+	});
+
+	it("keeps spell slots set by hand through a level-up, and goes back to what the classes give", async () => {
+		const draft: WizardState = { ...DRAFT, classes: [{ classId: "wiz", level: 2, subclassId: null }] };
+		mockDb.prepare("INSERT INTO contentClasses (id, sourceId, name, hitDie, primaryAbility, savingThrowProficiencies, casterType, progression) VALUES ('wiz', 'srd', 'Wizard', 6, '', '[]', 'FULL', '[]')").run();
+		const id = await createDraft(draft);
+		await finishDraft(id, draft, WITH_WIZARD);
+		await useCharacterStore.getState().loadCharacter(id);
+		await useCharacterStore.getState().updateSpellSlots({ "1": { current: 2, max: 3 } });
+		const first = { key: "slots:1", name: "1st Level slots", value: 3 };
+		await saveNumber(first, 6);
+		expect((await open(id)).state.spellSlots).toEqual({ "1": { current: 5, max: 6 } });
+
+		await applyLevelUp(id, { classId: "wiz", ...LEVEL }, WITH_WIZARD);
+		await useCharacterStore.getState().loadCharacter(id);
+		expect((await open(id)).state.spellSlots).toEqual({ "1": { current: 5, max: 6 }, "2": { current: 2, max: 2 } });
+
+		// Undoing the older change gives what level 3 has, not what level 2 had.
+		await undo();
+		expect((await open(id)).state.spellSlots).toEqual({ "1": { current: 3, max: 4 }, "2": { current: 2, max: 2 } });
+		// The level-up's own record doesn't bring the cleared number back.
+		await undoLevelUp(id, (await latestUndoableLevelUp(id))!, WITH_WIZARD);
+		await useCharacterStore.getState().loadCharacter(id);
+		expect((await open(id)).state.spellSlots).toEqual({ "1": { current: 2, max: 3 } });
+
+		await saveNumber(first, 0);
+		await saveNumber({ ...first, worked: 3 }, null);
+		expect((await open(id)).state).toMatchObject({ numberOverrides: {}, spellSlots: { "1": { max: 3 } } });
+	});
+
+	it("keeps a number set after a level-up when that level-up is undone", async () => {
+		const id = await fighter();
+		await applyLevelUp(id, { classId: "fig", ...LEVEL }, CONTENT);
+		await useCharacterStore.getState().loadCharacter(id);
+		await saveNumber({ key: "hitDice:d10", name: "Hit dice", value: 3 }, 5);
+		await useCharacterStore.getState().saveState({ ...useCharacterStore.getState().activeState!, hitDiceUsed: { d10: 4 } });
+		await undoLevelUp(id, (await latestUndoableLevelUp(id))!, CONTENT);
+		expect(await charDb.getCharacterState(id)).toMatchObject({ numberOverrides: { "hitDice:d10": 5 }, hitDiceUsed: { d10: 4 } });
+	});
 });
 
 /** A level-up taking the fixed value, with +2 CON. */

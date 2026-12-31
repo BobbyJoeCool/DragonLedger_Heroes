@@ -72,7 +72,7 @@ function renderLevelUp(classes: CharacterClass[] = [PALADIN_3], extra: Record<st
 		effectiveScores,
 		characterLevel: classes.reduce((s, c) => s + c.level, 0),
 		computedMaxHp: 28,
-		activeState: { currentHp: 28, spellSlots: {}, knownSpells: [] } as unknown as CharacterState,
+		activeState: { currentHp: 28, spellSlots: {}, numberOverrides: {}, knownSpells: [] } as unknown as CharacterState,
 		activeFeatures: [],
 		activeHpRolls: [],
 		activeSettings: {},
@@ -151,7 +151,7 @@ it("keeps each class's roll when switching classes and back", async () => {
 });
 
 it("says current HP stays at 0 for a character at 0 HP", async () => {
-	renderLevelUp([PALADIN_3], { activeState: { currentHp: 0, spellSlots: {}, knownSpells: [] } });
+	renderLevelUp([PALADIN_3], { activeState: { currentHp: 0, spellSlots: {}, numberOverrides: {}, knownSpells: [] } });
 	expect(await screen.findByTestId("level-up-hp-preview")).toHaveTextContent(/Current HP stays at 0/);
 });
 
@@ -248,11 +248,20 @@ it("opens for a character with a feat added from the Compendium (no saved option
 });
 
 it("says a maximum set by hand doesn't change", async () => {
-	renderLevelUp([{ ...PALADIN_3, level: 4 }], { activeState: { currentHp: 25, maxHpOverride: 25, spellSlots: {}, knownSpells: [] } });
+	renderLevelUp([{ ...PALADIN_3, level: 4 }], { activeState: { currentHp: 25, maxHpOverride: 25, spellSlots: {}, numberOverrides: {}, knownSpells: [] } });
 	expect(await screen.findByTestId("level-up-hp-preview")).toHaveTextContent(/Max HP 25 → 25\. The maximum is set by hand/);
 	fireEvent.press(screen.getByTestId("level-up-next"));
 	fireEvent.press(screen.getByTestId("level-up-next"));
 	expect(screen.getByText("25 (set by hand)")).toBeTruthy();
+});
+
+it("says hit dice and the proficiency bonus set by hand don't change", async () => {
+	renderLevelUp([{ ...PALADIN_3, level: 4 }], { activeState: { currentHp: 28, spellSlots: {}, numberOverrides: { proficiencyBonus: 5, "hitDice:d10": 7 }, knownSpells: [] } });
+	await screen.findByText("Paladin 4 → 5");
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	fireEvent.press(screen.getByTestId("level-up-next"));
+	expect(screen.getByText("7d10 (set by hand)")).toBeTruthy();
+	expect(screen.getByText("+5 (set by hand)")).toBeTruthy();
 });
 
 it("offers to try again when its content can't load", async () => {
@@ -316,7 +325,7 @@ it("starts on the spell list remembered for the class, and hands over the one sw
 it("lets a caster who knows their whole list level up without learning another class's spell", async () => {
 	mockLoad.mockResolvedValueOnce(wizardContent());
 	renderLevelUp([{ id: "k1", characterId: "c1", classId: "wiz", subclassId: null, level: 1, order: 0 }], {
-		activeState: { currentHp: 28, spellSlots: {}, knownSpells: [{ contentId: "shield", isPrepared: true, source: "class", sourceClassId: "wiz", usesSlot: true }] } as unknown as CharacterState,
+		activeState: { currentHp: 28, spellSlots: {}, numberOverrides: {}, knownSpells: [{ contentId: "shield", isPrepared: true, source: "class", sourceClassId: "wiz", usesSlot: true }] } as unknown as CharacterState,
 	});
 	await screen.findByText("Wizard 1 → 2");
 	fireEvent.press(screen.getByTestId("level-up-next"));
@@ -361,7 +370,7 @@ function toChoices() {
 
 it("lets a Wizard add two spells to the spellbook and prepare one from all of it", async () => {
 	mockLoad.mockResolvedValueOnce(CHOICE_CONTENT);
-	renderLevelUp([fixtureClass("wiz", 1)], { activeState: { currentHp: 8, spellSlots: {}, knownSpells: [inBook("Shield", true), inBook("Alarm", false)] } });
+	renderLevelUp([fixtureClass("wiz", 1)], { activeState: { currentHp: 8, spellSlots: {}, numberOverrides: {}, knownSpells: [inBook("Shield", true), inBook("Alarm", false)] } });
 	await screen.findByText("Wizard 1 → 2");
 	fireEvent.press(screen.getByTestId("level-up-next"));
 	expect(screen.getByText("2 new spells · pick in the next step")).toBeTruthy();
@@ -394,7 +403,7 @@ it("lets a Wizard add two spells to the spellbook and prepare one from all of it
 it("can prepare a book spell whose source is switched off, without offering it as new", async () => {
 	// Sleep is in the book, Mage Armor stands for a spell another class knows; both sources are off.
 	mockLoad.mockResolvedValueOnce({ ...CHOICE_CONTENT, ownedOnlySpells: ["Sleep", "Mage Armor"] });
-	renderLevelUp([fixtureClass("wiz", 1)], { activeState: { currentHp: 8, spellSlots: {}, knownSpells: [inBook("Shield", true), inBook("Sleep", false)] } });
+	renderLevelUp([fixtureClass("wiz", 1)], { activeState: { currentHp: 8, spellSlots: {}, numberOverrides: {}, knownSpells: [inBook("Shield", true), inBook("Sleep", false)] } });
 	await screen.findByText("Wizard 1 → 2");
 	expect(mockLoad.mock.calls[0][0]).toContain("Sleep");
 	expect(mockLoad.mock.calls[0][0]).not.toContain("Shield");
@@ -408,7 +417,7 @@ it("doesn't let ordinary spellbook picks use up the Evoker's free spells", async
 	mockLoad.mockResolvedValueOnce(CHOICE_CONTENT);
 	// Every evocation but Fireball is known, so it's the only free spell left at Wizard 5.
 	const book = ["Burning Hands", "Magic Missile", "Shatter"].map((id) => inBook(id, true));
-	renderLevelUp([fixtureClass("wiz", 4, "evoker")], { activeState: { currentHp: 20, spellSlots: {}, knownSpells: book } });
+	renderLevelUp([fixtureClass("wiz", 4, "evoker")], { activeState: { currentHp: 20, spellSlots: {}, numberOverrides: {}, knownSpells: book } });
 	await screen.findByText("Wizard 4 → 5");
 	toChoices();
 	fireEvent.press(screen.getByTestId("choice-wiz-spellbook-5-list-Fireball"));
@@ -428,7 +437,7 @@ it("doesn't let ordinary spellbook picks use up the Evoker's free spells", async
 it("shows a subclass's own choices once it's picked, without skills the character has", async () => {
 	mockLoad.mockResolvedValueOnce(CHOICE_CONTENT);
 	const stealth = { id: "stealth", kind: "skill", baseKey: "stealth", name: null, ability: "DEX", proficiency: "full", description: null };
-	renderLevelUp([fixtureClass("bard", 2)], { activeState: { currentHp: 8, spellSlots: {}, knownSpells: [], skillEntries: [stealth] } });
+	renderLevelUp([fixtureClass("bard", 2)], { activeState: { currentHp: 8, spellSlots: {}, numberOverrides: {}, knownSpells: [], skillEntries: [stealth] } });
 	await screen.findByText("Bard 2 → 3");
 	toChoices();
 	expect(screen.queryByText("Bonus Proficiencies")).toBeNull();
@@ -475,7 +484,7 @@ it("offers a skill when Rogue is added to another class", async () => {
 it("offers a skill and an instrument when Bard is added, without one the character has", async () => {
 	mockLoad.mockResolvedValueOnce({ ...CHOICE_CONTENT, items: EQUIPMENT_ITEMS });
 	const flute = { id: "musical-instrument-flute", kind: "tool", baseKey: "musical-instrument-flute", name: null, ability: "CHA", proficiency: "full", description: null };
-	renderLevelUp([fixtureClass("fig", 1)], { activeState: { currentHp: 8, spellSlots: {}, knownSpells: [], skillEntries: [flute] } });
+	renderLevelUp([fixtureClass("fig", 1)], { activeState: { currentHp: 8, spellSlots: {}, numberOverrides: {}, knownSpells: [], skillEntries: [flute] } });
 	await screen.findByText("Fighter 1 → 2");
 	fireEvent.press(screen.getByText("Another class"));
 	fireEvent.press(screen.getByTestId("level-up-other-bard"));
@@ -515,7 +524,7 @@ it("leaves out an instrument set by hand whose own source is switched off", asyn
 	const lute = EQUIPMENT_ITEMS.find((i) => i.id === "musical-instrument-lute")!;
 	mockLoad.mockResolvedValueOnce({ ...CHOICE_CONTENT, items: [...EQUIPMENT_ITEMS, { ...lute, id: "off-lute" }], ownedOnlyItems: ["off-lute"] });
 	const byHand = { id: "off-lute", kind: "tool", baseKey: "off-lute", name: null, ability: "CHA", proficiency: "full", description: null };
-	renderLevelUp([fixtureClass("fig", 1)], { activeState: { currentHp: 8, spellSlots: {}, knownSpells: [], skillEntries: [byHand] } });
+	renderLevelUp([fixtureClass("fig", 1)], { activeState: { currentHp: 8, spellSlots: {}, numberOverrides: {}, knownSpells: [], skillEntries: [byHand] } });
 	await screen.findByText("Fighter 1 → 2");
 	// The hidden item is read too, so its name can be compared.
 	expect(mockLoad).toHaveBeenLastCalledWith(expect.arrayContaining(["off-lute"]));

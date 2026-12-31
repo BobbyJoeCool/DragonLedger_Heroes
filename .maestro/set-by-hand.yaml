@@ -1,0 +1,120 @@
+# Numbers set by hand (#97): Elara's (Wizard 2) Dexterity save, Armor Class and 1st Level spell slots
+# are set from their breakdowns, show as set by hand, and are cleared again. Each clear puts back what
+# the sheet works out, so later runs start the same. When a step fails, the clean-up clears what's left.
+# Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
+appId: host.exp.Exponent
+name: Numbers set by hand
+onFlowComplete:
+  - runFlow: subflows/open-app.yaml
+  - tapOn: "Elara Brightleaf.*"
+  - tapOn:
+      id: "sheet-tab-stats"
+  - runFlow:
+      when:
+        visible: "Dexterity save .*, set by hand"
+      commands:
+        - longPressOn:
+            id: "save-DEX"
+        - tapOn:
+            id: "by-hand-save:DEX"
+        - tapOn:
+            id: "set-by-hand-clear"
+  - tapOn:
+      id: "sheet-tab-character"
+---
+- runFlow: subflows/open-app.yaml
+- tapOn: "Elara Brightleaf.*"
+
+# A saving throw: set, see the mark and what it would be, clear.
+- tapOn:
+    id: "sheet-tab-stats"
+- scrollUntilVisible:
+    element:
+      id: "save-DEX"
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- assertNotVisible: "Dexterity save .*, set by hand"
+- longPressOn:
+    id: "save-DEX"
+- tapOn:
+    id: "by-hand-save:DEX"
+- assertVisible:
+    id: "set-by-hand"
+- tapOn:
+    id: "set-by-hand-more"
+- takeScreenshot: set-by-hand-popup
+- tapOn:
+    id: "set-by-hand-set"
+- assertVisible: "Dexterity save .*, set by hand"
+- takeScreenshot: set-by-hand-mark
+- longPressOn:
+    id: "save-DEX"
+- assertVisible: "Dexterity save is set by hand to .*Worked out, it would be .*"
+- takeScreenshot: set-by-hand-breakdown
+- tapOn:
+    id: "by-hand-save:DEX"
+- tapOn:
+    id: "set-by-hand-clear"
+- assertNotVisible: "Dexterity save .*, set by hand"
+
+# Armor Class on the Character pane.
+- tapOn:
+    id: "sheet-tab-character"
+- scrollUntilVisible:
+    element:
+      id: "stat-armorClass"
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- longPressOn:
+    id: "stat-armorClass"
+- tapOn:
+    id: "by-hand-armorClass"
+- tapOn:
+    id: "set-by-hand-value-plus"
+- tapOn:
+    id: "set-by-hand-set"
+- assertVisible: "Armor Class .*, set by hand"
+- takeScreenshot: set-by-hand-armor-class
+- longPressOn:
+    id: "stat-armorClass"
+- tapOn:
+    id: "by-hand-armorClass"
+- tapOn:
+    id: "set-by-hand-clear"
+- assertNotVisible: "Armor Class .*, set by hand"
+
+# Spell slots, from the spell level's title.
+- tapOn:
+    id: "sheet-tab-spells"
+- scrollUntilVisible:
+    element:
+      id: "spell-level-.*1-title"
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- longPressOn:
+    id: "spell-level-.*1-title"
+- tapOn:
+    id: "by-hand-slots:1"
+- tapOn:
+    id: "set-by-hand-value-plus"
+- tapOn:
+    id: "set-by-hand-set"
+- assertVisible: "Set by hand"
+- takeScreenshot: set-by-hand-slots
+- longPressOn:
+    id: "spell-level-.*1-title"
+- tapOn:
+    id: "by-hand-slots:1"
+- assertVisible: "Worked out: 3"
+- tapOn:
+    id: "set-by-hand-clear"
+- assertNotVisible: "Set by hand"
+
+- tapOn:
+    id: "sheet-tab-character"
+- tapOn:
+    id: "sheet-home"
+- assertVisible: "Elara Brightleaf.*"

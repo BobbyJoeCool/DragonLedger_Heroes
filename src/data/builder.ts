@@ -41,7 +41,7 @@ import {
 } from "../engine/builder";
 import { classToolSlot, equipmentGroups, equipmentPlan, pickedItem, planPicks, toolLabel, type EquipmentPlan } from "../engine/startingEquipment";
 import { DEFAULT_SCORES, abilitiesDone, baseScores, choiceDone, finalScores, parseDraft, scoresWithBackground, type ChoiceValue, type WizardState } from "../screens/wizard/WizardState";
-import type { AbilityKey, AbilityScores, Character, CharacterClass, CharacterFeature, CharacterState, FeatureOverride, InventoryEntry, KnownSpellEntry, SkillEntry } from "../types/character";
+import type { AbilityKey, AbilityScores, Character, CharacterClass, CharacterFeature, CharacterState, FeatureOverride, InventoryEntry, KnownSpellEntry, NumberOverrides, SkillEntry } from "../types/character";
 import { resolveMechanicalEffects, type ResolvedEffects } from "../engine/mechanicalEffects";
 import type { AbilityScoreBonusEffect, ProficiencyGrantEffect } from "../types/mechanicalEffects";
 import type { ContentBackground, ContentClass, ContentFeature, ContentItem, ContentRace, ContentSpell, ContentSubclass } from "../types/content";
@@ -1117,12 +1117,13 @@ export function levelUpFeatureHp(...args: Parameters<typeof afterLevelUp>): numb
  * already has can stop at its maximum before a pick counts.
  *
  * @param base - The character's base scores.
+ * @param byHand - The numbers set by hand; a score set by hand doesn't change.
  * @param args - The character and the level-up, as {@link afterLevelUp} takes them.
  * @returns The scores.
  */
-export function levelUpScores(base: AbilityScores, ...args: Parameters<typeof afterLevelUp>): AbilityScores {
+export function levelUpScores(base: AbilityScores, byHand: NumberOverrides, ...args: Parameters<typeof afterLevelUp>): AbilityScores {
 	const after = afterLevelUp(...args);
-	return effectiveAbilityScores(base, resolveMechanicalEffects(characterEffects(...after), after[2].reduce((sum, c) => sum + c.level, 0)));
+	return effectiveAbilityScores(base, resolveMechanicalEffects(characterEffects(...after), after[2].reduce((sum, c) => sum + c.level, 0), byHand));
 }
 
 /**
@@ -1445,6 +1446,7 @@ export async function finishDraft(id: string, draft: WizardState, content: Build
 		hitDiceUsed: {},
 		inspiration: false,
 		maxHpOverride: null,
+		numberOverrides: {},
 		money: { ...EMPTY_PURSE, gp },
 		combat: EMPTY_COMBAT,
 	};

@@ -11,11 +11,14 @@
  * Pure functions over the character's data and the content rows it uses.
  */
 
-import type { AbilityScores, CharacterClass, KnownSpellEntry, SpellSlotLevel } from "../types/character";
+import type { AbilityScores, CharacterClass, KnownSpellEntry, NumberOverrides, SpellSlotLevel } from "../types/character";
 import type { ContentClass, ContentFeature, ContentSpell, ContentSubclass } from "../types/content";
 import type { AbilityKey } from "../types/mechanicalEffects";
-import { abilityModifier, proficiencyBonus } from "./abilities";
+import { abilityModifier, characterProficiency } from "./abilities";
+import { numberKeys, withHandSet } from "./byHand";
 import { sameEntry } from "./freeCasts";
+import { sumParts } from "./rolls";
+import { ABILITY_NAMES, type Breakdown } from "./sheetStats";
 import { effectiveCasterLevel, highestSpellLevelAvailable } from "./spells";
 
 /** Classes that prepare from their whole class list, so All shows that list (2024). */
@@ -63,8 +66,10 @@ export interface SpellSource extends CastingStats {
 	subclassName: string | null;
 	/** Short badge for subclass spells ("Oath"), or null. */
 	subclassBadge: string | null;
-	/** Prepared count and limit for a class with a Prepared Spells column; null otherwise. */
-	prepared: { count: number; max: number } | null;
+	/** Prepared count and limit for a class with a Prepared Spells column (and its limit before one set by hand); null otherwise. */
+	prepared: { count: number; max: number; worked?: number } | null;
+	/** Where the save DC and the attack bonus come from; missing for a source that only stands in for one. */
+	numbers?: { saveDc: Breakdown; attack: Breakdown };
 	/** Prepares from the whole class list (Cleric, Druid, Paladin). */
 	fullList: boolean;
 	/**
@@ -121,6 +126,8 @@ export interface SpellbookInput {
 	scores: AbilityScores;
 	level: number;
 	speciesName: string | null;
+	/** The numbers set by hand. */
+	byHand: NumberOverrides;
 }
 
 /**
@@ -312,11 +319,26 @@ export function featSourceId(name: string): string {
  * @returns The sources in class order, then the species, then each feat; sources with nothing to show are left out.
  */
 export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): SourceSpells[] {
-	const { known, classes, classRows, subclassRows, features, spells, scores, level } = input;
-	const prof = proficiencyBonus(level);
+	const { known, classes, classRows, subclassRows, features, spells, scores, level, byHand } = input;
+	const prof = characterProficiency(level, byHand);
 	const byId = new Map(spells.map((s) => [s.id, s]));
 	const byName = new Map(spells.map((s) => [s.name.toLowerCase(), s]));
 	const out: SourceSpells[] = [];
+
+	/**
+	 * A source's save DC and attack bonus, with where they come from.
+	 *
+	 * @param sourceId - The source's id, which numbers set by hand are kept under.
+	 * @param ability - Its spellcasting ability, or null when it has none.
+	 * @returns The two numbers and their breakdowns.
+	 */
+	const numbersOf = (sourceId: string, ability: AbilityKey | null): Pick<SpellSource, "saveDc" | "attackBonus"> & { numbers: NonNullable<SpellSource["numbers"]> } => {
+		const parts = [{ label: "Proficiency", amount: prof }, ...(ability ? [{ label: `${ABILITY_NAMES[ability]} modifier`, amount: abilityModifier(scores[ability]) }] : [])];
+		const bonus = sumParts(parts);
+		const attack = withHandSet({ total: bonus, parts }, numberKeys.spellAttack(sourceId), byHand);
+		const saveDc = withHandSet({ total: 8 + bonus, parts: [{ label: "Base", amount: 8 }, ...parts] }, numberKeys.spellDc(sourceId), byHand);
+		return { saveDc: saveDc.total, attackBonus: attack.total, numbers: { saveDc, attack } };
+	};
 
 	for (const cc of [...classes].sort((a, b) => a.order - b.order)) {
 		const row = classRows[cc.classId];
@@ -343,7 +365,6 @@ export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): Sour
 				: highestSpellLevelAvailable(effectiveCasterLevel([{ classLevel: cc.level, casterType: row.casterType ?? "NONE" }]));
 		const maxLevel = slotLevel;
 		const fullList = FULL_LIST_CLASSES.has(classKey(cc.classId));
-		const mod = ability ? abilityModifier(scores[ability]) : 0;
 
 		const subclassFeatures = new Set(featuresUpTo(sub?.progression, cc.level));
 
@@ -385,6 +406,7 @@ export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): Sour
 
 		const all = [...rows.values()];
 		const preparedMax = classTableValue(features[`${cc.classId}_prepared-spells`], cc.level);
+		const preparedByHand = byHand[numberKeys.prepared(cc.classId)];
 		const source: SpellSource = {
 			id: cc.classId,
 			kind: "class",
@@ -392,9 +414,8 @@ export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): Sour
 			subclassName: sub?.name ?? null,
 			subclassBadge: sub ? subclassBadgeFor(sub.name) : null,
 			ability: ability ?? "INT",
-			saveDc: 8 + prof + mod,
-			attackBonus: prof + mod,
-			prepared: preparedMax === null ? null : { count: all.filter((r) => r.state === "prepared").length, max: preparedMax },
+			...numbersOf(cc.classId, ability),
+			prepared: preparedMax === null ? null : { count: all.filter((r) => r.state === "prepared").length, max: preparedByHand ?? preparedMax, ...(preparedByHand === undefined ? {} : { worked: preparedMax }) },
 			fullList,
 			maxLevel,
 			granted,
@@ -438,7 +459,8 @@ export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): Sour
 				name: feat ?? input.speciesName ?? "Species",
 				subclassName: null,
 				subclassBadge: null,
-				...casting,
+				ability: casting.ability,
+				...numbersOf(id, casting.ability),
 				prepared: null,
 				fullList: false,
 				maxLevel: Math.max(0, ...rows.map((r) => r.spell.level)),
@@ -722,15 +744,23 @@ export function usesPactSlots(source: Pick<SpellSource, "id" | "kind">): boolean
  *
  * @param source - The source, or null for All together (every stored numbered slot level).
  * @param spellSlots - The character's slots.
+ * @param byHand - The numbers set by hand; a pool set to 0 still shows, so it can be changed back.
  * @returns Levels 1–9 with slots, lowest first. A Warlock gets its pact slot level;
  *   a species or feat source gets none.
  */
-export function slotLevelsFor(source: SpellSource | null, spellSlots: Record<string, SpellSlotLevel>): number[] {
+export function slotLevelsFor(source: SpellSource | null, spellSlots: Record<string, SpellSlotLevel>, byHand: NumberOverrides = {}): number[] {
+	/**
+	 * Whether a pool has slots, or was set by hand.
+	 *
+	 * @param pool - Its key in spellSlots.
+	 * @returns True to show it.
+	 */
+	const shows = (pool: string) => !!spellSlots[pool]?.max || numberKeys.slots(pool) in byHand;
 	if (source && source.kind !== "class") return [];
-	if (source && usesPactSlots(source)) return spellSlots.pact?.max ? [source.maxLevel] : [];
+	if (source && usesPactSlots(source)) return shows("pact") ? [source.maxLevel] : [];
 	const levels: number[] = [];
 	for (let l = 1; l <= 9; l++) {
-		if (!spellSlots[String(l)]?.max) continue;
+		if (!shows(String(l))) continue;
 		if (source && l > source.maxLevel) continue;
 		levels.push(l);
 	}

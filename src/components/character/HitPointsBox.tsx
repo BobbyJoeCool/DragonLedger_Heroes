@@ -31,6 +31,8 @@ import { applyDeathSaveRoll, isDead, isStable, revive, takeDamage, type DeathSav
 import type { RollHistoryEntry } from "../../types/character";
 import type { ContentClass } from "../../types/content";
 import { BreakdownTable, DieFace, PopupText } from "../rolls/RollViews";
+import { numberKeys } from "../../engine/byHand";
+import { ByHand, HandMark, handWords, type HandNumber } from "./numberByHand";
 import { openConcentrationCheck } from "./concentration";
 import { recordStateChange } from "./stateHistory";
 
@@ -76,7 +78,7 @@ export function HitPointsBox({ classes }: { classes: Record<string, ContentClass
 	const maxHp = useMaxHp();
 	if (!state) return null;
 
-	const pools = hitDicePools(charClasses, classes, state.hitDiceUsed);
+	const pools = hitDicePools(charClasses, classes, state.hitDiceUsed, state.numberOverrides);
 	const pct = Math.max(0, Math.min(1, state.currentHp / maxHp));
 	const down = state.currentHp === 0;
 	const status = isDead(state) ? "Dead" : isStable(state) ? "Stable" : "Unconscious";
@@ -93,7 +95,7 @@ export function HitPointsBox({ classes }: { classes: Record<string, ContentClass
 		>
 			<Touchable
 				testID="hp-capsule"
-				accessibilityLabel={`Hit points ${state.currentHp} of ${maxHp}${state.tempHp ? `, ${state.tempHp} temporary` : ""}`}
+				accessibilityLabel={`Hit points ${state.currentHp} of ${maxHp}${handWords(state.maxHpOverride)}${state.tempHp ? `, ${state.tempHp} temporary` : ""}`}
 				accessibilityHint="Opens damage and healing"
 				longPressLabel="Show maximum HP"
 				onPress={() => openHpChange(popup, classes)}
@@ -103,6 +105,7 @@ export function HitPointsBox({ classes }: { classes: Record<string, ContentClass
 				<View style={[styles.fill, { width: `${pct * 100}%`, backgroundColor: FIXED_COLORS.hp }]} />
 				<Text style={[styles.capsuleText, { fontFamily: t.fontDisplay }, down && { color: t.danger, textShadowRadius: 0 }]}>
 					{state.currentHp} / {maxHp}
+					<HandMark worked={state.maxHpOverride} />
 					{down ? ` · ${status}` : ""}
 				</Text>
 			</Touchable>
@@ -269,7 +272,7 @@ function HitDiceRow({ pool, popup, classes }: { pool: HitDicePool; popup: PopupC
 		<View style={styles.diceRow}>
 			<Touchable
 				testID={`hit-die-${pool.die}`}
-				accessibilityLabel={`Hit die ${pool.total}${pool.die}, ${pool.remaining} left`}
+				accessibilityLabel={`Hit die ${pool.total}${pool.die}${handWords(pool.worked)}, ${pool.remaining} left`}
 				accessibilityHint={pool.remaining ? "Spends one hit die and heals" : undefined}
 				longPressLabel="Choose how many to spend"
 				onPress={pool.remaining ? () => spendAndShow(popup, pool.die, 1, classes) : undefined}
@@ -279,6 +282,7 @@ function HitDiceRow({ pool, popup, classes }: { pool: HitDicePool; popup: PopupC
 				<Text style={[styles.dieLabel, { color: t.ink }]}>
 					{pool.total}
 					{pool.die}
+					<HandMark worked={pool.worked} size={11} />
 				</Text>
 			</Touchable>
 			<View style={styles.barColumn}>
@@ -310,7 +314,7 @@ function HitDiceRow({ pool, popup, classes }: { pool: HitDicePool; popup: PopupC
 function currentPool(die: string, classes: Record<string, ContentClass>): HitDicePool | null {
 	const s = useCharacterStore.getState();
 	if (!s.activeState) return null;
-	return hitDicePools(s.activeClasses, classes, s.activeState.hitDiceUsed).find((p) => p.die === die) ?? null;
+	return hitDicePools(s.activeClasses, classes, s.activeState.hitDiceUsed, s.activeState.numberOverrides).find((p) => p.die === die) ?? null;
 }
 
 /**
@@ -390,6 +394,16 @@ function HealTotal({ amount }: { amount: number }) {
 }
 
 /**
+ * How many hit dice of a size there are, as a number that can be set by hand.
+ *
+ * @param pool - The pool.
+ * @returns The number.
+ */
+function hitDiceNumber(pool: HitDicePool): HandNumber {
+	return { key: numberKeys.hitDice(pool.die), name: `Number of ${pool.die} hit dice`, value: pool.total, worked: pool.worked };
+}
+
+/**
  * Opens Spend hit dice: a count stepper, what will be rolled, Cancel and Roll & heal.
  *
  * @param popup - The popup controller.
@@ -405,9 +419,12 @@ function openSpendHitDice(popup: PopupController, die: string, classes: Record<s
 			subtitle: `${pool.classNames.join(", ")} · none left`,
 			testID: "spend-hit-dice",
 			children: (
-				<PopupText>
-					Spend hit dice on a short rest to heal: each die plus your Constitution modifier. A long rest gives them back.
-				</PopupText>
+				<View>
+					<PopupText>
+						Spend hit dice on a short rest to heal: each die plus your Constitution modifier. A long rest gives them back.
+					</PopupText>
+					<ByHand popup={popup} number={hitDiceNumber(pool)} label="Set how many by hand" />
+				</View>
 			),
 		});
 		return;
@@ -417,7 +434,12 @@ function openSpendHitDice(popup: PopupController, die: string, classes: Record<s
 		title: "Spend Hit Dice",
 		subtitle: `${pool.classNames.join(", ")} · ${pool.remaining} of ${pool.total} left`,
 		testID: "spend-hit-dice",
-		children: <SpendCount pool={pool} onChange={(n) => (count = n)} />,
+		children: (
+			<View>
+				<SpendCount pool={pool} onChange={(n) => (count = n)} />
+				<ByHand popup={popup} number={hitDiceNumber(pool)} label="Set how many by hand" />
+			</View>
+		),
 		actions: [
 			{ label: "Cancel", variant: "secondary" },
 			{

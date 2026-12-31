@@ -114,6 +114,7 @@ export function describePatch(patch: UndoPatch): string[] {
 		["classResources", "resources"],
 		["inventory", "inventory"],
 		["exhaustionLevel", "Exhaustion"],
+		["numberOverrides", "numbers set by hand"],
 		["combat", "concentration"],
 	];
 	const out: string[] = [];

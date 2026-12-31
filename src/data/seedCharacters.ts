@@ -31,6 +31,7 @@ const DEFAULT_STATE: CharacterState = {
 	hitDiceUsed: {},
 	inspiration: false,
 	maxHpOverride: null,
+	numberOverrides: {},
 	money: EMPTY_PURSE,
 	combat: EMPTY_COMBAT,
 };

@@ -234,11 +234,16 @@ export interface CharacterState {
 	inspiration: boolean;
 	/** A maximum HP set by hand, replacing the computed one; null when unset. */
 	maxHpOverride: number | null;
+	/** Every other number set by hand, replacing the one worked out (schema v15). */
+	numberOverrides: NumberOverrides;
 	/** Coins held. */
 	money: Purse;
 	/** Concentration and turn-by-turn combat tracking. */
 	combat: CombatState;
 }
+
+/** Numbers set by hand, by key (engine/byHand numberKeys): `{"armorClass": 18, "speed": 40}`. */
+export type NumberOverrides = Record<string, number>;
 
 /** The spell a character is concentrating on. */
 export interface Concentration {

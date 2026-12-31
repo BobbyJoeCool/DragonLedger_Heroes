@@ -158,8 +158,8 @@ export async function makeOpenChoice(characterId: string, key: string, value: Ch
 		const chosen = slot.kind === "subclass" && pick.subclassId ? { ...cls, subclassId: pick.subclassId } : cls;
 		const after = classes.map((c) => (c === cls ? chosen : c));
 		const brought = chosen === cls ? [] : subclassBrings(chosen, hpRolls, content);
-		const max = computedMaxHpFor(character, classes, features, hpRolls, settings, await loadRuleFeatures(character, classes));
-		const maxAfter = computedMaxHpFor(character, after, [...features, ...rows.map((r) => ({ ...r, id: "" }))], hpRolls, settings, await loadRuleFeatures(character, after));
+		const max = computedMaxHpFor(character, classes, features, hpRolls, settings, await loadRuleFeatures(character, classes), state.numberOverrides);
+		const maxAfter = computedMaxHpFor(character, after, [...features, ...rows.map((r) => ({ ...r, id: "" }))], hpRolls, settings, await loadRuleFeatures(character, after), state.numberOverrides);
 		const hpGain = Math.max(0, maxAfter - max);
 		// Like leveling up, this isn't healing: a character at 0 HP is still dying.
 		const currentGain = state.currentHp > 0 && (state.maxHpOverride ?? null) === null ? hpGain : 0;
@@ -254,6 +254,7 @@ export async function undoOpenChoice(characterId: string, entry: RollHistoryEntr
 			hpRolls,
 			settings,
 			await loadRuleFeatures(character, after),
+			state.numberOverrides,
 		);
 		const list = readOpenChoices(settings.openChoices).filter((c) => !record.addedChoices.includes(c.slot.key));
 		await inTransaction(async (tx) => {

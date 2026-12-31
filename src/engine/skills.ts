@@ -10,11 +10,12 @@
  * Pure functions over the character's data and the content rows it uses.
  */
 
-import type { AbilityScores, ProficiencyChoice, SkillEntry, SkillOrder } from "../types/character";
+import type { AbilityScores, NumberOverrides, ProficiencyChoice, SkillEntry, SkillOrder } from "../types/character";
 import { ABILITY_KEYS } from "../types/character";
 import type { ContentBackground, ContentClass, ContentItem } from "../types/content";
 import type { AbilityKey } from "../types/mechanicalEffects";
-import { SKILLS, abilityModifier, proficiencyBonus } from "./abilities";
+import { SKILLS, abilityModifier, characterProficiency, proficiencyBonus } from "./abilities";
+import { numberKeys, withHandSet } from "./byHand";
 import type { ResolvedEffects, ResolvedProficiency } from "./mechanicalEffects";
 import { sumParts, type BonusPart } from "./rolls";
 import { ABILITY_NAMES, featureParts, sourceLabel, type Breakdown } from "./sheetStats";
@@ -82,11 +83,12 @@ export function contentSkillId(skill: string): string {
  * The proficiency bonus with how it's figured: +2, plus 1 at levels 5, 9, 13 and 17.
  *
  * @param level - Character level.
+ * @param byHand - The numbers set by hand.
  * @returns The bonus and one part naming the level.
  */
-export function proficiencyBreakdown(level: number): Breakdown {
+export function proficiencyBreakdown(level: number, byHand: NumberOverrides): Breakdown {
 	const total = proficiencyBonus(level);
-	return { total, parts: [{ label: `Character level ${level}`, amount: total }] };
+	return withHandSet({ total, parts: [{ label: `Character level ${level}`, amount: total }] }, numberKeys.proficiencyBonus, byHand);
 }
 
 /**
@@ -202,31 +204,33 @@ const PROF_LABEL: Record<ProficiencyChoice, string> = {
  * @param ability - Ability used.
  * @param prof - Proficiency level.
  * @param scores - Effective ability scores.
- * @param level - Character level.
+ * @param proficiency - The proficiency bonus.
  * @param flat - Lines for the feature bonuses to add.
  * @param giver - What gives the proficiency: a feature, class or background, "hand" for the player, or null when unknown.
  * @returns The bonus and its parts.
  */
-function checkWith(ability: AbilityKey, prof: ProficiencyChoice, scores: AbilityScores, level: number, flat: BonusPart[] = [], giver: ResolvedProficiency | "hand" | null = null): Breakdown {
+function checkWith(ability: AbilityKey, prof: ProficiencyChoice, scores: AbilityScores, proficiency: number, flat: BonusPart[] = [], giver: ResolvedProficiency | "hand" | null = null): Breakdown {
 	const parts: BonusPart[] = [{ label: `${ABILITY_NAMES[ability]} modifier`, amount: abilityModifier(scores[ability]) }];
 	if (prof !== "none") {
 		const source = giver === "hand" ? undefined : giver?.source;
 		const by = giver === "hand" ? "set by hand" : source ? sourceLabel(source) : giver?.from;
-		parts.push({ label: by ? `${PROF_LABEL[prof]}: ${by}` : PROF_LABEL[prof], amount: Math.floor(proficiencyBonus(level) * MULTIPLIER[prof]), ...(source ? { source } : {}) });
+		parts.push({ label: by ? `${PROF_LABEL[prof]}: ${by}` : PROF_LABEL[prof], amount: Math.floor(proficiency * MULTIPLIER[prof]), ...(source ? { source } : {}) });
 	}
 	parts.push(...flat);
 	return { total: sumParts(parts), parts };
 }
 
 /**
- * An ability check bonus (the MOD half of an ability's capsule).
+ * An ability check bonus (the MOD half of an ability's capsule). Set by hand it
+ * changes this check only; skills follow the ability score.
  *
  * @param ability - The ability.
  * @param scores - Effective ability scores.
+ * @param byHand - The numbers set by hand.
  * @returns The bonus and its parts.
  */
-export function abilityCheckBreakdown(ability: AbilityKey, scores: AbilityScores): Breakdown {
-	return checkWith(ability, "none", scores, 1);
+export function abilityCheckBreakdown(ability: AbilityKey, scores: AbilityScores, byHand: NumberOverrides): Breakdown {
+	return withHandSet(checkWith(ability, "none", scores, 0), numberKeys.check(ability), byHand);
 }
 
 /**
@@ -246,7 +250,9 @@ export function saveBreakdown(
 ): Breakdown & { proficient: boolean } {
 	const giver = bestProficiency(resolved, "savingThrow", [ability]);
 	const prof = giver?.level ?? "none";
-	return { ...checkWith(ability, prof, scores, level, featureParts(resolved, ["flat:savingThrowAll"], resolved.flatBonuses.savingThrowAll), giver), proficient: prof !== "none" };
+	const all = featureParts(resolved, ["flat:savingThrowAll"], resolved.flatBonuses.savingThrowAll);
+	const save = checkWith(ability, prof, scores, characterProficiency(level, resolved.byHand), all, giver);
+	return { ...withHandSet(save, numberKeys.save(ability), resolved.byHand), proficient: prof !== "none" };
 }
 
 /**
@@ -306,7 +312,7 @@ function standardRow(
 		featureProficiency: featureProf,
 		isCopy: !!entry && entry.id !== skill,
 		description: null,
-		breakdown: checkWith(ability, proficiency, scores, level, flat, entry?.proficiency ? "hand" : giver),
+		breakdown: withHandSet(checkWith(ability, proficiency, scores, characterProficiency(level, resolved.byHand), flat, entry?.proficiency ? "hand" : giver), numberKeys.skill(entry?.id ?? skill), resolved.byHand),
 	};
 }
 
@@ -409,7 +415,7 @@ export function toolRows(ctx: SkillContext, tools: ContentItem[]): SkillRow[] {
 			featureProficiency: featureProf,
 			isCopy: !!entry && entry.id !== item.id,
 			description: null,
-			breakdown: checkWith(ability, proficiency, scores, level, [], entry?.proficiency ? "hand" : giver),
+			breakdown: withHandSet(checkWith(ability, proficiency, scores, characterProficiency(level, resolved.byHand), [], entry?.proficiency ? "hand" : giver), numberKeys.skill(entry?.id ?? item.id), resolved.byHand),
 		};
 	};
 	for (const item of tools) {
@@ -430,7 +436,7 @@ export function toolRows(ctx: SkillContext, tools: ContentItem[]): SkillRow[] {
  * @returns The rows, unsorted.
  */
 export function customRows(ctx: SkillContext): SkillRow[] {
-	const { scores, level, entries } = ctx;
+	const { scores, level, resolved, entries } = ctx;
 	return entries
 		.filter((e) => e.kind === "custom")
 		.map((e) => {
@@ -447,7 +453,7 @@ export function customRows(ctx: SkillContext): SkillRow[] {
 				featureProficiency: "none" as const,
 				isCopy: false,
 				description: e.description,
-				breakdown: checkWith(e.ability, proficiency, scores, level, [], "hand"),
+				breakdown: withHandSet(checkWith(e.ability, proficiency, scores, characterProficiency(level, resolved.byHand), [], "hand"), numberKeys.skill(e.id), resolved.byHand),
 			};
 		});
 }

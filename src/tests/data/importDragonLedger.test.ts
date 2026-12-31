@@ -29,6 +29,7 @@ it("reads back everything an export holds", () => {
 				knownSpells: [{ contentId: "srd_bless", isPrepared: true, source: "class", sourceClassId: "srd_paladin", usesSlot: true }],
 				spellSlots: { "1": { current: 1, max: 2 } },
 				money: { pp: 0, gp: 7, ep: 0, sp: 0, cp: 3 },
+				numberOverrides: { armorClass: 18, "slots:1": 2 },
 			}),
 			notes: [{ id: OLD.note, characterId: OLD.character, title: "Phandalin", body: "Met Gundren", sortOrder: 0, updatedAt: 5, tags: ["Session"], pinned: true, noteDate: 9, sessionNumber: 1 }],
 			settings: { levelUpHp: "roll", spellLists: { wizard: "all", bard: 3 as never }, openChoices: [{ slot: OPEN_SLOT, characterLevel: 4, turnedDown: true }, { slot: { key: 1 } }] },
@@ -188,6 +189,12 @@ it("keeps the effects the player switched off, and drops switches it can't read"
 		r.settings = { featureOverrides: { a: { switchedOff: true, effectsOff: ["ac:bonus", 3] }, b: { switchedOff: "yes", effectsOff: "all" } } };
 	});
 	expect(read.settings.featureOverrides).toEqual({ a: { switchedOff: true, effectsOff: ["ac:bonus"] }, b: {} });
+});
+
+it("keeps numbers set by hand, drops ones it can't read, and reads files made before there were any", () => {
+	const read = (numberOverrides: unknown) => readChanged((r) => void (r.state.numberOverrides = numberOverrides)).state.numberOverrides;
+	expect(read({ initiative: 4, speed: "fast", wings: 2 })).toEqual({ initiative: 4 });
+	expect(read(undefined)).toEqual({});
 });
 
 it("drops effects whose words the engine doesn't know, such as an object's built-in names", () => {

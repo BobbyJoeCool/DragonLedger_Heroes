@@ -1,5 +1,6 @@
 import type { AbilityKey } from "../types/mechanicalEffects";
-import type { AbilityScores, CharacterState, SkillEntry } from "../types/character";
+import { ABILITY_KEYS, type AbilityScores, type CharacterState, type NumberOverrides, type SkillEntry } from "../types/character";
+import { numberKeys } from "./byHand";
 import type {
 	ResolvedEffects,
 	ResolvedProficiency,
@@ -35,6 +36,17 @@ export function abilityModifier(score: number): number {
 
 export function proficiencyBonus(characterLevel: number): number {
 	return Math.floor((characterLevel - 1) / 4) + 2;
+}
+
+/**
+ * The proficiency bonus a character uses: the one set by hand, or the one their level gives.
+ *
+ * @param characterLevel - The character's total level.
+ * @param byHand - The numbers set by hand.
+ * @returns The bonus.
+ */
+export function characterProficiency(characterLevel: number, byHand: NumberOverrides): number {
+	return byHand[numberKeys.proficiencyBonus] ?? proficiencyBonus(characterLevel);
 }
 
 /**
@@ -85,10 +97,10 @@ export function withoutScoreIncreases(base: AbilityScores, final: AbilityScores,
 }
 
 /**
- * A character's scores with everything their features add.
+ * A character's scores with everything their features add, or as set by hand.
  *
  * @param base - The scores without features.
- * @param resolved - Resolved feature effects.
+ * @param resolved - Resolved feature effects, with the numbers set by hand.
  * @returns The scores the sheet uses.
  */
 export function effectiveAbilityScores(
@@ -96,7 +108,7 @@ export function effectiveAbilityScores(
 	resolved: ResolvedEffects,
 ): AbilityScores {
 	// Increases with a maximum come last: the maximum is for the score with everything else in it.
-	return withScoreIncreases({
+	const worked = withScoreIncreases({
 		STR: base.STR + resolved.abilityBonuses.STR,
 		DEX: base.DEX + resolved.abilityBonuses.DEX,
 		CON: base.CON + resolved.abilityBonuses.CON,
@@ -104,6 +116,9 @@ export function effectiveAbilityScores(
 		WIS: base.WIS + resolved.abilityBonuses.WIS,
 		CHA: base.CHA + resolved.abilityBonuses.CHA,
 	}, resolved.scoreIncreases);
+	// A score set by hand replaces all of it, so everything that follows from the score follows the player's number.
+	for (const ability of ABILITY_KEYS) worked[ability] = resolved.byHand[numberKeys.score(ability)] ?? worked[ability];
+	return worked;
 }
 
 /**

@@ -53,7 +53,7 @@ jest.mock("../../db/contentDb", () => ({
 }));
 
 beforeEach(() => {
-	mockSaved = { inventory: [], knownSpells: [] } as unknown as CharacterState;
+	mockSaved = { inventory: [], knownSpells: [], numberOverrides: {} } as unknown as CharacterState;
 	jest.clearAllMocks();
 });
 

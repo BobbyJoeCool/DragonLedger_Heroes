@@ -205,10 +205,10 @@ async function dragLimitBlockFor(
 	const scores =
 		store.activeCharacterId === characterId && store.effectiveScores
 			? store.effectiveScores
-			: effectiveScoresFor(character, classes, features, charSettings, await loadRuleFeatures(character, classes));
+			: effectiveScoresFor(character, classes, features, charSettings, await loadRuleFeatures(character, classes), before.numberOverrides);
 	const race = character.raceId ? await getById<ContentRace>("contentRaces", character.raceId).catch(() => null) : null;
 	const purse = settings?.trackCoinWeight ? before.money : undefined;
-	const limits = carryingLimits(scores.STR, race?.size ?? null);
+	const limits = carryingLimits(scores.STR, race?.size ?? null, before.numberOverrides);
 	const now = carriedWeight(before.inventory, items, purse);
 	const adding = carriedWeight(inventory, items, purse) - now;
 	if (canCarry(now, adding, limits, true)) return null;

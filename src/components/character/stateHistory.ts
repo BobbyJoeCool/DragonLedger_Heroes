@@ -4,16 +4,18 @@
  * such change from Roll history.
  */
 
-import { useCharacterStore } from "../../store/characterStore";
+import { activeNumbersWith, useCharacterStore } from "../../store/characterStore";
 import * as charDb from "../../db/characterDb";
 import { normalizeVitals } from "../../engine/vitals";
 import { applyUndo, undoPatch, type UndoPatch } from "../../engine/undo";
 import type { CharacterState, RollHistoryEntry } from "../../types/character";
+import { classSlotsFor } from "../../data/classSlots";
+import { slotsAfterNumbers } from "../../engine/byHand";
 import { effectiveMaxHp } from "../../engine/hp";
 import { levelUpGainsSince, type HpLimit } from "../../engine/levelUp";
 
 /** The Roll history types whose entries can be undone. */
-export const UNDOABLE_ROLL_TYPES = ["hp", "healing", "rest", "deathSave", "hitDie", "concentration", "cast"] as const;
+export const UNDOABLE_ROLL_TYPES = ["hp", "healing", "rest", "deathSave", "hitDie", "concentration", "cast", "byHand"] as const;
 
 /** How far back Undo looks for a change to undo. */
 const UNDO_LOOKBACK = 1000;
@@ -86,11 +88,18 @@ export async function undoChange(entry: RollHistoryEntry, patch: UndoPatch): Pro
 	// History is read before the state, so the state is saved straight after it's read.
 	const id = useCharacterStore.getState().activeCharacterId;
 	const gains = id && patch.currentHp !== undefined ? levelUpGainsSince(await charDb.getRollHistory(id, UNDO_LOOKBACK), entry.id) : [];
+	const numbers = patch.numberOverrides;
+	const { activeState: now, activeClasses } = useCharacterStore.getState();
+	// From today's classes, which can have leveled since. This reads content, so it's before the state is read too.
+	const classSlots = numbers && now ? await classSlotsFor(activeClasses, now.numberOverrides, numbers) : {};
 	const store = useCharacterStore.getState();
 	const state = store.activeState;
 	if (!state || store.activeCharacterId !== id) return;
 	// Level-ups don't raise a maximum set by hand, so they gave no HP to keep.
 	const kept = state.maxHpOverride === null ? gains : [];
-	await store.saveState(applyUndo(state, patch, effectiveMaxHp(store.computedMaxHp, state.maxHpOverride), kept));
+	// HP that came down with a lower Constitution goes back up to the maximum it's put back with.
+	const computed = numbers ? activeNumbersWith(numbers).computedMaxHp : store.computedMaxHp;
+	const undone = applyUndo(state, patch, effectiveMaxHp(computed, state.maxHpOverride), kept);
+	await store.saveState(numbers ? { ...undone, spellSlots: slotsAfterNumbers(undone.spellSlots, state.numberOverrides, numbers, classSlots) } : undone);
 	await charDb.deleteRollHistoryEntry(entry.id);
 }

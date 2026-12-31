@@ -169,14 +169,14 @@ describe("carrying", () => {
 	});
 
 	it("works out the limits by size (2024)", () => {
-		expect(carryingLimits(18)).toEqual({ capacity: 270, drag: 540 });
-		expect(carryingLimits(18, "Large")).toEqual({ capacity: 540, drag: 1080 });
-		expect(carryingLimits(10, "Tiny")).toEqual({ capacity: 75, drag: 150 });
-		expect(carryingLimits(10, "Unknown")).toEqual({ capacity: 150, drag: 300 });
+		expect(carryingLimits(18, undefined, {})).toEqual({ capacity: 270, drag: 540 });
+		expect(carryingLimits(18, "Large", {})).toEqual({ capacity: 540, drag: 1080 });
+		expect(carryingLimits(10, "Tiny", {})).toEqual({ capacity: 75, drag: 150 });
+		expect(carryingLimits(10, "Unknown", {})).toEqual({ capacity: 150, drag: 300 });
 	});
 
 	it("gives the status at the boundaries", () => {
-		const limits = carryingLimits(10);
+		const limits = carryingLimits(10, undefined, {});
 		expect(carryingStatus(150, limits)).toBe("within");
 		expect(carryingStatus(150.5, limits)).toBe("over");
 		expect(carryingStatus(300, limits)).toBe("over");
@@ -203,7 +203,7 @@ describe("carrying", () => {
 	});
 
 	it("blocks adding past the drag limit only with the rule on", () => {
-		const limits = carryingLimits(10);
+		const limits = carryingLimits(10, undefined, {});
 		expect(canCarry(290, 10, limits, true)).toBe(true);
 		expect(canCarry(290, 11, limits, true)).toBe(false);
 		expect(canCarry(290, 11, limits, false)).toBe(true);

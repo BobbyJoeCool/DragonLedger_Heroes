@@ -67,7 +67,7 @@ export function dragLimitBlock(
 	if (!state || !scores) return null;
 	const settings = useSettingsStore.getState().settings;
 	const coins = !!settings?.trackCoinWeight;
-	const limits = carryingLimits(scores.STR, size);
+	const limits = carryingLimits(scores.STR, size, state.numberOverrides);
 	const now = carriedWeight(state.inventory, items, coins ? state.money : undefined);
 	const adding = carriedWeight(inventory, items, coins ? (purseAfter ?? state.money) : undefined) - now;
 	if (canCarry(now, adding, limits, settings?.overCapacityRule ?? true)) return null;

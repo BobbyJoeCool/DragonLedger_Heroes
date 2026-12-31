@@ -5,7 +5,8 @@
  * Pure functions, no side effects.
  */
 
-import type { ProficiencyChoice, RollHistoryEntry, SpellSlotLevel } from "../types/character";
+import type { NumberOverrides, ProficiencyChoice, RollHistoryEntry, SpellSlotLevel } from "../types/character";
+import { numberKeys } from "./byHand";
 import { effectiveMaxHp, levelHp } from "./hp";
 import type { OpenChoice } from "./openChoices";
 import type { UndoPatch } from "./undo";
@@ -298,14 +299,15 @@ export function slotsAfterUndo(now: Record<string, SpellSlotLevel>, before: Reco
  *
  * @param used - Hit dice spent, keyed by die ("d10").
  * @param dice - Each class's hit die and level.
+ * @param byHand - The numbers set by hand (how many dice of a size there are).
  * @returns The spent dice.
  */
-export function clampHitDiceUsed(used: Record<string, number>, dice: { hitDie: number; level: number }[]): Record<string, number> {
+export function clampHitDiceUsed(used: Record<string, number>, dice: { hitDie: number; level: number }[], byHand: NumberOverrides = {}): Record<string, number> {
 	const totals: Record<string, number> = {};
 	for (const d of dice) totals[`d${d.hitDie}`] = (totals[`d${d.hitDie}`] ?? 0) + d.level;
 	const out: Record<string, number> = {};
 	for (const [die, n] of Object.entries(used)) {
-		const kept = Math.min(n, totals[die] ?? 0);
+		const kept = Math.min(n, die in totals ? (byHand[numberKeys.hitDice(die)] ?? totals[die]) : 0);
 		if (kept > 0) out[die] = kept;
 	}
 	return out;
