@@ -90,7 +90,26 @@ export function D20ResultView({ result, reason, testID }: { result: D20TestResul
 				({result.natural}){bonus}
 				{result.isNat20 ? " · natural 20" : result.isNat1 ? " · natural 1" : ""}
 			</Text>
+			<BonusDiceLines parts={result.parts} testID={testID ? `${testID}-bonus-dice` : undefined} />
 		</View>
+	);
+}
+
+/**
+ * What each die rolled along with a d20 came to, by name: "Bless (1d4): +3".
+ *
+ * @param props.parts - The roll's bonus parts; the ones with fixed amounts are left out.
+ * @param props.testID - Test id.
+ * @returns The lines, or nothing when no dice were rolled along.
+ */
+export function BonusDiceLines({ parts, testID }: { parts: BonusPart[]; testID?: string }) {
+	const t = useTheme();
+	const rolled = parts.filter((p) => p.dice);
+	if (!rolled.length) return null;
+	return (
+		<Text testID={testID} style={[styles.formula, { color: t.ink }]}>
+			{rolled.map((p) => `${p.label}: ${signed(p.amount)}`).join(" · ")}
+		</Text>
 	);
 }
 

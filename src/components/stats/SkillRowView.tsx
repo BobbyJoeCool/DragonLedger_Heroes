@@ -35,6 +35,7 @@ export function skillRequest(row: SkillRow): D20Request {
 		kind: "check",
 		parts: row.breakdown.parts,
 		number: { key: numberKeys.skill(row.id), name: row.name, value: row.breakdown.total, worked: row.breakdown.worked, signed: true },
+		...(row.kind === "skill" && row.baseKey ? { skillKey: row.baseKey } : {}),
 		rollType: "skillCheck",
 		testID: `skill-${row.id}`,
 	};

@@ -26,11 +26,12 @@ import { DAMAGE_TYPES, adjustForDamageType, applyHpChange, effectiveMaxHp, level
 import { featureParts, hitDicePools, spendHitDice, type HitDicePool } from "../../engine/sheetStats";
 import { openSource } from "../notes/sourcePopups";
 import type { BonusPart } from "../../engine/rolls";
-import { exhaustionParts, type BonusPart as RollPart } from "../../engine/rolls";
+import { exhaustionParts, rollBonusDice, type BonusPart as RollPart } from "../../engine/rolls";
 import { applyDeathSaveRoll, isDead, isStable, revive, takeDamage, type DeathSaveResult } from "../../engine/vitals";
 import type { RollHistoryEntry } from "../../types/character";
 import type { ContentClass } from "../../types/content";
-import { BreakdownTable, DieFace, PopupText } from "../rolls/RollViews";
+import { BonusDiceLines, BreakdownTable, DieFace, PopupText } from "../rolls/RollViews";
+import { ownDice } from "../rolls/useRoller";
 import { numberKeys } from "../../engine/byHand";
 import { ByHand, HandMark, handWords, type HandNumber } from "./numberByHand";
 import { openConcentrationCheck } from "./concentration";
@@ -166,7 +167,7 @@ function DeathSaves({ popup }: { popup: PopupController }) {
 }
 
 /**
- * Rolls a death save (with bonuses to all saves and the Exhaustion penalty) and shows the result.
+ * Rolls a death save (with bonuses to all saves, dice such as Bless and the Exhaustion penalty) and shows the result.
  *
  * Side effects: saves the character's state, adds a Roll history row, opens a popup.
  *
@@ -179,7 +180,7 @@ function rollDeathSave(popup: PopupController) {
 	const parts: RollPart[] = [];
 	const effects = store.resolvedEffects;
 	if (effects) parts.push(...featureParts(effects, ["flat:savingThrowAll"], effects.flatBonuses.savingThrowAll));
-	parts.push(...exhaustionParts(state.exhaustionLevel));
+	parts.push(...exhaustionParts(state.exhaustionLevel), ...rollBonusDice(ownDice("save")));
 	const natural = rollDie(20);
 	const total = natural + parts.reduce((n, p) => n + p.amount, 0);
 	const { state: next, result } = applyDeathSaveRoll(state, natural, total);
@@ -215,6 +216,7 @@ function rollDeathSave(popup: PopupController) {
 				<Text testID="death-save-total" style={[styles.bigTotal]}>
 					{total}
 				</Text>
+				<BonusDiceLines parts={parts} testID="death-save-bonus-dice" />
 				<PopupText testID="death-save-outcome">{words[result]}</PopupText>
 			</View>
 		),

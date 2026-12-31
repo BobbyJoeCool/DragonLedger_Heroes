@@ -1,0 +1,154 @@
+# Active spells (#98): Elara (Wizard 2, Dexterity 14, Armor Class 12) gets Mage Armor from someone else
+# with the + in the Conditions box, then casts Shield on herself with the "On me" switch. Armor Class
+# follows both, its breakdown opens the spell, and its effect is switched off and on again. A tap on its
+# badge ends Shield, and a Long rest ends Mage Armor and gives the spell slot back. (Tests in
+# src/tests/screens/activeSpells.test.tsx cover End turn.)
+# Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
+appId: host.exp.Exponent
+name: Active spells
+onFlowComplete:
+  - runFlow: subflows/open-app.yaml
+  - tapOn: "Elara Brightleaf.*"
+  # Only when a step above failed: leave combat, then rest until nothing is active.
+  - runFlow:
+      when:
+        visible:
+          id: "combat-leave"
+      commands:
+        - tapOn:
+            id: "combat-leave"
+  - tapOn:
+      id: "sheet-tab-character"
+  - scrollUntilVisible:
+      element:
+        id: "conditions-add"
+      centerElement: true
+      timeout: 60000
+  - runFlow:
+      when:
+        visible:
+          id: "active-spell-.*"
+      file: subflows/long-rest.yaml
+---
+- runFlow: subflows/open-app.yaml
+- tapOn: "Elara Brightleaf.*"
+# The sheet opens on the pane used last.
+- tapOn:
+    id: "sheet-tab-character"
+
+# + in the Conditions box: a spell someone else cast.
+- scrollUntilVisible:
+    element:
+      id: "conditions-add"
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: "conditions-add"
+- tapOn:
+    id: "add-kind-spell"
+- tapOn:
+    id: "active-spell-search"
+- inputText: "Mage Armor"
+- pressKey: Enter
+- takeScreenshot: active-spell-picker
+- tapOn:
+    id: "active-spell-pick-mage-armor"
+- assertNotVisible:
+    id: "condition-picker"
+- assertVisible:
+    id: "active-spell-mage-armor"
+
+# Armor Class is 13 + 2 now, and its line opens the spell.
+- scrollUntilVisible:
+    element: "Armor Class 15"
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- longPressOn:
+    id: "stat-armorClass"
+- assertVisible: "Mage Armor, \\+?13"
+- takeScreenshot: active-spell-breakdown
+- tapOn: "Mage Armor, \\+?13"
+- assertVisible:
+    id: "active-spell"
+- takeScreenshot: active-spell-card
+- tapOn:
+    id: "feature-effect-0"
+- tapOn:
+    id: "active-spell-action-0"
+- assertVisible: "Armor Class 12"
+
+# Switched on again from the badge, with a long press.
+- scrollUntilVisible:
+    element:
+      id: "active-spell-mage-armor"
+    direction: UP
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- longPressOn:
+    id: "active-spell-mage-armor"
+- tapOn:
+    id: "feature-effect-0"
+- tapOn:
+    id: "active-spell-action-0"
+
+# Cast Shield: "On me" is on already, because it has a range of Self.
+- tapOn:
+    id: "sheet-tab-spells"
+- scrollUntilVisible:
+    element:
+      id: "spell-srd-2024_wizard-srd-2024_shield-name"
+    visibilityPercentage: 100
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: "spell-srd-2024_wizard-srd-2024_shield-name"
+- assertVisible:
+    id: "spell-detail"
+- tapOn: "Cast"
+- assertVisible:
+    id: "spell-cast-on-me"
+- takeScreenshot: active-spell-cast
+- tapOn:
+    id: "spell-cast-option-0"
+- assertNotVisible:
+    id: "spell-cast"
+- tapOn:
+    id: "sheet-tab-character"
+- scrollUntilVisible:
+    element: "Armor Class 20"
+    centerElement: true
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "active-spell-shield"
+    direction: UP
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: active-spell-badges
+
+# Tap the badge: ends the spell.
+- tapOn:
+    id: "active-spell-shield"
+- assertVisible:
+    id: "active-spell-end"
+- tapOn:
+    id: "active-spell-end-action-1"
+- assertNotVisible:
+    id: "active-spell-shield"
+
+# A Long rest is as long as Mage Armor lasts.
+- runFlow: subflows/long-rest.yaml
+- assertNotVisible:
+    id: "active-spell-mage-armor"
+- scrollUntilVisible:
+    element: "Armor Class 12"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "sheet-home"
+- assertVisible: "Elara Brightleaf.*"

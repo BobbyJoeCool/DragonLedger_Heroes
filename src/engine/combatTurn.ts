@@ -3,22 +3,20 @@
  * shell → Combat bar"). Pure functions over the character's state:
  *
  * - Entering combat sets round 1 and the initiative, clears the actions and
- *   movement, and turns minute timers on conditions into rounds (1 minute = 10).
+ *   movement, and turns minute timers on conditions and spells into rounds (1 minute = 10).
  * - Action, Bonus and Reaction are marked used and cleared by tapping.
  * - Movement is spent in 5 ft steps, never below 0 or past the speed.
  * - End turn resets the actions and movement, adds a round, and takes one round
- *   off every round timer; conditions whose timer runs out are removed.
+ *   off every round timer; conditions and spells whose timer runs out are removed.
  * - Leaving combat clears the turn data but keeps concentration.
  */
 
 import type { CharacterState, CombatState, ConditionEntry } from "../types/character";
+import { ROUNDS_PER_MINUTE, activeSpellName, activeSpellsOf, passRound, spellsIntoCombat } from "./activeSpells";
 import { EMPTY_COMBAT } from "./vitals";
 
 /** One of the three per-turn actions. */
 export type TurnAction = "actionUsed" | "bonusUsed" | "reactionUsed";
-
-/** Rounds in one minute (a round is 6 seconds). */
-export const ROUNDS_PER_MINUTE = 10;
 
 /**
  * The state's combat data, or the defaults when missing.
@@ -53,6 +51,7 @@ export function enterCombat(state: CharacterState, initiative: number | null): C
 		...state,
 		inCombat: true,
 		conditions: state.conditions.map(minutesToRounds),
+		activeSpells: spellsIntoCombat(activeSpellsOf(state)),
 		combat: { ...combatOf(state), round: 1, initiative, actionUsed: false, bonusUsed: false, reactionUsed: false, movementUsed: 0 },
 	};
 }
@@ -110,13 +109,15 @@ export interface EndTurnOutcome {
 	state: CharacterState;
 	/** Content ids of the conditions whose round timer ran out (removed). */
 	expired: string[];
+	/** Names of the spells whose round timer ran out (ended). */
+	endedSpells: string[];
 }
 
 /**
  * Ends the turn: resets the actions and movement, adds a round, and counts down round timers.
  *
  * @param state - The state.
- * @returns The state after and the conditions that ran out.
+ * @returns The state after, and the conditions and spells that ran out.
  */
 export function endTurn(state: CharacterState): EndTurnOutcome {
 	const combat = combatOf(state);
@@ -131,14 +132,12 @@ export function endTurn(state: CharacterState): EndTurnOutcome {
 		if (amount <= 0) expired.push(c.conditionContentId);
 		else conditions.push({ ...c, duration: { ...c.duration, amount } });
 	}
-	return {
-		state: {
-			...state,
-			conditions,
-			combat: { ...combat, round: combat.round + 1, actionUsed: false, bonusUsed: false, reactionUsed: false, movementUsed: 0 },
-		},
-		expired,
-	};
+	const passed = passRound({
+		...state,
+		conditions,
+		combat: { ...combat, round: combat.round + 1, actionUsed: false, bonusUsed: false, reactionUsed: false, movementUsed: 0 },
+	});
+	return { state: passed.state, expired, endedSpells: passed.ended.map(activeSpellName) };
 }
 
 /**

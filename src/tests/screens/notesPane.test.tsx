@@ -98,6 +98,7 @@ function makeState(change: Partial<CharacterState> = {}): CharacterState {
 		inspiration: false,
 		maxHpOverride: null,
 		numberOverrides: {},
+		activeSpells: [],
 		money: { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 },
 		combat: EMPTY_COMBAT,
 		...change,

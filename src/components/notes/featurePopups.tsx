@@ -304,8 +304,11 @@ function waitingNote(entry: InventoryEntry, item: ContentItem, effects: ItemEffe
 	return `${subject} count: another ${item.name} already gives the same.`;
 }
 
+/** What a switch leaves alone, by what gives the effects. */
+const STAYS = { feature: "The feature stays on the sheet.", item: "The item stays as it is.", spell: "The spell stays active." };
+
 /**
- * The switches of a feature's or an item's effects: one for all of them when
+ * The switches of a feature's, an item's or an active spell's effects: one for all of them when
  * there are several, one per effect, then the text.
  *
  * Side effect: the switches save the character's settings.
@@ -317,7 +320,7 @@ function waitingNote(entry: InventoryEntry, item: ContentItem, effects: ItemEffe
  * @param props.note - Something to say above the switches, or null.
  * @returns The panel's content.
  */
-function EffectSwitches({ sourceKey, effects, what, text, note = null }: { sourceKey: string; effects: SourcedEffect[]; what: "feature" | "item"; text: string | null; note?: string | null }) {
+export function EffectSwitches({ sourceKey, effects, what, text, note = null }: { sourceKey: string; effects: SourcedEffect[]; what: "feature" | "item" | "spell"; text: string | null; note?: string | null }) {
 	const t = useTheme();
 	const override = useCharacterStore((s) => s.activeSettings.featureOverrides?.[sourceKey]);
 	const level = useCharacterStore((s) => s.characterLevel);
@@ -372,7 +375,7 @@ function EffectSwitches({ sourceKey, effects, what, text, note = null }: { sourc
 				);
 			})}
 			<Text style={[notesStyles.body, { color: t.muted, fontSize: 15 }]}>
-				{what === "item" ? "Off means it doesn't count for this character. The item stays as it is." : "Off means it doesn't count for this character. The feature stays on the sheet."}
+				{`Off means it doesn't count for this character. ${STAYS[what]}`}
 			</Text>
 			{text ? <PopupText testID="feature-effects-text">{text}</PopupText> : null}
 		</View>

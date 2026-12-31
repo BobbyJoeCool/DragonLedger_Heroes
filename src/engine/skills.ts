@@ -260,7 +260,7 @@ export function saveBreakdown(
 ): Breakdown & { proficient: boolean } {
 	const giver = bestProficiency(resolved, "savingThrow", [ability]);
 	const prof = giver?.level ?? "none";
-	const all = featureParts(resolved, ["flat:savingThrowAll"], resolved.flatBonuses.savingThrowAll);
+	const all = featureParts(resolved, ["flat:savingThrowAll", `save:${ability}`], resolved.flatBonuses.savingThrowAll + (resolved.flatBonuses.perSave[ability] ?? 0));
 	const save = checkWith(ability, prof, scores, characterProficiency(level, resolved.byHand), all, giver);
 	return { ...withHandSet(save, numberKeys.save(ability), resolved.byHand), proficient: prof !== "none" };
 }

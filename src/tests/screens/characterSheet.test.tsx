@@ -387,6 +387,7 @@ describe("sheet menu and dice button", () => {
 				deathSaveFailures: 0,
 				maxHpOverride: null,
 				numberOverrides: {},
+				activeSpells: [],
 				money: { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 },
 				combat: { concentration: null, round: 1, initiative: null, actionUsed: false, bonusUsed: false, reactionUsed: false, movementUsed: 0 },
 			} as never,

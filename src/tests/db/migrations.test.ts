@@ -7,7 +7,7 @@
  */
 
 import Database from "better-sqlite3";
-import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, migrateV10ToV11, migrateV11ToV12, migrateV12ToV13, migrateV14ToV15, EMPTY_COMBAT_JSON, overridesToEntries, type MigrationDb } from "../../db/migrations";
+import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, migrateV10ToV11, migrateV11ToV12, migrateV12ToV13, migrateV14ToV15, migrateV15ToV16, EMPTY_COMBAT_JSON, overridesToEntries, type MigrationDb } from "../../db/migrations";
 import { EMPTY_COMBAT } from "../../engine/vitals";
 
 describe("migrateV14ToV15", () => {
@@ -34,6 +34,20 @@ describe("migrateV14ToV15", () => {
 		db.exec(CREATE_TABLES_SQL);
 		await migrateV14ToV15(adapt(db));
 		expect(await hasColumn(adapt(db), "characterState", "numberOverrides")).toBe(true);
+	});
+});
+
+describe("migrateV15ToV16", () => {
+	it("gives existing characters no active spells, and keeps ones started since", async () => {
+		const db = new Database(":memory:");
+		db.exec(`CREATE TABLE characterState (characterId TEXT PRIMARY KEY)`);
+		db.prepare(`INSERT INTO characterState VALUES ('c1')`).run();
+		await migrateV15ToV16(adapt(db));
+		expect(db.prepare("SELECT activeSpells FROM characterState").get()).toEqual({ activeSpells: "[]" });
+		db.prepare(`UPDATE characterState SET activeSpells = '[{"id":"a"}]'`).run();
+		await migrateV15ToV16(adapt(db));
+		expect(db.prepare("SELECT activeSpells FROM characterState").get()).toEqual({ activeSpells: '[{"id":"a"}]' });
+		db.close();
 	});
 });
 

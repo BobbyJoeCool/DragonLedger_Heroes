@@ -161,18 +161,42 @@ function scoreInTable(item: Pick<ContentItem, "name" | "description">): number |
  * @param amount - The bonus.
  * @returns An effect for each, or null when one of them isn't something the sheet can count.
  */
-function bonusesTo(words: string, amount: number): MechanicalEffect[] | null {
+export function bonusesTo(words: string, amount: number): MechanicalEffect[] | null {
 	const out: MechanicalEffect[] = [];
 	for (const what of words.split(/,? and |, /)) {
 		const target = BONUS_TARGETS[what];
 		const skill = /^\w+ \(([\w ]+)\) checks$/.exec(what)?.[1];
+		const save = ABILITY_WORDS[/^(\w+) saving throws$/.exec(what)?.[1] ?? ""];
 		const skillKey = skill && Object.keys(SKILL_NAMES).find((k) => SKILL_NAMES[k].toLowerCase() === skill);
 		if (target === "ac") out.push({ type: "AC", id: "text-ac-bonus", mode: "bonus", amount });
+		else if (save) out.push({ type: "FlatBonus", id: `text-save-${save}`, target: "savingThrowAll", amount, ability: save });
 		else if (target) out.push({ type: "FlatBonus", id: `text-${target}`, target, amount });
 		else if (skillKey) out.push({ type: "FlatBonus", id: `text-skill-${skillKey}`, target: "skillCheck", amount, skillKey });
 		else return null;
 	}
 	return out;
+}
+
+/**
+ * Reads what items and spells say in the same words: speeds, hit points,
+ * spell bonuses and everything features can say.
+ *
+ * @param part - The part, starting with "you" or "your".
+ * @param name - The item's or spell's name.
+ * @param ctx - The levels that decide its numbers.
+ * @returns The effects, or null when it isn't a part the sheet can count.
+ */
+export function readStatement(part: string, name: string, ctx: TextContext): MechanicalEffect[] | null {
+	let m = SPEED_AT_LEAST.exec(part);
+	if (m) return [{ type: "SpeedModifier", id: "text-speed", mode: "walk", amount: Number(m[1]), operation: "set" }];
+	m = SPEED_IS.exec(part);
+	if (m) return [{ type: "SpeedModifier", id: `text-speed-${m[1]}`, mode: m[1] as SpeedModifierEffect["mode"], amount: Number(m[2]), operation: "set" }];
+	m = HP_EACH_LEVEL.exec(part);
+	if (m) return [{ type: "FlatBonus", id: "text-hp", target: "maxHp", amount: Number(m[1]), perLevel: true }];
+	m = SPELL_BOTH.exec(part);
+	if (m) return (["spellSaveDc", "spellAttack"] as const).map((target) => ({ type: "FlatBonus", id: `text-${target}`, target, amount: Number(m![1]) }));
+	const shared = readSentence(part, true, name, ctx);
+	return shared && [shared].flat().map((e) => e.effect);
 }
 
 /**
@@ -215,16 +239,7 @@ function readPart(part: string, item: ContentItem, entryId: string, ctx: TextCon
 		const ability = ABILITY_WORDS[m[1]];
 		return ability ? [{ type: "AbilityScoreBonus", id: `text-score-${ability}`, ability, amount: Number(m[2]), max: Number(m[3]) }] : null;
 	}
-	m = SPEED_AT_LEAST.exec(part);
-	if (m) return [{ type: "SpeedModifier", id: "text-speed", mode: "walk", amount: Number(m[1]), operation: "set" }];
-	m = SPEED_IS.exec(part);
-	if (m) return [{ type: "SpeedModifier", id: `text-speed-${m[1]}`, mode: m[1] as SpeedModifierEffect["mode"], amount: Number(m[2]), operation: "set" }];
-	m = HP_EACH_LEVEL.exec(part);
-	if (m) return [{ type: "FlatBonus", id: "text-hp", target: "maxHp", amount: Number(m[1]), perLevel: true }];
-	m = SPELL_BOTH.exec(part);
-	if (m) return (["spellSaveDc", "spellAttack"] as const).map((target) => ({ type: "FlatBonus", id: `text-${target}`, target, amount: Number(m![1]) }));
-	const shared = readSentence(part, true, item.name, ctx);
-	return shared && [shared].flat().map((e) => e.effect);
+	return readStatement(part, item.name, ctx);
 }
 
 /**

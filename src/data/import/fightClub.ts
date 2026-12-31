@@ -690,6 +690,7 @@ function readCharacter(c: Tag): CharacterBundle {
 			// Only when the levels would add up to more than the file says, whatever was rolled.
 			maxHpOverride: hpMax < level * levelHp(1, conMod) ? Math.max(1, hpMax + hpBonus) : null,
 			numberOverrides: {},
+			activeSpells: [],
 			money,
 			combat: { ...EMPTY_COMBAT },
 		}),

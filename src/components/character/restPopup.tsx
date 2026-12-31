@@ -17,14 +17,15 @@ import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { Button, Stepper, Switch, type PopupController } from "../ui";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS } from "../../theme/tokens";
-import { useCharacterStore } from "../../store/characterStore";
+import { activeNumbersWith, useCharacterStore } from "../../store/characterStore";
+import { REST_HOURS, passHours } from "../../engine/activeSpells";
 import { abilityModifier } from "../../engine/abilities";
 import { rollDie } from "../../engine/dice";
 import { effectiveMaxHp } from "../../engine/hp";
 import { applyRest, canLongRest, restPlan, type RestContext, type RestLine } from "../../engine/rest";
 import { hitDicePools, spendHitDice, type HitDicePool } from "../../engine/sheetStats";
 import { isDead } from "../../engine/vitals";
-import { RestType, type CharacterState } from "../../types/character";
+import { RestType, type ActiveSpell, type CharacterState } from "../../types/character";
 import type { ContentClass } from "../../types/content";
 import { PopupText } from "../rolls/RollViews";
 import { useCharacterContent } from "./useCharacterContent";
@@ -54,14 +55,20 @@ export function openRestPopup(popup: PopupController, restType: RestType.Short |
  *
  * @param classes - Class content rows by id.
  * @param items - Item content rows by id.
+ * @param restType - The rest, for the maximum HP afterwards: without an Aid that ends during it.
+ * @param takes - Whether the rest takes time off a spell; every one when left out.
  * @returns The state, rest context, hit dice pools and Constitution modifier; null with no character.
  */
 function restInputs(
 	classes: Record<string, ContentClass>,
 	items: RestContext["items"],
+	restType: RestType.Short | RestType.Long,
+	takes: (spell: ActiveSpell) => boolean = () => true,
 ): { state: CharacterState; ctx: RestContext; pools: HitDicePool[]; con: number } | null {
 	const s = useCharacterStore.getState();
 	if (!s.activeState || !s.resolvedEffects || !s.effectiveScores) return null;
+	const { activeSpells } = passHours(s.activeState, REST_HOURS[restType], takes);
+	const computedMax = activeSpells === s.activeState.activeSpells ? s.computedMaxHp : activeNumbersWith({ activeSpells }).computedMaxHp;
 	const pools = hitDicePools(s.activeClasses, classes, s.activeState.hitDiceUsed, s.activeState.numberOverrides);
 	return {
 		state: s.activeState,
@@ -69,7 +76,7 @@ function restInputs(
 		con: abilityModifier(s.effectiveScores.CON),
 		ctx: {
 			resolved: s.resolvedEffects,
-			maxHp: effectiveMaxHp(s.computedMaxHp, s.activeState.maxHpOverride),
+			maxHp: effectiveMaxHp(computedMax, s.activeState.maxHpOverride),
 			items,
 			hitDiceTotal: pools.reduce((n, p) => n + p.total, 0),
 		},
@@ -105,7 +112,7 @@ function ShortRestPanel({ onClose }: { onClose: () => void }) {
 	// The short-rest pools and charges come back once, on the first tap.
 	const rested = useRef(false);
 	if (!content.loaded || !state) return <Loading />;
-	const inputs = restInputs(content.classes, content.items);
+	const inputs = restInputs(content.classes, content.items, RestType.Short, () => !rested.current);
 	if (!inputs) return <Loading />;
 	const { ctx, pools, con } = inputs;
 	const dead = isDead(state);
@@ -122,7 +129,7 @@ function ShortRestPanel({ onClose }: { onClose: () => void }) {
 	 * Side effects: saves the character's state and adds a Roll history row.
 	 */
 	const rest = () => {
-		const now = restInputs(content.classes, content.items);
+		const now = restInputs(content.classes, content.items, RestType.Short, () => !rested.current);
 		if (!now || isDead(now.state)) return;
 		const before = now.state;
 		let next = rested.current ? before : applyRest(before, RestType.Short, now.ctx);
@@ -238,7 +245,14 @@ function LongRestPanel({ onClose }: { onClose: () => void }) {
 	const [interrupted, setInterrupted] = useState(false);
 	const [chosen, setChosen] = useState<Set<string>>(new Set());
 	if (!content.loaded || !state) return <Loading />;
-	const inputs = restInputs(content.classes, content.items);
+	/**
+	 * Whether the rest takes time off a spell: always, or when its line is chosen after an interruption.
+	 *
+	 * @param s - The spell.
+	 * @returns True when it does.
+	 */
+	const takes = (s: ActiveSpell) => !interrupted || chosen.has(`spell:${s.id}`);
+	const inputs = restInputs(content.classes, content.items, RestType.Long, takes);
 	if (!inputs) return <Loading />;
 	const lines = restPlan(state, RestType.Long, inputs.ctx);
 	const allowed = canLongRest(state) && !isDead(state);
@@ -262,7 +276,7 @@ function LongRestPanel({ onClose }: { onClose: () => void }) {
 	 * Side effects: saves the character's state and adds a Roll history row.
 	 */
 	const rest = () => {
-		const now = restInputs(content.classes, content.items);
+		const now = restInputs(content.classes, content.items, RestType.Long, takes);
 		if (!now) return;
 		const keys = interrupted ? chosen : undefined;
 		const applied = lines.filter((l) => !keys || keys.has(l.key));

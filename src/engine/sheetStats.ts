@@ -112,6 +112,7 @@ export function isBodyArmor(item: ContentItem): boolean {
  * - No armor: 10 + Dexterity, or a feature's unarmored formula (e.g. Unarmored Defense) when higher.
  *   With a shield, only a formula that allows one. Formulas follow the ability scores.
  * - Light armor: base + Dexterity. Medium: base + Dexterity up to the armor's cap (2). Heavy: base.
+ * - A minimum (Barkskin) raises a total that is still lower at the end.
  * - A shield adds its AC (+2). Bonuses from features and magic items add on top; some only in armor, or only without it.
  *
  * @param scores - Effective ability scores.
@@ -152,6 +153,10 @@ export function armorClass(scores: AbilityScores, resolved: ResolvedEffects, equ
 	const bare = unarmored.flatMap(({ amount, source }) => (source ? [{ target: "ac", amount, source }] : []));
 	const bonus = unarmored.reduce((sum, b) => sum + b.amount, resolved.ac.bonuses + (armor ? resolved.ac.armorBonuses : 0));
 	parts.push(...featureParts({ parts: [...resolved.parts, ...bare] }, armor ? ["ac", "acInArmor"] : ["ac"], bonus));
+	// Last, since it looks at the whole Armor Class (Barkskin: 17 when it's lower than that).
+	const least = [...resolved.ac.minimums].sort((a, b) => b.amount - a.amount)[0];
+	const short = least ? least.amount - sumParts(parts) : 0;
+	if (least && short > 0) parts.push({ label: `${least.source ? sourceLabel(least.source) : "Features"}, makes it ${least.amount}`, amount: short, ...(least.source ? { source: least.source } : {}) });
 	return withHandSet({ total: sumParts(parts), parts }, numberKeys.armorClass, resolved.byHand);
 }
 
@@ -172,6 +177,10 @@ export interface SpeedInfo {
  * Other movement modes come from features, as a number or as the walking
  * speed, and lose the same 5 ft per Exhaustion level, never below 0. A carrying limit caps every speed. Some
  * bonuses stop with armor or a shield (a Monk's Unarmored Movement).
+ *
+ * Haste and Slow multiply the walking speed after everything added to it. What
+ * spells change about the walking speed also changes the other speeds by the
+ * same number of feet (2024: "increases or decreases your Speed for a time").
  *
  * A speed set by hand is final: Exhaustion and the load don't change it. A mode
  * that equals the walking speed follows a walking speed set by hand.
@@ -206,7 +215,14 @@ export function speed(
 	const counting = resolved.conditionalSpeeds.filter((s) => allowed[s.condition]);
 	const conditional = counting.flatMap(({ amount, source }) => (source ? [{ target: "speed", amount, source }] : []));
 	parts.push(...featureParts({ parts: [...resolved.parts, ...conditional] }, ["speed"], counting.reduce((sum, s) => sum + s.amount, walk.add)));
+	const unhurried = sumParts(parts);
+	for (const { factor, source } of resolved.speedFactors) {
+		const now = sumParts(parts);
+		// Rounded down, like every half in the rules.
+		parts.push({ label: `${source ? sourceLabel(source) : "Features"} (${factor === 0.5 ? "half" : `×${factor}`})`, amount: Math.floor(now * factor) - now, ...(source ? { source } : {}) });
+	}
 	const normal = sumParts(parts);
+	const fromSpells = normal - unhurried + resolved.parts.reduce((sum, p) => sum + (p.target === "speed" && p.source.kind === "spell" ? p.amount : 0), 0);
 	const slow = EXHAUSTION_EFFECTS.speedReduction(exhaustionLevel);
 	if (slow > 0) parts.push({ label: `Exhaustion ${exhaustionLevel}`, amount: -slow });
 	let walkFeet = Math.max(0, sumParts(parts));
@@ -220,7 +236,8 @@ export function speed(
 		const { add, equalsWalk } = resolved.speedModifiers[mode];
 		const modeByHand = byHand[numberKeys.speedMode(mode)];
 		// A number of its own can be higher than the walking speed.
-		const feet = equalsWalk ? Math.max(normal + add, resolved.speeds[mode]) : resolved.speeds[mode];
+		const own = resolved.speeds[mode] > 0 ? Math.max(0, resolved.speeds[mode] + fromSpells) : 0;
+		const feet = equalsWalk ? Math.max(normal + add, own) : own;
 		/**
 		 * A speed after Exhaustion and the load.
 		 *
@@ -228,7 +245,7 @@ export function speed(
 		 * @returns What's left.
 		 */
 		const slowed = (full: number) => Math.min(Math.max(0, full - slow), limit?.feet ?? Infinity);
-		const worked = equalsWalk && walkByHand !== undefined ? Math.max(walkByHand + add, slowed(resolved.speeds[mode])) : slowed(feet);
+		const worked = equalsWalk && walkByHand !== undefined ? Math.max(walkByHand + add, slowed(own)) : slowed(feet);
 		// Still listed when it's set to 0 or no longer comes from anything, so it can be cleared.
 		if (modeByHand !== undefined) return [{ mode, feet: modeByHand, worked }];
 		return feet > 0 ? [{ mode, feet: worked }] : [];
@@ -480,11 +497,26 @@ export function weaponAttack(
 		properties,
 		mastery,
 		hit,
-		damage: { dice: dice.dice, modifier: damage.total, damageType: item.damageType },
+		damage: withExtraDice({ dice: dice.dice, modifier: damage.total, damageType: item.damageType }, resolved),
 		damageParts: damage.parts,
 		...(damage.worked === undefined ? {} : { damageWorked: damage.worked }),
 		ability,
 	};
+}
+
+/**
+ * Adds the damage dice an effect gives every weapon (Divine Favor), as a part with its own damage type.
+ *
+ * @param damage - The weapon's own damage.
+ * @param resolved - Resolved effects.
+ * @returns The damage to roll.
+ */
+function withExtraDice(damage: DamageSpec, resolved: ResolvedEffects): DamageSpec {
+	const extra = resolved.diceBonuses.flatMap((b): DamageSpec[] => {
+		const dice = b.target === "weaponDamage" ? parseDamageFormula(b.dice)?.dice : undefined;
+		return dice ? [{ dice, modifier: 0, damageType: b.damageType ?? null }] : [];
+	});
+	return extra.length ? { ...damage, dice: [damage, ...extra].flatMap((p) => p.dice), parts: [damage, ...extra] } : damage;
 }
 
 /** A named group of weapons for the Attacks box. */

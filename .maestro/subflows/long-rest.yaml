@@ -1,0 +1,13 @@
+# Takes a Long rest from the open sheet's menu, for flows that spend slots or start spells.
+appId: host.exp.Exponent
+---
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-long-rest"
+- assertVisible:
+    id: "rest"
+- tapOn:
+    id: "rest-confirm"
+- assertNotVisible:
+    id: "rest"

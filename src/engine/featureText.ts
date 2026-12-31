@@ -367,7 +367,7 @@ function nameKey(name: string): string {
  */
 function changes(effect: MechanicalEffect): string | null {
 	if (effect.type === "AC") return `ac:${effect.mode}`;
-	if (effect.type === "FlatBonus") return `flat:${effect.target}:${effect.skillKey ?? ""}`;
+	if (effect.type === "FlatBonus") return `flat:${effect.target}:${effect.skillKey ?? effect.ability ?? ""}`;
 	if (effect.type === "AbilityScoreBonus") return `${effect.atLeast ? "scoreAtLeast" : "score"}:${effect.ability}`;
 	if (effect.type === "DamageResistance") return `damage:${effect.level}:${[...effect.damageTypes].sort().join("+")}`;
 	if (effect.type === "SenseGrant") return `sense:${effect.sense}`;
@@ -451,6 +451,8 @@ export function effectKind(effect: MechanicalEffect): string {
 			return `proficiency:${effect.category}:${[...effect.options].sort().join("+")}`;
 		case "ResourceGrant":
 			return `resource:${effect.resourceKey}`;
+		case "DiceBonus":
+			return `dice:${effect.target}:${effect.skillKey ?? ""}`;
 		default:
 			return `other:${effect.id}`;
 	}

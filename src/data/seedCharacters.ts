@@ -32,6 +32,7 @@ const DEFAULT_STATE: CharacterState = {
 	inspiration: false,
 	maxHpOverride: null,
 	numberOverrides: {},
+	activeSpells: [],
 	money: EMPTY_PURSE,
 	combat: EMPTY_COMBAT,
 };

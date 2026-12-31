@@ -966,6 +966,7 @@ function readCharacter(c: Json): { bundle: CharacterBundle; leftOut: string[] } 
 			// Only when the levels would add up to more than the file says, whatever was rolled.
 			maxHpOverride: hpMax < level * levelHp(1, conMod) ? Math.max(1, hpMax + hpBonus) : null,
 			numberOverrides: {},
+			activeSpells: [],
 			money: { pp: count(c.platinumPieces), gp: count(c.goldPieces), ep: count(c.electrumPieces), sp: count(c.silverPieces), cp: count(c.copperPieces) },
 			combat: { ...EMPTY_COMBAT },
 		}),

@@ -4,16 +4,17 @@
  * or (for an interrupted long rest) only the ones chosen. Pure functions.
  *
  * - Short rest: resources that reset on a short rest, and items that recharge
- *   on one. (Hit dice are spent on the Short rest screen.)
+ *   on one. (Hit dice are spent on the Short rest screen.) Active spells lose 1 hour.
  * - Long rest: HP to the maximum, Temp HP gone, all hit dice and spell slots
  *   back, species free casts back, every short- and long-rest resource back,
  *   items that recharge on a long rest, Exhaustion −1, timed conditions end,
- *   death saves reset. It needs at least 1 HP.
+ *   active spells lose 8 hours, death saves reset. It needs at least 1 HP.
  */
 
 import { RestType, type CharacterState, type ClassResourcePool, type InventoryEntry } from "../types/character";
 import type { ContentItem } from "../types/content";
 import type { ResolvedEffects } from "./mechanicalEffects";
+import { REST_HOURS, activeSpellName, activeSpellsOf, passHours, timeAfterHours, timeLabel } from "./activeSpells";
 import { clearConditionsOnRest, recoverExhaustion } from "./conditions";
 import { recoverSpellSlots } from "./spells";
 import { recoverFreeCasts } from "./freeCasts";
@@ -21,7 +22,7 @@ import { itemName, rechargeItems } from "./inventory";
 
 /** One thing a rest changes, shown before → after. */
 export interface RestLine {
-	/** Stable key, used to choose lines in an interrupted rest ("hp", "resource:channel-divinity", "item:<entry id>"). */
+	/** Stable key, used to choose lines in an interrupted rest ("hp", "resource:channel-divinity", "item:<entry id>", "spell:<active spell id>"). */
 	key: string;
 	label: string;
 	before: string;
@@ -93,6 +94,21 @@ function itemLines(state: CharacterState, restType: RestType.Short | RestType.Lo
 }
 
 /**
+ * Active spells that end or have less time left after a rest.
+ *
+ * @param state - The state.
+ * @param restType - The rest.
+ * @returns One line per spell that has a timer.
+ */
+function spellLines(state: CharacterState, restType: RestType.Short | RestType.Long): RestLine[] {
+	return activeSpellsOf(state).flatMap((s) => {
+		if (!s.timeLeft) return [];
+		const left = timeAfterHours(s.timeLeft, REST_HOURS[restType]);
+		return [{ key: `spell:${s.id}`, label: activeSpellName(s), before: timeLabel(s.timeLeft)!, after: timeLabel(left) ?? "ends" }];
+	});
+}
+
+/**
  * Writes spell slots for a line ("1st 1/4 · 2nd 0/2").
  *
  * @param slots - The slots.
@@ -125,7 +141,7 @@ function ordinal(n: number): string {
  * @returns The lines, in display order; empty when nothing would change.
  */
 export function restPlan(state: CharacterState, restType: RestType.Short | RestType.Long, ctx: RestContext): RestLine[] {
-	if (restType === RestType.Short) return [...resourceLines(state, restType, ctx.resolved), ...itemLines(state, restType, ctx.items)];
+	if (restType === RestType.Short) return [...resourceLines(state, restType, ctx.resolved), ...itemLines(state, restType, ctx.items), ...spellLines(state, restType)];
 	const lines: RestLine[] = [];
 	if (state.currentHp < ctx.maxHp) lines.push({ key: "hp", label: "Hit points", before: String(state.currentHp), after: String(ctx.maxHp) });
 	const spent = Object.values(state.hitDiceUsed ?? {}).reduce((a, b) => a + b, 0);
@@ -146,6 +162,7 @@ export function restPlan(state: CharacterState, restType: RestType.Short | RestT
 	if (clearConditionsOnRest(state.conditions, RestType.Long).length < state.conditions.length) {
 		lines.push({ key: "conditions", label: "Timed conditions", before: "active", after: "end" });
 	}
+	lines.push(...spellLines(state, restType));
 	if (state.tempHp > 0) lines.push({ key: "tempHp", label: "Temp HP", before: String(state.tempHp), after: "cleared" });
 	return lines;
 }
@@ -179,7 +196,7 @@ export function applyRest(
 	}
 	const recharged = rechargeItems(state.inventory, restType, new Map(Object.entries(ctx.items)));
 	const inventory: InventoryEntry[] = state.inventory.map((e, i) => (on(`item:${e.id}`) ? recharged[i] : e));
-	let next: CharacterState = { ...state, classResources, inventory };
+	let next: CharacterState = passHours({ ...state, classResources, inventory }, REST_HOURS[restType], (s) => on(`spell:${s.id}`));
 	if (restType === RestType.Short) return next;
 	if (on("hp")) next = { ...next, currentHp: Math.max(next.currentHp, ctx.maxHp) };
 	if (on("tempHp")) next = { ...next, tempHp: 0 };

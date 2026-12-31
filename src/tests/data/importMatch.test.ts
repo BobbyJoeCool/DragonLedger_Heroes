@@ -94,6 +94,21 @@ it("moves numbers set by hand along with the class and the tool they belong to",
 	expect(out.state.numberOverrides).toEqual({ armorClass: 18, "spellDc:srd_paladin": 15, "prepared:srd_wizard": 9, "skill:srd_rope": 7, "skill:stealth": 4, "hit:i2": 3 });
 });
 
+it("follows active spells to their match, asks about unknown ones, and leaves out ones without a match", () => {
+	/**
+	 * Builds an active spell cast by someone else.
+	 *
+	 * @param id - The spell's id in the file, also used for the entry.
+	 * @param name - Its name.
+	 * @returns The entry.
+	 */
+	const spell = (id: string, name: string) => ({ id, spellId: id, name, castBy: "other" as const, timeLeft: null });
+	const b = bundle({ state: state({ activeSpells: [spell("x_blessing", "Blessing"), spell("x_hex", "Hex"), spell("srd_shield", "Shield")] }) });
+	expect(findUnmatched([b], CATALOG).map((u) => u.id)).toEqual(["x_blessing", "x_hex"]);
+	const out = applyFixes(b, { "spell:x_blessing": "srd_bless", "spell:x_hex": null }, CATALOG);
+	expect(out.state.activeSpells).toMatchObject([{ id: "x_blessing", spellId: "srd_bless", name: "Bless" }, { spellId: "srd_shield" }]);
+});
+
 it("without a match, keeps items and tools as custom, blanks species and background, and leaves out the rest", () => {
 	const b = bundle(
 		{

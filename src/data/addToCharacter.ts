@@ -9,6 +9,7 @@
  * what the first saved instead of overwriting it.
  */
 
+import { loadGear } from "./gear";
 import * as charDb from "../db/characterDb";
 import { oneAtATime } from "./characterQueue";
 import { getAll, getByIds, getById } from "../db/contentDb";
@@ -205,7 +206,7 @@ async function dragLimitBlockFor(
 	const scores =
 		store.activeCharacterId === characterId && store.effectiveScores
 			? store.effectiveScores
-			: effectiveScoresFor(character, classes, features, charSettings, await loadRuleFeatures(character, classes), before.numberOverrides, { inventory: before.inventory, items });
+			: effectiveScoresFor(character, classes, features, charSettings, await loadRuleFeatures(character, classes), before.numberOverrides, { ...(await loadGear(before)), items });
 	const race = character.raceId ? await getById<ContentRace>("contentRaces", character.raceId).catch(() => null) : null;
 	const purse = settings?.trackCoinWeight ? before.money : undefined;
 	const limits = carryingLimits(scores.STR, race?.size ?? null, before.numberOverrides);

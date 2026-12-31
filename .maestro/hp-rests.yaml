@@ -72,7 +72,8 @@ name: HP and rests
       id: "concentration-chip"
     visibilityPercentage: 100
     centerElement: true
-- assertVisible: "Concentrating on Detect Magic"
+# It has a range of Self, so it is active on her too and the chip has its time.
+- assertVisible: "Concentrating on Detect Magic, 10 min left"
 - tapOn:
     id: "concentration-drop"
 - assertNotVisible:

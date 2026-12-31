@@ -5,7 +5,7 @@
  * - The Concentration check that opens by itself after damage while
  *   concentrating: the DC (10 or half the damage), the Constitution save's
  *   breakdown, Roll save and Drop concentration. A failed save ends it.
- * - The "Concentrating: Bless ✕" chip shown in the Conditions box.
+ * - The "Concentrating: Bless ✕" chip shown in the Conditions box, with the time left when the spell is active on the character.
  */
 
 import React from "react";
@@ -16,10 +16,12 @@ import { useTheme } from "../../theme/ThemeContext";
 import { FONTS } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
 import { useSettingsStore } from "../../store/settingsStore";
-import { conditionAdvantage, describeAdvantage, exhaustionParts, rollD20Test, type BonusPart } from "../../engine/rolls";
+import { conditionAdvantage, describeAdvantage, describeBonusDice, exhaustionParts, rollBonusDice, rollD20Test, type BonusPart } from "../../engine/rolls";
 import { saveBreakdown, withContentProficiencies } from "../../engine/skills";
 import type { ContentClass } from "../../types/content";
+import { activeSpellName, timeLabel } from "../../engine/activeSpells";
 import { dropConcentration, EMPTY_COMBAT } from "../../engine/vitals";
+import { ownDice } from "../rolls/useRoller";
 import { BreakdownTable, D20ResultView, PopupText } from "../rolls/RollViews";
 import { openSource } from "../notes/sourcePopups";
 import { recordStateChange } from "./stateHistory";
@@ -56,6 +58,7 @@ export function openConcentrationCheck(popup: PopupController, dc: number, damag
 	const parts = conSaveParts(classes);
 	if (!spell || !parts) return;
 	const total = parts.reduce((n, p) => n + p.amount, 0);
+	const dice = describeBonusDice(ownDice("save"));
 	/** Closes the popup; set once it is open. */
 	let close = () => {};
 	close = popup.open({
@@ -72,6 +75,7 @@ export function openConcentrationCheck(popup: PopupController, dc: number, damag
 					testID="concentration-dc"
 				/>
 				<BreakdownTable parts={parts} totalLabel="Total bonus" total={total} onSource={(s) => openSource(popup, s)} testID="concentration-bonus" />
+				{dice ? <PopupText testID="concentration-dice-note">{dice}</PopupText> : null}
 			</View>
 		),
 		actions: [
@@ -138,7 +142,8 @@ function rollConcentrationSave(popup: PopupController, dc: number, classes: Reco
 	if (!state || !spell || !parts) return;
 	const auto = useSettingsStore.getState().settings?.fastRollAutoAdvantage ?? true;
 	const sources = auto ? conditionAdvantage(state.conditions.map((c) => c.conditionContentId), "save", "CON") : [];
-	const result = rollD20Test(parts, null, sources);
+	const bonuses = [...parts, ...rollBonusDice(ownDice("save"))];
+	const result = rollD20Test(bonuses, null, sources);
 	const kept = result.total >= dc;
 	const next = kept ? state : dropConcentration(state);
 	if (!kept) void store.saveState(next);
@@ -150,7 +155,7 @@ function rollConcentrationSave(popup: PopupController, dc: number, classes: Reco
 			grandTotal: result.total,
 			advantageState: result.advantage,
 			rawD20Rolls: result.dice,
-			modifiers: parts,
+			modifiers: bonuses,
 			context: { dc, kept },
 		},
 		state,
@@ -181,17 +186,20 @@ function rollConcentrationSave(popup: PopupController, dc: number, classes: Reco
 export function ConcentrationChip({ onShowSpell }: { onShowSpell?: (spellId: string) => void }) {
 	const t = useTheme();
 	const spell = useCharacterStore((s) => (s.activeState?.combat ?? EMPTY_COMBAT).concentration);
+	const active = useCharacterStore((s) => s.activeState?.activeSpells?.find((a) => a.concentration));
 	if (!spell) return null;
+	const time = active ? timeLabel(active.timeLeft) : null;
 	return (
 		<View style={[styles.chip, { borderColor: t.accent }]} testID="concentration-chip">
 			<Touchable
 				onLongPress={onShowSpell ? () => onShowSpell(spell.spellId) : undefined}
 				longPressLabel="Show the spell"
-				accessibilityLabel={`Concentrating on ${spell.name}`}
+				accessibilityLabel={`Concentrating on ${spell.name}${time ? `, ${time} left` : ""}`}
 				testID="concentration-chip-label"
 			>
 				<Text style={[styles.text, { color: t.ink }]}>
-					⟳ Concentrating: <Text style={styles.bold}>{spell.name}</Text>
+					⟳ Concentrating: <Text style={styles.bold}>{active ? activeSpellName(active) : spell.name}</Text>
+					{time ? ` · ${time}` : ""}
 				</Text>
 			</Touchable>
 			<Chip label="✕" size="sm" variant="muted" onPress={() => endConcentration("Dropped concentration")} testID="concentration-drop" />

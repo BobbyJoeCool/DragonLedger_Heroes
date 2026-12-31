@@ -60,6 +60,7 @@ function sampleBundle(): CharacterBundle {
 			inspiration: false,
 			maxHpOverride: null,
 			numberOverrides: {},
+			activeSpells: [],
 			money: { ...EMPTY_PURSE, gp: 15 },
 			combat: EMPTY_COMBAT,
 		},

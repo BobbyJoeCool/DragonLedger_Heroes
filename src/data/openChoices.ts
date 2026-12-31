@@ -160,7 +160,7 @@ export async function makeOpenChoice(characterId: string, key: string, value: Ch
 		const chosen = slot.kind === "subclass" && pick.subclassId ? { ...cls, subclassId: pick.subclassId } : cls;
 		const after = classes.map((c) => (c === cls ? chosen : c));
 		const brought = chosen === cls ? [] : subclassBrings(chosen, hpRolls, content);
-		const gear = await loadGear(state.inventory);
+		const gear = await loadGear(state);
 		const max = computedMaxHpFor(character, classes, features, hpRolls, settings, await loadRuleFeatures(character, classes), state.numberOverrides, gear);
 		const maxAfter = computedMaxHpFor(character, after, [...features, ...rows.map((r) => ({ ...r, id: "" }))], hpRolls, settings, await loadRuleFeatures(character, after), state.numberOverrides, gear);
 		const hpGain = Math.max(0, maxAfter - max);
@@ -258,7 +258,7 @@ export async function undoOpenChoice(characterId: string, entry: RollHistoryEntr
 			settings,
 			await loadRuleFeatures(character, after),
 			state.numberOverrides,
-			await loadGear(state.inventory),
+			await loadGear(state),
 		);
 		const list = readOpenChoices(settings.openChoices).filter((c) => !record.addedChoices.includes(c.slot.key));
 		await inTransaction(async (tx) => {
@@ -352,7 +352,7 @@ export async function takeBackChoice(characterId: string, rowId: string, content
 		// The content's own version has a subclass feature's heading; without that class here, the one read from the key works too.
 		const slot = (row && levelChoices(choiceClass(row, subclass), content.features, 0, cls.level).find((s) => s.key === made.choice.slot.key)) ?? made.choice.slot;
 		const left = features.filter((f) => f.id !== rowId);
-		const gear = await loadGear(state.inventory);
+		const gear = await loadGear(state);
 		const who = { character, classes, features, hpRolls, settings, byHand: state.numberOverrides, gear };
 		const maxAfter = computedMaxHpFor(character, classes, left, hpRolls, settings, await loadRuleFeatures(character, classes), state.numberOverrides, gear);
 
