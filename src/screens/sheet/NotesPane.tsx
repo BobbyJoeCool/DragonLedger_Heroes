@@ -13,11 +13,12 @@ import { FONTS, radii } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
 import { useCharacterContent, useSheetEffects } from "../../components/character/useCharacterContent";
 import { useFeatureSources } from "../../components/notes/useFeatureSources";
-import { openAddCustomFeature, openFeatureActions } from "../../components/notes/featurePopups";
+import { openAddCustomFeature, openFeatureActions, useFeatureEffects } from "../../components/notes/featurePopups";
 import { ProficienciesBox } from "../../components/notes/ProficienciesBox";
 import { CharacterBox } from "../../components/notes/CharacterBox";
 import { JournalBox } from "../../components/notes/JournalBox";
 import { buildFeatureGroups, featureResourceKey, type FeatureGroup, type FeatureRow } from "../../engine/features";
+import type { SourcedEffect } from "../../engine/featureText";
 import { proficiencyLists } from "../../engine/proficiencyLists";
 
 /**
@@ -38,6 +39,7 @@ export function NotesPane() {
 	const pools = useCharacterStore((s) => s.activeState?.classResources);
 	const classes = useCharacterStore((s) => s.activeClasses);
 	const updateResources = useCharacterStore((s) => s.updateResources);
+	const featureEffects = useFeatureEffects();
 	const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 	const [showHidden, setShowHidden] = useState(false);
 	const built = useMemo(() => (sources ? buildFeatureGroups(sources, overrides, showHidden) : null), [sources, overrides, showHidden]);
@@ -99,6 +101,7 @@ export function NotesPane() {
 						key={row.key}
 						row={row}
 						open={expanded.has(row.key)}
+						effects={effectsLabel(featureEffects.filter((e) => e.source.key === row.key))}
 						current={pools[featureResourceKey(row.key)]?.current ?? row.uses?.max ?? 0}
 						onToggle={() => toggle(row.key)}
 						onLongPress={() => openFeatureActions(popup, row)}
@@ -143,6 +146,17 @@ export function NotesPane() {
 }
 
 /**
+ * The chip for a feature whose effects the player switched off.
+ *
+ * @param effects - The feature's effects.
+ * @returns "Effects off", "Some effects off", or null when they all count.
+ */
+function effectsLabel(effects: SourcedEffect[]): string | null {
+	const off = effects.filter((e) => e.off).length;
+	return off === 0 ? null : off === effects.length ? "Effects off" : "Some effects off";
+}
+
+/**
  * A group's sticky header: its title and kind chip.
  *
  * @param props.group - The group.
@@ -167,6 +181,7 @@ function GroupHeader({ group }: { group: FeatureGroup }) {
  *
  * @param props.row - The feature.
  * @param props.open - Whether it's expanded.
+ * @param props.effects - The chip saying its effects are switched off, or null.
  * @param props.current - Uses left, when it tracks uses.
  * @param props.onToggle - Tap: opens or closes it.
  * @param props.onLongPress - Long press: its actions.
@@ -176,6 +191,7 @@ function GroupHeader({ group }: { group: FeatureGroup }) {
 function FeatureRowView({
 	row,
 	open,
+	effects,
 	current,
 	onToggle,
 	onLongPress,
@@ -183,6 +199,7 @@ function FeatureRowView({
 }: {
 	row: FeatureRow;
 	open: boolean;
+	effects: string | null;
 	current: number;
 	onToggle: () => void;
 	onLongPress: () => void;
@@ -195,7 +212,7 @@ function FeatureRowView({
 				onPress={onToggle}
 				onLongPress={onLongPress}
 				longPressLabel="Feature actions"
-				accessibilityLabel={`${row.name}${row.level ? `, level ${row.level}` : ""}${row.hidden ? ", hidden" : ""}`}
+				accessibilityLabel={`${row.name}${row.level ? `, level ${row.level}` : ""}${row.hidden ? ", hidden" : ""}${effects ? `, ${effects.toLowerCase()}` : ""}`}
 				accessibilityHint={open ? "Closes the full text" : "Opens the full text"}
 				style={styles.rowTop}
 				testID={`feature-${row.key}`}
@@ -213,6 +230,7 @@ function FeatureRowView({
 				</View>
 				{row.pinned ? <Text style={styles.pin}>📌</Text> : null}
 				{row.badge ? <Chip label={row.badge} size="sm" variant="filled" /> : null}
+				{effects ? <Chip label={effects} size="sm" /> : null}
 				{row.uses ? <Chip label="Resource" size="sm" /> : null}
 				<Text style={[styles.chevron, { color: t.accent }]}>{open ? "▼" : "▶"}</Text>
 			</Touchable>

@@ -292,6 +292,60 @@ describe("Features & Traits", () => {
 	});
 });
 
+describe("Switching effects off", () => {
+	const BLESSED = {
+		id: "b1", characterId: "c1", grantSource: "manual", sourceContentId: null, grantedById: null, grantedAtLevel: null, isAutomatic: false, chosenOptions: null, snapshot: null, name: "Blessed", description: "Lucky you.",
+		mechanicalEffectsOverride: [
+			{ type: "AbilityScoreBonus", id: "s", ability: "STR", amount: 2 },
+			{ type: "FlatBonus", id: "i", target: "initiative", amount: 5 },
+		],
+	} as never;
+
+	it("switches one effect or the whole feature off and on, and marks the row", async () => {
+		seed([], [BLESSED]);
+		await renderPane();
+		longPress("feature-custom:b1");
+		fireEvent.press(screen.getByTestId("feature-action-effects"));
+		const popup = screen.getByTestId("feature-effects");
+		expect(within(popup).getByText("+2 Strength")).toBeTruthy();
+		expect(within(popup).getByText("Lucky you.")).toBeTruthy();
+
+		await act(async () => fireEvent.press(screen.getByTestId("feature-effect-0")));
+		expect(store().activeSettings.featureOverrides).toEqual({ "custom:b1": { effectsOff: ["score:STR"] } });
+		expect(store().effectiveScores?.STR).toBe(16);
+		expect(screen.getByText("Some effects off", { includeHiddenElements: true })).toBeTruthy();
+
+		await act(async () => fireEvent.press(screen.getByTestId("feature-effects-all")));
+		expect(store().resolvedEffects?.flatBonuses.initiative).toBe(0);
+		expect(screen.getByText("Effects off", { includeHiddenElements: true })).toBeTruthy();
+
+		// The single switch keeps its place while the whole feature is off.
+		await act(async () => fireEvent.press(screen.getByTestId("feature-effects-all")));
+		expect(store().activeSettings.featureOverrides).toEqual({ "custom:b1": { effectsOff: ["score:STR"] } });
+		await act(async () => fireEvent.press(screen.getByTestId("feature-effect-0")));
+		expect(store().activeSettings.featureOverrides).toEqual({});
+		expect(store().effectiveScores?.STR).toBe(18);
+	});
+
+	it("keeps both of two quick switches", async () => {
+		seed([], [BLESSED]);
+		await renderPane();
+		longPress("feature-custom:b1");
+		fireEvent.press(screen.getByTestId("feature-action-effects"));
+		await act(async () => {
+			fireEvent.press(screen.getByTestId("feature-effect-0"));
+			fireEvent.press(screen.getByTestId("feature-effect-1"));
+		});
+		expect(store().activeSettings.featureOverrides?.["custom:b1"].effectsOff).toEqual(["score:STR", "flat:initiative:"]);
+	});
+
+	it("has no Effects action for a feature that changes nothing", async () => {
+		await renderPane();
+		longPress("feature-loh");
+		expect(screen.queryByTestId("feature-action-effects")).toBeNull();
+	});
+});
+
 describe("Added feats", () => {
 	it("removes a feat added from the Compendium, after asking", async () => {
 		const added = { id: "fa", characterId: "c1", grantSource: "feat", sourceContentId: "gwm", grantedById: null, grantedAtLevel: 6, isAutomatic: false, chosenOptions: null, mechanicalEffectsOverride: null, snapshot: { name: "Great Weapon Master", text: "Heavy hits.", mechanicalEffects: null }, name: "Great Weapon Master", description: "Heavy hits." };

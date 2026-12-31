@@ -17,7 +17,7 @@ import type { AbilityKey } from "../types/mechanicalEffects";
 import { SKILLS, abilityModifier, proficiencyBonus } from "./abilities";
 import type { ResolvedEffects, ResolvedProficiency } from "./mechanicalEffects";
 import { sumParts, type BonusPart } from "./rolls";
-import { ABILITY_NAMES, type Breakdown } from "./sheetStats";
+import { ABILITY_NAMES, featureParts, sourceLabel, type Breakdown } from "./sheetStats";
 
 /** Display names of the 18 standard skills, by skill key. */
 export const SKILL_NAMES: Record<string, string> = {
@@ -100,14 +100,27 @@ export function proficiencyBreakdown(level: number): Breakdown {
  * @returns The best level found, or "none".
  */
 export function featureProficiency(resolved: Pick<ResolvedEffects, "proficiencies">, category: string, keys: string[], inText = false): ProficiencyChoice {
+	return bestProficiency(resolved, category, keys, inText)?.level ?? "none";
+}
+
+/**
+ * The best proficiency for a key, with what gives it. Takes the same values as {@link featureProficiency}.
+ *
+ * @param resolved - Resolved feature effects.
+ * @param category - "skill", "tool" or "savingThrow".
+ * @param keys - Keys to match (compared case-insensitively).
+ * @param inText - Also match a proficiency whose key is text containing one of the keys.
+ * @returns The proficiency, or null when nothing gives one.
+ */
+function bestProficiency(resolved: Pick<ResolvedEffects, "proficiencies">, category: string, keys: string[], inText = false): ResolvedProficiency | null {
 	const wanted = keys.map((k) => k.toLowerCase());
 	const rank: Record<ProficiencyChoice, number> = { none: 0, half: 1, full: 2, expertise: 3 };
-	let best: ProficiencyChoice = "none";
+	let best: ResolvedProficiency | null = null;
 	for (const p of resolved.proficiencies) {
 		if (p.category !== category) continue;
 		const key = p.key.toLowerCase();
 		const hit = wanted.includes(key) || (inText && wanted.some((w) => w.length > 2 && key.includes(w)));
-		if (hit && rank[p.level] > rank[best]) best = p.level;
+		if (hit && rank[p.level] > rank[best?.level ?? "none"]) best = p;
 	}
 	return best;
 }
@@ -139,16 +152,18 @@ function stringList(raw: string | null | undefined): string[] {
  */
 export function contentProficiencies(firstClass: ContentClass | null, background: ContentBackground | null): ResolvedProficiency[] {
 	const out: ResolvedProficiency[] = [];
+	const byClass = firstClass?.name ? { from: firstClass.name } : {};
+	const byBackground = background?.name ? { from: background.name } : {};
 	for (const name of stringList(firstClass?.savingThrowProficiencies)) {
 		const ability = ABILITY_KEYS.find((k) => ABILITY_NAMES[k].toLowerCase() === name.toLowerCase() || k === name.toUpperCase());
-		if (ability) out.push({ key: ability, category: "savingThrow", level: "full" });
+		if (ability) out.push({ key: ability, category: "savingThrow", level: "full", ...byClass });
 	}
 	const skillText = stringList(background?.skillProficiencies).join(" ").toLowerCase();
 	for (const [key, name] of Object.entries(SKILL_NAMES)) {
-		if (skillText.includes(name.toLowerCase())) out.push({ key, category: "skill", level: "full" });
+		if (skillText.includes(name.toLowerCase())) out.push({ key, category: "skill", level: "full", ...byBackground });
 	}
 	for (const line of stringList(background?.toolProficiencies)) {
-		if (!/^choose/i.test(line.trim())) out.push({ key: line.trim(), category: "tool", level: "full" });
+		if (!/^choose/i.test(line.trim())) out.push({ key: line.trim(), category: "tool", level: "full", ...byBackground });
 	}
 	return out;
 }
@@ -188,13 +203,18 @@ const PROF_LABEL: Record<ProficiencyChoice, string> = {
  * @param prof - Proficiency level.
  * @param scores - Effective ability scores.
  * @param level - Character level.
- * @param flat - Feature bonuses to add (0 for none).
+ * @param flat - Lines for the feature bonuses to add.
+ * @param giver - What gives the proficiency: a feature, class or background, "hand" for the player, or null when unknown.
  * @returns The bonus and its parts.
  */
-function checkWith(ability: AbilityKey, prof: ProficiencyChoice, scores: AbilityScores, level: number, flat: number): Breakdown {
+function checkWith(ability: AbilityKey, prof: ProficiencyChoice, scores: AbilityScores, level: number, flat: BonusPart[] = [], giver: ResolvedProficiency | "hand" | null = null): Breakdown {
 	const parts: BonusPart[] = [{ label: `${ABILITY_NAMES[ability]} modifier`, amount: abilityModifier(scores[ability]) }];
-	if (prof !== "none") parts.push({ label: PROF_LABEL[prof], amount: Math.floor(proficiencyBonus(level) * MULTIPLIER[prof]) });
-	if (flat) parts.push({ label: "Features", amount: flat });
+	if (prof !== "none") {
+		const source = giver === "hand" ? undefined : giver?.source;
+		const by = giver === "hand" ? "set by hand" : source ? sourceLabel(source) : giver?.from;
+		parts.push({ label: by ? `${PROF_LABEL[prof]}: ${by}` : PROF_LABEL[prof], amount: Math.floor(proficiencyBonus(level) * MULTIPLIER[prof]), ...(source ? { source } : {}) });
+	}
+	parts.push(...flat);
 	return { total: sumParts(parts), parts };
 }
 
@@ -206,7 +226,7 @@ function checkWith(ability: AbilityKey, prof: ProficiencyChoice, scores: Ability
  * @returns The bonus and its parts.
  */
 export function abilityCheckBreakdown(ability: AbilityKey, scores: AbilityScores): Breakdown {
-	return checkWith(ability, "none", scores, 1, 0);
+	return checkWith(ability, "none", scores, 1);
 }
 
 /**
@@ -224,8 +244,9 @@ export function saveBreakdown(
 	level: number,
 	resolved: ResolvedEffects,
 ): Breakdown & { proficient: boolean } {
-	const prof = featureProficiency(resolved, "savingThrow", [ability]);
-	return { ...checkWith(ability, prof, scores, level, resolved.flatBonuses.savingThrowAll), proficient: prof !== "none" };
+	const giver = bestProficiency(resolved, "savingThrow", [ability]);
+	const prof = giver?.level ?? "none";
+	return { ...checkWith(ability, prof, scores, level, featureParts(resolved, ["flat:savingThrowAll"], resolved.flatBonuses.savingThrowAll), giver), proficient: prof !== "none" };
 }
 
 /**
@@ -269,9 +290,10 @@ function standardRow(
 ): SkillRow {
 	const defaultAbility = SKILLS[skill] ?? "STR";
 	const ability = entry?.ability ?? defaultAbility;
-	const featureProf = featureProficiency(resolved, "skill", [skill]);
+	const giver = bestProficiency(resolved, "skill", [skill]);
+	const featureProf = giver?.level ?? "none";
 	const proficiency = entry?.proficiency ?? featureProf;
-	const flat = resolved.flatBonuses.skillCheck + (resolved.flatBonuses.perSkill[skill] ?? 0);
+	const flat = featureParts(resolved, ["flat:skillCheck", `skill:${skill}`], resolved.flatBonuses.skillCheck + (resolved.flatBonuses.perSkill[skill] ?? 0));
 	return {
 		id: entry?.id ?? skill,
 		kind: "skill",
@@ -284,7 +306,7 @@ function standardRow(
 		featureProficiency: featureProf,
 		isCopy: !!entry && entry.id !== skill,
 		description: null,
-		breakdown: checkWith(ability, proficiency, scores, level, flat),
+		breakdown: checkWith(ability, proficiency, scores, level, flat, entry?.proficiency ? "hand" : giver),
 	};
 }
 
@@ -372,7 +394,8 @@ export function toolRows(ctx: SkillContext, tools: ContentItem[]): SkillRow[] {
 	const build = (item: ContentItem, entry: SkillEntry | undefined): SkillRow => {
 		const defaultAbility = toolAbility(item.description);
 		const ability = entry?.ability ?? defaultAbility;
-		const featureProf = featureProficiency(resolved, "tool", [item.id, item.name, withoutPrice(item.name)], true);
+		const giver = bestProficiency(resolved, "tool", [item.id, item.name, withoutPrice(item.name)], true);
+		const featureProf = giver?.level ?? "none";
 		const proficiency = entry?.proficiency ?? featureProf;
 		return {
 			id: entry?.id ?? item.id,
@@ -386,7 +409,7 @@ export function toolRows(ctx: SkillContext, tools: ContentItem[]): SkillRow[] {
 			featureProficiency: featureProf,
 			isCopy: !!entry && entry.id !== item.id,
 			description: null,
-			breakdown: checkWith(ability, proficiency, scores, level, 0),
+			breakdown: checkWith(ability, proficiency, scores, level, [], entry?.proficiency ? "hand" : giver),
 		};
 	};
 	for (const item of tools) {
@@ -424,7 +447,7 @@ export function customRows(ctx: SkillContext): SkillRow[] {
 				featureProficiency: "none" as const,
 				isCopy: false,
 				description: e.description,
-				breakdown: checkWith(e.ability, proficiency, scores, level, 0),
+				breakdown: checkWith(e.ability, proficiency, scores, level, [], "hand"),
 			};
 		});
 }

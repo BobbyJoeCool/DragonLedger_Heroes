@@ -5,20 +5,23 @@
  * proficient save fills its half with the accent.
  *
  * Tap a half: fast roll. Long press: breakdown and Roll / Advantage / Disadvantage.
+ * Long press a score: where it comes from.
  */
 
 import React from "react";
 import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
-import { ColorFrame, type AbilityFrameKind } from "../ui";
+import { ColorFrame, usePopup, type AbilityFrameKind } from "../ui";
 import { Touchable } from "../gestures";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS } from "../../theme/tokens";
 import { ABILITY_KEYS, type AbilityScores } from "../../types/character";
 import type { AbilityKey } from "../../types/mechanicalEffects";
 import type { ResolvedEffects } from "../../engine/mechanicalEffects";
-import { ABILITY_NAMES, type Breakdown } from "../../engine/sheetStats";
+import { ABILITY_NAMES, scoreBreakdown, type Breakdown } from "../../engine/sheetStats";
 import { abilityCheckBreakdown, saveBreakdown } from "../../engine/skills";
 import { signed } from "../../engine/rolls";
+import { openFeatureSource } from "../notes/featurePopups";
+import { BreakdownTable, PopupText } from "../rolls/RollViews";
 import type { D20Request, Roller } from "../rolls/useRoller";
 
 /**
@@ -46,6 +49,7 @@ export function abilityRequest(ability: AbilityKey, kind: "check" | "save", b: B
 /**
  * The six ability frames with their MOD | SAV capsules, and the key under them.
  *
+ * @param props.baseScores - Ability scores before features, or null when unknown.
  * @param props.scores - Effective ability scores.
  * @param props.level - Character level.
  * @param props.resolved - Resolved feature effects.
@@ -53,18 +57,44 @@ export function abilityRequest(ability: AbilityKey, kind: "check" | "save", b: B
  * @returns The grid.
  */
 export function AbilityGrid({
+	baseScores,
 	scores,
 	level,
 	resolved,
 	roller,
 }: {
+	baseScores: AbilityScores | null;
 	scores: AbilityScores;
 	level: number;
 	resolved: ResolvedEffects;
 	roller: Roller;
 }) {
 	const t = useTheme();
+	const popup = usePopup();
 	const { width } = useWindowDimensions();
+	/**
+	 * Opens where an ability score comes from.
+	 *
+	 * Side effect: opens a popup.
+	 *
+	 * @param ability - The ability.
+	 */
+	const explainScore = (ability: AbilityKey) => {
+		if (!baseScores) return;
+		const name = ABILITY_NAMES[ability];
+		const b = scoreBreakdown(ability, baseScores, resolved);
+		popup.open({
+			title: name,
+			subtitle: "Ability score",
+			testID: "score-explain",
+			children: (
+				<View>
+					<PopupText>Every 2 points above 10 add 1 to its modifier, and every 2 below take 1 away.</PopupText>
+					<BreakdownTable parts={b.parts} totalLabel={`${name} score`} total={b.total} unsigned onSource={(s) => openFeatureSource(popup, s)} testID="score-breakdown" />
+				</View>
+			),
+		});
+	};
 	const frame = Math.min(116, Math.max(84, (Math.min(width, 520) - 72) / 3));
 
 	return (
@@ -77,11 +107,18 @@ export function AbilityGrid({
 					return (
 						<View key={ability} style={styles.cell} testID={`ability-${ability}`}>
 							<Text style={[styles.name, { color: t.accent, fontFamily: t.fontDisplay }]}>{name}</Text>
-							<ColorFrame kind={ability.toLowerCase() as AbilityFrameKind} width={frame}>
-								<Text testID={`ability-${ability}-score`} style={[styles.score, { color: t.ink, fontSize: frame / 3.6 }]}>
-									{scores[ability]}
-								</Text>
-							</ColorFrame>
+							<Touchable
+								testID={`score-${ability}`}
+								accessibilityLabel={`${name} score ${scores[ability]}`}
+								longPressLabel="Show where it comes from"
+								onLongPress={() => explainScore(ability)}
+							>
+								<ColorFrame kind={ability.toLowerCase() as AbilityFrameKind} width={frame}>
+									<Text testID={`ability-${ability}-score`} style={[styles.score, { color: t.ink, fontSize: frame / 3.6 }]}>
+										{scores[ability]}
+									</Text>
+								</ColorFrame>
+							</Touchable>
 							<View style={[styles.capsule, { borderColor: t.accent, backgroundColor: t.surface, marginTop: -frame / 5.5 }]}>
 								<Touchable
 									testID={`check-${ability}`}

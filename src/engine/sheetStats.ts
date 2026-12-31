@@ -8,8 +8,8 @@
 
 import type { AbilityScores, CharacterClass, InventoryEntry, Loadout } from "../types/character";
 import type { ContentClass, ContentItem } from "../types/content";
-import type { AcFormula, ConditionalSpeed, ResolvedEffects } from "./mechanicalEffects";
-import { abilityModifier, proficiencyBonus } from "./abilities";
+import type { AcFormula, ConditionalSpeed, EffectSource, ResolvedEffects } from "./mechanicalEffects";
+import { abilityModifier, lowestMaximumFirst, proficiencyBonus } from "./abilities";
 import type { AbilityKey } from "../types/mechanicalEffects";
 import { EXHAUSTION_EFFECTS } from "./conditions";
 import { parseDamageFormula, sumParts, type BonusPart, type DamageSpec } from "./rolls";
@@ -21,6 +21,61 @@ const ABILITY_LABELS: Record<AbilityKey, string> = { STR: "Strength", DEX: "Dext
 export interface Breakdown {
 	total: number;
 	parts: BonusPart[];
+}
+
+/**
+ * The breakdown lines for what features add to a number: one per source, by
+ * name. What no known source explains goes in one "Features" line, so the
+ * lines always add up to the total.
+ *
+ * @param resolved - Resolved feature effects.
+ * @param targets - The numbers to list, as in EffectPart ("flat:initiative").
+ * @param total - What features add altogether.
+ * @returns The lines; none when features add nothing.
+ */
+export function featureParts(resolved: Pick<ResolvedEffects, "parts">, targets: readonly string[], total: number): BonusPart[] {
+	const bySource = new Map<string, BonusPart>();
+	for (const { target, amount, source } of resolved.parts) {
+		if (!targets.includes(target)) continue;
+		// Two picks of one feature (an Ability Score Improvement at 4 and at 8) keep a line each.
+		const id = `${source.key}|${source.detail ?? ""}`;
+		const line = bySource.get(id);
+		if (line) line.amount += amount;
+		else bySource.set(id, { label: sourceLabel(source), amount, source });
+	}
+	const lines = [...bySource.values()].filter((p) => p.amount !== 0);
+	const rest = total - sumParts(lines);
+	return rest ? [...lines, { label: "Features", amount: rest }] : lines;
+}
+
+/**
+ * A source's name in a breakdown.
+ *
+ * @param source - The source.
+ * @returns "Alert", or "Ability Score Improvement (level 4)".
+ */
+export function sourceLabel(source: EffectSource): string {
+	return source.detail ? `${source.name} (${source.detail})` : source.name;
+}
+
+/**
+ * An ability score's parts: the starting score and what each feature adds.
+ *
+ * @param ability - The ability.
+ * @param base - The scores before features.
+ * @param resolved - Resolved feature effects.
+ * @returns The score and its parts.
+ */
+export function scoreBreakdown(ability: AbilityKey, base: AbilityScores, resolved: ResolvedEffects): Breakdown {
+	const parts: BonusPart[] = [{ label: "Starting score", amount: base[ability] }, ...featureParts(resolved, [`ability:${ability}`], resolved.abilityBonuses[ability])];
+	// Same order as withScoreIncreases, so each line shows what the increase really added below its maximum.
+	for (const { ability: raised, amount, max, source } of lowestMaximumFirst(resolved.scoreIncreases)) {
+		if (raised !== ability) continue;
+		const now = sumParts(parts);
+		const added = Math.max(now, Math.min(max, now + amount)) - now;
+		if (added) parts.push({ label: `${source ? sourceLabel(source) : "Features"}, up to ${max}`, amount: added, ...(source ? { source } : {}) });
+	}
+	return { total: sumParts(parts), parts };
 }
 
 /**
@@ -72,7 +127,7 @@ export function armorClass(scores: AbilityScores, resolved: ResolvedEffects, equ
 	// A Monk's Unarmored Defense stops working with a shield, so another formula may have to take over.
 	const formula = resolved.ac.formulas.filter((f) => !shield || !f.requiresNoShield).sort((a, b) => worth(b) - worth(a))[0];
 	if (armor) {
-		parts.push({ label: armor.name, amount: armor.baseAc ?? 10 });
+		parts.push({ label: armor.name, amount: armor.baseAc ?? 10, source: { kind: "item", key: armor.id, name: armor.name } });
 		const type = (armor.armorType ?? "").toLowerCase();
 		if (type === "light") parts.push({ label: "Dexterity modifier", amount: dex });
 		else if (type === "medium") {
@@ -80,14 +135,13 @@ export function armorClass(scores: AbilityScores, resolved: ResolvedEffects, equ
 			parts.push({ label: `Dexterity modifier (max ${cap})`, amount: Math.min(dex, cap) });
 		}
 	} else if (formula && worth(formula) > 10 + dex) {
-		parts.push({ label: formula.formula, amount: formula.amount });
+		parts.push({ label: formula.formula, amount: formula.amount, ...(formula.source ? { source: formula.source } : {}) });
 		for (const a of formula.abilities) parts.push({ label: `${ABILITY_LABELS[a]} modifier`, amount: abilityModifier(scores[a]) });
 	} else {
 		parts.push({ label: "Base", amount: 10 }, { label: "Dexterity modifier", amount: dex });
 	}
-	if (shield) parts.push({ label: shield.name, amount: shield.baseAc ?? 2 });
-	const bonus = resolved.ac.bonuses + (armor ? resolved.ac.armorBonuses : 0);
-	if (bonus) parts.push({ label: "Features", amount: bonus });
+	if (shield) parts.push({ label: shield.name, amount: shield.baseAc ?? 2, source: { kind: "item", key: shield.id, name: shield.name } });
+	parts.push(...featureParts(resolved, armor ? ["ac", "acInArmor"] : ["ac"], resolved.ac.bonuses + (armor ? resolved.ac.armorBonuses : 0)));
 	return { total: sumParts(parts), parts };
 }
 
@@ -123,7 +177,10 @@ export function speed(
 ): SpeedInfo {
 	const parts: BonusPart[] = [];
 	const walk = resolved.speedModifiers.walk;
-	if (walk.set !== null && walk.set > baseSpeed) parts.push({ label: "Set by a feature", amount: walk.set });
+	if (walk.set !== null && walk.set > baseSpeed) {
+		const source = resolved.parts.find((p) => p.target === "speedSet" && p.amount === walk.set)?.source;
+		parts.push({ label: source ? sourceLabel(source) : "Set by a feature", amount: walk.set, ...(source ? { source } : {}) });
+	}
 	else parts.push({ label: "Species", amount: baseSpeed });
 	const armor = equipped.find(isBodyArmor);
 	const allowed: Record<ConditionalSpeed["condition"], boolean> = {
@@ -131,8 +188,9 @@ export function speed(
 		noArmorOrShield: !armor && !equipped.some(isShield),
 		noHeavyArmor: armor?.armorType?.toLowerCase() !== "heavy",
 	};
-	const bonus = resolved.conditionalSpeeds.reduce((sum, s) => sum + (allowed[s.condition] ? s.amount : 0), walk.add);
-	if (bonus) parts.push({ label: "Features", amount: bonus });
+	const counting = resolved.conditionalSpeeds.filter((s) => allowed[s.condition]);
+	const conditional = counting.flatMap(({ amount, source }) => (source ? [{ target: "speed", amount, source }] : []));
+	parts.push(...featureParts({ parts: [...resolved.parts, ...conditional] }, ["speed"], counting.reduce((sum, s) => sum + s.amount, walk.add)));
 	const normal = sumParts(parts);
 	const slow = EXHAUSTION_EFFECTS.speedReduction(exhaustionLevel);
 	if (slow > 0) parts.push({ label: `Exhaustion ${exhaustionLevel}`, amount: -slow });
@@ -344,10 +402,10 @@ export function weaponAttack(
 
 	const hitParts: BonusPart[] = [{ label: abilityLabel, amount: mod }];
 	if (proficient) hitParts.push({ label: "Proficiency", amount: proficiencyBonus(level) });
-	if (resolved.flatBonuses.attackRoll) hitParts.push({ label: "Features", amount: resolved.flatBonuses.attackRoll });
+	hitParts.push(...featureParts(resolved, ["flat:attackRoll"], resolved.flatBonuses.attackRoll));
 
 	const damageParts: BonusPart[] = [{ label: abilityLabel, amount: mod }];
-	if (resolved.flatBonuses.damageRoll) damageParts.push({ label: "Features", amount: resolved.flatBonuses.damageRoll });
+	damageParts.push(...featureParts(resolved, ["flat:damageRoll"], resolved.flatBonuses.damageRoll));
 
 	return {
 		entryId: entry.id,
@@ -527,7 +585,9 @@ export function passiveBreakdown(skill: Breakdown): Breakdown {
  * @returns The bonus and its parts.
  */
 export function initiativeBreakdown(scores: AbilityScores, resolved: ResolvedEffects): Breakdown {
-	const parts: BonusPart[] = [{ label: "Dexterity modifier", amount: abilityModifier(scores.DEX) }];
-	if (resolved.flatBonuses.initiative) parts.push({ label: "Features", amount: resolved.flatBonuses.initiative });
+	const parts: BonusPart[] = [
+		{ label: "Dexterity modifier", amount: abilityModifier(scores.DEX) },
+		...featureParts(resolved, ["flat:initiative"], resolved.flatBonuses.initiative),
+	];
 	return { total: sumParts(parts), parts };
 }

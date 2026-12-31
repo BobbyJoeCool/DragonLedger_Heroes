@@ -12,6 +12,32 @@ import type {
 } from "../types/mechanicalEffects";
 import { proficiencyBonus } from "./abilities";
 
+// ─── Sources ────────────────────────────────────────────────────────────────
+
+/** What a change to a number comes from, so the sheet can name it and open it. */
+export interface EffectSource {
+	kind: "feature" | "item";
+	/** A feature's key in the Notes pane (its content id, "saved:<row>" or "custom:<row>"), or an item's content id. */
+	key: string;
+	name: string;
+	/** Tells apart picks of the same feature ("level 4" for an Ability Score Improvement). */
+	detail?: string;
+}
+
+/** One effect with what gives it; the source is null when it isn't known. */
+export interface EffectWithSource {
+	effect: MechanicalEffect;
+	source: EffectSource | null;
+}
+
+/** What one source adds to one number. */
+export interface EffectPart {
+	/** The number: "ability:STR", "flat:initiative", "skill:stealth", "ac", "acInArmor", "speed" or "speedSet". */
+	target: string;
+	amount: number;
+	source: EffectSource;
+}
+
 // ─── Resolved output types ──────────────────────────────────────────────────
 
 export interface ResolvedAbilityBonuses {
@@ -28,6 +54,7 @@ export interface ScoreIncrease {
 	ability: AbilityKey;
 	amount: number;
 	max: number;
+	source?: EffectSource;
 }
 
 export type ProficiencyLevel = "half" | "full" | "expertise";
@@ -36,6 +63,10 @@ export interface ResolvedProficiency {
 	key: string;
 	category: ProficiencyGrantEffect["category"];
 	level: ProficiencyLevel;
+	/** The feature that gives it. */
+	source?: EffectSource;
+	/** The class or background that gives it directly ("Fighter"). */
+	from?: string;
 }
 
 export interface ResolvedSpeeds {
@@ -80,6 +111,7 @@ export interface AcFormula {
 	abilities: AbilityKey[];
 	requiresUnarmored: boolean;
 	requiresNoShield: boolean;
+	source?: EffectSource;
 }
 
 /** Armor class from features. Which formula is best depends on the scores and what's worn, so the sheet picks it. */
@@ -94,6 +126,7 @@ export interface ResolvedAC {
 export interface ConditionalSpeed {
 	amount: number;
 	condition: NonNullable<SpeedModifierEffect["condition"]>;
+	source?: EffectSource;
 }
 
 export interface ResolvedSenses {
@@ -127,6 +160,8 @@ export interface ResolvedEffects {
 	senses: ResolvedSenses;
 	resources: ResolvedResource[];
 	customDescriptions: string[];
+	/** What each known source adds to the totals above, for breakdowns. */
+	parts: EffectPart[];
 }
 
 /** The conditions the sheet can check. Older imports could save any text here, which never stopped the bonus. */
@@ -134,10 +169,28 @@ const SPEED_CONDITIONS = new Set<string | undefined>(["noArmor", "noArmorOrShiel
 
 // ─── Resolution ─────────────────────────────────────────────────────────────
 
+/**
+ * Adds up effects whose sources aren't known or don't matter (previews, imports).
+ *
+ * @param effects - The effects.
+ * @param characterLevel - The character's total level.
+ * @returns The totals, with no named parts.
+ */
 export function resolveMechanicalEffects(
 	effects: MechanicalEffect[],
 	characterLevel: number,
 ): ResolvedEffects {
+	return resolveSourcedEffects(effects.map((effect) => ({ effect, source: null })), characterLevel);
+}
+
+/**
+ * Adds up a character's effects, keeping what each source adds so the sheet can name it.
+ *
+ * @param effects - The effects that count, with their sources.
+ * @param characterLevel - The character's total level.
+ * @returns The totals and their parts.
+ */
+export function resolveSourcedEffects(effects: readonly EffectWithSource[], characterLevel: number): ResolvedEffects {
 	const result: ResolvedEffects = {
 		abilityBonuses: { STR: 0, DEX: 0, CON: 0, INT: 0, WIS: 0, CHA: 0 },
 		scoreIncreases: [],
@@ -167,37 +220,57 @@ export function resolveMechanicalEffects(
 		senses: { darkvision: 0, blindsight: 0, tremorsense: 0, truesight: 0 },
 		resources: [],
 		customDescriptions: [],
+		parts: [],
+	};
+	/**
+	 * Notes what a source adds to a number.
+	 *
+	 * @param source - The source, or null when unknown (then nothing is noted).
+	 * @param target - The number, as in {@link EffectPart}.
+	 * @param amount - What it adds.
+	 */
+	const note = (source: EffectSource | null, target: string, amount: number) => {
+		if (source && amount) result.parts.push({ target, amount, source });
 	};
 
 	const speedSets: Record<string, number[]> = {};
 	const speedAdds: Record<string, number[]> = {};
 	const senseSets: Record<string, number[]> = {};
 	const senseAdds: Record<string, number[]> = {};
-	const profMap = new Map<string, ProficiencyLevel>();
+	const profMap = new Map<string, { level: ProficiencyLevel; source: EffectSource | null }>();
 
-	for (const effect of effects) {
+	for (const { effect, source } of effects) {
+		const named = source ? { source } : {};
 		switch (effect.type) {
 			case "AbilityScoreBonus":
-				if (effect.max !== undefined && effect.ability !== "CHOICE") result.scoreIncreases.push({ ability: effect.ability, amount: effect.amount, max: effect.max });
-				else resolveAbilityBonus(result.abilityBonuses, effect);
+				if (effect.max !== undefined && effect.ability !== "CHOICE") result.scoreIncreases.push({ ability: effect.ability, amount: effect.amount, max: effect.max, ...named });
+				else {
+					resolveAbilityBonus(result.abilityBonuses, effect);
+					if (effect.ability !== "CHOICE") note(source, `ability:${effect.ability}`, effect.amount);
+				}
 				break;
 			case "ProficiencyGrant":
-				resolveProficiency(profMap, effect);
+				resolveProficiency(profMap, effect, source);
 				break;
 			case "SpeedModifier":
 				if (effect.equalsWalk) result.speedModifiers[effect.mode].equalsWalk = true;
 				else if (SPEED_CONDITIONS.has(effect.condition) && effect.mode === "walk" && effect.operation === "add") {
-					result.conditionalSpeeds.push({ amount: effect.amount, condition: effect.condition! });
-				} else resolveSpeed(speedSets, speedAdds, effect);
+					result.conditionalSpeeds.push({ amount: effect.amount, condition: effect.condition!, ...named });
+				} else {
+					resolveSpeed(speedSets, speedAdds, effect);
+					if (effect.mode === "walk") note(source, effect.operation === "set" ? "speedSet" : "speed", effect.amount);
+				}
 				break;
 			case "FlatBonus":
 				resolveFlatBonus(result.flatBonuses, effect, characterLevel);
+				note(source, effect.skillKey ? `skill:${effect.skillKey}` : `flat:${effect.target}`, flatAmount(effect, characterLevel));
 				break;
 			case "DamageResistance":
 				resolveDamageResistance(result.damageResistances, effect);
 				break;
 			case "AC":
-				resolveAC(result.ac, effect);
+				resolveAC(result.ac, effect, source);
+				if (effect.mode === "bonus") note(source, effect.requiresArmor ? "acInArmor" : "ac", effect.amount ?? 0);
 				break;
 			case "SenseGrant":
 				resolveSense(senseSets, senseAdds, effect);
@@ -211,12 +284,13 @@ export function resolveMechanicalEffects(
 		}
 	}
 
-	result.proficiencies = Array.from(profMap.entries()).map(([key, level]) => {
+	result.proficiencies = Array.from(profMap.entries()).map(([key, { level, source }]) => {
 		const parts = key.split("::");
 		return {
 			key: parts[1],
 			category: parts[0] as ProficiencyGrantEffect["category"],
 			level,
+			...(source ? { source } : {}),
 		};
 	});
 
@@ -256,16 +330,24 @@ const PROF_RANK: Record<ProficiencyLevel, number> = {
 	expertise: 2,
 };
 
+/**
+ * Adds the proficiencies one effect gives, keeping the best level of each.
+ *
+ * @param profMap - The best level so far, and what gives it; changed in place.
+ * @param effect - The effect.
+ * @param source - What gives it, or null when unknown.
+ */
 function resolveProficiency(
-	profMap: Map<string, ProficiencyLevel>,
+	profMap: Map<string, { level: ProficiencyLevel; source: EffectSource | null }>,
 	effect: ProficiencyGrantEffect,
+	source: EffectSource | null,
 ): void {
 	const level = effect.proficiencyLevel ?? "full";
 	for (const opt of effect.options) {
 		const key = `${effect.category}::${opt}`;
 		const existing = profMap.get(key);
-		if (!existing || PROF_RANK[level] > PROF_RANK[existing]) {
-			profMap.set(key, level);
+		if (!existing || PROF_RANK[level] > PROF_RANK[existing.level]) {
+			profMap.set(key, { level, source });
 		}
 	}
 }
@@ -283,6 +365,17 @@ function resolveSpeed(
 }
 
 /**
+ * What a flat bonus comes to at a level.
+ *
+ * @param effect - The effect.
+ * @param characterLevel - The character's total level.
+ * @returns The amount.
+ */
+export function flatAmount(effect: FlatBonusEffect, characterLevel: number): number {
+	return (effect.perLevel ? effect.amount * characterLevel : effect.amount) + (effect.proficiency ? proficiencyBonus(characterLevel) : 0);
+}
+
+/**
  * Adds one flat bonus, worked out for the character's level.
  *
  * @param bonuses - The bonuses so far; changed in place.
@@ -294,7 +387,7 @@ function resolveFlatBonus(
 	effect: FlatBonusEffect,
 	characterLevel: number,
 ): void {
-	const amount = (effect.perLevel ? effect.amount * characterLevel : effect.amount) + (effect.proficiency ? proficiencyBonus(characterLevel) : 0);
+	const amount = flatAmount(effect, characterLevel);
 	if (effect.skillKey) {
 		bonuses.perSkill[effect.skillKey] =
 			(bonuses.perSkill[effect.skillKey] ?? 0) + amount;
@@ -320,10 +413,12 @@ function resolveDamageResistance(
  *
  * @param ac - The armor class so far; changed in place.
  * @param effect - The effect.
+ * @param source - What gives it, or null when unknown.
  */
 function resolveAC(
 	ac: ResolvedAC,
 	effect: ACEffect,
+	source: EffectSource | null,
 ): void {
 	if (effect.mode === "formula" && effect.formula) {
 		ac.formulas.push({
@@ -332,6 +427,7 @@ function resolveAC(
 			abilities: effect.abilities ?? [],
 			requiresUnarmored: effect.requiresUnarmored ?? false,
 			requiresNoShield: effect.requiresNoShield ?? false,
+			...(source ? { source } : {}),
 		});
 	} else if (effect.mode === "bonus" && effect.amount) {
 		if (effect.requiresArmor) ac.armorBonuses += effect.amount;

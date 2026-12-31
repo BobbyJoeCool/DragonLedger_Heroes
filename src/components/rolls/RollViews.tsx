@@ -5,8 +5,10 @@
 
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { Touchable } from "../gestures";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS } from "../../theme/tokens";
+import type { EffectSource } from "../../engine/mechanicalEffects";
 import { signed, type BonusPart, type D20TestResult, type DamageResult } from "../../engine/rolls";
 
 /**
@@ -124,7 +126,8 @@ export function DamageResultView({ result, testID }: { result: DamageResult; tes
  * @param props.totalLabel - Label of the total row ("Attack bonus").
  * @param props.total - The total; defaults to the parts' sum.
  * @param props.unsigned - Show amounts without + signs (for AC, speed).
- * @param props.testID - Test id.
+ * @param props.onSource - Opens the feature or item a line comes from; lines that have one can then be tapped.
+ * @param props.testID - Test id; a line that can be tapped gets `${testID}-source-${index}`.
  * @returns The table.
  */
 export function BreakdownTable({
@@ -132,12 +135,14 @@ export function BreakdownTable({
 	totalLabel,
 	total,
 	unsigned = false,
+	onSource,
 	testID,
 }: {
 	parts: BonusPart[];
 	totalLabel: string;
 	total?: number;
 	unsigned?: boolean;
+	onSource?: (source: EffectSource) => void;
 	testID?: string;
 }) {
 	const t = useTheme();
@@ -145,12 +150,30 @@ export function BreakdownTable({
 	const fmt = (n: number) => (unsigned ? String(n) : signed(n));
 	return (
 		<View testID={testID} style={[styles.table, { borderColor: t.border, backgroundColor: t.surface }]}>
-			{parts.map((p, i) => (
-				<View key={`${p.label}-${i}`} style={[styles.row, { borderBottomColor: t.border }]}>
-					<Text style={[styles.rowLabel, { color: t.ink }]}>{p.label}</Text>
-					<Text style={[styles.rowValue, { color: t.ink }]}>{fmt(p.amount)}</Text>
-				</View>
-			))}
+			{parts.map((p, i) => {
+				const { source } = p;
+				if (source && onSource) {
+					return (
+						<Touchable
+							key={`${p.label}-${i}`}
+							onPress={() => onSource(source)}
+							accessibilityLabel={`${p.label}, ${fmt(p.amount)}`}
+							accessibilityHint="Opens where it comes from"
+							style={[styles.row, styles.sourceRow, { borderBottomColor: t.border }]}
+							testID={testID ? `${testID}-source-${i}` : undefined}
+						>
+							<Text style={[styles.rowLabel, { color: t.accent }]}>{p.label} ›</Text>
+							<Text style={[styles.rowValue, { color: t.ink }]}>{fmt(p.amount)}</Text>
+						</Touchable>
+					);
+				}
+				return (
+					<View key={`${p.label}-${i}`} style={[styles.row, { borderBottomColor: t.border }]}>
+						<Text style={[styles.rowLabel, { color: t.ink }]}>{p.label}</Text>
+						<Text style={[styles.rowValue, { color: t.ink }]}>{fmt(p.amount)}</Text>
+					</View>
+				);
+			})}
 			<View style={styles.row}>
 				<Text style={[styles.rowLabel, styles.bold, { color: t.ink }]}>{totalLabel}</Text>
 				<Text style={[styles.rowValue, styles.bold, { color: t.ink }]}>{fmt(sum)}</Text>
@@ -195,6 +218,8 @@ const styles = StyleSheet.create({
 		borderBottomWidth: StyleSheet.hairlineWidth,
 		borderBottomColor: "transparent",
 	},
+	// Tall enough to tap.
+	sourceRow: { minHeight: 44, alignItems: "center" },
 	rowLabel: { fontFamily: FONTS.body, fontSize: 16, flexShrink: 1 },
 	rowValue: { fontFamily: FONTS.body, fontSize: 16 },
 	bold: { fontFamily: FONTS.bodyBold },

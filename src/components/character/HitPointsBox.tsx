@@ -23,7 +23,8 @@ import * as charDb from "../../db/characterDb";
 import { abilityModifier } from "../../engine/abilities";
 import { rollDie } from "../../engine/dice";
 import { adjustForDamageType, applyHpChange, effectiveMaxHp, levelHp, type HpChangeMode } from "../../engine/hp";
-import { hitDicePools, spendHitDice, type HitDicePool } from "../../engine/sheetStats";
+import { featureParts, hitDicePools, spendHitDice, type HitDicePool } from "../../engine/sheetStats";
+import { openFeatureSource } from "../notes/featurePopups";
 import type { BonusPart } from "../../engine/rolls";
 import { exhaustionParts, type BonusPart as RollPart } from "../../engine/rolls";
 import { applyDeathSaveRoll, isDead, isStable, revive, takeDamage, type DeathSaveResult } from "../../engine/vitals";
@@ -190,8 +191,8 @@ function rollDeathSave(popup: PopupController) {
 	const state = store.activeState;
 	if (!state) return;
 	const parts: RollPart[] = [];
-	const all = store.resolvedEffects?.flatBonuses.savingThrowAll ?? 0;
-	if (all) parts.push({ label: "Bonus to all saves", amount: all });
+	const effects = store.resolvedEffects;
+	if (effects) parts.push(...featureParts(effects, ["flat:savingThrowAll"], effects.flatBonuses.savingThrowAll));
 	parts.push(...exhaustionParts(state.exhaustionLevel));
 	const natural = rollDie(20);
 	const total = natural + parts.reduce((n, p) => n + p.amount, 0);
@@ -677,6 +678,7 @@ function MaxHpPanel({ classes }: { classes: Record<string, ContentClass> }) {
 	const scores = useCharacterStore((s) => s.effectiveScores);
 	const computed = useCharacterStore((s) => s.computedMaxHp);
 	const saveState = useCharacterStore((s) => s.saveState);
+	const popup = usePopup();
 	const [recent, setRecent] = useState<RollHistoryEntry[]>([]);
 	const [override, setOverride] = useState(state?.maxHpOverride ?? computed);
 
@@ -697,11 +699,11 @@ function MaxHpPanel({ classes }: { classes: Record<string, ContentClass> }) {
 			label: `Level ${r.characterLevel} (${classes[r.classId]?.name ?? r.classId}, ${r.method}${conMod ? `, CON ${conMod > 0 ? "+" : "−"}${Math.abs(conMod)}` : ""})`,
 			amount: levelHp(r.rollValue, conMod),
 		}));
-	if (resolved?.flatBonuses.maxHp) parts.push({ label: "Features", amount: resolved.flatBonuses.maxHp });
+	if (resolved) parts.push(...featureParts(resolved, ["flat:maxHp"], resolved.flatBonuses.maxHp));
 
 	return (
 		<View>
-			<BreakdownTable parts={parts} totalLabel="Maximum HP" total={computed} unsigned testID="hp-max-breakdown" />
+			<BreakdownTable parts={parts} totalLabel="Maximum HP" total={computed} unsigned onSource={(s) => openFeatureSource(popup, s)} testID="hp-max-breakdown" />
 			{state.maxHpOverride !== null ? (
 				<Text testID="hp-max-override-note" style={[styles.note, { color: t.muted }]}>
 					Set by hand to {state.maxHpOverride}.

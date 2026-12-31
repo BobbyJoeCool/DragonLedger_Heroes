@@ -822,7 +822,15 @@ describe("core stats", () => {
 	it("long press explains Armor Class", async () => {
 		await renderPane();
 		fireEvent(screen.getByTestId("stat-armorClass"), "longPress");
-		expect(within(screen.getByTestId("stat-breakdown")).getByText("Chain Mail")).toBeTruthy();
+		expect(within(screen.getByTestId("stat-breakdown")).getByText("Chain Mail ›")).toBeTruthy();
+	});
+
+	it("opens worn armor's actions from its Armor Class line", async () => {
+		await renderPane();
+		fireEvent(screen.getByTestId("stat-armorClass"), "longPress");
+		fireEvent.press(screen.getByLabelText("Chain Mail, 16"));
+		expect(screen.queryByTestId("stat-explain")).toBeNull();
+		expect(screen.getByText("Take off")).toBeTruthy();
 	});
 
 	it("tapping Initiative rolls it", async () => {

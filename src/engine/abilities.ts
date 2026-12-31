@@ -44,7 +44,7 @@ export function proficiencyBonus(characterLevel: number): number {
  * @param increases - The increases, in any order.
  * @returns A new list; equal maximums keep their order.
  */
-function lowestMaximumFirst(increases: readonly ScoreIncrease[]): ScoreIncrease[] {
+export function lowestMaximumFirst(increases: readonly ScoreIncrease[]): ScoreIncrease[] {
 	return [...increases].sort((a, b) => a.max - b.max);
 }
 

@@ -120,8 +120,8 @@ describe("armorClass", () => {
 		const ac = armorClass(SCORES, resolved(), [CHAIN_MAIL, SHIELD]);
 		expect(ac.total).toBe(18);
 		expect(ac.parts).toEqual([
-			{ label: "Chain Mail", amount: 16 },
-			{ label: "Shield", amount: 2 },
+			{ label: "Chain Mail", amount: 16, source: expect.objectContaining({ kind: "item", name: "Chain Mail" }) },
+			{ label: "Shield", amount: 2, source: expect.objectContaining({ kind: "item", name: "Shield" }) },
 		]);
 	});
 

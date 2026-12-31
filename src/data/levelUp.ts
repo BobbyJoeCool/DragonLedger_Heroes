@@ -96,7 +96,7 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 			plan.hp.rollValue,
 			plan.conBefore,
 			plan.conAfter,
-			levelUpFeatureHp(character, withEditedText(features, settings.featureOverrides), classes, plan.classId, plan.choices, content),
+			levelUpFeatureHp(character, withEditedText(features, settings.featureOverrides), classes, plan.classId, plan.choices, content, settings.featureOverrides),
 		);
 		const currentHp = (state.maxHpOverride ?? null) === null ? hpAfterLevelUp(state.currentHp, hpGain) : state.currentHp;
 		const className = content.classes.find((c) => c.id === plan.classId)?.name ?? "class";

@@ -1,19 +1,23 @@
 /**
  * The Notes pane's feature popups (docs/UI_DESIGN.md, "Notes pane"; board 24):
- * the long-press actions (pin, edit text, track uses, restore rules text,
- * hide), and adding a custom feature. Changes to content features are saved
+ * the long-press actions (pin, edit text, track uses, switch effects off,
+ * restore rules text, hide), a feature opened from a number, and adding a custom feature. Changes to content features are saved
  * as overrides in the character's settings; custom features are "manual"
  * characterFeatures rows.
  */
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { Button, SegmentedControl, Stepper, Switch, type PopupController } from "../ui";
 import { useTheme } from "../../theme/ThemeContext";
+import { FONTS } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
 import { getCharacterSettings, getCharacterState, saveCharacterSettings, saveCharacterState } from "../../db/characterDb";
 import { featureResourceKey, setFeatureOverride, type CustomFeatureOptions, type FeatureRow } from "../../engine/features";
-import type { FeatureOverride } from "../../types/character";
+import { describeEffect } from "../../engine/effectText";
+import { characterEffectList, withEditedText, type RuleFeature, type SourcedEffect } from "../../engine/featureText";
+import type { EffectSource } from "../../engine/mechanicalEffects";
+import type { CharacterClass, CharacterFeature, FeatureOverride } from "../../types/character";
 import { ActionList, LabelledField, notesStyles, type NotesAction } from "./notesShared";
 import { PopupText } from "../rolls/RollViews";
 
@@ -24,6 +28,9 @@ const RESET_OPTIONS = [
 	{ value: "longRest" as const, label: "Long rest" },
 	{ value: "shortRest" as const, label: "Short rest" },
 ];
+
+/** Fields to set on a feature's override; undefined clears one. */
+type OverrideChange = Partial<Record<keyof FeatureOverride, FeatureOverride[keyof FeatureOverride] | undefined>>;
 
 /** Override saves run one after another, so they reach the database in order. */
 let overrideQueue: Promise<void> = Promise.resolve();
@@ -42,21 +49,29 @@ const pendingOverrides = new Map<string, Record<string, FeatureOverride>>();
  * its pool too (on the saved state if the character has been closed).
  *
  * @param key - The feature key.
- * @param change - The fields to change (undefined clears one).
+ * @param change - The fields to change (undefined clears one), or a function that works them out from the feature's latest override.
  * @param characterId - The character it belongs to; defaults to the active one.
  * @returns Resolves when this save is done; at once with no character.
  */
 export function saveFeatureOverride(
 	key: string,
-	change: Partial<Record<keyof FeatureOverride, FeatureOverride[keyof FeatureOverride] | undefined>>,
+	change: OverrideChange | ((now: FeatureOverride) => OverrideChange),
 	characterId?: string,
 ): Promise<void> {
+	/**
+	 * The overrides with this change in them.
+	 *
+	 * @param from - The overrides it's made on.
+	 * @returns The new overrides.
+	 */
+	const changed = (from: Record<string, FeatureOverride> | undefined) =>
+		setFeatureOverride(from, key, typeof change === "function" ? change(from?.[key] ?? {}) : change);
 	const store = useCharacterStore.getState();
 	const id = characterId ?? store.activeCharacterId;
 	if (!id) return Promise.resolve();
 	// Worked out now while the character is open; otherwise from its saved settings when the save runs.
 	const featureOverrides =
-		store.activeCharacterId === id ? setFeatureOverride(pendingOverrides.get(id) ?? store.activeSettings.featureOverrides, key, change) : null;
+		store.activeCharacterId === id ? changed(pendingOverrides.get(id) ?? store.activeSettings.featureOverrides) : null;
 	if (featureOverrides) pendingOverrides.set(id, featureOverrides);
 	overrideQueue = overrideQueue
 		.catch(() => {})
@@ -65,12 +80,12 @@ export function saveFeatureOverride(
 			if (latest.activeCharacterId !== id) {
 				// The character isn't open: merge into its saved settings instead.
 				const saved = await getCharacterSettings(id);
-				await saveCharacterSettings(id, { ...saved, featureOverrides: featureOverrides ?? setFeatureOverride(saved.featureOverrides, key, change) });
+				await saveCharacterSettings(id, { ...saved, featureOverrides: featureOverrides ?? changed(saved.featureOverrides) });
 			} else {
-				const next = featureOverrides ?? setFeatureOverride(latest.activeSettings.featureOverrides, key, change);
+				const next = featureOverrides ?? changed(latest.activeSettings.featureOverrides);
 				await latest.saveSettings({ ...latest.activeSettings, featureOverrides: next });
 			}
-			if ("uses" in change) await savePool(id, featureResourceKey(key), change.uses as Uses | undefined);
+			if (typeof change !== "function" && "uses" in change) await savePool(id, featureResourceKey(key), change.uses as Uses | undefined);
 		})
 		.finally(() => {
 			if (featureOverrides && pendingOverrides.get(id) === featureOverrides) pendingOverrides.delete(id);
@@ -131,6 +146,9 @@ export function openFeatureActions(popup: PopupController, row: FeatureRow): voi
 		{ key: "edit", icon: "✎", label: "Edit text", hint: "your own wording", run: () => openEditFeatureText(popup, row) },
 		{ key: "uses", icon: "◐", label: row.uses ? "Change uses" : "Track uses", hint: "adds pips to Resources", run: () => openTrackUses(popup, row) },
 	];
+	if (effectsNow().some((e) => e.source.key === row.key)) {
+		rows.push({ key: "effects", icon: "±", label: "Effects", hint: "switch off or on", run: () => openFeatureEffects(popup, { kind: "feature", key: row.key, name: row.name }) });
+	}
 	if (row.edited && !row.customId) {
 		rows.push({ key: "restore", icon: "⇅", label: "Restore rules text", run: () => void saveFeatureOverride(row.key, { text: undefined }) });
 	}
@@ -164,6 +182,143 @@ export function openFeatureActions(popup: PopupController, row: FeatureRow): voi
 			/>
 		),
 	});
+}
+
+/**
+ * Every effect of a character's features, with the player's own text and switches applied.
+ *
+ * @param s - The character's features, rules features, classes and settings.
+ * @returns The effects, the ones switched off included.
+ */
+function effectsFor(s: { activeFeatures: CharacterFeature[]; activeRules: RuleFeature[]; activeClasses: CharacterClass[]; activeSettings: { featureOverrides?: Record<string, FeatureOverride> } }): SourcedEffect[] {
+	const overrides = s.activeSettings.featureOverrides;
+	return characterEffectList(withEditedText(s.activeFeatures, overrides), s.activeRules, s.activeClasses, overrides);
+}
+
+/**
+ * The open character's effects, read once.
+ *
+ * @returns The effects, the ones switched off included.
+ */
+function effectsNow(): SourcedEffect[] {
+	return effectsFor(useCharacterStore.getState());
+}
+
+/**
+ * The open character's effects, kept up to date.
+ *
+ * @returns The effects, the ones switched off included.
+ */
+export function useFeatureEffects(): SourcedEffect[] {
+	const activeFeatures = useCharacterStore((s) => s.activeFeatures);
+	const activeRules = useCharacterStore((s) => s.activeRules);
+	const activeClasses = useCharacterStore((s) => s.activeClasses);
+	const activeSettings = useCharacterStore((s) => s.activeSettings);
+	return useMemo(() => effectsFor({ activeFeatures, activeRules, activeClasses, activeSettings }), [activeFeatures, activeRules, activeClasses, activeSettings]);
+}
+
+/**
+ * Opens the feature a number's breakdown line comes from. The breakdown
+ * closes first: a switch can change its number, and it doesn't update.
+ *
+ * Side effects: closes the top popup and opens another. Does nothing for an item.
+ *
+ * @param popup - The popup controller.
+ * @param source - The line's source.
+ */
+export function openFeatureSource(popup: PopupController, source: EffectSource): void {
+	if (source.kind !== "feature") return;
+	popup.closeTop();
+	openFeatureEffects(popup, source);
+}
+
+/**
+ * Opens a feature's effects, each with a switch, and its text.
+ *
+ * Side effects: opens a popup; the switches save the character's settings.
+ *
+ * @param popup - The popup controller.
+ * @param source - The feature.
+ */
+export function openFeatureEffects(popup: PopupController, source: EffectSource): void {
+	popup.open({
+		title: source.name,
+		subtitle: "Effects on this character",
+		testID: "feature-effects",
+		children: <FeatureEffectsPanel featureKey={source.key} />,
+	});
+}
+
+/**
+ * A feature's effects popup: a switch for the whole feature when it has more
+ * than one effect, a switch per effect, then the feature's text.
+ *
+ * Side effect: the switches save the character's settings.
+ *
+ * @param props.featureKey - The feature's key.
+ * @returns The panel.
+ */
+function FeatureEffectsPanel({ featureKey }: { featureKey: string }) {
+	const t = useTheme();
+	const effects = useFeatureEffects().filter((e) => e.source.key === featureKey);
+	const override = useCharacterStore((s) => s.activeSettings.featureOverrides?.[featureKey]);
+	const level = useCharacterStore((s) => s.characterLevel);
+	const rule = useCharacterStore((s) => s.activeRules.find((r) => (r.rowKey ?? r.id) === featureKey));
+	const row = useCharacterStore((s) => s.activeFeatures.find((f) => featureKey === `custom:${f.id}` || featureKey === `saved:${f.id}`));
+	const allOff = !!override?.switchedOff;
+	const text = override?.text ?? rule?.text ?? row?.description ?? row?.snapshot?.text ?? null;
+	if (!effects.length) return <PopupText testID="feature-effects-none">This feature doesn't change any numbers.</PopupText>;
+
+	/**
+	 * Switches one effect off or on.
+	 *
+	 * Side effect: saves the character's settings.
+	 *
+	 * @param effectKey - The effect.
+	 * @param on - Whether it counts.
+	 */
+	const setEffect = (effectKey: string, on: boolean) =>
+		void saveFeatureOverride(featureKey, (now) => {
+			const off = (now.effectsOff ?? []).filter((k) => k !== effectKey);
+			if (!on) off.push(effectKey);
+			return { effectsOff: off.length ? off : undefined };
+		});
+
+	// With one effect, a second switch for the whole feature would do the same thing. It stays while it's
+	// off, or a feature that lost its other effects could never be switched back on.
+	const showAll = effects.length > 1 || allOff;
+	return (
+		<View style={notesStyles.form}>
+			{showAll ? (
+				<View style={notesStyles.row}>
+					<Text style={[notesStyles.body, notesStyles.flex, { color: t.ink, fontFamily: FONTS.bodySemiBold }]}>Whole feature</Text>
+					<Switch
+						value={!allOff}
+						onValueChange={(on) => void saveFeatureOverride(featureKey, { switchedOff: !on })}
+						accessibilityLabel="Whole feature"
+						testID="feature-effects-all"
+					/>
+				</View>
+			) : null}
+			{effects.map((e, i) => {
+				const label = `${describeEffect(e.effect, level)}${e.source.detail ? ` (${e.source.detail})` : ""}`;
+				return (
+					<View key={e.effectKey} style={notesStyles.row}>
+						<Text style={[notesStyles.body, notesStyles.flex, { color: e.off ? t.muted : t.ink }]}>{label}</Text>
+						<Switch
+							value={!override?.effectsOff?.includes(e.effectKey)}
+							disabled={allOff}
+							onValueChange={(on) => setEffect(e.effectKey, on)}
+							accessibilityLabel={label}
+							testID={`feature-effect-${i}`}
+						/>
+					</View>
+				);
+			})}
+			<Text style={[notesStyles.body, { color: t.muted, fontSize: 15 }]}>Off means it doesn't count for this character. The feature stays on the sheet.</Text>
+			{text ? <PopupText testID="feature-effects-text">{text}</PopupText> : null}
+		</View>
+	);
 }
 
 /**

@@ -10,6 +10,7 @@
 import type { CritRule } from "../types/character";
 import { rollDie, type AdvantageState } from "./dice";
 import { EXHAUSTION_EFFECTS } from "./conditions";
+import type { EffectSource } from "./mechanicalEffects";
 
 /** What kind of d20 test is being rolled; decides which conditions apply. */
 export type D20TestKind = "attack" | "check" | "save" | "initiative";
@@ -18,6 +19,8 @@ export type D20TestKind = "attack" | "check" | "save" | "initiative";
 export interface BonusPart {
 	label: string;
 	amount: number;
+	/** The feature or item it comes from, when the player can open it. */
+	source?: EffectSource;
 }
 
 /** Advantage or disadvantage from one source, with the reason shown to the player. */

@@ -282,7 +282,7 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 	}, [slots, picks, scores]);
 	const chosen = slots.filter((s) => usable[s.key]).map((s) => ({ slot: s, value: usable[s.key] }));
 	// Dwarven Toughness and the like add to the level's hit points too.
-	const gaining = character && cls && content ? ([character, withEditedText(features, settings.featureOverrides), classes, cls.id, chosen, content] as const) : null;
+	const gaining = character && cls && content ? ([character, withEditedText(features, settings.featureOverrides), classes, cls.id, chosen, content, settings.featureOverrides] as const) : null;
 	const featureGain = gaining ? levelUpFeatureHp(...gaining) : 0;
 	// Level 20 can raise scores by itself (Primal Champion), on top of what's picked.
 	const scoresPicked = before[slots.length];

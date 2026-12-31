@@ -34,6 +34,7 @@ import {
 	type DamageSpec,
 } from "../../engine/rolls";
 import type { CritRule } from "../../types/character";
+import { openFeatureSource } from "../notes/featurePopups";
 import { BreakdownTable, D20ResultView, DamageResultView, PopupText } from "./RollViews";
 
 /** Damage that can follow an attack roll. */
@@ -231,7 +232,7 @@ export function useRoller(): Roller {
 				title: req.title,
 				subtitle: `${req.bonusLabel} · ${signed(total)}`,
 				testID: `${req.testID}-options`,
-				children: <BreakdownTable parts={parts} totalLabel={req.bonusLabel} testID={`${req.testID}-breakdown`} />,
+				children: <BreakdownTable parts={parts} totalLabel={req.bonusLabel} onSource={(s) => openFeatureSource(popup, s)} testID={`${req.testID}-breakdown`} />,
 				actions: [
 					{ label: "Roll", onPress: pick(null) },
 					{ label: "Roll with Advantage", variant: "secondary", onPress: pick("advantage") },
@@ -256,6 +257,7 @@ export function useRoller(): Roller {
 							parts={req.parts}
 							totalLabel="Damage modifier"
 							total={req.spec.modifier}
+							onSource={(s) => openFeatureSource(popup, s)}
 							testID={`${req.testID}-damage-breakdown`}
 						/>
 						<Button

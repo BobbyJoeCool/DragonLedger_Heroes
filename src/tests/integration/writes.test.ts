@@ -428,6 +428,29 @@ describe("hit points from a species trait", () => {
 		expect((await charDb.getCharacterState(id)).currentHp).toBe(20);
 	});
 
+	it("lowers the maximum and current HP when an effect is switched off, and gives the maximum back", async () => {
+		const id = await createDraft(DRAFT);
+		await finishDraft(id, DRAFT, CONTENT);
+		const store = useCharacterStore.getState();
+		await store.loadCharacter(id);
+		const tough = await store.addFeature({ characterId: id, grantSource: "feat", sourceContentId: null, grantedById: null, grantedAtLevel: null, isAutomatic: false, chosenOptions: null, mechanicalEffectsOverride: null, snapshot: null, name: "Tough", description: "Your Hit Point maximum increases by an amount equal to twice your character level." });
+		await store.updateHp(24);
+		await store.saveSettings({ featureOverrides: { [`saved:${tough}`]: { effectsOff: ["flat:maxHp:"] } } });
+		expect(useCharacterStore.getState().computedMaxHp).toBe(20);
+		expect((await charDb.getCharacterState(id)).currentHp).toBe(20);
+		// Still off after the character is opened again.
+		await store.loadCharacter(id);
+		expect(useCharacterStore.getState().computedMaxHp).toBe(20);
+		await store.saveSettings({ featureOverrides: {} });
+		expect(useCharacterStore.getState().computedMaxHp).toBe(24);
+	});
+
+	it("saves only the label and amount of a roll's parts", async () => {
+		const id = await createDraft(DRAFT);
+		await charDb.addRollHistoryEntry({ characterId: id, rollType: "initiative", label: "Initiative", components: [], grandTotal: 5, advantageState: null, rawD20Rolls: null, modifiers: [{ label: "Alert", amount: 2, source: { kind: "feature", key: "a", name: "Alert" } } as never], context: null });
+		expect((await charDb.getRollHistory(id, 1))[0].modifiers).toEqual([{ label: "Alert", amount: 2 }]);
+	});
+
 	it("keeps damage that was still being saved when the feat was removed, and follows edited text", async () => {
 		const id = await createDraft(DRAFT);
 		await finishDraft(id, DRAFT, CONTENT);

@@ -183,6 +183,13 @@ it("drops effects and choices the engine can't read, and keeps the good ones", (
 	expect(read.features[0].mechanicalEffectsOverride).toHaveLength(2);
 });
 
+it("keeps the effects the player switched off, and drops switches it can't read", () => {
+	const read = readChanged((r) => {
+		r.settings = { featureOverrides: { a: { switchedOff: true, effectsOff: ["ac:bonus", 3] }, b: { switchedOff: "yes", effectsOff: "all" } } };
+	});
+	expect(read.settings.featureOverrides).toEqual({ a: { switchedOff: true, effectsOff: ["ac:bonus"] }, b: {} });
+});
+
 it("drops effects whose words the engine doesn't know, such as an object's built-in names", () => {
 	const speed = { type: "SpeedModifier", id: "s", mode: "fly", amount: 30, operation: "set" };
 	const sense = { type: "SenseGrant", id: "d", sense: "darkvision", range: 60, operation: "max" };

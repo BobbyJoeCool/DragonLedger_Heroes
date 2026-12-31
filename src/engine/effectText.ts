@@ -1,0 +1,80 @@
+/**
+ * Short descriptions of what a feature's effects do ("+10 ft Speed without
+ * armor"), for the switches that turn them off. Pure functions.
+ */
+
+import type { FlatBonusEffect, MechanicalEffect, SpeedModifierEffect } from "../types/mechanicalEffects";
+import { flatAmount } from "./mechanicalEffects";
+import { signed } from "./rolls";
+import { ABILITY_NAMES } from "./sheetStats";
+import { SKILL_NAMES } from "./skills";
+
+const FLAT_NAMES: Record<FlatBonusEffect["target"], string> = {
+	maxHp: "maximum HP",
+	initiative: "Initiative",
+	savingThrowAll: "to all saving throws",
+	skillCheck: "to all skills",
+	attackRoll: "to attack rolls",
+	damageRoll: "to damage rolls",
+	carryCapacity: "lb carrying capacity",
+	attunementSlots: "attunement slots",
+};
+
+const SPEED_NAMES: Record<SpeedModifierEffect["mode"], string> = {
+	walk: "Speed",
+	fly: "Fly speed",
+	swim: "Swim speed",
+	climb: "Climb speed",
+	burrow: "Burrow speed",
+};
+
+const SPEED_LIMITS: Record<NonNullable<SpeedModifierEffect["condition"]>, string> = {
+	noArmor: " without armor",
+	noArmorOrShield: " without armor or a shield",
+	noHeavyArmor: " without heavy armor",
+};
+
+const PROFICIENCY_NAMES = { half: "Half proficiency", full: "Proficiency", expertise: "Expertise" };
+
+/**
+ * Says what an effect does.
+ *
+ * @param effect - The effect.
+ * @param level - The character's total level, for amounts that grow with it.
+ * @returns The description, without a period.
+ */
+export function describeEffect(effect: MechanicalEffect, level: number): string {
+	switch (effect.type) {
+		case "AbilityScoreBonus": {
+			const ability = effect.ability === "CHOICE" ? "an ability score" : ABILITY_NAMES[effect.ability];
+			return `${signed(effect.amount)} ${ability}${effect.max === undefined ? "" : `, up to ${effect.max}`}`;
+		}
+		case "ProficiencyGrant": {
+			const names = effect.options.map((o) => (effect.category === "skill" ? SKILL_NAMES[o] : effect.category === "savingThrow" ? ABILITY_NAMES[o] : null) ?? o);
+			return `${PROFICIENCY_NAMES[effect.proficiencyLevel ?? "full"]}: ${names.join(", ")}${effect.category === "savingThrow" ? " saves" : ""}`;
+		}
+		case "SpeedModifier": {
+			const name = SPEED_NAMES[effect.mode];
+			if (effect.equalsWalk) return `${name} equal to your Speed`;
+			const limit = effect.condition ? (SPEED_LIMITS[effect.condition] ?? "") : "";
+			return effect.operation === "set" ? `${name} ${effect.amount} ft${limit}` : `${signed(effect.amount)} ft ${name}${limit}`;
+		}
+		case "FlatBonus": {
+			const amount = signed(flatAmount(effect, level));
+			return effect.skillKey ? `${amount} ${SKILL_NAMES[effect.skillKey] ?? effect.skillKey}` : `${amount} ${FLAT_NAMES[effect.target]}`;
+		}
+		case "DamageResistance":
+			return `${effect.level[0].toUpperCase()}${effect.level.slice(1)}: ${effect.damageTypes.join(", ")}`;
+		case "AC": {
+			if (effect.mode === "bonus") return `${signed(effect.amount ?? 0)} Armor Class${effect.requiresArmor ? " in armor" : ""}`;
+			const limit = effect.requiresNoShield ? " without armor or a shield" : effect.requiresUnarmored ? " without armor" : "";
+			return `Armor Class ${[effect.amount ?? 0, ...(effect.abilities ?? []).map((a) => ABILITY_NAMES[a])].join(" + ")}${limit}`;
+		}
+		case "SenseGrant":
+			return `${effect.sense[0].toUpperCase()}${effect.sense.slice(1)} ${effect.operation === "add" ? signed(effect.range) : effect.range} ft`;
+		case "ResourceGrant":
+			return `Uses: ${effect.displayName}`;
+		case "Custom":
+			return effect.description;
+	}
+}

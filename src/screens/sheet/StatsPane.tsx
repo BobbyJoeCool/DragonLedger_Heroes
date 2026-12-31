@@ -78,6 +78,7 @@ export function StatsPane() {
 	const content = useCharacterContent();
 	const state = useCharacterStore((s) => s.activeState);
 	const scores = useCharacterStore((s) => s.effectiveScores);
+	const baseScores = useCharacterStore((s) => s.activeCharacter?.baseAbilityScores ?? null);
 	const resolved = useSheetEffects(content.classes, content.background);
 	const level = useCharacterStore((s) => s.characterLevel);
 	const saveState = useCharacterStore((s) => s.saveState);
@@ -153,7 +154,7 @@ export function StatsPane() {
 			</Touchable>
 
 			<SectionTitle title="Abilities" />
-			<AbilityGrid scores={scores} level={level} resolved={resolved} roller={roller} />
+			<AbilityGrid baseScores={baseScores} scores={scores} level={level} resolved={resolved} roller={roller} />
 
 			<SectionTitle
 				title="Skills"

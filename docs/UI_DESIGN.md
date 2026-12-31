@@ -207,6 +207,8 @@ Long press any stat: explanation and calculation. Frame, box and number colors a
 | Other speeds | You have a Climb Speed and a Swim Speed equal to your Speed. *(any of climb, swim, fly and burrow, alone or together)* |
 | Ability scores | Your Strength and Constitution scores increase by N, to a maximum of M. *(any abilities; the maximum has to be there. It counts after every other bonus)* |
 
+**Where a number comes from.** The breakdown behind a long press has a line per feature, by name, and says which class, background or feature gives a proficiency, or that it was set by hand. A line with › opens its source: a feature shows its effects, each with a switch, plus one for the **Whole feature** when it has several; worn armor shows its item actions (Take off). An effect switched off doesn't count for this character, and the feature stays on the sheet. The switches are only on the source, never in the breakdown.
+
 A feature the character has twice (imported, and from the matched class) counts once. Scores imported from another app already have everything in them, so Import takes these increases off the saved scores and the sheet shows the file's numbers. The sentences are kept in `src/engine/featureText.ts`.
 
 **4. Resources:** class, species and custom pools. Up to 5 uses = pips (with Short rest / Long rest label). Bigger pools (Lay on Hands) = − value + and **Set** for manual entry.
@@ -226,7 +228,7 @@ The Stats pane holds proficiency, the six abilities and every check. Sketch: Pan
 
 **Proficiency Bonus** sits at the top in a double-framed bar. Long press: how it is figured.
 
-**Abilities:** six colorable ability frames, 3 across. Name above the frame, score large inside, and a split capsule under the score: ability check modifier on the left, saving throw on the right. A proficient save fills its half with the accent. A small drawn key under the grid reads MOD | SAV with “tap a side to roll”.
+**Abilities:** six colorable ability frames, 3 across. Name above the frame, score large inside, and a split capsule under the score: ability check modifier on the left, saving throw on the right. A proficient save fills its half with the accent. Long press a score: its starting value and what each feature adds. A small drawn key under the grid reads MOD | SAV with “tap a side to roll”.
 
 **Skill row anatomy (left to right)**
 
@@ -316,7 +318,7 @@ The Notes pane holds features, proficiencies, character details and a journal. S
 **1. Features & Traits:** grouped by source under sticky accent headers (class with subclass merged and **Oath** badges; species; background & feats). Each row: level gained (L1…L20), name, one-line summary, Resource chip when it has uses, chevron.
 
 - Tap: expands in place with full text. Features with uses show the same pips as Resources, and spending here spends there.
-- Long press: Pin to top, Edit text (saved as the character’s own version), Track uses, Restore rules text, Hide.
+- Long press: Pin to top, Edit text (saved as the character’s own version), Track uses, Effects (switch them off or on; only on a feature that changes a number), Restore rules text, Hide. A chip marks a feature with **Effects off** or **Some effects off**.
 - **+ Add custom feature:** name, source, has uses (per long/short rest), description. Custom features get their own group.
 
 **2. Proficiencies & Languages:** armor, weapons, tools, languages.
