@@ -71,6 +71,7 @@ const CLASSES: CharacterClass[] = [{ id: "k1", characterId: "c1", classId: "pal"
 
 const STATE = {
 	currentHp: 40,
+	inventory: [],
 	knownSpells: [{ contentId: "cure", isPrepared: true, source: "class", sourceClassId: "pal", usesSlot: true }],
 	spellSlots: { "1": { current: 2, max: 4 }, "2": { current: 2, max: 2 } },
 	numberOverrides: {},

@@ -20,6 +20,8 @@ export interface AbilityScoreBonusEffect extends BaseEffect {
 	amount: number;
 	/** The score it can't go past ("increase by 4, to a maximum of 25"). It counts after every bonus without one. */
 	max?: number;
+	/** The amount is the score itself, unless the score is already as high ("Your Strength is 19 while you wear these gauntlets"). */
+	atLeast?: boolean;
 	choiceCount?: number;
 }
 
@@ -58,12 +60,20 @@ export interface FlatBonusEffect extends BaseEffect {
 		| "attackRoll"
 		| "damageRoll"
 		| "carryCapacity"
-		| "attunementSlots";
+		| "attunementSlots"
+		/** Every ability check: plain ones, skills, tools and Initiative. */
+		| "abilityCheck"
+		| "spellAttack"
+		| "spellSaveDc";
 	amount: number;
 	perLevel?: boolean;
 	/** Adds the proficiency bonus on top of the amount, like the Alert feat, so it grows with the level. */
 	proficiency?: boolean;
 	skillKey?: string;
+	/** An attack or damage bonus of one weapon only, by inventory entry id (a Longsword +1). */
+	weaponId?: string;
+	/** An attack or damage bonus for some kinds of weapon only, by name ("longbow", for Bracers of Archery). */
+	weapons?: string[];
 }
 
 export interface DamageResistanceEffect extends BaseEffect {
@@ -80,7 +90,7 @@ export interface ACEffect extends BaseEffect {
 	/** Abilities whose modifiers a formula adds to its amount (Unarmored Defense: 10 with DEX and CON), so it follows the scores. */
 	abilities?: AbilityKey[];
 	requiresUnarmored?: boolean;
-	/** The formula doesn't work with a shield, like a Monk's Unarmored Defense. */
+	/** It doesn't work with a shield, like a Monk's Unarmored Defense or Bracers of Defense. */
 	requiresNoShield?: boolean;
 	/** The bonus only counts in armor, like the Defense fighting style. */
 	requiresArmor?: boolean;
@@ -91,6 +101,8 @@ export interface SenseGrantEffect extends BaseEffect {
 	sense: "darkvision" | "blindsight" | "tremorsense" | "truesight";
 	range: number;
 	operation: "set" | "add" | "max";
+	/** Added to the range the character already has instead, when they have the sense from something else (Goggles of Night). */
+	orAdd?: number;
 }
 
 export interface ResourceGrantEffect extends BaseEffect {

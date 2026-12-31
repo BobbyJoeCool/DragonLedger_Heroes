@@ -1,3 +1,9 @@
+/**
+ * Adds up every effect a character has (from features, feats and worn items)
+ * into what the sheet's calculations use, keeping what gives each part. Pure
+ * functions, no side effects.
+ */
+
 import type {
 	AbilityKey,
 	MechanicalEffect,
@@ -18,7 +24,10 @@ import { characterProficiency, proficiencyBonus } from "./abilities";
 /** What a change to a number comes from, so the sheet can name it and open it. */
 export interface EffectSource {
 	kind: "feature" | "item";
-	/** A feature's key in the Notes pane (its content id, "saved:<row>" or "custom:<row>"), or an item's content id. */
+	/**
+	 * A feature's key in the Notes pane (its content id, "saved:<row>" or "custom:<row>"). For an item, "item:<entry id>"
+	 * when one of its effects gives the number, or its content id for the armor or shield itself.
+	 */
 	key: string;
 	name: string;
 	/** Tells apart picks of the same feature ("level 4" for an Ability Score Improvement). */
@@ -56,6 +65,34 @@ export interface ScoreIncrease {
 	amount: number;
 	max: number;
 	source?: EffectSource;
+}
+
+/** A score something sets, for a character whose score is lower (Gauntlets of Ogre Power: Strength 19). */
+export interface ScoreMinimum {
+	ability: AbilityKey;
+	score: number;
+	source?: EffectSource;
+}
+
+/** An attack or damage bonus that only counts with some weapons. */
+export interface WeaponBonus {
+	target: "attackRoll" | "damageRoll";
+	amount: number;
+	/** The one weapon it's for, by inventory entry id. */
+	weaponId?: string;
+	/** The kinds of weapon it's for, by name in lower case. */
+	weapons?: string[];
+	source?: EffectSource;
+}
+
+/** A resistance, immunity, vulnerability or sense, with what gives it, for the lines on the sheet. */
+export interface ResolvedTrait {
+	kind: ResistanceLevel | "sense";
+	/** The damage type ("fire") or the sense ("darkvision"). */
+	name: string;
+	/** A sense's range in feet, as this source gives it. */
+	range?: number;
+	source: EffectSource;
 }
 
 export type ProficiencyLevel = "half" | "full" | "expertise";
@@ -99,6 +136,10 @@ export interface ResolvedFlatBonuses {
 	damageRoll: number;
 	carryCapacity: number;
 	attunementSlots: number;
+	/** Every ability check: plain ones, skills, tools and Initiative. */
+	abilityCheck: number;
+	spellAttack: number;
+	spellSaveDc: number;
 	perSkill: Record<string, number>;
 }
 
@@ -121,6 +162,8 @@ export interface ResolvedAC {
 	bonuses: number;
 	/** Bonuses that only count while wearing armor. */
 	armorBonuses: number;
+	/** Bonuses that only count without armor (Bracers of Defense), and for some without a shield too. */
+	unarmoredBonuses: { amount: number; requiresNoShield: boolean; source?: EffectSource }[];
 }
 
 /** A walking speed bonus that depends on what's worn. */
@@ -149,6 +192,10 @@ export interface ResolvedEffects {
 	abilityBonuses: ResolvedAbilityBonuses;
 	/** Increases with a maximum, which depend on the score they're added to; not in the bonuses above. */
 	scoreIncreases: ScoreIncrease[];
+	/** Scores something sets, which only matter when the score is lower without them. */
+	scoreMinimums: ScoreMinimum[];
+	/** Attack and damage bonuses of single weapons or kinds of weapon; not in the flat bonuses. */
+	weaponBonuses: WeaponBonus[];
 	proficiencies: ResolvedProficiency[];
 	speeds: ResolvedSpeeds;
 	/** Set and added speed per movement mode, before combining with the species' speed. */
@@ -161,6 +208,8 @@ export interface ResolvedEffects {
 	senses: ResolvedSenses;
 	resources: ResolvedResource[];
 	customDescriptions: string[];
+	/** What each known source gives of the resistances and senses above. */
+	traits: ResolvedTrait[];
 	/** What each known source adds to the totals above, for breakdowns. */
 	parts: EffectPart[];
 	/** Numbers the player set by hand. They travel with the effects so every calculation can end with them. */
@@ -201,6 +250,8 @@ export function resolveSourcedEffects(effects: readonly EffectWithSource[], char
 	const result: ResolvedEffects = {
 		abilityBonuses: { STR: 0, DEX: 0, CON: 0, INT: 0, WIS: 0, CHA: 0 },
 		scoreIncreases: [],
+		scoreMinimums: [],
+		weaponBonuses: [],
 		proficiencies: [],
 		speeds: { walk: 0, fly: 0, swim: 0, climb: 0, burrow: 0 },
 		speedModifiers: {
@@ -220,13 +271,17 @@ export function resolveSourcedEffects(effects: readonly EffectWithSource[], char
 			damageRoll: 0,
 			carryCapacity: 0,
 			attunementSlots: 0,
+			abilityCheck: 0,
+			spellAttack: 0,
+			spellSaveDc: 0,
 			perSkill: {},
 		},
 		damageResistances: {},
-		ac: { formulas: [], bonuses: 0, armorBonuses: 0 },
+		ac: { formulas: [], bonuses: 0, armorBonuses: 0, unarmoredBonuses: [] },
 		senses: { darkvision: 0, blindsight: 0, tremorsense: 0, truesight: 0 },
 		resources: [],
 		customDescriptions: [],
+		traits: [],
 		parts: [],
 		byHand,
 	};
@@ -245,13 +300,17 @@ export function resolveSourcedEffects(effects: readonly EffectWithSource[], char
 	const speedAdds: Record<string, number[]> = {};
 	const senseSets: Record<string, number[]> = {};
 	const senseAdds: Record<string, number[]> = {};
+	/** Senses that lengthen one the character already has, or give it to a character without. */
+	const senseExtends: { sense: SenseGrantEffect["sense"]; range: number; orAdd: number }[] = [];
 	const profMap = new Map<string, { level: ProficiencyLevel; source: EffectSource | null }>();
 
 	for (const { effect, source } of effects) {
 		const named = source ? { source } : {};
 		switch (effect.type) {
 			case "AbilityScoreBonus":
-				if (effect.max !== undefined && effect.ability !== "CHOICE") result.scoreIncreases.push({ ability: effect.ability, amount: effect.amount, max: effect.max, ...named });
+				if (effect.atLeast) {
+					if (effect.ability !== "CHOICE") result.scoreMinimums.push({ ability: effect.ability, score: effect.amount, ...named });
+				} else if (effect.max !== undefined && effect.ability !== "CHOICE") result.scoreIncreases.push({ ability: effect.ability, amount: effect.amount, max: effect.max, ...named });
 				else {
 					resolveAbilityBonus(result.abilityBonuses, effect);
 					if (effect.ability !== "CHOICE") note(source, `ability:${effect.ability}`, effect.amount);
@@ -270,18 +329,26 @@ export function resolveSourcedEffects(effects: readonly EffectWithSource[], char
 				}
 				break;
 			case "FlatBonus":
+				if ((effect.weaponId !== undefined || effect.weapons) && (effect.target === "attackRoll" || effect.target === "damageRoll")) {
+					const { target, weaponId, weapons } = effect;
+					result.weaponBonuses.push({ target, amount: flatAmount(effect, characterLevel, proficiency), ...(weaponId === undefined ? {} : { weaponId }), ...(weapons ? { weapons } : {}), ...named });
+					break;
+				}
 				resolveFlatBonus(result.flatBonuses, effect, flatAmount(effect, characterLevel, proficiency));
 				note(source, effect.skillKey ? `skill:${effect.skillKey}` : `flat:${effect.target}`, flatAmount(effect, characterLevel, proficiency));
 				break;
 			case "DamageResistance":
 				resolveDamageResistance(result.damageResistances, effect);
+				if (source) result.traits.push(...effect.damageTypes.map((name) => ({ kind: effect.level, name, source })));
 				break;
 			case "AC":
 				resolveAC(result.ac, effect, source);
-				if (effect.mode === "bonus") note(source, effect.requiresArmor ? "acInArmor" : "ac", effect.amount ?? 0);
+				if (effect.mode === "bonus" && !effect.requiresUnarmored) note(source, effect.requiresArmor ? "acInArmor" : "ac", effect.amount ?? 0);
 				break;
 			case "SenseGrant":
-				resolveSense(senseSets, senseAdds, effect);
+				if (effect.orAdd !== undefined) senseExtends.push({ sense: effect.sense, range: effect.range, orAdd: effect.orAdd });
+				else resolveSense(senseSets, senseAdds, effect);
+				if (source) result.traits.push({ kind: "sense", name: effect.sense, range: effect.range, source });
 				break;
 			case "ResourceGrant":
 				resolveResource(result.resources, effect);
@@ -314,7 +381,9 @@ export function resolveSourcedEffects(effects: readonly EffectWithSource[], char
 	for (const sense of ["darkvision", "blindsight", "tremorsense", "truesight"] as const) {
 		const sets = senseSets[sense] ?? [];
 		const adds = senseAdds[sense] ?? [];
-		const base = sets.length > 0 ? Math.max(...sets) : 0;
+		let base = sets.length > 0 ? Math.max(...sets) : 0;
+		// Last, since these depend on whether anything else gives the sense.
+		for (const e of senseExtends) if (e.sense === sense) base = base > 0 ? base + e.orAdd : e.range;
 		result.senses[sense] = base + adds.reduce((a, b) => a + b, 0);
 	}
 
@@ -323,6 +392,12 @@ export function resolveSourcedEffects(effects: readonly EffectWithSource[], char
 
 // ─── Per-type resolvers ─────────────────────────────────────────────────────
 
+/**
+ * Adds an increase to its ability score. One the player still has to choose adds nothing.
+ *
+ * @param bonuses - The increases so far; changed in place.
+ * @param effect - The effect.
+ */
 function resolveAbilityBonus(
 	bonuses: ResolvedAbilityBonuses,
 	effect: AbilityScoreBonusEffect,
@@ -360,6 +435,13 @@ function resolveProficiency(
 	}
 }
 
+/**
+ * Files a speed effect under its kind of movement.
+ *
+ * @param sets - Speeds that are a number of their own; changed in place.
+ * @param adds - Feet added to a speed; changed in place.
+ * @param effect - The effect.
+ */
 function resolveSpeed(
 	sets: Record<string, number[]>,
 	adds: Record<string, number[]>,
@@ -404,6 +486,12 @@ function resolveFlatBonus(
 	}
 }
 
+/**
+ * Adds the damage types of one effect. Immunity replaces anything else for the same type.
+ *
+ * @param resistances - The damage types so far; changed in place.
+ * @param effect - The effect.
+ */
 function resolveDamageResistance(
 	resistances: Record<string, ResistanceLevel>,
 	effect: DamageResistanceEffect,
@@ -438,11 +526,19 @@ function resolveAC(
 			...(source ? { source } : {}),
 		});
 	} else if (effect.mode === "bonus" && effect.amount) {
-		if (effect.requiresArmor) ac.armorBonuses += effect.amount;
+		if (effect.requiresUnarmored) ac.unarmoredBonuses.push({ amount: effect.amount, requiresNoShield: effect.requiresNoShield ?? false, ...(source ? { source } : {}) });
+		else if (effect.requiresArmor) ac.armorBonuses += effect.amount;
 		else ac.bonuses += effect.amount;
 	}
 }
 
+/**
+ * Files a sense effect under its sense.
+ *
+ * @param sets - Ranges that are a number of their own; changed in place.
+ * @param adds - Feet added to a range; changed in place.
+ * @param effect - The effect.
+ */
 function resolveSense(
 	sets: Record<string, number[]>,
 	adds: Record<string, number[]>,
@@ -455,6 +551,12 @@ function resolveSense(
 	}
 }
 
+/**
+ * Adds a resource pool. A pool two features give is kept once, with the longer table of uses by level.
+ *
+ * @param resources - The pools so far; changed in place.
+ * @param effect - The effect.
+ */
 function resolveResource(
 	resources: ResolvedResource[],
 	effect: ResourceGrantEffect,

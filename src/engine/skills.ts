@@ -226,11 +226,21 @@ function checkWith(ability: AbilityKey, prof: ProficiencyChoice, scores: Ability
  *
  * @param ability - The ability.
  * @param scores - Effective ability scores.
- * @param byHand - The numbers set by hand.
+ * @param resolved - Resolved effects (bonuses to every ability check, numbers set by hand).
  * @returns The bonus and its parts.
  */
-export function abilityCheckBreakdown(ability: AbilityKey, scores: AbilityScores, byHand: NumberOverrides): Breakdown {
-	return withHandSet(checkWith(ability, "none", scores, 0), numberKeys.check(ability), byHand);
+export function abilityCheckBreakdown(ability: AbilityKey, scores: AbilityScores, resolved: ResolvedEffects): Breakdown {
+	return withHandSet(checkWith(ability, "none", scores, 0, checkBonuses(resolved)), numberKeys.check(ability), resolved.byHand);
+}
+
+/**
+ * The lines for what adds to every ability check, such as a Luckstone.
+ *
+ * @param resolved - Resolved effects.
+ * @returns The lines; none when nothing does.
+ */
+function checkBonuses(resolved: ResolvedEffects): BonusPart[] {
+	return featureParts(resolved, ["flat:abilityCheck"], resolved.flatBonuses.abilityCheck);
 }
 
 /**
@@ -299,7 +309,7 @@ function standardRow(
 	const giver = bestProficiency(resolved, "skill", [skill]);
 	const featureProf = giver?.level ?? "none";
 	const proficiency = entry?.proficiency ?? featureProf;
-	const flat = featureParts(resolved, ["flat:skillCheck", `skill:${skill}`], resolved.flatBonuses.skillCheck + (resolved.flatBonuses.perSkill[skill] ?? 0));
+	const flat = featureParts(resolved, ["flat:abilityCheck", "flat:skillCheck", `skill:${skill}`], resolved.flatBonuses.abilityCheck + resolved.flatBonuses.skillCheck + (resolved.flatBonuses.perSkill[skill] ?? 0));
 	return {
 		id: entry?.id ?? skill,
 		kind: "skill",
@@ -397,6 +407,13 @@ export function toolRows(ctx: SkillContext, tools: ContentItem[]): SkillRow[] {
 	const { scores, level, resolved, entries } = ctx;
 	const seen = new Set<string>();
 	const rows: SkillRow[] = [];
+	/**
+	 * One tool's row.
+	 *
+	 * @param item - The tool.
+	 * @param entry - The player's settings for it, if any.
+	 * @returns The row.
+	 */
 	const build = (item: ContentItem, entry: SkillEntry | undefined): SkillRow => {
 		const defaultAbility = toolAbility(item.description);
 		const ability = entry?.ability ?? defaultAbility;
@@ -415,7 +432,7 @@ export function toolRows(ctx: SkillContext, tools: ContentItem[]): SkillRow[] {
 			featureProficiency: featureProf,
 			isCopy: !!entry && entry.id !== item.id,
 			description: null,
-			breakdown: withHandSet(checkWith(ability, proficiency, scores, characterProficiency(level, resolved.byHand), [], entry?.proficiency ? "hand" : giver), numberKeys.skill(entry?.id ?? item.id), resolved.byHand),
+			breakdown: withHandSet(checkWith(ability, proficiency, scores, characterProficiency(level, resolved.byHand), checkBonuses(resolved), entry?.proficiency ? "hand" : giver), numberKeys.skill(entry?.id ?? item.id), resolved.byHand),
 		};
 	};
 	for (const item of tools) {
@@ -453,7 +470,7 @@ export function customRows(ctx: SkillContext): SkillRow[] {
 				featureProficiency: "none" as const,
 				isCopy: false,
 				description: e.description,
-				breakdown: withHandSet(checkWith(e.ability, proficiency, scores, characterProficiency(level, resolved.byHand), [], "hand"), numberKeys.skill(e.id), resolved.byHand),
+				breakdown: withHandSet(checkWith(e.ability, proficiency, scores, characterProficiency(level, resolved.byHand), checkBonuses(resolved), "hand"), numberKeys.skill(e.id), resolved.byHand),
 			};
 		});
 }
@@ -474,6 +491,13 @@ export interface SkillGroup {
  * @returns One group with ability null (A–Z), or one group per ability that has rows.
  */
 export function orderSkillRows(rows: SkillRow[], order: SkillOrder): SkillGroup[] {
+	/**
+	 * Puts rows in order of their names.
+	 *
+	 * @param a - A row.
+	 * @param b - Another row.
+	 * @returns Below 0 when a comes first.
+	 */
 	const byName = (a: SkillRow, b: SkillRow) =>
 		a.name.localeCompare(b.name) || Number(a.isCopy) - Number(b.isCopy) || ABILITY_KEYS.indexOf(a.ability) - ABILITY_KEYS.indexOf(b.ability);
 	if (order === "alphabetical") return [{ ability: null, rows: [...rows].sort(byName) }];

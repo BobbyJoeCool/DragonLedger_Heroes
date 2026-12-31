@@ -17,8 +17,9 @@ import type { AbilityKey } from "../types/mechanicalEffects";
 import { abilityModifier, characterProficiency } from "./abilities";
 import { numberKeys, withHandSet } from "./byHand";
 import { sameEntry } from "./freeCasts";
-import { sumParts } from "./rolls";
-import { ABILITY_NAMES, type Breakdown } from "./sheetStats";
+import type { ResolvedEffects } from "./mechanicalEffects";
+import { sumParts, type BonusPart } from "./rolls";
+import { ABILITY_NAMES, featureParts, type Breakdown } from "./sheetStats";
 import { effectiveCasterLevel, highestSpellLevelAvailable } from "./spells";
 
 /** Classes that prepare from their whole class list, so All shows that list (2024). */
@@ -128,6 +129,8 @@ export interface SpellbookInput {
 	speciesName: string | null;
 	/** The numbers set by hand. */
 	byHand: NumberOverrides;
+	/** Resolved effects, for what magic items add to spell attacks and save DCs. */
+	effects: Pick<ResolvedEffects, "parts" | "flatBonuses">;
 }
 
 /**
@@ -319,7 +322,7 @@ export function featSourceId(name: string): string {
  * @returns The sources in class order, then the species, then each feat; sources with nothing to show are left out.
  */
 export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): SourceSpells[] {
-	const { known, classes, classRows, subclassRows, features, spells, scores, level, byHand } = input;
+	const { known, classes, classRows, subclassRows, features, spells, scores, level, byHand, effects } = input;
 	const prof = characterProficiency(level, byHand);
 	const byId = new Map(spells.map((s) => [s.id, s]));
 	const byName = new Map(spells.map((s) => [s.name.toLowerCase(), s]));
@@ -333,10 +336,11 @@ export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): Sour
 	 * @returns The two numbers and their breakdowns.
 	 */
 	const numbersOf = (sourceId: string, ability: AbilityKey | null): Pick<SpellSource, "saveDc" | "attackBonus"> & { numbers: NonNullable<SpellSource["numbers"]> } => {
-		const parts = [{ label: "Proficiency", amount: prof }, ...(ability ? [{ label: `${ABILITY_NAMES[ability]} modifier`, amount: abilityModifier(scores[ability]) }] : [])];
-		const bonus = sumParts(parts);
-		const attack = withHandSet({ total: bonus, parts }, numberKeys.spellAttack(sourceId), byHand);
-		const saveDc = withHandSet({ total: 8 + bonus, parts: [{ label: "Base", amount: 8 }, ...parts] }, numberKeys.spellDc(sourceId), byHand);
+		const parts: BonusPart[] = [{ label: "Proficiency", amount: prof }, ...(ability ? [{ label: `${ABILITY_NAMES[ability]} modifier`, amount: abilityModifier(scores[ability]) }] : [])];
+		const forAttack = [...parts, ...featureParts(effects, ["flat:spellAttack"], effects.flatBonuses.spellAttack)];
+		const forDc = [{ label: "Base", amount: 8 }, ...parts, ...featureParts(effects, ["flat:spellSaveDc"], effects.flatBonuses.spellSaveDc)];
+		const attack = withHandSet({ total: sumParts(forAttack), parts: forAttack }, numberKeys.spellAttack(sourceId), byHand);
+		const saveDc = withHandSet({ total: sumParts(forDc), parts: forDc }, numberKeys.spellDc(sourceId), byHand);
 		return { saveDc: saveDc.total, attackBonus: attack.total, numbers: { saveDc, attack } };
 	};
 
@@ -432,7 +436,7 @@ export function buildSpellbook(input: SpellbookInput, filter: SpellFilter): Sour
 	 */
 	const castingWith = (ability: AbilityKey): CastingStats => {
 		const bonus = prof + abilityModifier(scores[ability]);
-		return { ability, saveDc: 8 + bonus, attackBonus: bonus };
+		return { ability, saveDc: 8 + bonus + effects.flatBonuses.spellSaveDc, attackBonus: bonus + effects.flatBonuses.spellAttack };
 	};
 	// The species' own spells first, then each feat's.
 	const others = new Map<string, KnownSpellEntry[]>([["species", []]]);

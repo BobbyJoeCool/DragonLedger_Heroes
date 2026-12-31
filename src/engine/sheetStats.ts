@@ -8,7 +8,7 @@
 
 import type { AbilityScores, CharacterClass, InventoryEntry, Loadout, NumberOverrides } from "../types/character";
 import type { ContentClass, ContentItem } from "../types/content";
-import type { AcFormula, ConditionalSpeed, EffectSource, ResolvedEffects } from "./mechanicalEffects";
+import type { AcFormula, ConditionalSpeed, EffectSource, ResolvedEffects, WeaponBonus } from "./mechanicalEffects";
 import { abilityModifier, characterProficiency, lowestMaximumFirst } from "./abilities";
 import { BY_HAND_LABEL, numberKeys, withHandSet } from "./byHand";
 import type { AbilityKey } from "../types/mechanicalEffects";
@@ -78,6 +78,10 @@ export function scoreBreakdown(ability: AbilityKey, base: AbilityScores, resolve
 		const added = Math.max(now, Math.min(max, now + amount)) - now;
 		if (added) parts.push({ label: `${source ? sourceLabel(source) : "Features"}, up to ${max}`, amount: added, ...(source ? { source } : {}) });
 	}
+	// Only the highest score something sets matters, and only when the score is still lower (Gauntlets of Ogre Power).
+	const set = resolved.scoreMinimums.filter((m) => m.ability === ability).sort((a, b) => b.score - a.score)[0];
+	const short = set ? set.score - sumParts(parts) : 0;
+	if (set && short > 0) parts.push({ label: `${set.source ? sourceLabel(set.source) : "Features"}, makes it ${set.score}`, amount: short, ...(set.source ? { source: set.source } : {}) });
 	return withHandSet({ total: sumParts(parts), parts }, numberKeys.score(ability), resolved.byHand);
 }
 
@@ -108,7 +112,7 @@ export function isBodyArmor(item: ContentItem): boolean {
  * - No armor: 10 + Dexterity, or a feature's unarmored formula (e.g. Unarmored Defense) when higher.
  *   With a shield, only a formula that allows one. Formulas follow the ability scores.
  * - Light armor: base + Dexterity. Medium: base + Dexterity up to the armor's cap (2). Heavy: base.
- * - A shield adds its AC (+2). Feature AC bonuses add on top; some only in armor.
+ * - A shield adds its AC (+2). Bonuses from features and magic items add on top; some only in armor, or only without it.
  *
  * @param scores - Effective ability scores.
  * @param resolved - Resolved feature effects.
@@ -144,7 +148,10 @@ export function armorClass(scores: AbilityScores, resolved: ResolvedEffects, equ
 		parts.push({ label: "Base", amount: 10 }, { label: "Dexterity modifier", amount: dex });
 	}
 	if (shield) parts.push({ label: shield.name, amount: shield.baseAc ?? 2, source: { kind: "item", key: shield.id, name: shield.name } });
-	parts.push(...featureParts(resolved, armor ? ["ac", "acInArmor"] : ["ac"], resolved.ac.bonuses + (armor ? resolved.ac.armorBonuses : 0)));
+	const unarmored = armor ? [] : resolved.ac.unarmoredBonuses.filter((b) => !shield || !b.requiresNoShield);
+	const bare = unarmored.flatMap(({ amount, source }) => (source ? [{ target: "ac", amount, source }] : []));
+	const bonus = unarmored.reduce((sum, b) => sum + b.amount, resolved.ac.bonuses + (armor ? resolved.ac.armorBonuses : 0));
+	parts.push(...featureParts({ parts: [...resolved.parts, ...bare] }, armor ? ["ac", "acInArmor"] : ["ac"], bonus));
 	return withHandSet({ total: sumParts(parts), parts }, numberKeys.armorClass, resolved.byHand);
 }
 
@@ -331,6 +338,12 @@ export function isWeaponProficient(
 ): boolean {
 	const simple = isSimpleWeapon(item);
 	const { properties } = weaponProperties(item);
+	/**
+	 * Whether the weapon has one of these properties.
+	 *
+	 * @param names - The starts of their names.
+	 * @returns True when it has one.
+	 */
 	const hasProp = (names: string[]) => names.some((n) => properties.some((p) => p.startsWith(n)));
 	for (const c of classes) {
 		const key = c.name.toLowerCase();
@@ -342,10 +355,22 @@ export function isWeaponProficient(
 		}
 	}
 	return resolved.proficiencies.some(
-		(p) =>
-			p.category === "weapon" &&
-			[item.name.toLowerCase(), item.id.toLowerCase(), simple ? "simple" : "martial"].includes(p.key.toLowerCase()),
+		(p) => p.category === "weapon" && ([item.id.toLowerCase(), simple ? "simple" : "martial"].includes(p.key.toLowerCase()) || isWeaponNamed(item, [p.key])),
 	);
+}
+
+/**
+ * Whether a weapon is one of some kinds, by name. A magic one counts as its
+ * kind: "Longbow (+1)" and "Oathbow (Longbow)" are longbows.
+ *
+ * @param item - The weapon.
+ * @param names - The kinds ("longbow"); capitals don't matter.
+ * @returns True when it is one.
+ */
+export function isWeaponNamed(item: Pick<ContentItem, "name">, names: readonly string[]): boolean {
+	const name = item.name.toLowerCase();
+	const [, plain, inside] = /^(.*?)\s*\(([^)]*)\)$/.exec(name) ?? [];
+	return names.some((n) => [name, plain, inside].includes(n.toLowerCase()));
 }
 
 /**
@@ -414,6 +439,12 @@ export function weaponAttack(
 	const dice = parseDamageFormula(item.damageDice ?? "");
 	if (!dice) return null;
 	const { properties, mastery } = weaponProperties(item);
+	/**
+	 * Whether the weapon has a property.
+	 *
+	 * @param n - The start of the property's name.
+	 * @returns True when it does.
+	 */
 	const has = (n: string) => properties.some((p) => p.startsWith(n));
 	const str = abilityModifier(scores.STR);
 	const dex = abilityModifier(scores.DEX);
@@ -422,12 +453,23 @@ export function weaponAttack(
 	const mod = ability === "DEX" ? dex : str;
 	const abilityLabel = ability === "DEX" ? "Dexterity modifier" : "Strength modifier";
 
+	/**
+	 * What features and magic items add to this weapon's attack or damage.
+	 *
+	 * @param target - Which roll.
+	 * @returns The lines: bonuses for every weapon, and the ones for this weapon or its kind.
+	 */
+	const bonusesWith = (target: WeaponBonus["target"]) => {
+		const own = resolved.weaponBonuses.filter((b) => b.target === target && (b.weaponId === undefined || b.weaponId === entry.id) && (!b.weapons || isWeaponNamed(item, b.weapons)));
+		const named = own.flatMap(({ amount, source }) => (source ? [{ target: `flat:${target}`, amount, source }] : []));
+		return featureParts({ parts: [...resolved.parts, ...named] }, [`flat:${target}`], own.reduce((sum, b) => sum + b.amount, resolved.flatBonuses[target]));
+	};
 	const hitParts: BonusPart[] = [{ label: abilityLabel, amount: mod }];
 	if (proficient) hitParts.push({ label: "Proficiency", amount: characterProficiency(level, resolved.byHand) });
-	hitParts.push(...featureParts(resolved, ["flat:attackRoll"], resolved.flatBonuses.attackRoll));
+	hitParts.push(...bonusesWith("attackRoll"));
 
 	const damageParts: BonusPart[] = [{ label: abilityLabel, amount: mod }];
-	damageParts.push(...featureParts(resolved, ["flat:damageRoll"], resolved.flatBonuses.damageRoll));
+	damageParts.push(...bonusesWith("damageRoll"));
 
 	const hit = withHandSet({ total: sumParts(hitParts), parts: hitParts }, numberKeys.hit(entry.id), resolved.byHand);
 	const damage = withHandSet({ total: dice.modifier + sumParts(damageParts), parts: damageParts }, numberKeys.damage(entry.id), resolved.byHand);
@@ -625,7 +667,53 @@ export function passiveBreakdown(skill: Breakdown, key: string, byHand: NumberOv
 export function initiativeBreakdown(scores: AbilityScores, resolved: ResolvedEffects): Breakdown {
 	const parts: BonusPart[] = [
 		{ label: "Dexterity modifier", amount: abilityModifier(scores.DEX) },
-		...featureParts(resolved, ["flat:initiative"], resolved.flatBonuses.initiative),
+		// Rolling Initiative is a Dexterity check, so a Luckstone's bonus to ability checks counts.
+		...featureParts(resolved, ["flat:initiative", "flat:abilityCheck"], resolved.flatBonuses.initiative + resolved.flatBonuses.abilityCheck),
 	];
 	return withHandSet({ total: sumParts(parts), parts }, numberKeys.initiative, resolved.byHand);
+}
+
+/** One line of what protects a character or what they can sense, for the bottom of Core Stats. */
+export interface TraitLine {
+	kind: "resistance" | "immunity" | "vulnerability" | "sense";
+	/** "Resistances". */
+	title: string;
+	/** Each one with what gives it, best first ("Darkvision 60 ft", from Goggles of Night). */
+	entries: { label: string; sources: EffectSource[] }[];
+}
+
+/** The titles of the trait lines, in the order they show. */
+const TRAIT_TITLES: Record<TraitLine["kind"], string> = { resistance: "Resistances", immunity: "Immunities", vulnerability: "Vulnerabilities", sense: "Senses" };
+
+/**
+ * The resistances, immunities, vulnerabilities and senses a character has now.
+ * A type they're immune to isn't listed as a resistance as well.
+ *
+ * @param resolved - Resolved effects.
+ * @returns A line per kind that has any, each entry with its sources (none when they aren't known).
+ */
+export function traitLines(resolved: Pick<ResolvedEffects, "damageResistances" | "senses" | "traits">): TraitLine[] {
+	/**
+	 * A word with a capital.
+	 *
+	 * @param word - The word.
+	 * @returns It capitalized.
+	 */
+	const title = (word: string) => `${word[0].toUpperCase()}${word.slice(1)}`;
+	/**
+	 * What gives one entry.
+	 *
+	 * @param kind - Its kind.
+	 * @param name - The damage type or sense.
+	 * @returns The sources.
+	 */
+	const from = (kind: TraitLine["kind"], name: string) => resolved.traits.filter((x) => x.kind === kind && x.name === name).map((x) => x.source);
+	const damage = Object.entries(resolved.damageResistances).sort(([a], [b]) => a.localeCompare(b));
+	return (Object.keys(TRAIT_TITLES) as TraitLine["kind"][]).flatMap((kind) => {
+		const entries =
+			kind === "sense"
+				? Object.entries(resolved.senses).flatMap(([name, range]) => (range > 0 ? [{ label: `${title(name)} ${range} ft`, sources: from(kind, name) }] : []))
+				: damage.flatMap(([name, level]) => (level === kind ? [{ label: title(name), sources: from(kind, name) }] : []));
+		return entries.length ? [{ kind, title: TRAIT_TITLES[kind], entries }] : [];
+	});
 }

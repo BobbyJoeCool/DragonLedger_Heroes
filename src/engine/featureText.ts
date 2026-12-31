@@ -25,6 +25,10 @@
  *   Any of climb, swim, fly and burrow work, alone or together.
  * - Ability scores: "Your Strength and Constitution scores increase by N, to a
  *   maximum of M." The maximum has to be there.
+ * - Senses: "You have Darkvision with a range of N feet." Blindsight,
+ *   Tremorsense and Truesight work too.
+ * - Resistances: "You have Resistance to Cold damage.", or Immunity, with one
+ *   damage type or a list.
  *
  * A whole sentence has to match. Anything else, such as a bonus that lasts for
  * a minute or comes after "While transformed, you gain the following benefits",
@@ -33,10 +37,11 @@
 
 import type { CharacterClass, CharacterFeature, FeatureOverride } from "../types/character";
 import type { ContentFeature } from "../types/content";
-import type { AbilityKey, MechanicalEffect, SpeedModifierEffect } from "../types/mechanicalEffects";
+import type { AbilityKey, MechanicalEffect, SenseGrantEffect, SpeedModifierEffect } from "../types/mechanicalEffects";
 import { jsonList } from "./compendium";
 import { featuresUpTo } from "./features";
-import { resolveMechanicalEffects, type EffectSource } from "./mechanicalEffects";
+import { DAMAGE_TYPES } from "./hp";
+import type { EffectSource } from "./mechanicalEffects";
 import { classTableValue } from "./spellbook";
 
 /**
@@ -96,13 +101,14 @@ export interface RuleFeature {
 }
 
 /** An effect read from text, and whether it grows with the character. */
-interface TextEffect {
+export interface TextEffect {
 	effect: MechanicalEffect;
 	/** It follows ability scores or levels, so it's better than a number saved once. */
 	follows: boolean;
 }
 
-const ABILITY_WORDS: Record<string, AbilityKey> = {
+/** The abilities by name in lower case. */
+export const ABILITY_WORDS: Record<string, AbilityKey> = {
 	strength: "STR",
 	dexterity: "DEX",
 	constitution: "CON",
@@ -127,8 +133,15 @@ const EQUAL_SPEEDS = /^you (?:also )?(?:have|gain) (.+ speed) equal to your (?:w
 const EQUAL_SPEED_MODE = /^a (climb|swim|fly|burrow)(?:m?ing)? speed$/;
 /** Without a maximum it can be a 2014 species' increase, which the character's scores already have. */
 const SCORES = /^your (.+?) scores? (?:each )?increases? by (\d+),? to a maximum of (\d+)$/;
+/** "Your connection to the forces of nature grants you Blindsight…" is a Ranger's Feral Senses. */
+const SENSE =
+	/^(?:you (?:also )?(?:have|gain)|your [a-z ]+ grants you) (darkvision|blindsight|tremorsense|truesight)(?: and (darkvision|blindsight|tremorsense|truesight))?,? (?:both )?(?:with a range of|out to) (\d+) feet$/;
+/** How the 2014 rules say Darkvision. */
+const DARKVISION_2014 = /^you can see in dim light within (\d+) feet of you as if it were bright light(?:,? and in darkness as if it were dim light)?$/;
+/** "Immunity to the Poisoned condition and Poison damage" also names a condition, which the sheet doesn't keep. */
+const DAMAGE_TRAIT = /^you (?:also )?have (resistance|immunity) to (?:the \w+ condition and )?(.+) damage$/;
 /** After one of these, the rest of a text describes something that ends or has to be turned on. */
-const TEMPORARY = /\b(?:(?:bonus|magic) action|as an action|reaction|until|duration|(?:for|lasts?) (?:up to )?(?:\d+|one|an?) (?:rounds?|turns?|minutes?|hours?|days?))\b/;
+export const TEMPORARY = /\b(?:(?:bonus|magic) action|as an action|reaction|until|duration|(?:for|lasts?) (?:up to )?(?:\d+|one|an?) (?:rounds?|turns?|minutes?|hours?|days?))\b/;
 /**
  * "While transformed, you gain the following benefits": what comes after only counts some of the time.
  * "When you gain this feat" and "when you reach 10th level" stay true, so those don't stop anything.
@@ -138,7 +151,7 @@ const CONDITIONAL_LIST =
 /** The 2014 rules give an increase's maximum in a sentence of its own. */
 const SCORE_MAXIMUM = /^your maximum for (?:those scores|that score) is now (\d+)$/;
 /** Text that lists options describes ones the player didn't take as well, so none of it can be counted. */
-const OFFERS_OPTIONS = /^#{1,6} |\b(?:choose|pick|select|gain) (?:one|two|three|four) (?:of the following|options?\b)/im;
+export const OFFERS_OPTIONS = /^#{1,6} |\b(?:choose|pick|select|gain) (?:one|two|three|four) (?:of the following|options?\b)/im;
 
 /**
  * Puts a sentence that was wrapped over two lines back on one, so its second
@@ -167,7 +180,7 @@ function joinWrapped(text: string): string {
  * @param text - The rules text.
  * @returns The sentences in lower case, in order.
  */
-function sentencesOf(text: string): string[] {
+export function sentencesOf(text: string): string[] {
 	const sentences = joinWrapped(text)
 		.split("\n")
 		.filter((line) => !/^\s*\|/.test(line))
@@ -212,6 +225,18 @@ function abilitiesIn(words: string): AbilityKey[] | null {
 }
 
 /**
+ * The damage types in "bludgeoning, piercing, and slashing" or "all".
+ *
+ * @param words - The words before "damage", in lower case.
+ * @returns The types, or null when it says anything else ("that", "all damage except force").
+ */
+function damageTypesIn(words: string): string[] | null {
+	if (words === "all") return [...DAMAGE_TYPES];
+	const names = words.split(/[\s,]+/).filter((w) => w && w !== "and");
+	return names.length && names.every((n) => (DAMAGE_TYPES as readonly string[]).includes(n)) ? names : null;
+}
+
+/**
  * Reads one sentence.
  *
  * @param sentence - The sentence, from {@link sentencesOf}.
@@ -220,7 +245,7 @@ function abilitiesIn(words: string): AbilityKey[] | null {
  * @param ctx - The levels that decide its numbers.
  * @returns The effect, or a list when it changes several numbers, or null when the sentence isn't one the sheet can count.
  */
-function readSentence(sentence: string, first: boolean, name: string, ctx: TextContext): TextEffect | TextEffect[] | null {
+export function readSentence(sentence: string, first: boolean, name: string, ctx: TextContext): TextEffect | TextEffect[] | null {
 	const from = FROM_LEVEL.exec(sentence);
 	if (from && (ctx.classLevel ?? ctx.level) < Number(from[1])) return null;
 	const s = from ? sentence.slice(from[0].length) : sentence;
@@ -272,6 +297,20 @@ function readSentence(sentence: string, first: boolean, name: string, ctx: TextC
 		// One part it can't read means the sentence says something else as well.
 		if (modes.some((mode) => !mode)) return null;
 		return modes.map((mode) => ({ effect: { type: "SpeedModifier", id: `text-speed-${mode}`, mode: mode!, amount: 0, operation: "set", equalsWalk: true }, follows: true }));
+	}
+
+	m = SENSE.exec(s);
+	if (m) {
+		const range = Number(m[3]);
+		return [m[1], m[2]].filter(Boolean).map((sense) => ({ effect: { type: "SenseGrant", id: `text-sense-${sense}`, sense: sense as SenseGrantEffect["sense"], range, operation: "max" }, follows: false }));
+	}
+	m = DARKVISION_2014.exec(s);
+	if (m) return { effect: { type: "SenseGrant", id: "text-sense-darkvision", sense: "darkvision", range: Number(m[1]), operation: "max" }, follows: false };
+
+	m = DAMAGE_TRAIT.exec(s);
+	if (m) {
+		const types = damageTypesIn(m[2]);
+		return types && { effect: { type: "DamageResistance", id: "text-damage", damageTypes: types, level: m[1] as "resistance" | "immunity" }, follows: false };
 	}
 
 	m = SCORES.exec(s);
@@ -329,7 +368,9 @@ function nameKey(name: string): string {
 function changes(effect: MechanicalEffect): string | null {
 	if (effect.type === "AC") return `ac:${effect.mode}`;
 	if (effect.type === "FlatBonus") return `flat:${effect.target}:${effect.skillKey ?? ""}`;
-	if (effect.type === "AbilityScoreBonus") return `score:${effect.ability}`;
+	if (effect.type === "AbilityScoreBonus") return `${effect.atLeast ? "scoreAtLeast" : "score"}:${effect.ability}`;
+	if (effect.type === "DamageResistance") return `damage:${effect.level}:${[...effect.damageTypes].sort().join("+")}`;
+	if (effect.type === "SenseGrant") return `sense:${effect.sense}`;
 	if (effect.type === "SpeedModifier") return `speed:${effect.mode}:${effect.operation}`;
 	return null;
 }
@@ -402,16 +443,12 @@ export interface SourcedEffect {
  * @param effect - The effect.
  * @returns A key without amounts.
  */
-function effectKind(effect: MechanicalEffect): string {
+export function effectKind(effect: MechanicalEffect): string {
 	const known = changes(effect);
 	if (known) return known;
 	switch (effect.type) {
 		case "ProficiencyGrant":
 			return `proficiency:${effect.category}:${[...effect.options].sort().join("+")}`;
-		case "DamageResistance":
-			return `damage:${effect.level}:${[...effect.damageTypes].sort().join("+")}`;
-		case "SenseGrant":
-			return `sense:${effect.sense}`;
 		case "ResourceGrant":
 			return `resource:${effect.resourceKey}`;
 		default:
@@ -551,24 +588,6 @@ export function characterEffectList(
 		// Checked after repeats are left out: switching one copy off must not bring the other one back.
 		return { effect, source: from, effectKey, off: !!o?.switchedOff || !!o?.effectsOff?.includes(effectKey) };
 	});
-}
-
-/**
- * What a character's features add to their maximum HP.
- *
- * @param own - The character's feature rows.
- * @param rules - The features their content gives.
- * @param classes - Their classes.
- * @param overrides - The player's changes to features, for the effects switched off.
- * @returns The hit points.
- */
-export function featureHp(
-	own: CharacterFeature[],
-	rules: RuleFeature[],
-	classes: Pick<CharacterClass, "classId" | "level">[],
-	overrides?: Record<string, FeatureOverride>,
-): number {
-	return resolveMechanicalEffects(characterEffects(own, rules, classes, overrides), classes.reduce((sum, c) => sum + c.level, 0)).flatBonuses.maxHp;
 }
 
 /** The content a character's features come from. */

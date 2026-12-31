@@ -35,6 +35,7 @@ import { oneAtATime } from "./characterQueue";
 import { choiceTitle } from "./choiceOptions";
 import { reloadCharacter, withPicks, withoutPicks } from "./choiceWrites";
 import { loadRuleFeatures } from "./ruleFeatures";
+import { loadGear, type Gear } from "./gear";
 
 /** How far back undo looks for a choice. */
 const UNDO_LOOKBACK = 1000;
@@ -159,8 +160,9 @@ export async function makeOpenChoice(characterId: string, key: string, value: Ch
 		const chosen = slot.kind === "subclass" && pick.subclassId ? { ...cls, subclassId: pick.subclassId } : cls;
 		const after = classes.map((c) => (c === cls ? chosen : c));
 		const brought = chosen === cls ? [] : subclassBrings(chosen, hpRolls, content);
-		const max = computedMaxHpFor(character, classes, features, hpRolls, settings, await loadRuleFeatures(character, classes), state.numberOverrides);
-		const maxAfter = computedMaxHpFor(character, after, [...features, ...rows.map((r) => ({ ...r, id: "" }))], hpRolls, settings, await loadRuleFeatures(character, after), state.numberOverrides);
+		const gear = await loadGear(state.inventory);
+		const max = computedMaxHpFor(character, classes, features, hpRolls, settings, await loadRuleFeatures(character, classes), state.numberOverrides, gear);
+		const maxAfter = computedMaxHpFor(character, after, [...features, ...rows.map((r) => ({ ...r, id: "" }))], hpRolls, settings, await loadRuleFeatures(character, after), state.numberOverrides, gear);
 		const hpGain = Math.max(0, maxAfter - max);
 		// Like leveling up, this isn't healing: a character at 0 HP is still dying.
 		const currentGain = state.currentHp > 0 && (state.maxHpOverride ?? null) === null ? hpGain : 0;
@@ -256,6 +258,7 @@ export async function undoOpenChoice(characterId: string, entry: RollHistoryEntr
 			settings,
 			await loadRuleFeatures(character, after),
 			state.numberOverrides,
+			await loadGear(state.inventory),
 		);
 		const list = readOpenChoices(settings.openChoices).filter((c) => !record.addedChoices.includes(c.slot.key));
 		await inTransaction(async (tx) => {
@@ -285,7 +288,7 @@ export async function undoOpenChoice(characterId: string, entry: RollHistoryEntr
  */
 async function gainsOf(
 	window: readonly RollHistoryEntry[],
-	who: { character: Character; classes: CharacterClass[]; features: CharacterFeature[]; hpRolls: CharacterHpRoll[]; settings: CharacterSettings; byHand: NumberOverrides },
+	who: { character: Character; classes: CharacterClass[]; features: CharacterFeature[]; hpRolls: CharacterHpRoll[]; settings: CharacterSettings; byHand: NumberOverrides; gear: Gear },
 ): Promise<number[]> {
 	let { classes, features, hpRolls } = who;
 	/**
@@ -293,7 +296,7 @@ async function gainsOf(
 	 *
 	 * @returns The maximum.
 	 */
-	const max = async () => computedMaxHpFor(who.character, classes, features, hpRolls, who.settings, await loadRuleFeatures(who.character, classes), who.byHand);
+	const max = async () => computedMaxHpFor(who.character, classes, features, hpRolls, who.settings, await loadRuleFeatures(who.character, classes), who.byHand, who.gear);
 	const out: number[] = [];
 	let now = await max();
 	for (const entry of window) {
@@ -349,8 +352,9 @@ export async function takeBackChoice(characterId: string, rowId: string, content
 		// The content's own version has a subclass feature's heading; without that class here, the one read from the key works too.
 		const slot = (row && levelChoices(choiceClass(row, subclass), content.features, 0, cls.level).find((s) => s.key === made.choice.slot.key)) ?? made.choice.slot;
 		const left = features.filter((f) => f.id !== rowId);
-		const who = { character, classes, features, hpRolls, settings, byHand: state.numberOverrides };
-		const maxAfter = computedMaxHpFor(character, classes, left, hpRolls, settings, await loadRuleFeatures(character, classes), state.numberOverrides);
+		const gear = await loadGear(state.inventory);
+		const who = { character, classes, features, hpRolls, settings, byHand: state.numberOverrides, gear };
+		const maxAfter = computedMaxHpFor(character, classes, left, hpRolls, settings, await loadRuleFeatures(character, classes), state.numberOverrides, gear);
 
 		// Undoing a level-up or choice later takes its hit points back, so the part that goes now comes out of its record.
 		const window = undoWindow(history);

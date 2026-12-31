@@ -16,7 +16,8 @@ import { FONTS, radii, spacing } from "../../theme/tokens";
 import { Button, RadioCard, SegmentedControl, usePopup } from "../../components/ui";
 import { Touchable } from "../../components/gestures";
 import { PopupText } from "../../components/rolls/RollViews";
-import { useCharacterStore } from "../../store/characterStore";
+import { effectiveScoresFor, useCharacterStore } from "../../store/characterStore";
+import { NO_GEAR } from "../../data/gear";
 import { rollDie } from "../../engine/dice";
 import { abilityModifier, characterProficiency } from "../../engine/abilities";
 import { numberKeys } from "../../engine/byHand";
@@ -140,6 +141,8 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 		character: useCharacterStore((s) => (s.activeCharacterId === characterId ? s.activeCharacter : null)),
 		classes: useCharacterStore((s) => s.activeClasses),
 		scores: useCharacterStore((s) => s.effectiveScores),
+		items: useCharacterStore((s) => s.activeItems),
+		rules: useCharacterStore((s) => s.activeRules),
 		level: useCharacterStore((s) => s.characterLevel),
 		computedMax: useCharacterStore((s) => s.computedMaxHp),
 		state: useCharacterStore((s) => s.activeState),
@@ -151,7 +154,7 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 	// Saving reloads the character at its new level before this screen closes. Keeping the
 	// character as it was when Level up was pressed stops the steps changing under it.
 	const [saving, setSaving] = useState<typeof current | null>(null);
-	const { character, classes, scores, level, computedMax, state, settings, features, hpRolls, proficiencies } = saving ?? current;
+	const { character, classes, scores, items, rules, level, computedMax, state, settings, features, hpRolls, proficiencies } = saving ?? current;
 	const busy = saving !== null;
 	// A maximum set by hand replaces the computed one, and a level-up doesn't change it.
 	const maxOverride = state?.maxHpOverride ?? null;
@@ -265,14 +268,21 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 	const stepName = steps[step];
 	const atMax = level >= MAX_LEVEL;
 
+	// The increases are for the character's own scores: a belt's Strength of 21 doesn't stop one at 20.
+	const ownScores = useMemo(
+		() => (character ? effectiveScoresFor(character, classes, features, settings, rules, state?.numberOverrides ?? {}, NO_GEAR) : scores),
+		[character, classes, features, settings, rules, state?.numberOverrides, scores],
+	);
+	const gear = { inventory: state?.inventory ?? [], items };
+
 	/**
 	 * The picks that can be saved, and the scores before each choice: current
-	 * scores plus earlier increases in this level-up. An increase only half
+	 * scores without items, plus earlier increases in this level-up. An increase only half
 	 * placed isn't saved, so it doesn't count yet.
 	 */
 	const { usable, before } = useMemo(() => {
 		const usable: Record<string, ChoiceValue> = {};
-		let at = scores ?? DEFAULT_SCORES;
+		let at = ownScores ?? DEFAULT_SCORES;
 		const before = [at];
 		for (const s of slots) {
 			const pick = usablePick(s, picks[s.key], at);
@@ -281,14 +291,14 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 			before.push(at);
 		}
 		return { usable, before };
-	}, [slots, picks, scores]);
+	}, [slots, picks, ownScores]);
 	const chosen = slots.filter((s) => usable[s.key]).map((s) => ({ slot: s, value: usable[s.key] }));
 	// Dwarven Toughness and the like add to the level's hit points too.
 	const gaining = character && cls && content ? ([character, withEditedText(features, settings.featureOverrides), classes, cls.id, chosen, content, settings.featureOverrides] as const) : null;
-	const featureGain = gaining ? levelUpFeatureHp(...gaining) : 0;
+	const featureGain = gaining ? levelUpFeatureHp(gear, ...gaining) : 0;
 	// Level 20 can raise scores by itself (Primal Champion), on top of what's picked.
 	const scoresPicked = before[slots.length];
-	const scoresAfter = character && gaining ? levelUpScores(character.baseAbilityScores, state?.numberOverrides ?? {}, ...gaining) : scoresPicked;
+	const scoresAfter = character && gaining ? levelUpScores(character.baseAbilityScores, state?.numberOverrides ?? {}, gear, ...gaining) : scoresPicked;
 	const conAfter = abilityModifier(scoresAfter.CON);
 	const hpGain = dieValue === null ? null : levelUpHpGain(hpRolls.map((r) => r.rollValue), dieValue, conMod, conAfter, featureGain);
 	const maxGain = maxOverride === null ? hpGain : 0;

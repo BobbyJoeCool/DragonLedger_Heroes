@@ -16,7 +16,7 @@ import { CharacterPane } from "../../screens/sheet/CharacterPane";
 import { useCharacterStore } from "../../store/characterStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { useContentStore } from "../../store/contentStore";
-import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
+import { resolveMechanicalEffects, resolveSourcedEffects } from "../../engine/mechanicalEffects";
 import type { AppSettings, CharacterState, InventoryEntry, Loadout } from "../../types/character";
 import type { ContentClass, ContentCondition, ContentItem, ContentRace } from "../../types/content";
 import * as charDb from "../../db/characterDb";
@@ -143,9 +143,8 @@ function seed(change: Partial<CharacterState> = {}, settings: Partial<AppSetting
 		activeCharacter: { id: "c1", name: "Drake", raceId: "srd-2024_human", baseAbilityScores: { STR: 18, DEX: 10, CON: 14, INT: 8, WIS: 12, CHA: 16 } } as never,
 		activeState: makeState(change),
 		activeClasses: [{ id: "k1", characterId: "c1", classId: "srd-2024_paladin", subclassId: null, level: 5, order: 0 }],
-		activeHpRolls: [
-			{ id: "h1", characterId: "c1", classId: "srd-2024_paladin", characterLevel: 1, method: "max", rollValue: 10, conModifierSnapshot: 2 },
-		],
+		// 10 + 4 × 8, and +2 Constitution for each of the 5 levels: 52.
+		activeHpRolls: [10, 8, 8, 8, 8].map((rollValue, i) => ({ id: `h${i + 1}`, characterId: "c1", classId: "srd-2024_paladin", characterLevel: i + 1, method: i ? ("rolled" as const) : ("max" as const), rollValue, conModifierSnapshot: 2 })),
 		resolvedEffects: resolved,
 		effectiveScores: { STR: 18, DEX: 10, CON: 14, INT: 8, WIS: 12, CHA: 16 },
 		computedMaxHp: 52,
@@ -878,6 +877,28 @@ describe("core stats", () => {
 		fireEvent.press(screen.getByLabelText("Chain Mail, 16"));
 		expect(screen.queryByTestId("stat-explain")).toBeNull();
 		expect(screen.getByText("Take off")).toBeTruthy();
+	});
+
+	it("lists resistances and senses under the stats, and opens what gives them", async () => {
+		const poison = { type: "DamageResistance" as const, id: "p", damageTypes: ["poison"], level: "resistance" as const };
+		const sight = { type: "SenseGrant" as const, id: "d", sense: "darkvision" as const, range: 60, operation: "max" as const };
+		const chain = { kind: "item" as const, key: "item:chain-mail", name: "Chain Mail" };
+		useCharacterStore.setState({ resolvedEffects: resolveSourcedEffects([{ effect: poison, source: chain }, { effect: sight, source: null }], 5, {}) });
+		await renderPane();
+		expect(screen.getByLabelText("Resistances: Poison")).toBeTruthy();
+		expect(screen.getByLabelText("Senses: Darkvision 60 ft")).toBeTruthy();
+		expect(screen.queryByTestId("trait-immunity")).toBeNull();
+		fireEvent.press(screen.getByTestId("trait-resistance"));
+		expect(screen.getByTestId("trait-sources")).toBeTruthy();
+		fireEvent.press(screen.getByLabelText("Poison, Chain Mail"));
+		expect(screen.queryByTestId("trait-sources")).toBeNull();
+		expect(screen.getByText("Take off")).toBeTruthy();
+	});
+
+	it("has no lines under the stats without resistances or senses", async () => {
+		useCharacterStore.setState({ resolvedEffects: resolveMechanicalEffects([], 5) });
+		await renderPane();
+		expect(screen.queryByTestId("trait-lines")).toBeNull();
 	});
 
 	it("tapping Initiative rolls it", async () => {

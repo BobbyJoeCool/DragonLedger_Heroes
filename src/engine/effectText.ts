@@ -1,5 +1,5 @@
 /**
- * Short descriptions of what a feature's effects do ("+10 ft Speed without
+ * Short descriptions of what an effect does ("+10 ft Speed without
  * armor"), for the switches that turn them off. Pure functions.
  */
 
@@ -18,6 +18,9 @@ const FLAT_NAMES: Record<FlatBonusEffect["target"], string> = {
 	damageRoll: "to damage rolls",
 	carryCapacity: "lb carrying capacity",
 	attunementSlots: "attunement slots",
+	abilityCheck: "to ability checks",
+	spellAttack: "to spell attack rolls",
+	spellSaveDc: "to spell save DCs",
 };
 
 const SPEED_NAMES: Record<SpeedModifierEffect["mode"], string> = {
@@ -47,6 +50,7 @@ export function describeEffect(effect: MechanicalEffect, level: number): string 
 	switch (effect.type) {
 		case "AbilityScoreBonus": {
 			const ability = effect.ability === "CHOICE" ? "an ability score" : ABILITY_NAMES[effect.ability];
+			if (effect.atLeast) return `${ability} ${effect.amount}, when it's lower`;
 			return `${signed(effect.amount)} ${ability}${effect.max === undefined ? "" : `, up to ${effect.max}`}`;
 		}
 		case "ProficiencyGrant": {
@@ -61,17 +65,18 @@ export function describeEffect(effect: MechanicalEffect, level: number): string 
 		}
 		case "FlatBonus": {
 			const amount = signed(flatAmount(effect, level));
-			return effect.skillKey ? `${amount} ${SKILL_NAMES[effect.skillKey] ?? effect.skillKey}` : `${amount} ${FLAT_NAMES[effect.target]}`;
+			const only = effect.weaponId !== undefined ? " with this weapon" : effect.weapons ? ` with ${effect.weapons.join(" or ")}` : "";
+			return effect.skillKey ? `${amount} ${SKILL_NAMES[effect.skillKey] ?? effect.skillKey}` : `${amount} ${FLAT_NAMES[effect.target]}${only}`;
 		}
 		case "DamageResistance":
 			return `${effect.level[0].toUpperCase()}${effect.level.slice(1)}: ${effect.damageTypes.join(", ")}`;
 		case "AC": {
-			if (effect.mode === "bonus") return `${signed(effect.amount ?? 0)} Armor Class${effect.requiresArmor ? " in armor" : ""}`;
 			const limit = effect.requiresNoShield ? " without armor or a shield" : effect.requiresUnarmored ? " without armor" : "";
+			if (effect.mode === "bonus") return `${signed(effect.amount ?? 0)} Armor Class${effect.requiresArmor ? " in armor" : limit}`;
 			return `Armor Class ${[effect.amount ?? 0, ...(effect.abilities ?? []).map((a) => ABILITY_NAMES[a])].join(" + ")}${limit}`;
 		}
 		case "SenseGrant":
-			return `${effect.sense[0].toUpperCase()}${effect.sense.slice(1)} ${effect.operation === "add" ? signed(effect.range) : effect.range} ft`;
+			return `${effect.sense[0].toUpperCase()}${effect.sense.slice(1)} ${effect.operation === "add" ? signed(effect.range) : effect.range} ft${effect.orAdd === undefined ? "" : `, or ${effect.orAdd} ft more`}`;
 		case "ResourceGrant":
 			return `Uses: ${effect.displayName}`;
 		case "Custom":

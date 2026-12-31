@@ -5,6 +5,7 @@
  * turning a finished draft into a character.
  */
 
+import { NO_GEAR } from "../../data/gear";
 import { masteryOf } from "../../data/choiceOptions";
 import * as charDb from "../../db/characterDb";
 import { getAll, getByIds, getFeats } from "../../db/contentDb";
@@ -797,8 +798,8 @@ describe("spellbook, subclass and multiclass choices in a draft", () => {
 		 * @param choices - What was picked for the level.
 		 * @returns The scores.
 		 */
-		const next = (level: number, own: CharacterFeature[] = [], choices: Parameters<typeof levelUpScores>[6] = []) =>
-			levelUpScores(base, {}, owner, own, [{ classId: "fig", subclassId: null, level }], "fig", choices, top);
+		const next = (level: number, own: CharacterFeature[] = [], choices: Parameters<typeof levelUpScores>[7] = []) =>
+			levelUpScores(base, {}, NO_GEAR, owner, own, [{ classId: "fig", subclassId: null, level }], "fig", choices, top);
 		const base = { STR: 20, DEX: 10, CON: 12, INT: 10, WIS: 10, CHA: 10 };
 		expect(next(18)).toEqual(base);
 		expect(next(19)).toEqual({ ...base, STR: 24, CON: 16 });

@@ -18,6 +18,7 @@ import { rollDice } from "../../engine/dice";
 import { effectiveMaxHp } from "../../engine/hp";
 import { isDead } from "../../engine/vitals";
 import { recordStateChange } from "../character/stateHistory";
+import { openFeatureEffects } from "../notes/featurePopups";
 import { addCoins, priceCoins, priceText } from "../../engine/money";
 import { isWeapon } from "../../engine/sheetStats";
 import {
@@ -42,6 +43,7 @@ import {
 	actionVerb,
 	wearReplaces,
 } from "../../engine/inventory";
+import { itemEffectList } from "../../engine/itemEffects";
 import type { InventoryEntry } from "../../types/character";
 import type { ContentItem } from "../../types/content";
 import { currentInventory, dragLimitBlock, formStyles, saveInventory, weightText } from "./inventoryShared";
@@ -345,7 +347,7 @@ interface ActionRow {
 /**
  * Opens an item's long-press actions. Which actions show depends on the item:
  * Wear/equip for things you wear or wield, Attune for attunement items, Split
- * for stacks, Move to… when there's somewhere to go.
+ * for stacks, Move to… when there's somewhere to go, Effects when it changes numbers.
  *
  * Side effects: opens a popup; each action saves the character's state or opens another popup.
  *
@@ -413,10 +415,13 @@ export function openItemActions(popup: PopupController, entryId: string, items: 
 			},
 		});
 	}
+	const effect = itemEffectList([entry], items, useCharacterStore.getState().activeClasses)[0];
+	if (effect) rows.push({ key: "effects", icon: "±", label: "Effects", hint: "switch off or on", run: () => openFeatureEffects(popup, effect.source) });
 	rows.push({ key: "edit", icon: "✎", label: "Edit", run: () => openEditItem(popup, entryId, items, size) });
 	rows.push({ key: "sell", icon: "◎", label: "Sell", hint: "half price", run: () => openSell(popup, entryId, items, size) });
 	rows.push({ key: "delete", icon: "✕", label: "Delete", danger: true, run: () => openDelete(popup, entryId, items, size) });
 
+	/** Closes the popup; set once it is open. */
 	let close = () => {};
 	close = popup.open({
 		title: name,
@@ -483,6 +488,7 @@ export function openMoveTo(popup: PopupController, entryId: string, items: Items
 			run: () => saveIfCarryable(popup, moveItem(currentInventory(), entryId, c.id, setItemIds()), items, size),
 		})),
 	];
+	/** Closes the popup; set once it is open. */
 	let close = () => {};
 	close = popup.open({
 		title: "Move to…",

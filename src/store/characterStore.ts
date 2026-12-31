@@ -1,3 +1,9 @@
+/**
+ * The Zustand store with the character list and the open character: their
+ * rows, what their features and items add up to, and the actions that save
+ * changes. Actions write to the database and then update the store.
+ */
+
 import { create } from "zustand";
 import { newId } from "../utils/uuid";
 import type {
@@ -33,6 +39,9 @@ import { abilityModifier, effectiveAbilityScores } from "../engine/abilities";
 import { effectiveMaxHp, maxHp } from "../engine/hp";
 import { trackedUseEffects } from "../engine/features";
 import { characterEffectList, withEditedText, type RuleFeature } from "../engine/featureText";
+import { countingItemEffects } from "../engine/itemEffects";
+import type { ContentItem } from "../types/content";
+import { loadItemRows, type Gear } from "../data/gear";
 import { loadRuleFeatures } from "../data/ruleFeatures";
 import { useContentStore } from "./contentStore";
 import { normalizeVitals } from "../engine/vitals";
@@ -52,6 +61,8 @@ interface CharacterStore {
 	activeFeatures: CharacterFeature[];
 	/** The features the active character's class, subclass, species and background give, read for the numbers in their text. */
 	activeRules: RuleFeature[];
+	/** Item rows by content id for everything in the active character's inventory, for what the items do to its numbers. */
+	activeItems: Record<string, ContentItem>;
 	activeHpRolls: CharacterHpRoll[];
 	activeCompanions: CharacterCompanion[];
 	activeTransforms: CharacterTransform[];
@@ -74,8 +85,8 @@ interface CharacterStore {
 	loadCharacterList: (options?: { startOver?: boolean }) => Promise<void>;
 	loadCharacter: (id: string) => Promise<void>;
 	/**
-	 * Reads the active character's rules features again and works its numbers
-	 * out from them, after the rules content changed. Its state isn't touched.
+	 * Reads the active character's rules features and items again and works its
+	 * numbers out from them, after the rules content changed. Its state isn't touched.
 	 *
 	 * Side effect: reads the content tables.
 	 */
@@ -121,8 +132,8 @@ interface CharacterStore {
 	/**
 	 * Saves the character's state, made consistent first (normalizeVitals: Unconscious at 0 HP,
 	 * death saves cleared above 0, concentration ended when incapacitated). When the numbers set by
-	 * hand changed, the ability scores and maximum HP follow, and current HP stays within the maximum.
-	 * Side effect: writes characterState. Does nothing with no active character.
+	 * hand or the inventory changed, the ability scores and maximum HP follow, and current HP stays within the maximum.
+	 * Side effects: writes characterState; reads the rows of items that are new to the character. Does nothing with no active character.
 	 */
 	saveState: (state: CharacterState) => Promise<void>;
 	updateHp: (currentHp: number, tempHp?: number) => Promise<void>;
@@ -197,14 +208,15 @@ function computeLevel(classes: CharacterClass[]): number {
 
 /**
  * Resolves the mechanical effects of a character's features (saved ones and
- * the ones their rules text gives) plus the uses tracked on features in the
- * Notes pane, which become resources.
+ * the ones their rules text gives) and of the items they wear, hold or are
+ * attuned to, plus the uses tracked on features in the Notes pane, which become resources.
  *
  * @param features - The character's features.
  * @param rules - The features their class, subclass, species and background give.
  * @param classes - The character's classes (for scaling).
  * @param settings - The character's settings (feature overrides).
  * @param byHand - The numbers the player set by hand.
+ * @param gear - The character's inventory and its item rows.
  * @returns The resolved effects.
  */
 function resolveAllEffects(
@@ -213,15 +225,17 @@ function resolveAllEffects(
 	classes: CharacterClass[],
 	settings: CharacterSettings,
 	byHand: NumberOverrides,
+	gear: Gear,
 ): ResolvedEffects {
 	const overrides = settings.featureOverrides;
 	const counting = characterEffectList(withEditedText(features, overrides), rules, classes, overrides).filter((e) => !e.off);
+	const items = countingItemEffects(gear.inventory, gear.items, classes, overrides);
 	const uses = trackedUseEffects(overrides).map((effect) => ({ effect, source: null }));
-	return resolveSourcedEffects([...counting, ...uses], computeLevel(classes), byHand);
+	return resolveSourcedEffects([...counting, ...items, ...uses], computeLevel(classes), byHand);
 }
 
 /**
- * A character's ability scores with their features applied, the way the
+ * A character's ability scores with their features and items applied, the way the
  * sheet works them out, for a character that isn't open (the Compendium's
  * drag-limit check).
  *
@@ -231,6 +245,7 @@ function resolveAllEffects(
  * @param settings - Their settings.
  * @param rules - The features their class, subclass, species and background give.
  * @param byHand - Their numbers set by hand.
+ * @param gear - Their inventory and its item rows.
  * @returns The effective scores.
  */
 export function effectiveScoresFor(
@@ -240,13 +255,14 @@ export function effectiveScoresFor(
 	settings: CharacterSettings,
 	rules: RuleFeature[],
 	byHand: NumberOverrides,
+	gear: Gear,
 ): AbilityScores {
-	return effectiveAbilityScores(character.baseAbilityScores, resolveAllEffects(features, rules, classes, settings, byHand));
+	return effectiveAbilityScores(character.baseAbilityScores, resolveAllEffects(features, rules, classes, settings, byHand, gear));
 }
 
 /**
- * A character's maximum HP from their rows (HP rolls, Constitution and
- * features), before any maximum set by hand.
+ * A character's maximum HP from their rows (HP rolls, Constitution, features
+ * and items), before any maximum set by hand.
  *
  * @param character - The character.
  * @param classes - Their classes.
@@ -255,6 +271,7 @@ export function effectiveScoresFor(
  * @param settings - Their settings.
  * @param rules - The features their class, subclass, species and background give.
  * @param byHand - Their numbers set by hand (Constitution counts here).
+ * @param gear - Their inventory and its item rows (an Amulet of Health changes Constitution).
  * @returns The maximum.
  */
 export function computedMaxHpFor(
@@ -265,8 +282,9 @@ export function computedMaxHpFor(
 	settings: CharacterSettings,
 	rules: RuleFeature[],
 	byHand: NumberOverrides,
+	gear: Gear,
 ): number {
-	const resolved = resolveAllEffects(features, rules, classes, settings, byHand);
+	const resolved = resolveAllEffects(features, rules, classes, settings, byHand, gear);
 	return maxHp(hpRolls, abilityModifier(effectiveAbilityScores(character.baseAbilityScores, resolved).CON), resolved);
 }
 
@@ -290,14 +308,16 @@ async function capCurrentHp(id: string, computedMax: number, tx: Writer): Promis
 }
 
 /**
- * What the open character's numbers come to with a set of numbers set by hand.
+ * What the open character's numbers come to with a set of numbers set by hand or another inventory.
  *
  * @param byHand - The numbers set by hand.
+ * @param inventory - The inventory; the one they have now when left out.
  * @returns The effects, ability scores and maximum HP the sheet uses.
  */
-export function activeNumbersWith(byHand: NumberOverrides): Pick<CharacterStore, "resolvedEffects" | "effectiveScores" | "computedMaxHp"> {
-	const { activeCharacter, activeClasses, activeFeatures, activeHpRolls, activeRules, activeSettings } = useCharacterStore.getState();
-	const resolvedEffects = resolveAllEffects(activeFeatures, activeRules, activeClasses, activeSettings, byHand);
+export function activeNumbersWith(byHand: NumberOverrides, inventory?: InventoryEntry[]): Pick<CharacterStore, "resolvedEffects" | "effectiveScores" | "computedMaxHp"> {
+	const { activeCharacter, activeClasses, activeFeatures, activeHpRolls, activeItems, activeRules, activeSettings, activeState } = useCharacterStore.getState();
+	const gear = { inventory: inventory ?? activeState?.inventory ?? [], items: activeItems };
+	const resolvedEffects = resolveAllEffects(activeFeatures, activeRules, activeClasses, activeSettings, byHand, gear);
 	const effectiveScores = activeCharacter ? effectiveAbilityScores(activeCharacter.baseAbilityScores, resolvedEffects) : null;
 	return { resolvedEffects, effectiveScores, computedMaxHp: maxHp(activeHpRolls, effectiveScores ? abilityModifier(effectiveScores.CON) : 0, resolvedEffects) };
 }
@@ -311,6 +331,7 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	activeClasses: [],
 	activeFeatures: [],
 	activeRules: [],
+	activeItems: {},
 	activeHpRolls: [],
 	activeCompanions: [],
 	activeTransforms: [],
@@ -343,8 +364,8 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 			]);
 
 		const level = computeLevel(classes);
-		const rules = await loadRuleFeatures(character, classes);
-		const resolved = resolveAllEffects(features, rules, classes, settings, state.numberOverrides);
+		const [rules, items] = await Promise.all([loadRuleFeatures(character, classes), loadItemRows(state.inventory)]);
+		const resolved = resolveAllEffects(features, rules, classes, settings, state.numberOverrides, { inventory: state.inventory, items });
 		const scores = effectiveAbilityScores(character.baseAbilityScores, resolved);
 		const hp = maxHp(hpRolls, abilityModifier(scores.CON), resolved);
 
@@ -355,6 +376,7 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 			activeClasses: classes,
 			activeFeatures: features,
 			activeRules: rules,
+			activeItems: items,
 			activeHpRolls: hpRolls,
 			activeCompanions: companions,
 			activeTransforms: transforms,
@@ -368,15 +390,17 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	},
 
 	refreshRules: async () => {
-		const { activeCharacterId: id, activeCharacter, activeClasses } = get();
+		const { activeCharacterId: id, activeCharacter, activeClasses, activeState } = get();
 		if (!id || !activeCharacter) return;
-		const rules = await loadRuleFeatures(activeCharacter, activeClasses);
+		const [rules, items] = await Promise.all([loadRuleFeatures(activeCharacter, activeClasses), loadItemRows(activeState?.inventory ?? [])]);
 		const now = get();
 		// Another character was opened, or this one was loaded again, while the content was read.
 		if (now.activeCharacterId !== id || now.activeCharacter !== activeCharacter || now.activeClasses !== activeClasses) return;
-		const resolved = resolveAllEffects(now.activeFeatures, rules, activeClasses, now.activeSettings, now.activeState?.numberOverrides ?? {});
+		// Items added while the content was read keep the rows they came with.
+		const activeItems = { ...now.activeItems, ...items };
+		const resolved = resolveAllEffects(now.activeFeatures, rules, activeClasses, now.activeSettings, now.activeState?.numberOverrides ?? {}, { inventory: now.activeState?.inventory ?? [], items: activeItems });
 		const scores = effectiveAbilityScores(activeCharacter.baseAbilityScores, resolved);
-		set({ activeRules: rules, resolvedEffects: resolved, effectiveScores: scores, computedMaxHp: maxHp(now.activeHpRolls, abilityModifier(scores.CON), resolved) });
+		set({ activeRules: rules, activeItems, resolvedEffects: resolved, effectiveScores: scores, computedMaxHp: maxHp(now.activeHpRolls, abilityModifier(scores.CON), resolved) });
 	},
 
 	clearActiveCharacter: () => {
@@ -387,6 +411,7 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 			activeClasses: [],
 			activeFeatures: [],
 			activeRules: [],
+			activeItems: {},
 			activeHpRolls: [],
 			activeCompanions: [],
 			activeTransforms: [],
@@ -468,15 +493,27 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 		if (!id) return;
 		// Keep 0 HP, death saves, Unconscious and concentration consistent whatever changed.
 		let state = normalizeVitals(raw);
-		const numbersChanged = JSON.stringify(state.numberOverrides ?? {}) !== JSON.stringify(get().activeState?.numberOverrides ?? {});
+		const before = get().activeState;
+		// Wearing, taking off or attuning to an item can change any number.
+		const numbersChanged = state.inventory !== before?.inventory || JSON.stringify(state.numberOverrides ?? {}) !== JSON.stringify(before?.numberOverrides ?? {});
 		if (numbersChanged) {
 			// A lower Constitution lowers the maximum, and current HP can't stay above it.
-			const max = effectiveMaxHp(activeNumbersWith(state.numberOverrides).computedMaxHp, state.maxHpOverride);
+			const max = effectiveMaxHp(activeNumbersWith(state.numberOverrides, state.inventory).computedMaxHp, state.maxHpOverride);
 			if (state.currentHp > max) state = { ...state, currentHp: max };
 		}
 		await charDb.saveCharacterState(id, state);
 		// Worked out after the write, from whatever else changed meanwhile.
-		set({ activeState: state, ...(numbersChanged && get().activeCharacterId === id ? activeNumbersWith(state.numberOverrides) : {}) });
+		set({ activeState: state, ...(numbersChanged && get().activeCharacterId === id ? activeNumbersWith(state.numberOverrides, state.inventory) : {}) });
+
+		// An item the character didn't have before: its row is read last, so two quick saves are still written in order.
+		const { activeItems } = get();
+		const fresh = state.inventory.filter((e) => !e.custom && !activeItems[e.itemContentId]);
+		if (!numbersChanged || !fresh.length) return;
+		const rows = await loadItemRows(fresh);
+		const now = get();
+		if (now.activeCharacterId !== id || !now.activeState || !Object.keys(rows).length) return;
+		set({ activeItems: { ...now.activeItems, ...rows } });
+		set(activeNumbersWith(now.activeState.numberOverrides));
 	},
 
 	updateHp: async (currentHp, tempHp) => {
@@ -555,10 +592,10 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	},
 
 	removeFeature: async (featureId) => {
-		const { activeCharacterId: id, activeCharacter, activeClasses, activeFeatures, activeHpRolls, activeSettings, activeRules, activeState, computedMaxHp } = get();
+		const { activeCharacterId: id, activeCharacter, activeClasses, activeFeatures, activeHpRolls, activeSettings, activeRules, activeItems, activeState, computedMaxHp } = get();
 		const left = activeFeatures.filter((f) => f.id !== featureId);
 		// Without a feat like Tough the maximum is lower, and current HP can't stay above it.
-		const newMax = activeCharacter ? computedMaxHpFor(activeCharacter, activeClasses, left, activeHpRolls, activeSettings, activeRules, activeState?.numberOverrides ?? {}) : computedMaxHp;
+		const newMax = activeCharacter ? computedMaxHpFor(activeCharacter, activeClasses, left, activeHpRolls, activeSettings, activeRules, activeState?.numberOverrides ?? {}, { inventory: activeState?.inventory ?? [], items: activeItems }) : computedMaxHp;
 		if (id && newMax < computedMaxHp) {
 			// Both or neither: a failed write must not leave HP above the maximum, or say the feat is still there when it isn't.
 			await inTransaction(async (tx) => {
@@ -602,9 +639,10 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 		if (settings.featureOverrides === before) {
 			set({ activeSettings: settings });
 		} else {
-			// Tracked feature uses live in settings, so the resources follow them.
-			const { activeFeatures, activeRules, activeClasses, activeCharacter, activeHpRolls } = get();
-			const resolved = resolveAllEffects(activeFeatures, activeRules, activeClasses, settings, get().activeState?.numberOverrides ?? {});
+			// Tracked feature uses and the switches of features and items live in settings, so the numbers follow them.
+			const { activeFeatures, activeRules, activeClasses, activeCharacter, activeHpRolls, activeItems, activeState } = get();
+			const gear = { inventory: activeState?.inventory ?? [], items: activeItems };
+			const resolved = resolveAllEffects(activeFeatures, activeRules, activeClasses, settings, activeState?.numberOverrides ?? {}, gear);
 			const scores = activeCharacter ? effectiveAbilityScores(activeCharacter.baseAbilityScores, resolved) : get().effectiveScores;
 			const maxBefore = get().computedMaxHp;
 			const max = maxHp(activeHpRolls, scores ? abilityModifier(scores.CON) : 0, resolved);

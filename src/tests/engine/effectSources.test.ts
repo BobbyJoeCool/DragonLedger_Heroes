@@ -6,7 +6,7 @@
 
 import { effectiveAbilityScores } from "../../engine/abilities";
 import { describeEffect } from "../../engine/effectText";
-import { characterEffectList, characterEffects, featureHp, type RuleFeature } from "../../engine/featureText";
+import { characterEffectList, characterEffects, type RuleFeature } from "../../engine/featureText";
 import { resolveMechanicalEffects, resolveSourcedEffects, type EffectSource } from "../../engine/mechanicalEffects";
 import { armorClass, featureParts, initiativeBreakdown, scoreBreakdown, speed } from "../../engine/sheetStats";
 import { saveBreakdown, skillBreakdown, withContentProficiencies } from "../../engine/skills";
@@ -182,8 +182,15 @@ describe("switching effects off", () => {
 		const at = (level: number) => characterEffectList([], rules, [{ classId: "srd_fighter", level }])[0];
 		expect(at(3).effect).not.toEqual(at(4).effect);
 		expect(at(3).effectKey).toBe(at(4).effectKey);
-		expect(featureHp([], rules, CLASSES)).toBe(8);
-		expect(featureHp([], rules, CLASSES, { srd_tough: { effectsOff: [at(3).effectKey] } })).toBe(0);
+		/**
+		 * What the features add to maximum HP at level 8.
+		 *
+		 * @param overrides - The player's switches.
+		 * @returns The hit points.
+		 */
+		const hp = (overrides?: Record<string, FeatureOverride>) => resolveMechanicalEffects(characterEffects([], rules, CLASSES, overrides), 8).flatBonuses.maxHp;
+		expect(hp()).toBe(8);
+		expect(hp({ srd_tough: { effectsOff: [at(3).effectKey] } })).toBe(0);
 	});
 
 	it("gives two changes to the same number different keys", () => {

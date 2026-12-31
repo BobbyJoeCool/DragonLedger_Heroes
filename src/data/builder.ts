@@ -11,7 +11,9 @@ import { getAll, getByIds, getFeats } from "../db/contentDb";
 import { shownRows } from "./shownContent";
 import { featText } from "./addToCharacter";
 import { ruleFeaturesFrom, type FeatureOwner } from "./ruleFeatures";
-import { characterEffects, featureHp } from "../engine/featureText";
+import type { Gear } from "./gear";
+import { characterEffects } from "../engine/featureText";
+import { countingItemEffects } from "../engine/itemEffects";
 import { grantedSpells } from "../engine/spellbook";
 import { isRangedWeapon, isWeaponProficient } from "../engine/sheetStats";
 import { abilityModifier, effectiveAbilityScores } from "../engine/abilities";
@@ -1099,15 +1101,32 @@ function afterLevelUp(
 }
 
 /**
- * What features add to maximum HP because of one level-up: more from the ones
- * the character has, and all of what the new level brings.
+ * What a character's features and items come to.
  *
+ * @param gear - Their inventory and its item rows.
+ * @param byHand - The numbers set by hand.
+ * @param args - Their features, rules features, classes and changes, as characterEffects takes them.
+ * @returns The resolved effects.
+ */
+function effectsWithGear(gear: Gear, byHand: NumberOverrides, ...args: Parameters<typeof characterEffects>): ResolvedEffects {
+	const [, , classes, overrides] = args;
+	const items = countingItemEffects(gear.inventory, gear.items, classes, overrides).map((e) => e.effect);
+	return resolveMechanicalEffects([...characterEffects(...args), ...items], classes.reduce((sum, c) => sum + c.level, 0), byHand);
+}
+
+/**
+ * What features and items add to maximum HP because of one level-up: more from
+ * the ones the character has, and all of what the new level brings.
+ *
+ * @param gear - The character's inventory and its item rows.
  * @param args - The character and the level-up, as {@link afterLevelUp} takes them.
  * @returns The hit points gained.
  */
-export function levelUpFeatureHp(...args: Parameters<typeof afterLevelUp>): number {
+export function levelUpFeatureHp(gear: Gear, ...args: Parameters<typeof afterLevelUp>): number {
 	const [owner, features, classes, , , content, overrides] = args;
-	return featureHp(...afterLevelUp(...args)) - featureHp(features, ruleFeaturesFrom(owner, classes, content), classes, overrides);
+	const after = effectsWithGear(gear, {}, ...afterLevelUp(...args));
+	const before = effectsWithGear(gear, {}, features, ruleFeaturesFrom(owner, classes, content), classes, overrides);
+	return after.flatBonuses.maxHp - before.flatBonuses.maxHp;
 }
 
 /**
@@ -1118,12 +1137,12 @@ export function levelUpFeatureHp(...args: Parameters<typeof afterLevelUp>): numb
  *
  * @param base - The character's base scores.
  * @param byHand - The numbers set by hand; a score set by hand doesn't change.
+ * @param gear - The character's inventory and its item rows (Gauntlets of Ogre Power can hide a pick).
  * @param args - The character and the level-up, as {@link afterLevelUp} takes them.
  * @returns The scores.
  */
-export function levelUpScores(base: AbilityScores, byHand: NumberOverrides, ...args: Parameters<typeof afterLevelUp>): AbilityScores {
-	const after = afterLevelUp(...args);
-	return effectiveAbilityScores(base, resolveMechanicalEffects(characterEffects(...after), after[2].reduce((sum, c) => sum + c.level, 0), byHand));
+export function levelUpScores(base: AbilityScores, byHand: NumberOverrides, gear: Gear, ...args: Parameters<typeof afterLevelUp>): AbilityScores {
+	return effectiveAbilityScores(base, effectsWithGear(gear, byHand, ...afterLevelUp(...args)));
 }
 
 /**

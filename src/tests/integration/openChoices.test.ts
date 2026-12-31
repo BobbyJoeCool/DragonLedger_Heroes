@@ -105,6 +105,16 @@ async function levelUp(id: string, classId: string, choices: { slot: ChoiceSlot;
 }
 
 /**
+ * Passes a database error on as one of this file's own errors. better-sqlite3
+ * makes its errors from the class of the first test file that loaded it, and
+ * in a later file in the same Jest worker toThrow doesn't see those as errors.
+ *
+ * @param e - The error.
+ * @returns A rejected promise with the same message.
+ */
+const ownError = (e: Error): Promise<never> => Promise.reject(new Error(e.message));
+
+/**
  * The saved open choices.
  *
  * @param id - The character.
@@ -381,7 +391,7 @@ describe("taking an increase or feat back", () => {
 		await makeOpenChoice(id, "fig:asi:4", { scores: { CON: 2 } }, CONTENT);
 		const before = [await hp(id), await openList(id), await charDb.getRollHistory(id)];
 		mockDb.exec("CREATE TRIGGER full BEFORE INSERT ON rollHistory BEGIN SELECT RAISE(ABORT, 'disk full'); END");
-		await expect(takeBackChoice(id, await asiRow(id), CONTENT)).rejects.toThrow("disk full");
+		await expect(takeBackChoice(id, await asiRow(id), CONTENT).catch(ownError)).rejects.toThrow("disk full");
 		expect([await hp(id), await openList(id), await charDb.getRollHistory(id)]).toEqual(before);
 		expect(await asiRow(id)).toBeTruthy();
 	});

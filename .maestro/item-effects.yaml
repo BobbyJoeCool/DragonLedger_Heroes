@@ -1,0 +1,141 @@
+# Effects from items (#98): Elara (Wizard 2, Elf, Dexterity 14) gets a Cloak of Protection from the
+# picker. It adds 1 to Armor Class only when it's worn and attuned; the breakdown names it and opens
+# its actions, and one of its effects is switched off. The line under Core Stats shows her Darkvision
+# and what gives it. The cloak is deleted at the end, or by the clean-up when a step before it fails.
+# Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
+appId: host.exp.Exponent
+name: Effects from items
+onFlowComplete:
+  - runFlow: subflows/open-app.yaml
+  - tapOn: "Elara Brightleaf.*"
+  - tapOn:
+      id: "sheet-tab-inventory"
+  # Its own row says whether it's still there, so this also works when the numbers are what failed.
+  - scrollUntilVisible:
+      element: "Cloak of Protection, 1.*"
+      timeout: 20000
+      optional: true
+  - runFlow:
+      when:
+        visible: "Cloak of Protection, 1.*"
+      file: subflows/delete-cloak.yaml
+  - tapOn:
+      id: "sheet-tab-character"
+---
+- runFlow: subflows/open-app.yaml
+- tapOn: "Elara Brightleaf.*"
+# The sheet opens on the pane used last.
+- tapOn:
+    id: "sheet-tab-character"
+- scrollUntilVisible:
+    element: "Armor Class 12"
+    centerElement: true
+    timeout: 60000
+
+# An elf's Darkvision, on a line under the stats.
+- scrollUntilVisible:
+    element: "Senses: Darkvision 60 ft"
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: trait-lines
+- tapOn:
+    id: "trait-sense"
+- assertVisible:
+    id: "trait-sources"
+- assertVisible: "Darkvision 60 ft, Darkvision.*"
+- takeScreenshot: trait-sources
+- tapOn:
+    id: "trait-sources-close"
+
+# Add the cloak. In the pack it does nothing.
+- tapOn:
+    id: "sheet-tab-inventory"
+- scrollUntilVisible:
+    element:
+      id: "inventory-add"
+    visibilityPercentage: 100
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: "inventory-add"
+- tapOn:
+    id: "add-item-search"
+- inputText: "Cloak of Protection"
+- pressKey: Enter
+- tapOn:
+    id: "add-item-row-srd-2024_cloak-of-protection-add"
+- assertVisible:
+    id: "add-item-message"
+    text: "Added 1 × Cloak of Protection.*"
+- tapOn:
+    id: "add-item-close"
+- scrollUntilVisible:
+    element: "Cloak of Protection, 1.*"
+    centerElement: true
+    speed: 20
+    timeout: 60000
+- waitForAnimationToEnd
+- longPressOn: "Cloak of Protection, 1.*"
+- tapOn:
+    id: "item-action-effects"
+- assertVisible:
+    id: "feature-effects-note"
+    text: "This item's effects don't count until it's worn or held and attuned."
+- takeScreenshot: item-effects-waiting
+- tapOn:
+    id: "feature-effects-close"
+
+# Wear it, then attune to it: a worn item moves up to Equipment.
+- scrollUntilVisible:
+    element: "Cloak of Protection, 1.*"
+    centerElement: true
+    speed: 20
+    timeout: 60000
+- waitForAnimationToEnd
+- longPressOn: "Cloak of Protection, 1.*"
+- tapOn:
+    id: "item-action-wear"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Cloak of Protection, 1.*"
+    direction: UP
+    centerElement: true
+    speed: 20
+    timeout: 60000
+- waitForAnimationToEnd
+- longPressOn: "Cloak of Protection, 1.*"
+- tapOn:
+    id: "item-action-attune"
+
+# Armor Class goes up, and its line opens the cloak's actions. Switched off there, it's 12 again.
+- tapOn:
+    id: "sheet-tab-character"
+- scrollUntilVisible:
+    element: "Armor Class 13"
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- longPressOn:
+    id: "stat-armorClass"
+- assertVisible: "Cloak of Protection, \\+?1"
+- takeScreenshot: item-effects-breakdown
+- tapOn: "Cloak of Protection, \\+?1"
+- tapOn:
+    id: "item-action-effects"
+- assertVisible:
+    id: "feature-effects-all"
+- takeScreenshot: item-effects-switches
+- tapOn:
+    id: "feature-effect-0"
+- tapOn:
+    id: "feature-effects-close"
+- assertVisible: "Armor Class 12"
+
+- runFlow: subflows/delete-cloak.yaml
+- tapOn:
+    id: "sheet-tab-character"
+- tapOn:
+    id: "sheet-home"
+- assertVisible: "Elara Brightleaf.*"

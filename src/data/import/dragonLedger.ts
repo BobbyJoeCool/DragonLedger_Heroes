@@ -309,19 +309,21 @@ type FieldRule = "string" | "number" | "boolean" | "strings" | "abilities" | rea
  * which don't exist at run time.
  */
 const EFFECT_FIELDS: Record<MechanicalEffect["type"], Record<string, FieldRule>> = {
-	AbilityScoreBonus: { ability: [...ABILITY_KEYS, "CHOICE"], amount: "number", "choiceCount?": "number", "max?": "number" },
+	AbilityScoreBonus: { ability: [...ABILITY_KEYS, "CHOICE"], amount: "number", "choiceCount?": "number", "max?": "number", "atLeast?": "boolean" },
 	ProficiencyGrant: { category: ["skill", "tool", "weapon", "armor", "savingThrow", "language"], options: "strings", "count?": "number", "proficiencyLevel?": ["half", "full", "expertise"] },
 	SpeedModifier: { mode: ["walk", "fly", "swim", "climb", "burrow"], amount: "number", operation: ["set", "add"], "condition?": ["noArmor", "noArmorOrShield", "noHeavyArmor"], "equalsWalk?": "boolean" },
 	FlatBonus: {
-		target: ["maxHp", "initiative", "savingThrowAll", "skillCheck", "attackRoll", "damageRoll", "carryCapacity", "attunementSlots"],
+		target: ["maxHp", "initiative", "savingThrowAll", "skillCheck", "attackRoll", "damageRoll", "carryCapacity", "attunementSlots", "abilityCheck", "spellAttack", "spellSaveDc"],
 		amount: "number",
 		"perLevel?": "boolean",
 		"proficiency?": "boolean",
 		"skillKey?": "string",
+		"weaponId?": "string",
+		"weapons?": "strings",
 	},
 	DamageResistance: { damageTypes: "strings", level: ["resistance", "immunity", "vulnerability"] },
 	AC: { mode: ["formula", "bonus"], "formula?": "string", "amount?": "number", "requiresUnarmored?": "boolean", "requiresNoShield?": "boolean", "requiresArmor?": "boolean", "abilities?": "abilities" },
-	SenseGrant: { sense: ["darkvision", "blindsight", "tremorsense", "truesight"], range: "number", operation: ["set", "add", "max"] },
+	SenseGrant: { sense: ["darkvision", "blindsight", "tremorsense", "truesight"], range: "number", operation: ["set", "add", "max"], "orAdd?": "number" },
 	ResourceGrant: { resourceKey: "string", displayName: "string", maxFormula: "string", resetOn: ["shortRest", "longRest", "dawn", "never"] },
 	Custom: { description: "string" },
 };
