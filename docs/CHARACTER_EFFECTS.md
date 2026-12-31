@@ -113,7 +113,7 @@ flowchart TD
 | What | How it's added | How it's removed today | Planned |
 |---|---|---|---|
 | Class or subclass feature | Gaining the level | Undo the level-up, until the next long rest, or switch off its effects in Notes at any time. Hiding it doesn't stop its effect. | No change |
-| Ability Score Improvement, or a feat picked for a level | Builder, Level up, or a choice made later | Undo, until the next long rest | Take the choice back at any time; it returns to the choices to make |
+| Ability Score Improvement, or a feat picked for a level | Builder, Level up, or a choice made later | Take the choice back at any time, in Choices to make; it returns to the choices to make. Also Undo, until the next long rest | No change |
 | Feat added from the Compendium | Add to character | Remove feat, in Notes | No change |
 | Species trait | Picking the species | Switch off its effects, or hide it | No change |
 | Background feature, feat and ability scores | Picking the background | Switch off its effects, or hide it | No change |
@@ -231,7 +231,6 @@ flowchart TD
 | Gap | Fixed in |
 |---|---|
 | Resource pools aren't made from class features; the player sets up each one in Notes | Phase 10.10 |
-| Class skills picked in the Character Builder are saved as if set by hand, so the sheet can't say the class gave them | Phase 10.1 |
 | Bonuses from magic items don't count | Phase 10.2 |
 | Spells can't be active on a character, so their bonuses don't count | Phase 10.2 |
 | Conditions only affect rolls, and Exhaustion also speed; the rules for them are fixed in the code | Phase 10.2 |
@@ -245,4 +244,4 @@ flowchart TD
 | What happens to a character when custom content they use is deleted? | They keep a copy that says the original is gone. |
 | Can every number be set by hand? | Yes. It shows as "Set by hand" and can be cleared. |
 | Is one effect switched off, or the whole feature? | Both: a switch for each effect, and one for the whole feature. |
-| Do class skills picked before Phase 10.1 change to come from the class? | No. Existing characters keep them as set by hand. |
+| Do class skills picked before Phase 10.1 change to come from the class? | No. Existing characters keep them as set by hand. New characters get them from the class ("Fighter skills"). |

@@ -4,6 +4,8 @@
  * the open choices. Tapping one opens the same editor Level up has, with the
  * limits of the level it came from. A choice can also be turned down, and
  * brought back later. Undoable from Roll history until the next long rest.
+ * Below them are the ability score increases and feats already chosen, which
+ * can be taken back at any time.
  */
 
 import React, { useEffect, useState } from "react";
@@ -15,8 +17,8 @@ import { Button, usePopup } from "../../components/ui";
 import { PopupProvider } from "../../components/ui/Popup";
 import { loadBuilderContent, ownedContentIds, type BuilderContent } from "../../data/builder";
 import { choiceTitle, openChoiceText, usablePick } from "../../data/choiceOptions";
-import { makeOpenChoice, openChoiceLimits, turnDownChoice } from "../../data/openChoices";
-import { openChoicesFor, type OpenChoice } from "../../engine/openChoices";
+import { makeOpenChoice, openChoiceLimits, takeBackChoice, turnDownChoice } from "../../data/openChoices";
+import { madeChoices, openChoicesFor, type MadeChoice, type OpenChoice } from "../../engine/openChoices";
 import type { SpellLists } from "../../engine/spellLists";
 import type { RootStackProps } from "../../navigation/types";
 import { useCharacterStore } from "../../store/characterStore";
@@ -44,7 +46,7 @@ export function OpenChoicesScreen(props: RootStackProps<"OpenChoices">) {
 /**
  * The window's card: the list, or one choice's editor.
  *
- * Side effects: loads the content; Save writes the choice and a Roll history entry; turning down or bringing back writes the settings.
+ * Side effects: loads the content; Save and Take back write the choice and a Roll history entry; turning down or bringing back writes the settings.
  *
  * @param props.navigation - Stack navigation (closes).
  * @param props.route - Route params; `characterId` is the character choosing.
@@ -88,6 +90,7 @@ function OpenChoicesBody({ navigation, route }: RootStackProps<"OpenChoices">) {
 	}, [owned, attempt]);
 
 	const { open, turnedDown } = openChoicesFor(settings.openChoices, classes);
+	const made = madeChoices(features, classes);
 	const choice = open.find((c) => c.slot.key === key) ?? null;
 
 	/** Goes back to the list, forgetting what was picked. */
@@ -127,7 +130,27 @@ function OpenChoicesBody({ navigation, route }: RootStackProps<"OpenChoices">) {
 	const from = (c: OpenChoice) => `${content?.classes.find((x) => x.id === c.slot.classId)?.name ?? "Class"} ${c.slot.level}`;
 
 	/**
-	 * The open choices, then the ones turned down.
+	 * Asks before taking a pick back.
+	 *
+	 * Side effects: opens a popup; Take back removes the pick and opens the choice again.
+	 *
+	 * @param m - The pick.
+	 */
+	const offerTakeBack = (m: MadeChoice) => {
+		popup.open({
+			title: "Take it back?",
+			subtitle: `${m.picked} · ${from(m.choice)}`,
+			testID: "take-back-confirm",
+			children: <PopupText>It comes off this character, and goes back to the choices to make. If your maximum HP goes down, current HP only changes when it's above the new maximum.</PopupText>,
+			actions: [
+				{ label: "Cancel", variant: "secondary" },
+				{ label: "Take back", onPress: () => void run(() => takeBackChoice(characterId, m.rowId, content!)) },
+			],
+		});
+	};
+
+	/**
+	 * The open choices, the ones turned down, then the increases and feats chosen.
 	 *
 	 * @returns The list.
 	 */
@@ -159,6 +182,16 @@ function OpenChoicesBody({ navigation, route }: RootStackProps<"OpenChoices">) {
 						<Text style={[styles.rowText, { color: t.muted }]}>{from(c)}</Text>
 					</View>
 					<Button label="Bring back" variant="secondary" size="sm" disabled={busy} onPress={() => void run(() => turnDownChoice(characterId, c.slot.key, false))} testID={`bring-back-${rowId(c)}`} />
+				</View>
+			))}
+			{made.length ? <Text style={[styles.section, { color: t.muted, fontFamily: t.fontDisplay }]}>Chosen</Text> : null}
+			{made.map((m) => (
+				<View key={m.rowId} style={[styles.row, { borderColor: t.border }]} testID={`made-choice-${rowId(m.choice)}`}>
+					<View style={styles.grow}>
+						<Text style={[styles.rowTitle, { color: t.ink }]}>{m.picked}</Text>
+						<Text style={[styles.rowText, { color: t.muted }]}>{`${choiceTitle(m.choice.slot)} · ${from(m.choice)}`}</Text>
+					</View>
+					<Button label="Take back" variant="secondary" size="sm" disabled={busy} onPress={() => offerTakeBack(m)} testID={`take-back-${rowId(m.choice)}`} />
 				</View>
 			))}
 		</>

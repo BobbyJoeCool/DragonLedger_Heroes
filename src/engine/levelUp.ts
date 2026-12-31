@@ -94,6 +94,24 @@ export function undoableChoice<T extends Pick<RollHistoryEntry, "rollType" | "co
 }
 
 /**
+ * The level-up and the choices made later whose hit points an undo still
+ * takes back: everything since the last long rest, up to and with the latest level-up.
+ *
+ * @param entries - Roll history, newest first.
+ * @returns The entries, newest first.
+ */
+export function undoWindow<T extends Pick<RollHistoryEntry, "rollType" | "context">>(entries: readonly T[]): T[] {
+	const out: T[] = [];
+	for (const entry of entries) {
+		if (isLongRest(entry)) break;
+		const leveled = !!levelUpRecordOf(entry);
+		if (leveled || choiceRecordOf(entry)) out.push(entry);
+		if (leveled) break;
+	}
+	return out;
+}
+
+/**
  * Reads the level-up record from a Roll history entry.
  *
  * @param entry - The entry.

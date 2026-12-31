@@ -17,6 +17,7 @@ import { featureResourceKey, setFeatureOverride, type CustomFeatureOptions, type
 import { describeEffect } from "../../engine/effectText";
 import { characterEffectList, withEditedText, type RuleFeature, type SourcedEffect } from "../../engine/featureText";
 import type { EffectSource } from "../../engine/mechanicalEffects";
+import { madeChoices } from "../../engine/openChoices";
 import type { CharacterClass, CharacterFeature, FeatureOverride } from "../../types/character";
 import { ActionList, LabelledField, notesStyles, type NotesAction } from "./notesShared";
 import { PopupText } from "../rolls/RollViews";
@@ -133,8 +134,9 @@ async function savePool(characterId: string, poolKey: string, uses: Uses | undef
  *
  * @param popup - The popup controller.
  * @param row - The feature.
+ * @param onChoices - Opens the choices window, where an increase or feat picked for a level can be taken back.
  */
-export function openFeatureActions(popup: PopupController, row: FeatureRow): void {
+export function openFeatureActions(popup: PopupController, row: FeatureRow, onChoices: () => void): void {
 	const rows: NotesAction[] = [
 		{
 			key: "pin",
@@ -148,6 +150,11 @@ export function openFeatureActions(popup: PopupController, row: FeatureRow): voi
 	];
 	if (effectsNow().some((e) => e.source.key === row.key)) {
 		rows.push({ key: "effects", icon: "±", label: "Effects", hint: "switch off or on", run: () => openFeatureEffects(popup, { kind: "feature", key: row.key, name: row.name }) });
+	}
+	const { activeFeatures, activeClasses } = useCharacterStore.getState();
+	// A pick shows on the feature it was made for ("Ability Score Improvement"), and a feat also on a row of its own.
+	if (madeChoices(activeFeatures, activeClasses).some((m) => row.key === m.choice.slot.featureId || row.key === `saved:${m.rowId}`)) {
+		rows.push({ key: "take-back", icon: "↶", label: "Take back a choice", hint: "opens your choices", run: onChoices });
 	}
 	if (row.edited && !row.customId) {
 		rows.push({ key: "restore", icon: "⇅", label: "Restore rules text", run: () => void saveFeatureOverride(row.key, { text: undefined }) });

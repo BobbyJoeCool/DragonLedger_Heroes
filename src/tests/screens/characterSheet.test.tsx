@@ -343,6 +343,9 @@ describe("sheet menu and dice button", () => {
 		expect(screen.getByText("Choices turned down")).toBeTruthy();
 		act(() => useCharacterStore.setState({ activeSettings: {} }));
 		expect(screen.queryByTestId("menu-choices")).toBeNull();
+		// With nothing open, one already made can still be taken back there.
+		act(() => useCharacterStore.setState({ activeFeatures: [{ id: "r1", name: "Alert", grantedAtLevel: 4, chosenOptions: { slotKey: `${slot.classId}:asi:4` } }] as never }));
+		expect(screen.getByText("Choices to make")).toBeTruthy();
 	});
 
 	it("marks items not built yet as coming soon and ignores them", () => {

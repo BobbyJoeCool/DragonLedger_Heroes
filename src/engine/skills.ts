@@ -145,8 +145,8 @@ function stringList(raw: string | null | undefined): string[] {
 /**
  * The proficiencies a character's content gives before any feature: the first
  * class's saving throws (2024 multiclassing grants saves only from the first
- * class) and the background's skills and tool. Class skill choices aren't
- * stored yet, so they come from skill settings.
+ * class) and the background's skills and tool. Class skill choices
+ * are feature rows, or skill settings on characters made before those rows existed.
  *
  * @param firstClass - The character's first class row, or null.
  * @param background - The background row, or null.

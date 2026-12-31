@@ -10,9 +10,10 @@ import * as charDb from "../../db/characterDb";
 import { CREATE_TABLES_SQL } from "../../db/schemaSql";
 import { createDraft, finishDraft, type BuilderContent } from "../../data/builder";
 import { applyLevelUp, latestUndoableLevelUp, undoLevelUp } from "../../data/levelUp";
-import { latestUndoableChoice, makeOpenChoice, openChoiceLimits, turnDownChoice, undoOpenChoice } from "../../data/openChoices";
+import { latestUndoableChoice, makeOpenChoice, openChoiceLimits, takeBackChoice, turnDownChoice, undoOpenChoice } from "../../data/openChoices";
 import type { ChoiceSlot } from "../../engine/builder";
 import { readOpenChoices } from "../../engine/openChoices";
+import { skillBreakdown } from "../../engine/skills";
 import { initialWizardState, type ChoiceValue, type WizardState } from "../../screens/wizard/WizardState";
 import { useCharacterStore } from "../../store/characterStore";
 import type { ContentBackground, ContentFeature, ContentRace } from "../../types/content";
@@ -266,4 +267,122 @@ it("checks a feat against the level the choice came at, and leaves out what the 
 	const early = openChoiceLimits({ slot: { ...ASI, key: "fig:asi:3", level: 3 }, characterLevel: 3 }, who, CONTENT);
 	expect(early.featBlocks).toHaveProperty("grappler");
 	expect(early.taken).toContain("archery");
+});
+
+it("saves class skills as coming from the class, also ones picked later", async () => {
+	const draft: WizardState = { ...BASE, classes: [{ classId: "rogue", level: 1, subclassId: null }], skills: ["Stealth"] };
+	const id = await createDraft(draft);
+	await finishDraft(id, draft, CONTENT);
+	await useCharacterStore.getState().loadCharacter(id);
+	/**
+	 * What the sheet says about a skill.
+	 *
+	 * @param key - The skill.
+	 * @returns The labels of its breakdown.
+	 */
+	const lines = (key: string) => {
+		const { effectiveScores, resolvedEffects, activeState } = useCharacterStore.getState();
+		return skillBreakdown(key, effectiveScores!, 1, resolvedEffects!, activeState!.skillEntries).parts.map((p) => p.label);
+	};
+	expect(useCharacterStore.getState().activeState!.skillEntries).toEqual([]);
+	expect(lines("stealth")).toEqual(["Dexterity modifier", "Proficiency: Rogue skills (level 1)"]);
+	expect(lines("insight")).toEqual(["Wisdom modifier"]);
+	await makeOpenChoice(id, "rogue:skills:1", { ids: ["Insight"] }, CONTENT);
+	expect(lines("insight")).toEqual(["Wisdom modifier", "Proficiency: Rogue skills (level 1)"]);
+	expect(lines("stealth")).toHaveLength(2);
+});
+
+describe("taking an increase or feat back", () => {
+	/**
+	 * The row that holds an Ability Score Improvement.
+	 *
+	 * @param id - The character.
+	 * @returns The row's id.
+	 */
+	const asiRow = async (id: string) => (await charDb.getCharacterFeatures(id)).find((f) => f.name === "Ability Score Improvement")!.id;
+
+	/**
+	 * Sets current HP and reloads the character.
+	 *
+	 * @param id - The character.
+	 * @param currentHp - Current HP.
+	 */
+	const setHp = async (id: string, currentHp: number) => {
+		await charDb.saveCharacterState(id, { ...(await charDb.getCharacterState(id)), currentHp });
+		await useCharacterStore.getState().loadCharacter(id);
+	};
+
+	it("works long after, opens the choice again, and only caps current HP", async () => {
+		const id = await make("fig", 4);
+		const [, max] = await hp(id);
+		await makeOpenChoice(id, "fig:asi:4", { scores: { CON: 2 } }, CONTENT);
+		await charDb.addRollHistoryEntry({ characterId: id, rollType: "rest", label: "Long rest", components: [], grandTotal: null, advantageState: null, rawD20Rolls: null, modifiers: null, context: { restType: "long" } });
+		expect(await latestUndoableChoice(id)).toBeNull();
+
+		await setHp(id, 10);
+		expect(await takeBackChoice(id, await asiRow(id), CONTENT)).toBe(true);
+		expect(await hp(id)).toEqual([10, max]);
+		expect(useCharacterStore.getState().effectiveScores?.CON).toBe(14);
+		expect(await openList(id)).toContain("fig:asi:4×1@4");
+		expect((await charDb.getRollHistory(id))[0].label).toBe("Took back Ability Score Improvement: +2 Constitution");
+
+		// Picked again and taken back at full HP, it comes down to the maximum.
+		await makeOpenChoice(id, "fig:asi:4", { scores: { CON: 2 } }, CONTENT);
+		await setHp(id, max + 4);
+		await takeBackChoice(id, await asiRow(id), CONTENT);
+		expect(await hp(id)).toEqual([max, max]);
+	});
+
+	it("leaves nothing of it to undo, and says so when it's already gone", async () => {
+		const id = await make("fig", 4);
+		const before = await hp(id);
+		await makeOpenChoice(id, "fig:fightingStyle:1", { featId: "archery" }, CONTENT);
+		await makeOpenChoice(id, "fig:asi:4", { scores: { CON: 2 } }, CONTENT);
+		const row = await asiRow(id);
+		await takeBackChoice(id, row, CONTENT);
+		expect(await hp(id)).toEqual(before);
+		expect(await takeBackChoice(id, row, CONTENT)).toBe(false);
+		// The choice before it is the one Undo takes now, and it takes no hit points.
+		const still = (await latestUndoableChoice(id))!;
+		expect(still.label).toContain("Fighting Style");
+		await undoOpenChoice(id, still);
+		expect(await hp(id)).toEqual(before);
+		expect(await openList(id)).toEqual(["fig:fightingStyle:1×1@1", "fig:subclass:3×1@3", "fig:asi:4×1@4"]);
+	});
+
+	it("takes its hit points out of a level-up that can still be undone", async () => {
+		const id = await make("fig", 4);
+		const before = await hp(id);
+		await makeOpenChoice(id, "fig:asi:4", { scores: { CON: 2 } }, CONTENT);
+		await applyLevelUp(id, { classId: "fig", hp: { method: "average", rollValue: 5, die: 8 }, conBefore: 3, conAfter: 3, choices: [], open: [] }, CONTENT);
+		expect(await hp(id)).toEqual([before[0] + 12, before[1] + 12]);
+		await takeBackChoice(id, await asiRow(id), CONTENT);
+		expect(await hp(id)).toEqual([before[0] + 7, before[1] + 7]);
+		await undoLevelUp(id, (await latestUndoableLevelUp(id))!, CONTENT);
+		expect(await hp(id)).toEqual(before);
+		expect(await openList(id)).toContain("fig:asi:4×1@4");
+	});
+
+	it("takes one picked in a level-up back, and the open choice goes when that level is undone", async () => {
+		const id = await make("fig", 3);
+		const before = await hp(id);
+		await applyLevelUp(id, { classId: "fig", hp: { method: "average", rollValue: 5, die: 8 }, conBefore: 2, conAfter: 3, choices: [{ slot: ASI, value: { scores: { CON: 2 } } }], open: [] }, CONTENT);
+		expect(await hp(id)).toEqual([before[0] + 11, before[1] + 11]);
+		await takeBackChoice(id, await asiRow(id), CONTENT);
+		expect(await hp(id)).toEqual([before[0] + 7, before[1] + 7]);
+		expect(await openList(id)).toContain("fig:asi:4×1@4");
+		await undoLevelUp(id, (await latestUndoableLevelUp(id))!, CONTENT);
+		expect(await hp(id)).toEqual(before);
+		expect(await openList(id)).not.toContain("fig:asi:4×1@4");
+	});
+
+	it("changes nothing when a write fails", async () => {
+		const id = await make("fig", 4);
+		await makeOpenChoice(id, "fig:asi:4", { scores: { CON: 2 } }, CONTENT);
+		const before = [await hp(id), await openList(id), await charDb.getRollHistory(id)];
+		mockDb.exec("CREATE TRIGGER full BEFORE INSERT ON rollHistory BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+		await expect(takeBackChoice(id, await asiRow(id), CONTENT)).rejects.toThrow("disk full");
+		expect([await hp(id), await openList(id), await charDb.getRollHistory(id)]).toEqual(before);
+		expect(await asiRow(id)).toBeTruthy();
+	});
 });

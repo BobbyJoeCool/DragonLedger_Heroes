@@ -14,7 +14,7 @@ import { ruleFeaturesFrom, type FeatureOwner } from "./ruleFeatures";
 import { characterEffects, featureHp } from "../engine/featureText";
 import { grantedSpells } from "../engine/spellbook";
 import { isRangedWeapon, isWeaponProficient } from "../engine/sheetStats";
-import { abilityModifier, effectiveAbilityScores, SKILLS } from "../engine/abilities";
+import { abilityModifier, effectiveAbilityScores } from "../engine/abilities";
 import { addItem, isPack, unpackPack } from "../engine/inventory";
 import { EMPTY_PURSE } from "../engine/money";
 import { EMPTY_COMBAT } from "../engine/vitals";
@@ -769,7 +769,7 @@ export function skillChoice(state: WizardState, content: BuilderContent): { slot
 	const options = (
 		/\bany\b/i.test(text) || !list.trim() ? all : all.filter((name) => list.replace(/\s+/g, "").toLowerCase().includes(name.replace(/\s+/g, "").toLowerCase()))
 	).filter((name) => !fromBackground.includes(name));
-	return { slot: { key: `${cls.id}:skills:1`, kind: "skills", classId: cls.id, level: 1, count: Math.min(parseInt(m[1], 10), options.length), featureId: null }, options };
+	return { slot: { key: `${cls.id}:skills:1`, kind: "skills", classId: cls.id, level: 1, count: Math.min(parseInt(m[1], 10), options.length), featureId: null, title: `${cls.name} skills` }, options };
 }
 
 /**
@@ -1421,10 +1421,9 @@ export async function finishDraft(id: string, draft: WizardState, content: Build
 		known = withChosenSpells(known, slot, value, content);
 		rows.push(...choiceFeatureRows(id, slot, value, content, slotCharacterLevel(state, slot)));
 	}
-	const skillEntries: SkillEntry[] = pickedSkills(state, content)
-		.map((name) => Object.entries(SKILL_NAMES).find(([, n]) => n === name)?.[0])
-		.filter((key): key is string => !!key)
-		.map((key) => ({ id: key, kind: "skill", baseKey: key, name: null, ability: SKILLS[key] ?? "STR", proficiency: "full", description: null }));
+	// Class skills are a feature row like every other pick, so the sheet can say the class gave them.
+	const skills = skillChoice(state, content);
+	if (skills) rows.push(...choiceFeatureRows(id, skills.slot, { ids: pickedSkills(state, content) }, content, 1));
 	const maxHp = hpTotal(hp, conMod) + draftFeatureHp(state, content);
 	const charState: CharacterState = {
 		currentHp: maxHp,
@@ -1441,7 +1440,7 @@ export async function finishDraft(id: string, draft: WizardState, content: Build
 		inCombat: false,
 		activeTransformId: null,
 		transformTempHp: null,
-		skillEntries,
+		skillEntries: [],
 		quickAccessPins: [],
 		hitDiceUsed: {},
 		inspiration: false,

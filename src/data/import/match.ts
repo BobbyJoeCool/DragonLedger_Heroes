@@ -629,7 +629,11 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 		return { ...c, slot: { ...c.slot, classId, key: classId + c.slot.key.slice(c.slot.classId.length) } };
 	});
 	const settings = left.length ? { ...withLists, openChoices: left } : withLists;
-	const features = rows.map((f) => {
+	const features = rows.map((row) => {
+		// So does what was picked for a class's level, or it couldn't be taken back.
+		const slotKey = (row.chosenOptions as { slotKey?: unknown } | null)?.slotKey;
+		const from = typeof slotKey === "string" ? [...classIds.keys()].find((id) => slotKey.startsWith(`${id}:`)) : undefined;
+		const f = from === undefined ? row : { ...row, chosenOptions: { ...(row.chosenOptions as object), slotKey: classIds.get(from)! + (slotKey as string).slice(from.length) } };
 		const weaponIds = (f.chosenOptions as { weaponIds?: unknown } | null)?.weaponIds;
 		// Weapon Mastery picks follow a weapon matched to another one; without a match they stay as they were.
 		return Array.isArray(weaponIds) ? { ...f, chosenOptions: { ...(f.chosenOptions as object), weaponIds: weaponIds.map((w) => (typeof w === "string" ? (fix("item", w) ?? w) : w)) } } : f;

@@ -7,6 +7,8 @@
 import React, { useMemo, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Chip, ResourceTracker, TaperedDivider, usePopup } from "../../components/ui";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Touchable } from "../../components/gestures";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS, radii } from "../../theme/tokens";
@@ -20,6 +22,7 @@ import { JournalBox } from "../../components/notes/JournalBox";
 import { buildFeatureGroups, featureResourceKey, type FeatureGroup, type FeatureRow } from "../../engine/features";
 import type { SourcedEffect } from "../../engine/featureText";
 import { proficiencyLists } from "../../engine/proficiencyLists";
+import type { RootStackParamList } from "../../navigation/types";
 
 /**
  * Renders the Notes pane for the active character.
@@ -32,6 +35,8 @@ import { proficiencyLists } from "../../engine/proficiencyLists";
 export function NotesPane() {
 	const t = useTheme();
 	const popup = usePopup();
+	const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+	const characterId = useCharacterStore((s) => s.activeCharacterId);
 	const content = useCharacterContent();
 	const sources = useFeatureSources(content);
 	const effects = useSheetEffects(content.classes, content.background);
@@ -104,7 +109,7 @@ export function NotesPane() {
 						effects={effectsLabel(featureEffects.filter((e) => e.source.key === row.key))}
 						current={pools[featureResourceKey(row.key)]?.current ?? row.uses?.max ?? 0}
 						onToggle={() => toggle(row.key)}
-						onLongPress={() => openFeatureActions(popup, row)}
+						onLongPress={() => openFeatureActions(popup, row, () => characterId && navigation.navigate("OpenChoices", { characterId }))}
 						onUses={(n) => setUses(row, n)}
 					/>
 				))}

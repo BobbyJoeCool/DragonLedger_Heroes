@@ -4,7 +4,8 @@
  * level a class level came at.
  */
 
-import { characterLevelAt, openChoicesFor, readOpenChoices, withOpenChoices, type OpenChoice } from "../../engine/openChoices";
+import type { CharacterFeature } from "../../types/character";
+import { characterLevelAt, madeChoices, openChoicesFor, overridesWithoutPick, readOpenChoices, withOpenChoices, type OpenChoice } from "../../engine/openChoices";
 
 /**
  * An open ability score choice.
@@ -46,4 +47,44 @@ it("finds the character level a class level came at", () => {
 	expect(characterLevelAt(rolls, "fig", 2)).toBe(4);
 	expect(characterLevelAt(rolls, "wiz", 1)).toBe(2);
 	expect(characterLevelAt([], "fig", 3)).toBe(3);
+});
+
+describe("choices already made", () => {
+	/**
+	 * A feature row for a pick.
+	 *
+	 * @param id - Its id.
+	 * @param slotKey - The choice's key.
+	 * @param grantedAtLevel - The character level.
+	 * @param summary - What was picked.
+	 * @returns The row.
+	 */
+	const row = (id: string, slotKey: unknown, grantedAtLevel: number | null = 1, summary: unknown = "+2 Strength") =>
+		({ id, name: "Row", grantedAtLevel, chosenOptions: { slotKey, via: "f", summary } }) as unknown as CharacterFeature;
+
+	it("lists increases and feats by level, and nothing else", () => {
+		const rows = [
+			row("late", "fig:asi:8", 9),
+			row("style", "fig:fightingStyle:7:champion_style", 7, "Defense"),
+			row("boon", "srd-2024_fighter:epicBoon:19", null, null),
+			row("mastery", "fig:weaponMastery:1"),
+			row("background", "background:bonus"),
+			row("other", "wiz:asi:4"),
+			row("broken", 4),
+			{ id: "feat", name: "Alert", chosenOptions: null } as unknown as CharacterFeature,
+		];
+		expect(madeChoices(rows, [{ classId: "fig" }, { classId: "srd-2024_fighter" }]).map((m) => [m.rowId, m.picked, m.choice.slot.kind, m.choice.slot.level, m.choice.characterLevel])).toEqual([
+			["style", "Defense", "fightingStyle", 7, 7],
+			["late", "+2 Strength", "asi", 8, 9],
+			["boon", "Row", "epicBoon", 19, 19],
+		]);
+		// It can go straight back in the list.
+		const [made] = madeChoices([row("a", "fig:asi:4", 4)], [{ classId: "fig" }]);
+		expect(readOpenChoices([made.choice])).toEqual([made.choice]);
+	});
+
+	it("forgets what was set for a pick, and keeps the rest", () => {
+		const overrides = { "saved:a": { pinned: true }, f: { pinned: true, effectsOff: ["score:STR@fig:asi:4", "score:STR@fig:asi:4#2", "score:STR@fig:asi:14"] }, g: { hidden: true } };
+		expect(overridesWithoutPick(overrides, "a", "fig:asi:4")).toEqual({ f: { pinned: true, effectsOff: ["score:STR@fig:asi:14"] }, g: { hidden: true } });
+	});
 });
