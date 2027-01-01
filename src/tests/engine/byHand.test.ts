@@ -7,7 +7,7 @@
 
 import { effectiveAbilityScores } from "../../engine/abilities";
 import { spellSlotsFor } from "../../engine/builder";
-import { numberKeys, numberRange, readNumberOverrides, slotsAfterNumbers, withHandSet, withNumber, withoutLostSkills } from "../../engine/byHand";
+import { numberKeys, numberRange, readNumberOverrides, slotPool, slotsAfterNumbers, usedSlots, withHandSet, withNumber, withoutLostSkills } from "../../engine/byHand";
 import { attunementCap, carryingLimits, toggleAttune } from "../../engine/inventory";
 import { clampHitDiceUsed } from "../../engine/levelUp";
 import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
@@ -15,7 +15,8 @@ import { sumParts } from "../../engine/rolls";
 import { armorClass, hitDicePools, initiativeBreakdown, passiveBreakdown, scoreBreakdown, speed, weaponAttack } from "../../engine/sheetStats";
 import { abilityCheckBreakdown, customRows, proficiencyBreakdown, saveBreakdown, skillBreakdown } from "../../engine/skills";
 import { buildSpellbook, slotLevelsFor } from "../../engine/spellbook";
-import type { InventoryEntry, NumberOverrides, SkillEntry } from "../../types/character";
+import { recoverSpellSlots } from "../../engine/spells";
+import { RestType, type InventoryEntry, type NumberOverrides, type SkillEntry } from "../../types/character";
 import type { ContentClass, ContentItem } from "../../types/content";
 import type { MechanicalEffect } from "../../types/mechanicalEffects";
 
@@ -35,6 +36,8 @@ describe("stored numbers", () => {
 		expect(
 			readNumberOverrides({ armorClass: 18.9, "score:STR": 0, "save:DEX": -200, speed: "40", "speed:fly": 60, constructor: 3, "nope:x": 1, "hit:": 2, initiative: null, capacity: 0 }),
 		).toEqual({ armorClass: 18, "score:STR": 1, "save:DEX": -99, "speed:fly": 60, capacity: 1 });
+		// A Tiny character carries 67.5 lb, so weights keep their fraction.
+		expect(readNumberOverrides({ capacity: 67.5, drag: 135.5, speed: 27.5 })).toEqual({ capacity: 67.5, drag: 135.5, speed: 27 });
 		for (const broken of [null, undefined, "x", 3, [1, 2]]) expect(readNumberOverrides(broken)).toEqual({});
 	});
 
@@ -155,6 +158,9 @@ it("sets a weapon's attack bonus and damage modifier, for that weapon only", () 
 it("sets carrying limits and attunement", () => {
 	expect(carryingLimits(10, "Medium", { capacity: 200 })).toEqual({ capacity: 200, drag: 400 });
 	expect(carryingLimits(10, "Medium", { drag: 1000 })).toEqual({ capacity: 150, drag: 1000 });
+	// A drag limit below the capacity is the most they can carry, too.
+	expect(carryingLimits(10, "Medium", { drag: 100 })).toEqual({ capacity: 100, drag: 100 });
+	expect(carryingLimits(10, "Medium", { capacity: 200, drag: 100 })).toEqual({ capacity: 100, drag: 100 });
 	expect([attunementCap({}), attunementCap({ attunement: 0 })]).toEqual([3, 0]);
 	const ring = { id: "r", itemContentId: "ring", quantity: 1, equipped: false, attuned: false } as InventoryEntry;
 	expect(toggleAttune([ring], "r", attunementCap({ attunement: 0 }))).toEqual([ring]);
@@ -219,7 +225,24 @@ describe("spells", () => {
 		const worked = { "1": { current: 4, max: 4 } };
 		const now = { "1": { current: 5, max: 7 }, "9": { current: 1, max: 1 } };
 		expect(slotsAfterNumbers(now, { "slots:1": 7, "slots:9": 1 }, {}, worked)).toEqual({ "1": { current: 2, max: 4 } });
-		expect(slotsAfterNumbers(worked, {}, { "slots:1": 0 }, {})).toEqual({ "1": { current: 0, max: 0 } });
+		expect(slotsAfterNumbers(worked, {}, { "slots:1": 0 }, {})).toEqual({ "1": { current: 0, max: 0, own: 4 } });
+	});
+
+	it("remembers slots used past a lower maximum, and the maximum from before", () => {
+		expect([usedSlots(undefined), usedSlots({ current: 1, max: 4 }), usedSlots({ current: 0, max: 1, over: 2 })]).toEqual([0, 3, 3]);
+		expect([slotPool(4, 1), slotPool(1, 3)]).toEqual([{ current: 3, max: 4 }, { current: 0, max: 1, over: 2 }]);
+		// 3 of 4 used, set to 1, then to 2, then cleared: still 3 used.
+		const start = { "1": { current: 1, max: 4 } };
+		const one = slotsAfterNumbers(start, {}, { "slots:1": 1 }, {});
+		expect(one).toEqual({ "1": { current: 0, max: 1, over: 2, own: 4 } });
+		const two = slotsAfterNumbers(one, { "slots:1": 1 }, { "slots:1": 2 }, {});
+		expect(two).toEqual({ "1": { current: 0, max: 2, over: 1, own: 4 } });
+		// Back to what it was, even when the classes give something else (a sample's or an import's own slots).
+		expect(slotsAfterNumbers(two, { "slots:1": 2 }, {}, { "1": { current: 2, max: 2 } })).toEqual(start);
+	});
+
+	it("forgets slots used past the maximum on a long rest, but not what the maximum was", () => {
+		expect(recoverSpellSlots({ "1": { current: 0, max: 1, over: 2, own: 4 } }, RestType.Long)).toEqual({ "1": { current: 1, max: 1, own: 4 } });
 	});
 
 	it("still shows a slot level set to 0", () => {

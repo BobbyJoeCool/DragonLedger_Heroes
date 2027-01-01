@@ -20,7 +20,7 @@ import {
 	equipWeaponSet,
 	isShield,
 	isWeapon,
-	isWeaponProficient,
+	weaponProficiency,
 	weaponAttack,
 	weaponSets,
 	type WeaponAttack,
@@ -92,7 +92,7 @@ export function AttacksBox({
 		weapons.forEach((w, i) => {
 			const item = itemOf(w);
 			if (!item) return;
-			const attack = weaponAttack(w, item, scores, level, isWeaponProficient(item, training, resolved), resolved);
+			const attack = weaponAttack(w, item, scores, level, weaponProficiency(item, training, resolved), resolved);
 			if (attack) cards.push({ key: `${set.id}-${w.id}`, set, attack, extras: set.id === "equipped" || i > 0 ? [] : extras });
 		});
 	}

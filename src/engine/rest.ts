@@ -16,6 +16,7 @@ import type { ContentItem } from "../types/content";
 import type { ResolvedEffects } from "./mechanicalEffects";
 import { REST_HOURS, activeSpellName, activeSpellsOf, passHours, timeAfterHours, timeLabel } from "./activeSpells";
 import { clearConditionsOnRest, recoverExhaustion } from "./conditions";
+import { usedSlots } from "./byHand";
 import { recoverSpellSlots } from "./spells";
 import { recoverFreeCasts } from "./freeCasts";
 import { itemName, rechargeItems } from "./inventory";
@@ -109,16 +110,17 @@ function spellLines(state: CharacterState, restType: RestType.Short | RestType.L
 }
 
 /**
- * Writes spell slots for a line ("1st 1/4 · 2nd 0/2").
+ * Writes spell slots for a line ("1st 1/4 · 2nd 0/2"). Used slots that no longer fit in a
+ * lowered maximum are named too ("1st 0/0, 2 more used"): they count again when it's raised.
  *
  * @param slots - The slots.
  * @returns The text.
  */
 function slotsText(slots: CharacterState["spellSlots"]): string {
 	return Object.entries(slots)
-		.filter(([, s]) => s.max > 0)
+		.filter(([, s]) => s.max > 0 || s.over)
 		.sort(([a], [b]) => (a === "pact" ? 10 : Number(a)) - (b === "pact" ? 10 : Number(b)))
-		.map(([k, s]) => `${k === "pact" ? "Pact" : ordinal(Number(k))} ${s.current}/${s.max}`)
+		.map(([k, s]) => `${k === "pact" ? "Pact" : ordinal(Number(k))} ${s.current}/${s.max}${s.over ? `, ${s.over} more used` : ""}`)
 		.join(" · ");
 }
 
@@ -149,8 +151,8 @@ export function restPlan(state: CharacterState, restType: RestType.Short | RestT
 		lines.push({ key: "hitDice", label: "Hit dice", before: String(Math.max(0, ctx.hitDiceTotal - spent)), after: `${ctx.hitDiceTotal} (all)` });
 	}
 	const slots = recoverSpellSlots(state.spellSlots, RestType.Long);
-	if (Object.values(state.spellSlots).some((s) => s.current < s.max)) {
-		lines.push({ key: "slots", label: "Spell slots", before: slotsText(state.spellSlots), after: slotsText(slots) });
+	if (Object.values(state.spellSlots).some((s) => usedSlots(s) > 0)) {
+		lines.push({ key: "slots", label: "Spell slots", before: slotsText(state.spellSlots), after: slotsText(slots) || "all back" });
 	}
 	if (recoverFreeCasts(state.knownSpells ?? []).changed) lines.push({ key: "freeCasts", label: "Free casts", before: "used", after: "refreshed" });
 	lines.push(...resourceLines(state, restType, ctx.resolved));

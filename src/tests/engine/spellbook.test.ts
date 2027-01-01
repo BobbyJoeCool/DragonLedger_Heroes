@@ -5,8 +5,9 @@
  * adding and removing, free casts, and the 2024 half-caster rounding.
  */
 
-import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
+import { resolveMechanicalEffects, resolveSourcedEffects } from "../../engine/mechanicalEffects";
 import {
+	grantOf,
 	addSpell,
 	allTogether,
 	alwaysPreparedSpells,
@@ -29,9 +30,10 @@ import {
 	type SourceSpells,
 } from "../../engine/spellbook";
 import { recoverFreeCasts, setFreeCastsUsed } from "../../engine/freeCasts";
+import { countingItemEffects } from "../../engine/itemEffects";
 import { effectiveCasterLevel } from "../../engine/spells";
 import type { CharacterClass, KnownSpellEntry } from "../../types/character";
-import type { ContentClass, ContentFeature, ContentSpell, ContentSubclass } from "../../types/content";
+import type { ContentClass, ContentFeature, ContentItem, ContentSpell, ContentSubclass } from "../../types/content";
 
 const PALADIN = "srd-2024_paladin";
 const WIZARD = "srd-2024_wizard";
@@ -253,6 +255,46 @@ describe("sources and states", () => {
 		expect(row).toMatchObject({ grantedBy: "Paladin's Smite", fromSubclass: false });
 		const aid = book[0].levels[1].rows.find((r) => r.spell.name === "Aid")!;
 		expect(aid).toMatchObject({ grantedBy: "Oath of Devotion Spells", fromSubclass: true });
+	});
+
+	it("adds what an item in use gives to the save DC and spell attack, by name", () => {
+		const wand = { id: "wand", name: "Wand of the War Mage (+2)", type: "wand", requiresAttunement: true, description: "While holding this wand, you gain a +2 bonus to spell attack rolls. Your spell save DC and spell attack bonus each increase by 1." } as ContentItem;
+		const held = { id: "w", itemContentId: "wand", quantity: 1, equipped: true, attuned: true };
+		const effects = resolveSourcedEffects(countingItemEffects([held], { wand }, [{ level: 5 }]), 5);
+		const { source } = buildSpellbook({ ...input([]), effects }, "all")[0];
+		expect([source.saveDc, source.attackBonus]).toEqual([15, 9]);
+		const from = { label: wand.name, source: { kind: "item", key: "item:w" } };
+		expect(source.numbers!.saveDc.parts.at(-1)).toMatchObject({ ...from, amount: 1 });
+		expect(source.numbers!.attack.parts.filter((p) => p.source)).toMatchObject([{ ...from, amount: 3 }]);
+	});
+
+	it("offers the spells of a feature with several tables without taking them as certain", () => {
+		const lands = "Table: Arid Land\n\n|Druid Level|Spells|\n|---|---|\n|3|Command, Fire Bolt|\n\nTable: Polar Land\n\n|Druid Level|Spells|\n|---|---|\n|3|Heroism, Hellish Rebuke|";
+		/**
+		 * The Paladin's source with the land tables as its subclass feature.
+		 *
+		 * @param entries - Known spells.
+		 * @returns The source.
+		 */
+		const land = (entries: KnownSpellEntry[]) => buildSpellbook({ ...input(entries), features: { ...FEATURES, oathSpells: feature("oathSpells", "Circle Spells", lands) } }, "all")[0];
+		/**
+		 * One spell's row.
+		 *
+		 * @param book - The source.
+		 * @returns The row for Command.
+		 */
+		const command = (book: SourceSpells) => book.levels.flatMap((l) => [...l.rows, ...l.hidden]).find((r) => r.spell.name === "Command")!;
+		const { source } = land([]);
+		expect(source.granted?.filter((g) => g.oneOf).map((g) => g.name)).toEqual(["Command", "Fire Bolt", "Heroism", "Hellish Rebuke"]);
+		// It can still be picked or added: which land the character uses isn't known.
+		expect(grantOf(source.granted!, { name: "Command" })).toBeNull();
+		expect(grantOf(source.granted!, { name: "Divine Smite" })).toMatchObject({ by: "Paladin's Smite" });
+		expect(command(land([]))).toMatchObject({ state: "always", grantedBy: "Circle Spells" });
+		// Once added, it's the player's: it can be unprepared, and stays in the list then.
+		const entries = [known("command", { isPrepared: true })];
+		const mine = land(entries);
+		expect(command(mine)).toMatchObject({ state: "prepared", grantedBy: null });
+		expect(togglePrepared(entries, command(mine), mine.source).known).toEqual([known("command")]);
 	});
 
 	it("gives grants only from features gained so far", () => {
@@ -552,16 +594,21 @@ describe("spells picked for a feature (Magical Discoveries)", () => {
 
 	it("swaps the spell where it stands, still picked for the feature", () => {
 		const other = { ...starred, contentId: "x" };
-		expect(swapSpell([picked, other], picked, aid)).toEqual([{ ...picked, contentId: aid.id }, other]);
+		expect(swapSpell([picked, other], picked, aid)).toEqual([{ ...picked, contentId: aid.id, pickedFor: { ...pickedFor, first: picked.contentId } }, other]);
 		// A cantrip is ready without the star, and swapping back brings the star back.
 		const cantrip = swapSpell([picked], picked, bolt);
-		expect(cantrip).toEqual([{ contentId: bolt.id, isPrepared: true, source: "class", sourceClassId: BARD, usesSlot: false, pickedFor }]);
+		expect(cantrip).toEqual([{ contentId: bolt.id, isPrepared: true, source: "class", sourceClassId: BARD, usesSlot: false, pickedFor: { ...pickedFor, first: missile.id } }]);
 		expect(swapSpell(cantrip, cantrip[0], missile)).toEqual([picked]);
 	});
 
 	it("doesn't swap in a spell the class has already", () => {
 		const known = [picked, starred];
 		expect(swapSpell(known, picked, aid)).toBe(known);
+	});
+
+	it("names both when a feature gives the spell another one's pick stands for", () => {
+		const row = buildSpellbook(input([known("aid", { alwaysPrepared: true, pickedFor })]), "all")[0].levels.flatMap((l) => l.rows).find((r) => r.spell === aid)!;
+		expect(row).toMatchObject({ state: "always", grantedBy: "Oath of Devotion Spells and Magical Discoveries" });
 	});
 
 	it("finds a spell on a class's list by the class's name", () => {

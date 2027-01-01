@@ -217,14 +217,15 @@ export async function insertCharacter(
  *
  * @param input - Name, ability scores, and optional species and background.
  * @param draftState - The Character Builder's first picks as JSON text, or null; saved with the row, so a draft is never left empty.
+ * @param id - Its id; a new one unless the caller needs it before the character is saved.
  * @returns The new character.
  * @throws When an insert fails (nothing is written).
  */
 export async function createCharacter(
 	input: NewCharacterInput,
 	draftState: string | null = null,
+	id: string = generateId(),
 ): Promise<Character> {
-	const id = generateId();
 	await inTransaction((tx) =>
 		insertCharacter(
 			id,
@@ -1156,6 +1157,24 @@ export async function getRollHistory(
 		modifiers: parseJson(r.modifiers, null),
 		context: parseJson(r.context, null),
 	}));
+}
+
+/**
+ * Saves a character's state and the Roll history entry that can undo the change, both or neither.
+ *
+ * Side effects: writes characterState and inserts a rollHistory row, in one transaction.
+ *
+ * @param id - The character.
+ * @param state - The state.
+ * @param entry - The entry, without its character.
+ * @returns Resolves when saved.
+ * @throws When a write fails (nothing is saved).
+ */
+export async function saveStateWithHistory(id: string, state: CharacterState, entry: Omit<RollHistoryEntry, "id" | "createdAt" | "characterId">): Promise<void> {
+	await inTransaction(async (tx) => {
+		await saveCharacterState(id, state, tx);
+		await addRollHistoryEntry({ ...entry, characterId: id }, tx);
+	});
 }
 
 /**

@@ -24,6 +24,9 @@ onFlowComplete:
 - runFlow: subflows/open-app.yaml
 - tapOn: "Lyra Shadowmere.*"
 - assertVisible: "Lyra Shadowmere, level 8"
+# The sheet opens on the pane it was left on, and a run that failed can leave it on Notes.
+- tapOn:
+    id: "sheet-tab-character"
 - tapOn:
     id: "sheet-menu-button"
 - tapOn:

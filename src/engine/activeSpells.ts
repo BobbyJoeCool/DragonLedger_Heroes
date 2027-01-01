@@ -12,13 +12,19 @@
  * Pure functions, no side effects.
  */
 
-import type { ActiveSpell, CharacterState, SpellTime } from "../types/character";
+import type { ActiveSpell, CharacterState, FeatureOverride, SpellTime } from "../types/character";
 
 /** Rounds in one minute (a round is 6 seconds). */
 export const ROUNDS_PER_MINUTE = 10;
 
 /** How many rounds one of each unit is. */
 const UNIT_ROUNDS: Record<SpellTime["unit"], number> = { rounds: 1, minutes: ROUNDS_PER_MINUTE, hours: 60 * ROUNDS_PER_MINUTE };
+
+/** The start of a source key for a spell's effects; the rest is the active spell's entry id. */
+export const SPELL_KEY = "spell:";
+
+/** The ids the app gives its own rows, so also active spells. A spell's content id ("srd-2024_aid") never looks like one. */
+const ENTRY_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 /** The hours a rest takes off every spell. */
 export const REST_HOURS = { short: 1, long: 8 } as const;
@@ -80,10 +86,38 @@ export function toActiveSpells(raw: unknown): ActiveSpell[] {
 }
 
 /**
+ * Moves the switches of a spell's effects to its castings. They used to be kept
+ * by the spell's content id, for every casting at once. The castings active now
+ * keep them; later ones start with everything on.
+ *
+ * @param overrides - The character's changes to features, items and spells, by source key.
+ * @param active - The active spells.
+ * @returns The changes (the same object when there was nothing to move).
+ */
+export function switchesByCasting(overrides: Record<string, FeatureOverride>, active: readonly Pick<ActiveSpell, "id" | "spellId">[]): Record<string, FeatureOverride> {
+	/**
+	 * Whether a key is one of the old ones.
+	 *
+	 * @param key - The source key.
+	 * @returns True for a spell's content id.
+	 */
+	const old = (key: string) => {
+		const id = key.slice(SPELL_KEY.length);
+		return key.startsWith(SPELL_KEY) && !ENTRY_ID.test(id) && !active.some((s) => s.id === id);
+	};
+	const entries = Object.entries(overrides);
+	if (!entries.some(([key]) => old(key))) return overrides;
+	return Object.fromEntries([
+		...entries.flatMap(([key, o]) => (old(key) ? active.filter((s) => `${SPELL_KEY}${s.spellId}` === key).map((s) => [`${SPELL_KEY}${s.id}`, o] as const) : [])),
+		...entries.filter(([key]) => !old(key)),
+	]);
+}
+
+/**
  * Time in rounds when it was in minutes, for combat; hours stay.
  *
  * @param time - The time, or null.
- * @returns The time to keep in combat.
+ * @returns The time to keep in combat; null stays null.
  */
 function combatTime(time: SpellTime | null): SpellTime | null {
 	return time?.unit === "minutes" ? { amount: time.amount * ROUNDS_PER_MINUTE, unit: "rounds" } : time;
@@ -104,8 +138,8 @@ export function spellsIntoCombat(spells: ActiveSpell[]): ActiveSpell[] {
  * Starts a spell on the character.
  *
  * Casting a spell again replaces the character's own earlier one. The same
- * spell from someone else replaces only one from someone else with the same
- * choice, since two casters can give Protection from Energy for two damage types.
+ * spell from someone else is kept beside the ones already there: each caster's
+ * ends by itself, and only the strongest counts (engine/spellEffects).
  *
  * @param state - The state; for a concentration spell, with the concentration already started.
  * @param entry - The spell.
@@ -113,12 +147,12 @@ export function spellsIntoCombat(spells: ActiveSpell[]): ActiveSpell[] {
  */
 export function addActiveSpell(state: CharacterState, entry: ActiveSpell): CharacterState {
 	/**
-	 * Whether the new entry takes the place of an earlier one.
+	 * Whether the new entry takes the place of an earlier one: both are the character's own.
 	 *
 	 * @param s - The earlier one.
 	 * @returns True when it does.
 	 */
-	const replaced = (s: ActiveSpell) => s.spellId === entry.spellId && s.castBy === entry.castBy && (entry.castBy === "self" || s.choice?.value === entry.choice?.value);
+	const replaced = (s: ActiveSpell) => entry.castBy === "self" && s.castBy === "self" && s.spellId === entry.spellId;
 	const added = state.inCombat ? { ...entry, timeLeft: combatTime(entry.timeLeft) } : entry;
 	return { ...state, activeSpells: [...activeSpellsOf(state).filter((s) => !replaced(s)), added] };
 }
@@ -172,13 +206,18 @@ function passTime(state: CharacterState, left: (time: SpellTime, spell: ActiveSp
 }
 
 /**
- * Takes one round off every spell timed in rounds.
+ * Takes one round off every spell timed in rounds or minutes. Undo can bring back
+ * a spell that was still timed in minutes from before combat; it counts in rounds from here.
  *
  * @param state - The state, in combat.
  * @returns The state after and the spells that ended.
  */
 export function passRound(state: CharacterState): { state: CharacterState; ended: ActiveSpell[] } {
-	return passTime(state, (t) => (t.unit !== "rounds" ? t : t.amount > 1 ? { ...t, amount: t.amount - 1 } : null));
+	return passTime(state, (time) => {
+		const t = combatTime(time)!;
+		if (t.unit !== "rounds") return time;
+		return t.amount > 1 ? { ...t, amount: t.amount - 1 } : null;
+	});
 }
 
 /**

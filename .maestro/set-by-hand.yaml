@@ -21,6 +21,30 @@ onFlowComplete:
             id: "set-by-hand-clear"
   - tapOn:
       id: "sheet-tab-character"
+  - runFlow:
+      when:
+        visible: "Armor Class .*, set by hand"
+      commands:
+        - longPressOn:
+            id: "stat-armorClass"
+        - tapOn:
+            id: "by-hand-armorClass"
+        - tapOn:
+            id: "set-by-hand-clear"
+  - tapOn:
+      id: "sheet-tab-spells"
+  - runFlow:
+      when:
+        visible: "Set by hand"
+      commands:
+        - longPressOn:
+            id: "spell-level-.*1-title"
+        - tapOn:
+            id: "by-hand-slots:1"
+        - tapOn:
+            id: "set-by-hand-clear"
+  - tapOn:
+      id: "sheet-tab-character"
 ---
 - runFlow: subflows/open-app.yaml
 - tapOn: "Elara Brightleaf.*"
@@ -83,6 +107,35 @@ onFlowComplete:
     id: "by-hand-armorClass"
 - tapOn:
     id: "set-by-hand-clear"
+- assertNotVisible: "Armor Class .*, set by hand"
+
+# Set again, and taken back from Roll history.
+- longPressOn:
+    id: "stat-armorClass"
+- tapOn:
+    id: "by-hand-armorClass"
+- tapOn:
+    id: "set-by-hand-value-plus"
+- tapOn:
+    id: "set-by-hand-set"
+- assertVisible: "Armor Class .*, set by hand"
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-roll-history"
+# The entry shows once the history has loaded. Undo is below the list, which can be longer than the screen.
+- assertVisible: "Armor Class set by hand to .*"
+- scrollUntilVisible:
+    element: "Undo last change"
+    timeout: 60000
+- tapOn: "Undo last change"
+- assertVisible: "Puts back .*Armor Class set by hand.*"
+- tapOn:
+    id: "roll-undo-confirm-action-1"
+- assertNotVisible:
+    id: "roll-undo-confirm"
+- tapOn:
+    id: "roll-history-close"
 - assertNotVisible: "Armor Class .*, set by hand"
 
 # Spell slots, from the spell level's title.

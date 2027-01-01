@@ -193,6 +193,7 @@ describe("Settings page", () => {
 		expect(screen.getByTestId("settings-source-open5e").props.accessibilityState).toMatchObject({ checked: false, disabled: true });
 		expect(screen.getByTestId("settings-source-homebrew").props.accessibilityState).toMatchObject({ checked: false, disabled: true });
 		expect(screen.getByText("Your own entries · no entries yet")).toBeTruthy();
+		expect(screen.getByText(/Downloaded conditions can still be added to a character/)).toBeTruthy();
 		expect(screen.getByTestId("settings-source-legacy2014").props.accessibilityState).toMatchObject({ disabled: true });
 		await act(async () => fireEvent.press(screen.getByTestId("settings-source-homebrew")));
 		expect(contentDb.updateAppSettings).not.toHaveBeenCalled();

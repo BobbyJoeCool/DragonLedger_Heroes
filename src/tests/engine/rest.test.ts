@@ -103,6 +103,11 @@ describe("restPlan", () => {
 		expect(lines.find((l) => l.key === "exhaustion")).toMatchObject({ before: "2", after: "1" });
 	});
 
+	it("offers spell slots when the only used ones no longer fit in the maximum", () => {
+		const lines = restPlan(state({ spellSlots: { "1": { current: 0, max: 0, over: 2 }, "2": { current: 1, max: 1 } } }), RestType.Long, ctx);
+		expect(lines).toEqual([{ key: "slots", label: "Spell slots", before: "1st 0/0, 2 more used · 2nd 1/1", after: "2nd 1/1" }]);
+	});
+
 	it("lists nothing when the character is already rested", () => {
 		expect(restPlan(state(), RestType.Long, ctx)).toEqual([]);
 		expect(restPlan(state(), RestType.Short, ctx)).toEqual([]);

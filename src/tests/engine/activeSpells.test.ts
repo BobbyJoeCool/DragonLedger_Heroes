@@ -4,7 +4,7 @@
  * and by rests.
  */
 
-import { activeSpellName, addActiveSpell, endActiveSpells, spellDuration, timeLabel, toActiveSpells } from "../../engine/activeSpells";
+import { activeSpellName, addActiveSpell, endActiveSpells, spellDuration, switchesByCasting, timeLabel, toActiveSpells } from "../../engine/activeSpells";
 import { endTurn, enterCombat, leaveCombat } from "../../engine/combatTurn";
 import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
 import { applyRest, restPlan, type RestContext } from "../../engine/rest";
@@ -52,12 +52,12 @@ describe("starting and ending", () => {
 		expect(s.activeSpells.map((a) => a.id)).toEqual(["theirs", "again"]);
 	});
 
-	it("keeps the same spell from others once per choice", () => {
+	it("keeps every casting from someone else, since each ends by itself", () => {
 		const fire = { value: "fire", label: "Fire" };
 		let s = addActiveSpell(state(), active("a", null, { spellId: "s", choice: fire }));
 		s = addActiveSpell(s, active("b", null, { spellId: "s", choice: { value: "cold", label: "Cold" } }));
 		s = addActiveSpell(s, active("c", null, { spellId: "s", choice: fire }));
-		expect(s.activeSpells.map((a) => a.id)).toEqual(["b", "c"]);
+		expect(s.activeSpells.map((a) => a.id)).toEqual(["a", "b", "c"]);
 		expect(activeSpellName({ name: "Protection from Energy", choice: fire })).toBe("Protection from Energy (Fire)");
 	});
 
@@ -96,12 +96,20 @@ describe("time", () => {
 		s = addActiveSpell(s, active("faith", { amount: 10, unit: "minutes" }));
 		expect(s.activeSpells[3].timeLeft).toEqual({ amount: 100, unit: "rounds" });
 		let turn = endTurn(s);
-		expect(turn.endedSpells).toEqual(["shield"]);
+		expect(turn.endedSpells).toMatchObject([{ id: "shield", timeLeft: { amount: 1, unit: "rounds" } }]);
 		expect(turn.state.activeSpells.map((a) => a.timeLeft?.amount)).toEqual([9, 8, 99]);
 		for (let i = 0; i < 9; i++) turn = endTurn(turn.state);
-		expect(turn.endedSpells).toEqual(["bless"]);
+		expect(turn.endedSpells).toMatchObject([{ id: "bless" }]);
 		expect(turn.state.combat.concentration).toBeNull();
 		expect(leaveCombat(turn.state).activeSpells).toHaveLength(2);
+	});
+
+	it("counts minutes that Undo brought back during combat, for spells and conditions", () => {
+		const minutes = { amount: 1, unit: "minutes" as const };
+		const s = { ...enterCombat(state(), 1), activeSpells: [active("bless", minutes)], conditions: [{ conditionContentId: "srd_prone", duration: minutes }] };
+		const { state: after } = endTurn(s);
+		expect(after.activeSpells[0].timeLeft).toEqual({ amount: 9, unit: "rounds" });
+		expect(after.conditions[0].duration).toEqual({ amount: 9, unit: "rounds" });
 	});
 
 	it("leaves a state without timers the same, so nothing is worked out again", () => {
@@ -142,6 +150,21 @@ describe("time", () => {
 		[null, null],
 	] as [SpellTime | null, string | null][])("writes %p as %p", (time, label) => {
 		expect(timeLabel(time)).toBe(label);
+	});
+});
+
+describe("switchesByCasting", () => {
+	const off = { switchedOff: true };
+	it("gives a spell's old switches to its castings, and leaves everything else alone", () => {
+		const active = [{ id: "a", spellId: "srd_bless" }, { id: "b", spellId: "srd_bless" }];
+		expect(switchesByCasting({ "spell:srd_bless": off, "spell:srd_aid": off, "item:x": off }, active)).toEqual({ "spell:a": off, "spell:b": off, "item:x": off });
+	});
+
+	it("keeps switches that are by casting already, also of a spell that ended", () => {
+		const overrides = { "spell:a": off, "spell:11111111-1111-4111-8111-111111111111": off };
+		expect(switchesByCasting(overrides, [{ id: "a", spellId: "srd_bless" }])).toBe(overrides);
+		// One set since then wins over the old one.
+		expect(switchesByCasting({ "spell:a": {}, "spell:srd_bless": off }, [{ id: "a", spellId: "srd_bless" }])).toEqual({ "spell:a": {} });
 	});
 });
 

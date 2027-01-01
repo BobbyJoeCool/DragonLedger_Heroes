@@ -20,7 +20,7 @@ jest.mock("../../data/importManager", () => ({
 }));
 const mockSeed = jest.fn(async () => true);
 jest.mock("../../data/seedCharacters", () => ({ seedCharactersIfEmpty: () => mockSeed() }));
-const mockLoadList = jest.fn(async (_options: { startOver: boolean }) => {});
+const mockLoadList = jest.fn(async () => {});
 jest.mock("../../store/characterStore", () => ({ useCharacterStore: { getState: () => ({ loadCharacterList: mockLoadList }) } }));
 
 const ALL: ContentType[] = ["races", "backgrounds", "classes", "items", "conditions", "skills", "spells", "feats", "monsters"];
@@ -65,7 +65,7 @@ it("downloads every type in order, adding the samples before the large ones", as
 	expect(status().races).toBe("checking");
 	await download.downloadContent();
 	expect(order).toEqual([...ALL.slice(0, 7), "samples", "feats", "monsters"]);
-	expect(mockLoadList).toHaveBeenCalledWith({ startOver: true });
+	expect(mockLoadList).toHaveBeenCalledTimes(1);
 	expect(new Set(Object.values(status()))).toEqual(new Set(["ready"]));
 });
 
@@ -77,7 +77,7 @@ it("never says it's downloading on a device that has everything", async () => {
 	await download.downloadContent();
 	expect(mockFetch).not.toHaveBeenCalled();
 	expect([...seen]).toEqual(["ready"]);
-	expect(mockLoadList).toHaveBeenCalledWith({ startOver: false });
+	expect(mockLoadList).toHaveBeenCalledTimes(1);
 });
 
 it("marks a failed type, logs it and goes on with the rest", async () => {

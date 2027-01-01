@@ -53,6 +53,13 @@ describe("content import order", () => {
 		expect(isFeatureTypeCachedMock).toHaveBeenCalledWith(SRD_SOURCE_ID, expect.arrayContaining(["FEAT", "FEAT_ORIGIN"]));
 	});
 
+	it("counts classes as here only once their subclasses are too", async () => {
+		isCachedMock.mockImplementation(async (table: string) => table !== "contentSubclasses");
+		await expect(isTypeCached("classes")).resolves.toBe(false);
+		isCachedMock.mockImplementation(async () => true);
+		await expect(isTypeCached("classes")).resolves.toBe(true);
+	});
+
 	it("counts items as here only once the magic items are too", async () => {
 		(isMagicItemCached as jest.Mock).mockResolvedValueOnce(false);
 		await expect(isTypeCached("items")).resolves.toBe(false);

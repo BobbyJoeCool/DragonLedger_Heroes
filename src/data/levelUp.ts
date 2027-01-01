@@ -10,12 +10,12 @@ import * as charDb from "../db/characterDb";
 import { oneAtATime } from "./characterQueue";
 import { computedMaxHpFor } from "../store/characterStore";
 import { loadRuleFeatures } from "./ruleFeatures";
-import { loadGear } from "./gear";
+import { NO_GEAR, loadGear } from "./gear";
 import { withEditedText } from "../engine/featureText";
 import { choiceFeatureRows, levelUpFeatureHp, type BuilderContent } from "./builder";
 import { reloadCharacter, spellKey, withPicks, withoutPicks } from "./choiceWrites";
 import { spellSlotsFor, type ChoiceSlot } from "../engine/builder";
-import { slotsAfterNumbers, withSlotsByHand } from "../engine/byHand";
+import { slotsAfterNumbers } from "../engine/byHand";
 import { LEVEL_UP_ROLL_TYPE, choiceRecordOf, clampHitDiceUsed, hpAfterLevelUp, hpAfterUndo, levelUpHpGain, levelUpRecordOf, slotsAfterUndo, undoableLevelUp, withoutGain, type LevelUpRecord } from "../engine/levelUp";
 import { effectiveMaxHp } from "../engine/hp";
 import type { SpellLists } from "../engine/spellLists";
@@ -100,7 +100,7 @@ export async function applyLevelUp(characterId: string, plan: LevelUpPlan, conte
 			plan.hp.rollValue,
 			plan.conBefore,
 			plan.conAfter,
-			levelUpFeatureHp(await loadGear(state), character, withEditedText(features, settings.featureOverrides), classes, plan.classId, plan.choices, content, settings.featureOverrides),
+			levelUpFeatureHp(await loadGear(state, true), character, withEditedText(features, settings.featureOverrides), classes, plan.classId, plan.choices, content, settings.featureOverrides),
 		);
 		const currentHp = (state.maxHpOverride ?? null) === null ? hpAfterLevelUp(state.currentHp, hpGain) : state.currentHp;
 		const className = content.classes.find((c) => c.id === plan.classId)?.name ?? "class";
@@ -247,34 +247,73 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 		const out = withoutGain(newer, currentHp, { currentGain: record.currentGain ?? record.hpGain, hpGain: record.hpGain });
 		currentHp = out.currentHp;
 		newer = out.later;
-		const [rulesNow, gear] = await Promise.all([loadRuleFeatures(character, classes), loadGear(state)]);
+		const gear = await loadGear(state, true);
+		const featuresAfter = features.filter((f) => !goneFeatures.includes(f.id));
+		const rollsAfter = hpRolls.filter((h) => h.id !== record.hpRollId);
 		const computedAfter = computedMaxHpFor(
 			character,
 			after,
-			features.filter((f) => !goneFeatures.includes(f.id)),
-			hpRolls.filter((h) => h.id !== record.hpRollId),
+			featuresAfter,
+			rollsAfter,
 			settings,
-			await loadRuleFeatures(character, after),
+			await loadRuleFeatures(character, after, true),
 			state.numberOverrides,
 			gear,
 		);
 		// HP healed since can be above the maximum the character goes back to.
 		const maxAfter = effectiveMaxHp(computedAfter, state.maxHpOverride);
+		const keptFeatures = new Set(kept.flatMap(({ choice }) => choice.featureIds));
+		const keptSubclasses = new Set(kept.flatMap(({ choice }) => (choice.choice.slot.kind === "subclass" ? [choice.choice.slot.classId] : [])));
+		/**
+		 * The hit points the choices that stay give. Items, spells and numbers set by hand are left out:
+		 * an Amulet of Health put on since changes the maximum too, but that isn't the choices' doing.
+		 *
+		 * @param at - The classes, with or without this level.
+		 * @param rows - The features at that level.
+		 * @param rolls - The HP rolls at that level.
+		 * @returns The maximum with the choices, less the maximum without them.
+		 */
+		const keptHp = async (at: typeof classes, rows: typeof features, rolls: typeof hpRolls) => {
+			const bare = at.map((c) => (keptSubclasses.has(c.classId) ? { ...c, subclassId: null } : c));
+			const [rules, bareRules] = await Promise.all([loadRuleFeatures(character, at, true), loadRuleFeatures(character, bare, true)]);
+			return (
+				computedMaxHpFor(character, at, rows, rolls, settings, rules, {}, NO_GEAR) -
+				computedMaxHpFor(character, bare, rows.filter((f) => !keptFeatures.has(f.id)), rolls, settings, bareRules, {}, NO_GEAR)
+			);
+		};
 		// A Constitution increase chosen since for an earlier level counted this level too, and that part goes with the level.
-		let extra = computedMaxHpFor(character, classes, features, hpRolls, settings, rulesNow, state.numberOverrides, gear) - computedAfter - record.hpGain - own.reduce((sum, { choice }) => sum + choice.hpGain, 0);
+		let extra = kept.length ? (await keptHp(classes, features, hpRolls)) - (await keptHp(after, featuresAfter, rollsAfter)) : 0;
 		const removed = new Set([...own.flatMap(({ choice }) => choice.addedSpells), ...record.addedSpells].map(spellKey));
 		let openChoices = readOpenChoices(settings.openChoices).filter((c) => c.characterLevel !== record.characterLevel);
-		for (const { entry: made, choice } of kept) {
+		// How many picks of each choice came back below, for the records of later picks from the same choice.
+		const back = new Map<string, number>();
+		// Oldest first, so a later pick knows how many of an earlier one came back.
+		for (const { entry: made, choice } of [...kept].reverse()) {
+			const slotKey = choice.choice.slot.key;
 			const less = Math.max(0, Math.min(extra, choice.hpGain));
 			extra -= less;
-			if (less) {
-				const smaller = { ...choice, hpGain: choice.hpGain - less, currentGain: Math.max(0, choice.currentGain - less) };
+			const more = back.get(slotKey) ?? 0;
+			if (less || more) {
+				const smaller = {
+					...choice,
+					// Undoing this pick later opens as many as there were before it, and those that came back.
+					...(more ? { choice: { ...choice.choice, slot: { ...choice.choice.slot, count: choice.choice.slot.count + more } } } : {}),
+					hpGain: choice.hpGain - less,
+					currentGain: Math.max(0, choice.currentGain - less),
+				};
 				newer = newer.map((e) => (e.id === made.id ? { ...e, context: { ...(e.context as object), choice: smaller } } : e));
-				if (choice.currentGain) currentHp = hpAfterUndo(currentHp, less, Infinity);
+			}
+			if (less) {
+				// Like the level's own hit points: what a drop to 0 HP used up since isn't taken off twice.
+				const i = newer.findIndex((e) => e.id === made.id);
+				const out = withoutGain(newer.slice(0, i), currentHp, { hpGain: less, currentGain: Math.min(less, choice.currentGain) });
+				currentHp = out.currentHp;
+				newer = [...out.later, ...newer.slice(i)];
 			}
 			// It prepared a spell that goes away with the level, so that pick is open again.
 			const lost = choice.preparedSpells.filter((s) => removed.has(spellKey(s))).length;
-			const still = openChoices.find((c) => c.slot.key === choice.choice.slot.key)?.slot.count ?? 0;
+			const still = openChoices.find((c) => c.slot.key === slotKey)?.slot.count ?? 0;
+			if (lost) back.set(slotKey, more + lost);
 			if (lost) openChoices = withOpenChoices(openChoices, [{ ...choice.choice, slot: { ...choice.choice.slot, count: still + lost } }]);
 		}
 		const dice = after.map((c) => ({ hitDie: content.classes.find((x) => x.id === c.classId)?.hitDie, level: c.level }));
@@ -304,7 +343,8 @@ export async function undoLevelUp(characterId: string, entry: RollHistoryEntry, 
 				...picks,
 				currentHp: hpAfterUndo(currentHp, 0, maxAfter),
 				spellSlots: record.slotsBefore
-					? withSlotsByHand(slotsAfterUndo(state.spellSlots, record.slotsBefore), state.numberOverrides)
+					// As if they were just set by hand, so clearing them later goes back to the slots from before the level-up.
+					? slotsAfterNumbers(slotsAfterUndo(state.spellSlots, record.slotsBefore), {}, state.numberOverrides, {})
 					: slotsFor(after, content, state.spellSlots, state.numberOverrides),
 				hitDiceUsed: keepDice(state.hitDiceUsed ?? {}),
 			}, tx);

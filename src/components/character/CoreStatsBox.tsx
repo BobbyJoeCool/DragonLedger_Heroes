@@ -17,7 +17,7 @@ import { FONTS } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { carriedWeight, carryingLimits, carryingSpeedLimit, carryingStatus } from "../../engine/inventory";
-import { armorClass, initiativeBreakdown, passiveBreakdown, speed, speedLines, type Breakdown } from "../../engine/sheetStats";
+import { armorClass, initiativeBreakdown, passiveBreakdown, speed, speedLines, speedSources, type Breakdown } from "../../engine/sheetStats";
 import { skillBreakdown } from "../../engine/skills";
 import { signed } from "../../engine/rolls";
 import type { ContentBackground, ContentClass, ContentItem, ContentRace } from "../../types/content";
@@ -96,8 +96,9 @@ export function CoreStatsBox({
 	 * @param b - Its breakdown.
 	 * @param totalLabel - The total row's label.
 	 * @param numbers - The numbers that can be set by hand, the stat's own first.
+	 * @param more - Lines under the breakdown, or null.
 	 */
-	const explain = (title: string, intro: string, b: Breakdown, totalLabel: string, numbers: HandNumber[]) =>
+	const explain = (title: string, intro: string, b: Breakdown, totalLabel: string, numbers: HandNumber[], more: React.ReactNode = null) =>
 		popup.open({
 			title,
 			subtitle: totalLabel,
@@ -105,7 +106,8 @@ export function CoreStatsBox({
 			children: (
 				<View>
 					<PopupText>{intro}</PopupText>
-					<BreakdownTable parts={b.parts} totalLabel={totalLabel} total={b.total} unsigned onSource={(source) => openSource(popup, source, race?.size ?? null)} testID="stat-breakdown" />
+					<BreakdownTable parts={b.parts} totalLabel={totalLabel} total={b.total} unsigned onSource={(source) => openSource(popup, source, { size: race?.size ?? null })} testID="stat-breakdown" />
+					{more}
 					{numbers.map((n, i) => (
 						<ByHand key={n.key} popup={popup} number={n} label={i ? `Set ${n.name.toLowerCase()} by hand` : undefined} />
 					))}
@@ -159,8 +161,23 @@ export function CoreStatsBox({
 					"Walking speed (ft)",
 					[
 						{ key: numberKeys.speed, name: "Speed", value: spd.walk, worked: spd.worked, unit: "ft" },
-						...spd.others.map((o) => ({ key: numberKeys.speedMode(o.mode), name: `${o.mode[0].toUpperCase()}${o.mode.slice(1)} speed`, value: o.feet, worked: o.worked, unit: "ft" })),
+						...spd.others.map((o) => ({ key: numberKeys.speedMode(o.mode), name: `${SPEED_NAMES[o.mode]} speed`, value: o.feet, worked: o.worked, unit: "ft" })),
 					],
+					spd.others.flatMap((o) =>
+						speedSources(resolved, o.mode).map((source) => (
+							<Touchable
+								key={`${o.mode}|${source.key}|${source.detail ?? ""}`}
+								onPress={() => openSource(popup, source, { size: race?.size ?? null })}
+								accessibilityLabel={`${SPEED_NAMES[o.mode]} speed, ${source.name}`}
+								accessibilityHint="Shows where it comes from"
+								style={styles.source}
+								testID={`speed-source-${o.mode}`}
+							>
+								<Text style={[styles.sourceText, { color: t.ink }]}>{`${SPEED_NAMES[o.mode]} speed`}</Text>
+								<Text style={[styles.sourceText, { color: t.accent }]}>{`${source.name} ›`}</Text>
+							</Touchable>
+						)),
+					),
 				),
 		},
 		{
@@ -245,7 +262,12 @@ export function CoreStatsBox({
 	);
 }
 
+/** The speeds besides walking, as they start a line. */
+const SPEED_NAMES = { fly: "Fly", climb: "Climb", swim: "Swim", burrow: "Burrow" } as const;
+
 const styles = StyleSheet.create({
+	source: { flexDirection: "row", justifyContent: "space-between", gap: 12, minHeight: 44, alignItems: "center" },
+	sourceText: { fontFamily: FONTS.body, fontSize: 16, flexShrink: 1 },
 	grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-around", rowGap: 12 },
 	cell: { width: "33%", alignItems: "center" },
 	value: { textAlign: "center" },

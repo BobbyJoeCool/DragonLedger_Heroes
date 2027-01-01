@@ -54,6 +54,7 @@ import {
 	spellbookPicks,
 	traitsOf,
 	unavailableIds,
+	preparedRoom,
 	unpreparedSpells,
 	withoutIds,
 	type BuilderContent,
@@ -252,6 +253,11 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 	const blocked = useMemo(() => Object.fromEntries(slots.map((s) => [s.key, content ? unavailableIds(chooser, s, content) : []])), [slots, chooser, content]);
 	/** Spells already in this class's spellbook and not prepared. */
 	const unpreparedBook = useMemo(() => unpreparedSpells(state?.knownSpells ?? [], classId), [state?.knownSpells, classId]);
+	/** How many more spells the class can prepare at its new level; the Spells pane can have used some of it. */
+	const room = useMemo(() => {
+		const slot = slots.find((s) => s.kind === "prepared");
+		return slot && state && content ? preparedRoom(chooser, slot, state, content) : Infinity;
+	}, [slots, state, content, chooser]);
 	/** The picks that still count: choosing a subclass can make a spell picked before it redundant, and a spell taken out of the spellbook can't be prepared. */
 	const picks = useMemo(() => {
 		const out: Record<string, ChoiceValue> = {};
@@ -260,10 +266,10 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 			if (!value) continue;
 			const book = s.kind === "prepared" ? [...unpreparedBook, ...spellbookPicks(s.classId, slots, out)] : null;
 			const kept = withoutIds(value, [...blocked[s.key], ...(book ? (value.ids ?? []).filter((id) => !book.includes(id)) : [])]);
-			if (kept) out[s.key] = kept;
+			if (kept) out[s.key] = s.kind === "prepared" && kept.ids ? { ...kept, ids: kept.ids.slice(0, room) } : kept;
 		}
 		return out;
-	}, [slots, choices, blocked, unpreparedBook]);
+	}, [slots, choices, blocked, unpreparedBook, room]);
 	const subclassChoice = slots.find((s) => s.kind === "subclass");
 	const subclassId = (subclassChoice && picks[subclassChoice.key]?.subclassId) || existing?.subclassId || null;
 	const steps = ["Class", "Features", ...(slots.length ? ["Choose"] : []), "Confirm"];
@@ -309,14 +315,15 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 	/** Ids the lists leave out because the character has them. */
 	const taken = useMemo(() => alreadyTaken(features, state?.knownSpells ?? [], cls?.id, content), [state, cls?.id, features, content]);
 
+	// The scores a class asks for are the character's own too: they don't go with a belt that's taken off.
 	const multiBlock = useMemo(() => {
-		if (!content || !cls || existing || !scores) return null;
+		if (!content || !cls || existing || !ownScores) return null;
 		const involved = [...classes.map((c) => content.classes.find((x) => x.id === c.classId)).filter((c): c is ContentClass => !!c), cls];
 		return multiclassBlock(
 			involved.map((c) => ({ name: c.name, primary: primaryAbilities(c.name, traitsOf(c, content.features)) })),
-			scores,
+			ownScores,
 		);
-	}, [content, cls, existing, scores, classes]);
+	}, [content, cls, existing, ownScores, classes]);
 
 	/** Rolls the hit die once; a roll stands (no rerolls). */
 	const chooseRoll = () => {
@@ -339,20 +346,27 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 			elsewhere,
 			featBlocks: content ? featBlocks(slot, prerequisiteContext(chooser.classes, newLevel, before[index], content), content) : {},
 			book: [...unpreparedBook, ...spellbookPicks(slot.classId, slots, picks)],
+			...(slot.kind === "prepared" ? { room } : {}),
 		};
 	};
 
 	const spellLists = { ...settings.spellLists, ...switchedLists };
 	/** What's left for later: choices not made, or only in part. */
 	const open = slots.flatMap((s, i) => {
-		// Without the list switched to, so spells are counted on the class's starting list: a class
-		// whose list is used up has nothing left open, whatever other lists still have.
 		const { elsewhere, ...limit } = limits(s, i);
 		// A subclass's free spells of one school are few: ones this level's ordinary spellbook picks took
 		// still count, so a free spell isn't lost while swapping those picks would allow it.
 		if (s.school) limit.taken = limit.taken.filter((id) => !elsewhere.includes(id));
-		const options = content ? choiceOptions(s, content, { casterType: cls?.casterType, classLevel: toLevel, ...limit, picked: picks[s.key]?.ids }).filter((o) => !o.disabled) : [];
-		const left = leftOpen(s, usable[s.key] ?? null, before[i], options.length);
+		/**
+		 * How many options a choice has.
+		 *
+		 * @param lists - The spell lists switched to; without them, the class's own list counts.
+		 * @returns The number that can be picked.
+		 */
+		const count = (lists?: typeof spellLists) =>
+			content ? choiceOptions(s, content, { casterType: cls?.casterType, classLevel: toLevel, ...limit, picked: picks[s.key]?.ids, spellLists: lists }).filter((o) => !o.disabled).length : 0;
+		// A class whose list is used up has nothing left open, unless the player switched to one that still has spells.
+		const left = leftOpen(s, usable[s.key] ?? null, before[i], Math.max(count(), count(spellLists)));
 		return left ? [left] : [];
 	});
 	// Choices never hold a level-up back: what's left is kept for later.

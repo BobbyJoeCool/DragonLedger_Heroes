@@ -55,7 +55,7 @@ export function withPicks(state: CharacterState, choices: readonly ChosenPick[],
 		skillEntries,
 		changes: {
 			// New spells go on the end of the list; the ones before them stay in place.
-			addedSpells: knownSpells.slice(had.length).map(ids),
+			addedSpells: knownSpells.slice(had.length).map((k) => ({ ...ids(k), pickedFor: k.pickedFor?.featureId ?? null })),
 			preparedSpells: knownSpells
 				.slice(0, had.length)
 				.filter((k, i) => k.isPrepared && !had[i].isPrepared)
@@ -68,20 +68,34 @@ export function withPicks(state: CharacterState, choices: readonly ChosenPick[],
 
 /**
  * The spells and skills without what a set of picks changed: spells it added
- * go, spells it prepared are unprepared, and skills it raised go back to what
- * was set by hand (one set by hand again since then stays as it is).
+ * go, spells it prepared are unprepared, and skills and tools it raised go back to what
+ * was set by hand (one set by hand again since then stays as it is). A spell
+ * swapped for another one since goes too, whichever spell it is now.
  *
  * @param state - The play state now.
  * @param changes - What to take back; anything missing counts as nothing.
  * @returns The new spells and skill entries.
  */
 export function withoutPicks(state: Pick<CharacterState, "knownSpells" | "skillEntries">, changes: Partial<StateChanges>): Pick<CharacterState, "knownSpells" | "skillEntries"> {
-	const removed = new Set((changes.addedSpells ?? []).map(spellKey));
+	const removed = changes.addedSpells ?? [];
+	const swapped = new Set(state.knownSpells.flatMap((k) => (k.pickedFor?.first ? [spellKey({ ...k, contentId: k.pickedFor.first })] : [])));
+	/**
+	 * Whether these picks added an entry. A spell that was swapped is known by the one first picked, and by the
+	 * feature it was picked for: the first one can be on the list again, learned the usual way. A record from before
+	 * features were kept takes the swapped one then.
+	 *
+	 * @param k - The entry.
+	 * @returns True when it goes.
+	 */
+	const added = (k: KnownSpellEntry) => {
+		const key = spellKey({ ...k, contentId: k.pickedFor?.first ?? k.contentId });
+		return removed.some((r) => spellKey(r) === key && (r.pickedFor === undefined ? !!k.pickedFor?.first || !swapped.has(key) : r.pickedFor === (k.pickedFor?.featureId ?? null)));
+	};
 	const unprepared = new Set((changes.preparedSpells ?? []).map(spellKey));
 	const byHand = new Map((changes.skillsByHand ?? []).map((s) => [s.id, s.proficiency]));
 	return {
-		knownSpells: state.knownSpells.filter((k) => !removed.has(spellKey(k))).map((k) => (unprepared.has(spellKey(k)) ? { ...k, isPrepared: false } : k)),
-		skillEntries: (state.skillEntries ?? []).map((e) => (e.kind === "skill" && !e.proficiency && byHand.has(e.id) ? { ...e, proficiency: byHand.get(e.id)! } : e)),
+		knownSpells: state.knownSpells.filter((k) => !added(k)).map((k) => (unprepared.has(spellKey(k)) ? { ...k, isPrepared: false } : k)),
+		skillEntries: (state.skillEntries ?? []).map((e) => (!e.proficiency && byHand.has(e.id) ? { ...e, proficiency: byHand.get(e.id)! } : e)),
 	};
 }
 

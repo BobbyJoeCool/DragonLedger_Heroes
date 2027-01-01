@@ -4,8 +4,8 @@
  *
  * - The latest rolls and state changes, newest first, with their dice and total.
  * - Filter chips: All, Attacks, Damage, Saves, Checks, HP.
- * - Undo last HP change: puts back the fields the latest HP change, rest, potion,
- *   hit die, death save, concentration change or cast touched, and removes it from
+ * - Undo last change: puts back the fields the latest HP change, rest, potion,
+ *   hit die, death save, concentration change or cast touched, or a number set by hand, and removes it from
  *   the list. Tapping again steps further back.
  * - Undo level up: shown while the latest level-up can still be undone (no long
  *   rest since); puts the character back to the level before.
@@ -19,6 +19,7 @@ import { useTheme } from "../../theme/ThemeContext";
 import { FONTS } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
 import * as charDb from "../../db/characterDb";
+import { damagePartText } from "../../engine/rolls";
 import { describePatch, type UndoPatch } from "../../engine/undo";
 import type { RollHistoryEntry } from "../../types/character";
 import { PopupText } from "../rolls/RollViews";
@@ -115,7 +116,7 @@ export function rollDetail(entry: RollHistoryEntry): string | null {
 		before?: { currentHp?: number };
 		after?: { currentHp?: number };
 		crit?: string | null;
-		parts?: { damageType: string | null; total: number }[];
+		parts?: { damageType: string | null; total: number; from?: string }[];
 	} | null;
 	// Damage formulas carry their modifier ("1d8 + 3"); keep only the dice, the modifier is added once below.
 	const dice = entry.components
@@ -125,7 +126,7 @@ export function rollDetail(entry: RollHistoryEntry): string | null {
 	const modText = mod ? ` ${mod > 0 ? "+" : "−"} ${Math.abs(mod)}` : "";
 	// The "double" crit rule rolls the dice once and doubles them.
 	// Damage of several types: each type's own total too, for resistances ("… · 9 slashing + 4 acid").
-	const byType = ctx?.parts?.length ? ` · ${ctx.parts.map((p) => `${p.total}${p.damageType ? ` ${p.damageType}` : ""}`).join(" + ")}` : "";
+	const byType = ctx?.parts?.length ? ` · ${ctx.parts.map(damagePartText).join(" + ")}` : "";
 	if (dice.length) return (ctx?.crit === "double" ? `(${dice.join(" + ")}) × 2${modText}` : `${dice.join(" + ")}${modText}`) + byType;
 	if (byType) return byType.slice(3);
 	if (typeof ctx?.before?.currentHp === "number" && typeof ctx?.after?.currentHp === "number") {
@@ -337,7 +338,7 @@ function RollHistoryPanel({ popup, onClose }: { popup: PopupController; onClose:
 			{choice ? <Button label="Undo last choice" variant="secondary" onPress={offerChoiceUndo} testID="roll-undo-choice" /> : null}
 			{levelUp ? <Button label="Undo level up" variant="secondary" onPress={offerLevelUndo} testID="roll-undo-level" /> : null}
 			<View style={styles.buttons}>
-				<Button label="Undo last HP change" variant="secondary" grow disabled={!undoable} onPress={offerUndo} testID="roll-undo" />
+				<Button label="Undo last change" variant="secondary" grow disabled={!undoable} onPress={offerUndo} testID="roll-undo" />
 				<Button label="Close" grow onPress={onClose} testID="roll-history-done" />
 			</View>
 		</View>

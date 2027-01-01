@@ -32,11 +32,14 @@ import {
 	toggleTurnAction,
 	type TurnAction,
 } from "../../engine/combatTurn";
+import { activeSpellName } from "../../engine/activeSpells";
+import { numberKeys } from "../../engine/byHand";
 import { EMPTY_COMBAT } from "../../engine/vitals";
 import { useRoller, type D20Request } from "../rolls/useRoller";
 import { PopupText } from "../rolls/RollViews";
 import { ConcentrationChip } from "../character/concentration";
 import { conditionName } from "../character/ConditionsBox";
+import { endedSpellsLog } from "../spells/startSpell";
 import type { CharacterState } from "../../types/character";
 import { useCharacterContent, useSheetEffects } from "../character/useCharacterContent";
 
@@ -100,6 +103,7 @@ export function useCombatControls(): CombatControls {
 				bonusLabel: "Initiative bonus",
 				kind: "initiative",
 				parts: init.parts,
+				number: { key: numberKeys.initiative, name: "Initiative", value: init.total, worked: init.worked, signed: true },
 				rollType: "initiative",
 				testID: "combat-initiative-roll",
 				onResult: (r) => apply(r.total),
@@ -127,20 +131,25 @@ export function useCombatControls(): CombatControls {
 /** The bar's saves, one after another, so quick taps each build on the last. */
 let queue: Promise<void> = Promise.resolve();
 
+/** Builds the Roll history entry that is saved with a state, as the character store's saveState takes it. */
+type StateLog = NonNullable<Parameters<ReturnType<typeof useCharacterStore.getState>["saveState"]>[1]>;
+
 /**
  * Saves a change built from the state as the previous change left it.
  *
- * Side effect: saves the character's state (after any save still running).
+ * Side effect: saves the character's state (after any save still running), and its Roll history entry with it.
  *
  * @param change - Builds the new state.
- * @returns Resolves with the saved state (null with no character).
+ * @param logOf - Gives what builds the change's Roll history entry, once the change is made; undefined for none.
+ * @returns Resolves with the new state (null with no character).
+ * @throws When the save fails (nothing is changed).
  */
-function update(change: (state: CharacterState) => CharacterState): Promise<CharacterState | null> {
+function update(change: (state: CharacterState) => CharacterState, logOf?: () => StateLog | undefined): Promise<CharacterState | null> {
 	const run = queue.then(async () => {
 		const s = useCharacterStore.getState();
 		if (!s.activeState) return null;
 		const next = change(s.activeState);
-		await s.saveState(next);
+		await (logOf ? s.saveState(next, logOf()) : s.saveState(next));
 		return next;
 	});
 	queue = run.then(
@@ -171,19 +180,25 @@ export function CombatBar({ controls, compact, popup }: { controls: CombatContro
 	/**
 	 * Ends the turn and names any conditions and spells that ran out.
 	 *
-	 * Side effects: saves the character's state; may open a popup.
+	 * Side effects: saves the character's state; spells that ran out add a Roll history row,
+	 * so they can be brought back; may open a popup.
 	 *
 	 * @returns Resolves once saved.
 	 */
 	const finishTurn = async () => {
 		let expired: string[] = [];
 		let spells: string[] = [];
-		const state = await update((s) => {
-			const r = endTurn(s);
-			expired = r.expired.map(controls.conditionName);
-			spells = r.endedSpells;
-			return r.state;
-		});
+		let log: StateLog | undefined;
+		const state = await update(
+			(s) => {
+				const r = endTurn(s);
+				expired = r.expired.map(controls.conditionName);
+				spells = r.endedSpells.map(activeSpellName);
+				if (spells.length) log = endedSpellsLog(s, r.endedSpells);
+				return r.state;
+			},
+			() => log,
+		);
 		if (state && expired.length + spells.length) {
 			popup.open({
 				title: `Round ${state.combat.round}`,

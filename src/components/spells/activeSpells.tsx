@@ -19,7 +19,7 @@ import type { ContentSpell } from "../../types/content";
 import { EffectSwitches } from "../notes/featurePopups";
 import { PopupText } from "../rolls/RollViews";
 import { PICKER_LIMIT, SpellDetailBody, spellKindLine } from "./spellPopups";
-import { ChoiceChips, choiceNow, endSpells, startFromPicker } from "./startSpell";
+import { ChoiceChips, choiceNow, endSpells, mayBeOwn, startFromPicker } from "./startSpell";
 
 /**
  * A spell id without its source, for test ids: "srd-2024_mage-armor" is "mage-armor".
@@ -52,7 +52,7 @@ export function ActiveSpellBadges({ popup }: { popup: PopupController }) {
 						label={[activeSpellName(s), timeLabel(s.timeLeft)].filter(Boolean).join(" · ")}
 						size="md"
 						onPress={() => offerEnd(popup, s)}
-						onLongPress={() => openActiveSpell(popup, s.spellId, s.id)}
+						onLongPress={() => openActiveSpell(popup, s.id)}
 						testID={`active-spell-${shortId(s.spellId)}`}
 					/>
 				))}
@@ -87,44 +87,44 @@ function offerEnd(popup: PopupController, spell: ActiveSpell): void {
  * Side effects: opens a popup; the switches save the character's settings and End spell saves their state.
  *
  * @param popup - The popup controller.
- * @param spellId - The spell's content id.
- * @param entryId - The one badge it was opened from; left out for every casting of the spell.
+ * @param entryId - The active spell's entry id; nothing opens when it has ended.
  */
-export function openActiveSpell(popup: PopupController, spellId: string, entryId?: string): void {
-	const entries = activeSpellsOf(useCharacterStore.getState().activeState).filter((s) => s.spellId === spellId && (entryId === undefined || s.id === entryId));
-	if (!entries.length) return;
-	const name = entries.length === 1 ? activeSpellName(entries[0]) : entries[0].name;
-	const time = entries.length === 1 ? timeLabel(entries[0].timeLeft) : null;
+export function openActiveSpell(popup: PopupController, entryId: string): void {
+	const entry = activeSpellsOf(useCharacterStore.getState().activeState).find((s) => s.id === entryId);
+	if (!entry) return;
+	const name = activeSpellName(entry);
+	const time = timeLabel(entry.timeLeft);
 	popup.open({
 		title: name,
 		subtitle: time ? `Active spell · ${time} left` : "Active spell",
 		testID: "active-spell",
-		children: <ActiveSpellPanel spellId={spellId} />,
+		children: <ActiveSpellPanel entry={entry} />,
 		actions: [
 			{ label: "Close", variant: "secondary" },
-			{ label: "End spell", onPress: () => endSpells(name, entries.map((s) => s.id)) },
+			{ label: "End spell", onPress: () => endSpells(name, [entryId]) },
 		],
 	});
 }
 
 /**
- * The effects and card of an active spell.
+ * The effects and card of an active spell. It says so when another casting of the same spell counts instead.
  *
- * @param props.spellId - The spell's content id.
+ * @param props.entry - The active spell.
  * @returns The panel.
  */
-function ActiveSpellPanel({ spellId }: { spellId: string }) {
+function ActiveSpellPanel({ entry }: { entry: ActiveSpell }) {
 	const active = useCharacterStore((s) => s.activeState?.activeSpells);
 	const rows = useCharacterStore((s) => s.activeSpellRows);
 	const classes = useCharacterStore((s) => s.activeClasses);
 	const overrides = useCharacterStore((s) => s.activeSettings.featureOverrides);
-	const key = spellSourceKey(spellId);
-	const effects = useMemo(() => spellEffectList(active ?? [], rows, classes, overrides).filter((e) => e.source.key === key && e.counts), [active, rows, classes, overrides, key]);
-	const spell = rows[spellId];
+	const key = spellSourceKey(entry.id);
+	const effects = useMemo(() => spellEffectList(active ?? [], rows, classes, overrides).filter((e) => e.source.key === key), [active, rows, classes, overrides, key]);
+	const spell = rows[entry.spellId];
 	if (!spell) return <PopupText testID="active-spell-missing">This spell isn't in the Compendium anymore, so the app can't tell what it does.</PopupText>;
+	const note = effects.some((e) => !e.counts) ? "Another casting of this spell already gives the same, so this one doesn't count." : null;
 	return (
 		<View style={styles.panel}>
-			<EffectSwitches sourceKey={key} effects={effects} what="spell" text={null} />
+			<EffectSwitches sourceKey={key} effects={effects} what="spell" text={null} note={note} />
 			<SpellDetailBody spell={spell} />
 		</View>
 	);
@@ -171,7 +171,7 @@ export function ActiveSpellPicker({ onStarted }: { onStarted: () => void }) {
 	 * @param spell - The spell tapped.
 	 */
 	const pick = (spell: ContentSpell) => {
-		if (choiceNow(spell) || castLevelsThatMatter(spell).length > 1) {
+		if (choiceNow(spell) || castLevelsThatMatter(spell).length > 1 || mayBeOwn(spell)) {
 			setPicked(spell);
 			return;
 		}
@@ -214,8 +214,15 @@ export function ActiveSpellPicker({ onStarted }: { onStarted: () => void }) {
 	);
 }
 
+/** Who can have cast a spell the character is concentrating on. */
+const CASTERS: { value: ActiveSpell["castBy"]; label: string }[] = [
+	{ value: "self", label: "This character" },
+	{ value: "other", label: "Someone else" },
+];
+
 /**
- * What's left to pick for a spell before it starts: its choice, and the level it was cast at when a higher one does more.
+ * What's left to pick for a spell before it starts: its choice, the level it was cast at when
+ * a higher one does more, and who cast it when that can be the character too.
  *
  * Side effect: Start saves the character's state.
  *
@@ -230,10 +237,12 @@ function SpellPicks({ spell, onBack, onStarted }: { spell: ContentSpell; onBack:
 	const [castLevel, setCastLevel] = useState(spell.level);
 	const needed = useMemo(() => choiceNow(spell), [spell]);
 	const levels = useMemo(() => castLevelsThatMatter(spell), [spell]);
+	const askCaster = useMemo(() => mayBeOwn(spell), [spell]);
+	const [castBy, setCastBy] = useState<ActiveSpell["castBy"]>();
 	return (
 		<View style={styles.panel} testID="active-spell-picks">
 			<Text style={[styles.name, { color: t.ink }]}>{spell.name}</Text>
-			{needed ? <ChoiceChips title={needed.title} options={needed.options} value={choice?.value} onPick={setChoice} testID="active-spell-choice" /> : null}
+			{needed ? <ChoiceChips title={needed.title} options={needed.options} none={needed.none} value={choice?.value} onPick={setChoice} testID="active-spell-choice" /> : null}
 			{levels.length > 1 ? (
 				<ChoiceChips
 					title="Cast at level"
@@ -243,14 +252,15 @@ function SpellPicks({ spell, onBack, onStarted }: { spell: ContentSpell; onBack:
 					testID="active-spell-level"
 				/>
 			) : null}
+			{askCaster ? <ChoiceChips title="Who cast it?" options={CASTERS} value={castBy} onPick={(o) => setCastBy(o.value as ActiveSpell["castBy"])} testID="active-spell-caster" /> : null}
 			<View style={styles.buttons}>
 				<Button label="Back" variant="secondary" grow onPress={onBack} testID="active-spell-back" />
 				<Button
 					label="Start"
 					grow
-					disabled={!!needed && !choice}
+					disabled={(!!needed && !choice) || (askCaster && !castBy)}
 					onPress={() => {
-						startFromPicker(spell, { castLevel, choice });
+						startFromPicker(spell, { castLevel, choice, castBy });
 						onStarted();
 					}}
 					testID="active-spell-start"

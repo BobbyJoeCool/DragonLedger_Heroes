@@ -14,11 +14,13 @@ import { PopupProvider } from "../../components/ui/Popup";
 import { SpellsPane } from "../../screens/sheet/SpellsPane";
 import { useCharacterStore } from "../../store/characterStore";
 import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
+import * as charDb from "../../db/characterDb";
 import type { CharacterClass, CharacterState, KnownSpellEntry } from "../../types/character";
 import type { ContentSpell } from "../../types/content";
 
 jest.mock("../../db/characterDb", () => ({
 	saveCharacterState: jest.fn(async () => {}),
+	saveStateWithHistory: jest.fn(async () => {}),
 	addRollHistoryEntry: jest.fn(async () => "roll-id"),
 	getRollHistory: jest.fn(async () => []),
 }));
@@ -224,7 +226,7 @@ describe("numbers set by hand", () => {
 		await raise();
 		/** @returns The saved 1st Level slots. */
 		const slots = () => useCharacterStore.getState().activeState!.spellSlots["1"];
-		expect(slots()).toEqual({ current: 4, max: 4 });
+		expect(slots()).toEqual({ current: 4, max: 4, own: 3 });
 		expect(screen.getByLabelText("Set by hand")).toBeTruthy();
 		await act(async () => fireEvent(title(), "longPress"));
 		fireEvent.press(screen.getByTestId("by-hand-slots:1"));
@@ -375,6 +377,9 @@ describe("views and filters", () => {
 		expect(screen.queryByTestId(`spell-source-${PALADIN}`)).toBeNull();
 		const rebuke = screen.getByTestId("spell-species-hellish-rebuke");
 		expect(within(rebuke).getByText("Tiefling")).toBeTruthy();
+		// The pinned numbers open the same breakdowns as a source's own header.
+		fireEvent(screen.getByTestId(`spell-pinned-${PALADIN}-dc`), "longPress");
+		expect(screen.getByTestId(`by-hand-spellDc:${PALADIN}`)).toBeTruthy();
 	});
 
 	it("All together puts pact slots on the Warlock's line in the pinned bar", async () => {
@@ -537,16 +542,17 @@ describe("spells picked for Magical Discoveries", () => {
 	 *
 	 * @param contentId - The spell.
 	 * @param featureId - The feature.
+	 * @param first - The spell picked first, when this one was swapped in for it.
 	 * @returns The entry.
 	 */
-	const picked = (contentId: string, featureId = "discoveries"): KnownSpellEntry => ({
+	const picked = (contentId: string, featureId = "discoveries", first?: string): KnownSpellEntry => ({
 		contentId,
 		isPrepared: false,
 		alwaysPrepared: true,
 		source: "class",
 		sourceClassId: BARD,
 		usesSlot: true,
-		pickedFor: { featureId, name: "Magical Discoveries" },
+		pickedFor: { featureId, name: "Magical Discoveries", ...(first ? { first } : {}) },
 	});
 
 	/** Opens the Swap window from a spell's card. */
@@ -564,6 +570,8 @@ describe("spells picked for Magical Discoveries", () => {
 		expect(screen.getByText(/ALWAYS PREPARED: MAGICAL DISCOVERIES/)).toBeTruthy();
 		expect(screen.queryByLabelText("Remove")).toBeNull();
 		expect(known()).toEqual([picked("hellish-rebuke")]);
+		// Screen readers hear what the long press really does.
+		expect(screen.getByTestId(`spell-${BARD}-hellish-rebuke-state`, hidden).props.accessibilityActions).toEqual(expect.arrayContaining([expect.objectContaining({ label: "Show spell details" })]));
 	});
 
 	it("swaps it for a spell from the feature's lists, of a level the Bard can cast", async () => {
@@ -575,7 +583,7 @@ describe("spells picked for Magical Discoveries", () => {
 		expect(screen.queryByTestId("add-spell-row-wish")).toBeNull();
 		expect(screen.getByTestId("add-spell-row-fire-bolt-known")).toBeTruthy();
 		fireEvent.press(screen.getByTestId("add-spell-row-fireball-add"));
-		await waitFor(() => expect(known()).toEqual([picked("fireball"), picked("fire-bolt")]));
+		await waitFor(() => expect(known()).toEqual([picked("fireball", undefined, "hellish-rebuke"), picked("fire-bolt")]));
 		await waitFor(() => expect(screen.queryByTestId("swap-spell")).toBeNull());
 		expect(screen.getByLabelText("Fireball, always prepared")).toBeTruthy();
 	});
@@ -589,7 +597,18 @@ describe("spells picked for Magical Discoveries", () => {
 		// From the new spell's own card too.
 		fireEvent.press(screen.getByTestId("add-spell-row-bless-name"));
 		fireEvent.press(within(await screen.findByTestId("spell-detail")).getByLabelText("Swap in"));
-		await waitFor(() => expect(known()).toEqual([picked("bless")]));
+		await waitFor(() => expect(known()).toEqual([picked("bless", undefined, "hellish-rebuke")]));
+	});
+
+	it("keeps the window open and says so when a swap or removal can't be saved", async () => {
+		seed({ knownSpells: [picked("hellish-rebuke")] }, [LORE_BARD]);
+		await renderPane();
+		await openSwap();
+		jest.mocked(charDb.saveCharacterState).mockRejectedValueOnce(new Error("locked"));
+		await act(async () => fireEvent.press(screen.getByTestId("add-spell-row-fireball-add")));
+		expect(screen.getByTestId("swap-spell-error")).toBeTruthy();
+		expect(screen.getByTestId("swap-spell", hidden)).toBeTruthy();
+		expect(known()).toEqual([picked("hellish-rebuke")]);
 	});
 
 	it("can remove it, and Cancel changes nothing", async () => {

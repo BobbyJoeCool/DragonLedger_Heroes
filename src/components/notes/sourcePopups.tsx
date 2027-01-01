@@ -17,31 +17,35 @@ import { openFeatureEffects } from "./featurePopups";
 
 /**
  * Opens the feature, item or active spell a number's line comes from. The breakdown closes
- * first: what's done there can change its number, and it doesn't update.
+ * first: what's done there can change its number, and it doesn't update. A
+ * popup that does update and still waits for an answer (the Concentration check) stays open under it.
  *
- * Side effects: closes the top popup and opens another; may read the
+ * Side effects: closes the top popup, unless it stays, and opens another; may read the
  * character's species. Does nothing for an item or a spell that's no longer there.
  *
  * @param popup - The popup controller.
  * @param source - The line's source.
- * @param size - The character's size, for the drag limit; read from their species when left out.
+ * @param options.size - The character's size, for the drag limit; read from their species when left out.
+ * @param options.over - Keep the popup open underneath.
  */
-export function openSource(popup: PopupController, source: EffectSource, size?: string | null): void {
+export function openSource(popup: PopupController, source: EffectSource, { size, over = false }: { size?: string | null; over?: boolean } = {}): void {
+	/** Closes the breakdown, unless it stays. */
+	const close = () => (over ? undefined : popup.closeTop());
 	if (source.kind === "feature") {
-		popup.closeTop();
+		close();
 		openFeatureEffects(popup, source);
 		return;
 	}
-	const spellId = spellOfSource(source.key);
-	if (spellId !== null) {
-		popup.closeTop();
-		openActiveSpell(popup, spellId);
+	const activeSpellId = spellOfSource(source.key);
+	if (activeSpellId !== null) {
+		close();
+		openActiveSpell(popup, activeSpellId);
 		return;
 	}
 	const { activeState, activeCharacter, activeItems } = useCharacterStore.getState();
 	const entry = entryOfSource(activeState?.inventory ?? [], source.key);
 	if (!entry) return;
-	popup.closeTop();
+	close();
 	if (size !== undefined || !activeCharacter?.raceId) {
 		openItemActions(popup, entry.id, activeItems, size ?? null);
 		return;

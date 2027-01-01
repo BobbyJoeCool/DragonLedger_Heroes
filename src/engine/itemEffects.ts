@@ -57,11 +57,13 @@ const ITEM_KEY = "item:";
 
 /** "it", "this cloak", "these gauntlets": the item itself, and not "no armor" or "Heavy armor". */
 const THE_ITEM = "(?:it|them|this|these|the|your|an?)\\b";
+/** The rest of the item's name ("this magic armor", "the ring of protection"). It stops at a word that adds something ("this cloak and are in dim light"). */
+const ITS_NAME = "(?: (?!(?:and|or|but|if|when|while|as|until|unless|in|on|at|during|within|with|against|to|for|before|after)\\b)[^ ,]+)*";
 const USING = "(?:you(?:'re| are)? )?(wear(?:ing)?|hold(?:ing)?|wield(?:ing)?|carry(?:ing)?|attuned to)(?: or (?:wear|hold|carry)(?:ing)?)?";
 /** "While wearing this ring, …" */
-const USE_FIRST = new RegExp(`^(?:while|when|as long as) ${USING} ${THE_ITEM}[^,]*, (.+)$`);
+const USE_FIRST = new RegExp(`^(?:while|when|as long as) ${USING} ${THE_ITEM}${ITS_NAME}, (.+)$`);
 /** "… while you wear this cloak" */
-const USE_LAST = new RegExp(`^(.+?),? while ${USING} ${THE_ITEM}[^,]*$`);
+const USE_LAST = new RegExp(`^(.+?),? while ${USING} ${THE_ITEM}${ITS_NAME}$`);
 /** "While the weapon is on your person, …" */
 const ON_PERSON = /^while (?:it|this|the)\b[^,]*\bon your person, (.+)$/;
 /** "You gain the following benefits", or "This medallion provides three benefits while it is on your person". */
@@ -274,6 +276,13 @@ export function readItemText(item: ContentItem, entryId: string, ctx: TextContex
 		const said: ItemUse | null = carried || /^(?:carry|attuned)/.test(verb ?? "") ? "carried" : verb ? "worn" : null;
 		const rest = carried?.[1] ?? first?.[2] ?? last?.[1] ?? s;
 		if (DEPENDS.test(rest)) {
+			// Some conditions are ones the sheet knows: "When you roll Initiative, …", "While you're wearing armor, …".
+			const known = readSentence(rest, true, item.name, ctx);
+			if (known) {
+				const use = said ?? plainUse;
+				if (use) out.push(...[known].flat().map(({ effect }) => ({ effect, use })));
+				continue;
+			}
 			// What follows can be a result of it ("If you do, …"), so only sentences that say when they count are read from here.
 			plainUse = null;
 			continue;
@@ -293,8 +302,9 @@ export function readItemText(item: ContentItem, entryId: string, ctx: TextContex
 		for (const effect of read.flatMap((r) => r ?? [])) {
 			const own = effect.type === "FlatBonus" && effect.weaponId !== undefined;
 			if (own && !isWeapon(item)) continue;
-			const use = own ? "attack" : (said ?? plainUse);
-			if (use) out.push({ effect, use });
+			const use = said ?? plainUse;
+			// After something temporary, a weapon's own bonus is most likely part of it.
+			if (use) out.push({ effect, use: own ? "attack" : use });
 		}
 	}
 	// The same benefit can be in a text twice, as a sentence and in a list.
@@ -309,7 +319,7 @@ export function readItemText(item: ContentItem, entryId: string, ctx: TextContex
  * Every effect of the items a character has, whether it counts now or not.
  *
  * Two items with the same name give an effect once, like two of the same
- * feature do. A weapon's own bonus is about that weapon, so each keeps its own.
+ * feature do; one that's switched off leaves it to the other. A weapon's own bonus is about that weapon, so each keeps its own.
  *
  * @param inventory - The character's inventory.
  * @param items - Item rows by content id.
@@ -340,13 +350,14 @@ export function itemEffectList(
 			const n = (times.get(what) ?? 0) + 1;
 			times.set(what, n);
 			const effectKey = n > 1 ? `${what}#${n}` : what;
+			const off = !!o?.switchedOff || !!o?.effectsOff?.includes(effectKey);
 			let counts = attuned && (use !== "worn" || entry.equipped);
 			if (counts && use !== "attack") {
 				const id = `${same}|${effectKey}`;
 				if (taken.has(id)) counts = false;
-				taken.add(id);
+				else if (!off) taken.add(id);
 			}
-			return { effect, source, effectKey, use, counts, off: !!o?.switchedOff || !!o?.effectsOff?.includes(effectKey) };
+			return { effect, source, effectKey, use, counts, off };
 		});
 	});
 }

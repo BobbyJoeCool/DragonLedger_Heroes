@@ -5,7 +5,7 @@
 
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { loadCatalog } from "../../data/import/save";
+import { loadCatalog, withFeatures } from "../../data/import/save";
 import { setDownloads } from "../helpers/contentStatus";
 import { ImportScreen } from "../../screens/import/ImportScreen";
 import { useCharacterStore } from "../../store/characterStore";
@@ -133,6 +133,7 @@ it("imports a file that matches completely without a fix step, then opens the sh
 	expect(screen.getByTestId("import-title").props.children).toBe("Drake.json");
 	expect(screen.getByLabelText("Drake, Dwarf • Paladin, level 1")).toBeTruthy();
 	expect(screen.queryByTestId("import-check-unmatched")).toBeNull();
+	expect(withFeatures).not.toHaveBeenCalled();
 	await tap("import-confirm");
 	expect(mockSave).toHaveBeenCalledTimes(1);
 	expect(mockSave.mock.calls[0][0][0]).toMatchObject({ bundle: { character: { name: "Drake" } }, origin: { source: "dragonLedger", fileName: "Drake.json" } });
@@ -164,6 +165,8 @@ it("won't import until an unknown class is matched", async () => {
 	await pick(fileText(bundle({ hpRolls: [] }, { classes: [{ id: "c", characterId: "", classId: "x_zzz", subclassId: null, level: 1, order: 0 }] })));
 	await tap("import-next");
 	expect(screen.getByTestId("import-problem").props.children).toBe("Pick a class to use for Zzz.");
+	// What the matched class gives is read, for the changes the player made to its features.
+	expect(withFeatures).toHaveBeenCalledTimes(1);
 	expect(screen.getByTestId("import-confirm").props.accessibilityState).toMatchObject({ disabled: true });
 	await tap("import-fix-class:x_zzz");
 	expect(screen.queryByTestId("import-match-none")).toBeNull();
@@ -255,6 +258,38 @@ it.each(["failed", "downloading"] as const)("goes on without content that's %s, 
 	await tap("import-next");
 	await tap("import-confirm");
 	expect(mockSave.mock.calls[0][0][0].bundle.state.inventory).toMatchObject([{ itemContentId: "custom" }, { itemContentId: "custom", customName: "Lucky Coin" }]);
+});
+
+it("keeps the player's answers when the file is checked again, and asks no more about what's here now", async () => {
+	setDownloads({ items: "downloading" });
+	mockCatalog = { ...CATALOG, item: CATALOG.item.filter((i) => i.id === "srd_rope") };
+	await pick(fileText(WITH_ITEMS));
+	await tap("import-go-on");
+	await tap("import-next");
+	await tap("import-fix-item:x_lucky-coin");
+	await tap("import-match-srd_rope");
+	await tap("import-back");
+	mockCatalog = CATALOG;
+	await act(async () => setDownloads());
+	await tap("import-next");
+	// The coin stays the rope the player picked; the pack, only suggested, has its new match.
+	expect(screen.getByLabelText("Lucky Coin: Rope. Change match")).toBeTruthy();
+	expect(screen.getByLabelText("Explorers Pack: Explorer’s Pack. Change match")).toBeTruthy();
+});
+
+it("checks the file again when a download fails, for the part of it that arrived", async () => {
+	setDownloads({ items: "downloading" });
+	mockCatalog = { ...CATALOG, item: [] };
+	await pick(fileText(WITH_ITEMS));
+	jest.mocked(loadCatalog).mockClear();
+	mockCatalog = CATALOG;
+	await act(async () => setDownloads({ items: "failed" }));
+	// Once, not over and over.
+	expect(loadCatalog).toHaveBeenCalledTimes(1);
+	expect(screen.getByTestId("import-waiting-text")).toHaveTextContent(/didn’t download/);
+	await tap("import-go-on");
+	await tap("import-next");
+	expect(screen.getByLabelText("Explorers Pack: Explorer’s Pack. Change match")).toBeTruthy();
 });
 
 it("can't go on without any classes, because a character needs one", async () => {

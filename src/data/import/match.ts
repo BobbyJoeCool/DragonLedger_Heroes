@@ -7,7 +7,7 @@
 import type { CharacterBundle } from "../characterExport";
 import { readOpenChoices } from "../../engine/openChoices";
 import { MAX_LEVEL, fixedHp, itemStackSize } from "../../engine/builder";
-import type { CharacterClass, CharacterFeature, CharacterHpRoll, InventoryEntry, KnownSpellEntry, SkillEntry } from "../../types/character";
+import type { CharacterClass, CharacterFeature, CharacterHpRoll, FeatureOverride, InventoryEntry, KnownSpellEntry, SkillEntry } from "../../types/character";
 import { SKILLS } from "../../engine/abilities";
 import { addFreeCasts } from "../../engine/freeCasts";
 import { featureResourceKey } from "../../engine/features";
@@ -201,6 +201,38 @@ export function suggestFixes(bundles: CharacterBundle[], catalog: Catalog, given
 		}
 	}
 	return fixes;
+}
+
+/**
+ * The answers when a file is checked again with more content on the device: what
+ * the player picked stays for things that still need a match, and the rest is suggested anew.
+ *
+ * @param bundles - The characters being imported.
+ * @param catalog - What's on this device now.
+ * @param picked - The answers the player gave.
+ * @returns All the answers.
+ */
+export function answersAgain(bundles: CharacterBundle[], catalog: Catalog, picked: Fixes): Fixes {
+	/**
+	 * The player's answers that still fit.
+	 *
+	 * @param fixes - The answers that decide which subclasses need one, and of which class.
+	 * @returns The answers for things that still need a match, to something that is still there.
+	 */
+	const still = (fixes: Fixes): Fixes => {
+		const open = new Map(findUnmatched(bundles, catalog, fixes).map((u) => [u.key, u]));
+		return Object.fromEntries(
+			Object.entries(picked).filter(([key, id]) => {
+				const u = open.get(key);
+				if (!u) return false;
+				const classId = u.classId && (fixes[`class:${u.classId}`] ?? u.classId);
+				return id === null || catalog[u.kind].some((e) => e.id === id && (u.kind !== "subclass" || e.classId === classId));
+			}),
+		);
+	};
+	// Classes first: once a class is here itself, a subclass picked for its match doesn't fit it anymore.
+	const classes = Object.fromEntries(Object.entries(still(picked)).filter(([key]) => key.startsWith("class:")));
+	return suggestFixes(bundles, catalog, { ...still(classes), ...classes });
 }
 
 /**
@@ -619,17 +651,82 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 		return { ...c, classId, subclassId: subclassId && subclassClass.get(subclassId) === classId ? subclassId : null };
 	});
 	const { features: rows, classResources, settings: settled } = settleFreeCasts(bundle, listed);
+	/**
+	 * Whether a class still has the subclass it had in the file, also as another source's copy with the same name.
+	 *
+	 * @param fileClassId - The class's id in the file.
+	 * @returns True when it does.
+	 */
+	const sameSubclass = (fileClassId: string) => {
+		const was = character.classes.find((c) => c.classId === fileClassId)?.subclassId;
+		const now = classes.find((_, i) => character.classes[i].classId === fileClassId)?.subclassId;
+		return !!was && !!now && (was === now || catalog.subclass.find((s) => s.id === now)?.name.toLowerCase() === idName(was).toLowerCase());
+	};
+	/**
+	 * A feature's switched off effects, with the keys of picks for a class's level under the class it was matched to:
+	 * "…@<classId>:…" is how such an effect is told apart (engine/featureText).
+	 *
+	 * @param o - The player's changes to the feature.
+	 * @returns The changes; the same object when nothing is switched off by itself.
+	 */
+	const withClassKeys = (o: FeatureOverride): FeatureOverride =>
+		o.effectsOff
+			? {
+					...o,
+					effectsOff: o.effectsOff.map((key) => {
+						const at = key.indexOf("@") + 1;
+						const from = at ? [...classIds.keys()].find((id) => key.startsWith(`${id}:`, at)) : undefined;
+						return from === undefined ? key : key.slice(0, at) + classIds.get(from)! + key.slice(at + from.length);
+					}),
+				}
+			: o;
 	// The spell list picked for a class follows it to its match, and so does a list
 	// that is a matched class's, even when only another character in the file has that class.
 	const withLists = settled.spellLists
 		? { ...settled, spellLists: Object.fromEntries(Object.entries(settled.spellLists).map(([id, listId]) => [classIds.get(id) ?? id, fix("class", listId) ?? listId])) }
 		: settled;
 	// Choices left for later follow their class too; the class is part of a choice's key.
-	const left = readOpenChoices(settled.openChoices).map((c) => {
+	// One a subclass's feature gave (its key names the feature) goes when that subclass didn't come along.
+	const left = readOpenChoices(settled.openChoices).flatMap((c) => {
+		if (c.slot.featureId && c.slot.key.endsWith(`:${c.slot.featureId}`) && !sameSubclass(c.slot.classId)) return [];
 		const classId = classIds.get(c.slot.classId) ?? c.slot.classId;
-		return { ...c, slot: { ...c.slot, classId, key: classId + c.slot.key.slice(c.slot.classId.length) } };
+		return [{ ...c, slot: { ...c.slot, classId, key: classId + c.slot.key.slice(c.slot.classId.length) } }];
 	});
-	const settings = left.length ? { ...withLists, openChoices: left } : withLists;
+	const { openChoices: _old, ...others } = withLists;
+	const withChoices = left.length ? { ...others, openChoices: left } : others;
+	/**
+	 * The features each class matched to another one gives now, by the class's id in the file. A class
+	 * that stayed what it was, with its subclass, isn't in here, and neither is one whose features weren't read.
+	 */
+	const givenNow = new Map(
+		character.classes.flatMap((was, i): [string, Set<string>][] => {
+			const now = classes[i];
+			if (now.classId === was.classId && now.subclassId === was.subclassId) return [];
+			const own = catalog.class.find((x) => x.id === now.classId)?.features;
+			const sub = now.subclassId ? catalog.subclass.find((x) => x.id === now.subclassId)?.features : [];
+			return own && sub ? [[was.classId, new Set([...own, ...sub].filter((f) => f.level <= now.level).map((f) => f.id))]] : [];
+		}),
+	);
+	/**
+	 * What the player changed about a feature, moved to the picks made for it when the matched class doesn't
+	 * give that feature: each pick has a row of its own in Notes then (engine/featureText).
+	 */
+	const moved = rows.flatMap((row): [string, string][] => {
+		const featureId = row.grantedById ?? row.sourceContentId;
+		const slotKey = (row.chosenOptions as { slotKey?: unknown } | null)?.slotKey;
+		if (row.grantSource !== "class" || !row.id || !featureId || typeof slotKey !== "string" || !withChoices.featureOverrides?.[featureId]) return [];
+		// The class is the first part of a choice's key.
+		const given = [...givenNow].find(([classId]) => slotKey.startsWith(`${classId}:`))?.[1];
+		return given && !given.has(featureId) ? [[featureId, `saved:${row.id}`]] : [];
+	});
+	const movedIds = new Set(moved.map(([from]) => from));
+	const overrides = Object.fromEntries(Object.entries(withChoices.featureOverrides ?? {}).map(([key, o]) => [key, withClassKeys(o)]));
+	const settings = withChoices.featureOverrides
+		? { ...withChoices, featureOverrides: { ...Object.fromEntries(Object.entries(overrides).filter(([key]) => !movedIds.has(key))), ...Object.fromEntries(moved.map(([from, to]) => [to, overrides[from]])) } }
+		: withChoices;
+	// Tracked uses are a pool named after the feature's key, so they move along.
+	const pools = Object.fromEntries(Object.entries(classResources).filter(([key]) => ![...movedIds].some((id) => featureResourceKey(id) === key)));
+	for (const [from, to] of moved) if (classResources[featureResourceKey(from)]) pools[featureResourceKey(to)] = classResources[featureResourceKey(from)];
 	const features = rows.map((row) => {
 		// So does what was picked for a class's level, or it couldn't be taken back.
 		const slotKey = (row.chosenOptions as { slotKey?: unknown } | null)?.slotKey;
@@ -685,7 +782,7 @@ export function applyFixes(bundle: CharacterBundle, fixes: Fixes, catalog: Catal
 		settings,
 		state: {
 			...state,
-			classResources,
+			classResources: pools,
 			hitDiceUsed,
 			numberOverrides,
 			activeSpells,

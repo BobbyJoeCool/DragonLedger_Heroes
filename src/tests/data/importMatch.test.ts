@@ -1,6 +1,7 @@
 /** Unit tests for matching an imported character to the compendium. */
 
-import { applyFixes, candidates, changeFix, checkRows, completeHpRolls, findUnmatched, dropCovered, fixProblem, keepSkills, matchNames, plainName, suggestFixes } from "../../data/import/match";
+import { spellSourceKey } from "../../engine/spellEffects";
+import { answersAgain, applyFixes, candidates, changeFix, checkRows, completeHpRolls, findUnmatched, dropCovered, fixProblem, keepSkills, matchNames, plainName, suggestFixes } from "../../data/import/match";
 import { nameId, type Catalog } from "../../data/import/types";
 import { CATALOG, bundle, state } from "../helpers/importFixtures";
 
@@ -86,6 +87,86 @@ it("moves what was picked for a class's level along with the class", () => {
 	expect(applyFixes(b, { "class:x_knight": "srd_paladin" }, CATALOG).features[0].chosenOptions).toEqual({ slotKey: "srd_paladin:asi:4", via: null, summary: "+2 Strength" });
 });
 
+it("keeps effects of a pick switched off when its class is matched to another one", () => {
+	const featureOverrides = { srd_asi: { effectsOff: ["score:STR@x_knight:asi:4", "score:DEX@srd_wizard:asi:4", "speed:walk#2"] }, srd_tough: { switchedOff: true } };
+	const b = bundle({ settings: { featureOverrides } }, { classes: [cls("x_knight"), cls("srd_wizard", null, 1)] });
+	expect(applyFixes(b, { "class:x_knight": "srd_paladin" }, CATALOG).settings.featureOverrides).toEqual({
+		srd_asi: { effectsOff: ["score:STR@srd_paladin:asi:4", "score:DEX@srd_wizard:asi:4", "speed:walk#2"] },
+		srd_tough: { switchedOff: true },
+	});
+});
+
+it("drops a choice left for later that a subclass gave, when that subclass doesn't come along", () => {
+	const left = [
+		{ slot: { key: "x_wizard:asi:4", kind: "asi", classId: "x_wizard", level: 4, count: 1, featureId: "x_asi" }, characterLevel: 4 },
+		{ slot: { key: "x_wizard:spellbook:3:x_savant", kind: "spellbook", classId: "x_wizard", level: 3, count: 2, featureId: "x_savant", title: "Savant" }, characterLevel: 3 },
+	] as never;
+	const b = bundle({ settings: { openChoices: left } }, { classes: [cls("x_wizard", "x_evoker")] });
+	/**
+	 * The keys of the choices left after matching.
+	 *
+	 * @param subclassId - The subclass's match, or null.
+	 * @returns The keys.
+	 */
+	const keys = (subclassId: string | null) => (applyFixes(b, { "class:x_wizard": "srd_wizard", "subclass:x_evoker@x_wizard": subclassId }, CATALOG).settings.openChoices as { slot: { key: string } }[] | undefined ?? []).map((c) => c.slot.key);
+	expect(findUnmatched([b], CATALOG).map((u) => u.key)).toContain("subclass:x_evoker@x_wizard");
+	expect(keys(null)).toEqual(["srd_wizard:asi:4"]);
+	expect(keys("srd_evoker")).toEqual(["srd_wizard:asi:4", "srd_wizard:spellbook:3:x_savant"]);
+});
+
+it("keeps the player's answers when the file is checked again, except for things that are here now", () => {
+	const coin = { ...pack, id: "i2", itemContentId: "x_lucky-coin" };
+	const b = bundle({ state: state({ inventory: [pack, coin] }) });
+	const [first, second] = ["item:other_explorers-pack", "item:x_lucky-coin"];
+	// Picked by hand: no match for the pack, although one is suggested, and a rope for the coin.
+	const picked = { [first]: null, [second]: "srd_rope" };
+	expect(answersAgain([b], CATALOG, picked)).toEqual(picked);
+	expect(answersAgain([b], CATALOG, {})).toEqual(suggestFixes([b], CATALOG));
+	const more = { ...CATALOG, item: [...CATALOG.item, { id: "x_lucky-coin", name: "Lucky Coin" }] } as typeof CATALOG;
+	expect(answersAgain([b], more, picked)).toEqual({ [first]: null });
+	// An answer that isn't in the compendium any more is suggested anew.
+	expect(answersAgain([b], CATALOG, { [second]: "gone" })).toEqual(suggestFixes([b], CATALOG));
+});
+
+it("asks about a subclass again when its class arrived too, so the one picked for the class's match doesn't fit", () => {
+	const b = bundle({}, { classes: [cls("x_knight", "x_order")] });
+	const picked = { "class:x_knight": "srd_paladin", "subclass:x_order@x_knight": "srd_devotion" };
+	expect(answersAgain([b], CATALOG, picked)).toEqual(picked);
+	const knight = { ...CATALOG, class: [...CATALOG.class, { id: "x_knight", name: "Knight", hitDie: 10 }] };
+	expect(answersAgain([b], knight, picked)).toEqual({ "subclass:x_order@x_knight": null });
+	// With both here there is nothing left to answer.
+	expect(answersAgain([b], { ...knight, subclass: [...CATALOG.subclass, { id: "x_order", name: "Order", classId: "x_knight" }] }, picked)).toEqual({});
+});
+
+it("moves a feature's switches and uses to the picks made for it when the matched class doesn't have the feature", () => {
+	/**
+	 * A pick made for a class feature.
+	 *
+	 * @param id - The row.
+	 * @param featureId - The feature it was made for.
+	 * @returns The row.
+	 */
+	const pick = (id: string, featureId: string) => ({ id, characterId: "", grantSource: "class" as const, sourceContentId: featureId, grantedById: featureId, grantedAtLevel: 4, isAutomatic: false, chosenOptions: { slotKey: `x_knight:feat:4:${id}` }, mechanicalEffectsOverride: null, snapshot: { name: "Ability Score Improvement", text: null, mechanicalEffects: null }, name: "Ability Score Improvement", description: null });
+	const gives: Catalog = { ...CATALOG, class: [{ id: "srd_paladin", name: "Paladin", features: [{ id: "f_shared", name: "Shared", level: 1 }] }] };
+	const b = bundle(
+		{
+			features: [pick("p1", "x_asi"), pick("p2", "f_shared")],
+			settings: { featureOverrides: { x_asi: { switchedOff: true }, f_shared: { hidden: true }, other: { pinned: true } } },
+			state: state({ classResources: { "feature:x_asi": { current: 1, max: 2 }, "feature:f_shared": { current: 0, max: 1 } } }),
+		},
+		{ classes: [cls("x_knight")] },
+	);
+	const fixes = { "class:x_knight": "srd_paladin" };
+	const out = applyFixes(b, fixes, gives);
+	expect(out.settings.featureOverrides).toEqual({ "saved:p1": { switchedOff: true }, f_shared: { hidden: true }, other: { pinned: true } });
+	expect(out.state.classResources).toEqual({ "feature:saved:p1": { current: 1, max: 2 }, "feature:f_shared": { current: 0, max: 1 } });
+	// Everything stays where it was when the class is here itself, or when its features weren't read.
+	for (const kept of [applyFixes(b, {}, { ...gives, class: [{ id: "x_knight", name: "Knight", features: [] }] }), applyFixes(b, fixes, CATALOG)]) {
+		expect(kept.settings.featureOverrides).toEqual(b.settings.featureOverrides);
+		expect(kept.state.classResources).toEqual(b.state.classResources);
+	}
+});
+
 it("moves numbers set by hand along with the class and the tool they belong to", () => {
 	const kit = { id: "i2", itemContentId: "x_kit", quantity: 1, equipped: false, attuned: false };
 	const numberOverrides = { armorClass: 18, "spellDc:x_knight": 15, "prepared:srd_wizard": 9, "skill:x_kit": 7, "skill:stealth": 4, "hit:i2": 3 };
@@ -107,6 +188,10 @@ it("follows active spells to their match, asks about unknown ones, and leaves ou
 	expect(findUnmatched([b], CATALOG).map((u) => u.id)).toEqual(["x_blessing", "x_hex"]);
 	const out = applyFixes(b, { "spell:x_blessing": "srd_bless", "spell:x_hex": null }, CATALOG);
 	expect(out.state.activeSpells).toMatchObject([{ id: "x_blessing", spellId: "srd_bless", name: "Bless" }, { spellId: "srd_shield" }]);
+	// The switches are kept by entry, and the entry keeps its id.
+	const settings = { featureOverrides: { [spellSourceKey("x_blessing")]: { switchedOff: true } } };
+	const kept = applyFixes({ ...b, settings }, { "spell:x_blessing": "srd_bless", "spell:x_hex": null }, CATALOG);
+	expect(kept.settings.featureOverrides?.[spellSourceKey(kept.state.activeSpells[0].id)]).toEqual({ switchedOff: true });
 });
 
 it("without a match, keeps items and tools as custom, blanks species and background, and leaves out the rest", () => {

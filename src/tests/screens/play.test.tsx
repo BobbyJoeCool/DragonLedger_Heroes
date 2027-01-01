@@ -176,6 +176,29 @@ describe("combat bar", () => {
 		expect(screen.getByLabelText("Initiative 15, roll again")).toBeTruthy();
 	});
 
+	it("takes Exhaustion off the Initiative it rolls, but not off one set by hand", async () => {
+		/**
+		 * Starts combat with a 14 on the die and two levels of Exhaustion.
+		 *
+		 * @param byHand - The numbers set by hand.
+		 * @returns The Initiative rolled.
+		 */
+		const start = async (byHand: Record<string, number>) => {
+			// The button uses the numbers it was drawn with, so the new ones are drawn first.
+			act(() => {
+				seed({ exhaustionLevel: 2, numberOverrides: byHand });
+				useCharacterStore.setState({ resolvedEffects: resolveMechanicalEffects([], 5, byHand) });
+			});
+			rollFaces(20, 14);
+			await act(async () => void fireEvent.press(screen.getByTestId("start-combat")));
+			fireEvent.press(screen.getByTestId("combat-initiative-roll-result-close"));
+			return current().combat!.initiative;
+		};
+		await renderHarness();
+		expect(await start({})).toBe(11);
+		expect(await start({ initiative: 6 })).toBe(20);
+	});
+
 	it("marks actions used, spends movement, and End turn resets them", async () => {
 		seed({ inCombat: true, combat: { ...EMPTY_COMBAT, initiative: 12 } });
 		await renderHarness();
@@ -358,6 +381,8 @@ describe("roll history", () => {
 			context: { crit: null, parts: [{ damageType: "slashing", total: 9 }, { damageType: "acid", total: 4 }] },
 		} as unknown as RollHistoryEntry;
 		expect(rollDetail(entry)).toBe("2d4 (3, 2) + 1d6 (4) + 4 · 9 slashing + 4 acid");
+		const favored = { ...entry, context: { crit: null, parts: [{ damageType: "slashing", total: 9 }, { damageType: "radiant", total: 4, from: "Divine Favor" }] } };
+		expect(rollDetail(favored)).toContain("9 slashing + 4 radiant (Divine Favor)");
 	});
 
 	const attack = entry("r1", "attack", "Greataxe attack roll", {
@@ -396,6 +421,8 @@ describe("roll history", () => {
 		await act(async () => {
 			fireEvent.press(screen.getByTestId("open-history"));
 		});
+		// It names what it does, since not every change it undoes is to HP.
+		expect(screen.getByTestId("roll-undo")).toHaveTextContent("Undo last change");
 		fireEvent.press(screen.getByTestId("roll-undo"));
 		expect(screen.getByTestId("roll-undo-fields")).toHaveTextContent("Puts back HP as it was before “Took 12 damage”.");
 		history.mockResolvedValue([attack, potion]);

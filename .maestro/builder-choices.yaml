@@ -1,16 +1,15 @@
 # Choices the Character Builder checks or adds (#41, #42): a level 4 Fighter with Strength 12 can't
-# take Grappler and sees why, a Rogue added to it brings one skill, and a Bard one instrument (#76). The draft is discarded at
-# the end. The builder opens only below the free tier's 3 characters, which the 4 samples fill, so
+# take Grappler and sees why, a Rogue added to it brings one skill, and a Bard one instrument (#76). It's created
+# with the other choices left open, and one of them is made on its sheet (#72). The clean-up deletes it. The builder opens only below the free tier's 3 characters, which the 4 samples fill, so
 # the flow lifts the limit first, as builder.yaml does.
 # Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
 appId: host.exp.Exponent
 name: Builder choices
 onFlowComplete:
-  - runFlow: subflows/open-app.yaml
   - runFlow:
-      file: subflows/character-limit.yaml
+      file: subflows/builder-cleanup.yaml
       env:
-        NO_LIMIT: "false"
+        CHARACTER: "Maestro Chooser"
 ---
 - runFlow: subflows/open-app.yaml
 - runFlow:
@@ -167,9 +166,47 @@ onFlowComplete:
     id: "choice-srd-2024-bard-multiclassTools-1-list-srd-2024_musical-instrument-lute"
 - assertVisible: "Musical Instrument: 1/1 picked"
 
+# Created with choices left open: the sheet counts them, and one can be made there.
 - tapOn:
-    id: "builder-cancel-button"
-- tapOn:
-    id: "builder-cancel-action-0"
+    id: "builder-next"
 - assertVisible:
-    id: "home-create-new"
+    id: "builder-step-review"
+- scrollUntilVisible:
+    element:
+      id: "builder-name"
+    direction: UP
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "builder-name"
+- inputText: "Maestro Chooser"
+- pressKey: Enter
+- tapOn:
+    id: "builder-create"
+- assertVisible: "Maestro Chooser, level 6"
+- assertVisible:
+    id: "open-choices-card"
+- tapOn:
+    id: "open-choices-open"
+- tapOn:
+    id: "open-choice-srd-2024-fighter-fightingStyle-1"
+- scrollUntilVisible:
+    element:
+      id: "choice-srd-2024-fighter-fightingStyle-1-list-srd-2024_archery"
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: "choice-srd-2024-fighter-fightingStyle-1-list-srd-2024_archery"
+- tapOn:
+    id: "open-choices-save"
+- assertNotVisible:
+    id: "open-choice-srd-2024-fighter-fightingStyle-1"
+- scrollUntilVisible:
+    element: "Fighting Style · Fighter 1"
+    timeout: 60000
+- takeScreenshot: builder-open-choices
+- tapOn:
+    id: "open-choices-done"
+- tapOn:
+    id: "sheet-home"

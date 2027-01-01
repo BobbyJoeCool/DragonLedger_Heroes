@@ -42,13 +42,15 @@ function progressionIds(progression: string | null | undefined): string[] {
  * Side effect: reads the content tables.
  *
  * @param classRows - Class rows by id (from useCharacterContent).
- * @returns The rows; `loaded` is false until the first load finishes. Missing rows are left out.
+ * @returns The rows; `loaded` is false until the ones for these classes are read. Missing rows are left out.
  */
 export function useSpellContent(classRows: Record<string, ContentClass>): SpellContent {
 	const classKey = useCharacterStore((s) => s.activeClasses.map((c) => `${c.classId}:${c.subclassId ?? ""}`).join("|"));
 	const revision = useContentStore((s) => s.revision);
 	const rowsKey = Object.keys(classRows).sort().join("|");
-	const [content, setContent] = useState<SpellContent>(EMPTY);
+	const [content, setContent] = useState<SpellContent & { key: string }>({ ...EMPTY, key: "" });
+	/** What the features depend on. */
+	const key = `${classKey}/${rowsKey}`;
 
 	useEffect(() => {
 		let cancelled = false;
@@ -69,7 +71,7 @@ export function useSpellContent(classRows: Record<string, ContentClass>): SpellC
 			for (const s of subRows) if (s) subclasses[s.id] = s;
 			const features: Record<string, ContentFeature> = {};
 			for (const f of featureRows) if (f) features[f.id] = f;
-			setContent({ spells, subclasses, features, loaded: true });
+			setContent({ spells, subclasses, features, loaded: true, key });
 		})();
 		return () => {
 			cancelled = true;
@@ -78,5 +80,6 @@ export function useSpellContent(classRows: Record<string, ContentClass>): SpellC
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [classKey, rowsKey, revision]);
 
-	return content;
+	// Rows read before the class rows were there miss the features that give spells, which Add spell would then offer again.
+	return content.key === key ? content : { ...content, loaded: false };
 }

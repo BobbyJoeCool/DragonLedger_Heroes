@@ -27,14 +27,15 @@ RevenueCat (`react-native-purchases`) stays on version 11. Version 12 needs Swif
 
 ## Tests and CI
 
-Every change passes the first three of these locally before its pull request is opened, whatever CI runs afterwards. The full set of end-to-end flows takes about 50 minutes, so it runs locally only at the end of a phase and for the v1.0.0 release. Run them from the repo root:
+Every change passes the first three of these locally before its pull request is opened, whatever CI runs afterwards. The full set of end-to-end flows takes about 50 minutes, so it runs locally only at the end of a phase and for the v1.0.0 release. Every other change that touches a screen still runs the flows for that screen locally, because GitHub skips them. Run everything from the repo root:
 
 | Command | What it checks |
 |---|---|
 | `npx tsc --noEmit` | Types |
 | `npm test` | Unit and screen tests (Jest) |
 | `npm run test:node` | Database schema and migrations |
-| `maestro test .maestro` | End-to-end flows on an iOS simulator, with [Maestro](https://maestro.mobile.dev) and the app open in Expo Go (`npx expo start --ios`) |
+| `maestro test .maestro/settings.yaml` | One end-to-end flow, for the screen that changed (here Settings) |
+| `maestro test .maestro` | All end-to-end flows on an iOS simulator, with [Maestro](https://maestro.mobile.dev) and the app open in Expo Go (`npx expo start --ios`) |
 
 GitHub Actions ([ci.yml](.github/workflows/ci.yml)) has two jobs:
 

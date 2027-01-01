@@ -3,7 +3,7 @@
  * weapon sets, hit dice, and skill, passive and initiative breakdowns.
  */
 
-import { resolveMechanicalEffects, type ResolvedEffects } from "../../engine/mechanicalEffects";
+import { resolveMechanicalEffects, resolveSourcedEffects, type EffectSource, type ResolvedEffects } from "../../engine/mechanicalEffects";
 import {
 	armorClass,
 	equipWeaponSet,
@@ -14,8 +14,10 @@ import {
 	passiveBreakdown,
 	speed,
 	speedLines,
+	speedSources,
 	spendHitDice,
 	weaponAttack,
+	weaponProficiency,
 	weaponProperties,
 	weaponSets,
 } from "../../engine/sheetStats";
@@ -208,6 +210,16 @@ describe("speed", () => {
 		expect(speedLines(speed(30, roving, 0, { feet: 5, label: "Load" }).others)).toEqual(["fly, climb, swim 5 ft"]);
 	});
 
+	it("names what gives a speed besides walking, and marks one set by hand", () => {
+		const wings: EffectSource = { kind: "spell", key: "spell:fly", name: "Fly" };
+		const boots: EffectSource = { kind: "item", key: "item:b", name: "Winged Boots" };
+		const fly = { type: "SpeedModifier" as const, id: "f", mode: "fly" as const, amount: 60, operation: "set" as const };
+		const r = resolveSourcedEffects([{ effect: fly, source: wings }, { effect: { ...fly, amount: 30 }, source: boots }, { effect: { ...fly, id: "w", mode: "walk", amount: 10, operation: "add" }, source: boots }], 5);
+		expect(speedSources(r, "fly")).toEqual([wings, boots]);
+		expect(speedSources(r, "climb")).toEqual([]);
+		expect(speedLines(speed(30, { ...r, byHand: { "speed:fly": 45 } }, 0).others)).toEqual(["fly ✎ 45 ft"]);
+	});
+
 	it("keeps a set climb speed that is higher than walking", () => {
 		const both = resolveMechanicalEffects(
 			[
@@ -251,6 +263,26 @@ describe("isWeaponProficient", () => {
 			x.proficiencies.push({ key: "greataxe", category: "weapon", level: "full" });
 		});
 		expect(isWeaponProficient(GREATAXE, [{ name: "Wizard", order: 0 }], r)).toBe(true);
+	});
+
+	it("says what gives it, and the attack names it", () => {
+		const source: EffectSource = { kind: "feature", key: "custom:t", name: "Axe Training" };
+		const taught = resolved((x) => {
+			x.proficiencies.push({ key: "greataxe", category: "weapon", level: "full", source });
+		});
+		const wizard = [{ name: "Wizard", order: 0 }];
+		expect(weaponProficiency(GREATAXE, [{ name: "Paladin", order: 0 }], resolved())).toEqual({ from: "Paladin" });
+		expect(weaponProficiency(GREATAXE, wizard, resolved())).toBeNull();
+		/**
+		 * The attack's lines, without the ability's.
+		 *
+		 * @param by - What gives the proficiency.
+		 * @returns The other lines.
+		 */
+		const lines = (by: ReturnType<typeof weaponProficiency>) => weaponAttack(entry("a"), GREATAXE, SCORES, 5, by, resolved())!.hit.parts.slice(1);
+		expect(lines(weaponProficiency(GREATAXE, [{ name: "Paladin", order: 0 }], resolved()))).toEqual([{ label: "Proficiency: Paladin", amount: 3 }]);
+		expect(lines(weaponProficiency(GREATAXE, wizard, taught))).toEqual([{ label: "Proficiency: Axe Training", amount: 3, source }]);
+		expect(lines(null)).toEqual([]);
 	});
 });
 

@@ -129,6 +129,8 @@ export interface NumberRange {
 	max: number;
 	/** How much one tap on − or + changes it. */
 	step: number;
+	/** Set when it can have a fraction (a Tiny character carries 67.5 lb). */
+	fraction?: boolean;
 }
 
 /** A bonus, which can be negative. */
@@ -138,7 +140,7 @@ const COUNT: NumberRange = { min: 0, max: 99, step: 1 };
 /** A speed in feet, in steps of a 5-foot square. */
 const FEET: NumberRange = { min: 0, max: 995, step: 5 };
 /** At least 1, since the load is divided by the limit. */
-const POUNDS: NumberRange = { min: 1, max: 99999, step: 5 };
+const POUNDS: NumberRange = { min: 1, max: 99999, step: 5, fraction: true };
 
 /** The numbers that can be set, by key; the ones with an id after a colon are in the second list. */
 const SINGLE: Record<string, NumberRange> = {
@@ -184,14 +186,14 @@ export function numberRange(key: string): NumberRange | null {
  * Reads the numbers set by hand from stored or imported data.
  *
  * @param raw - Any parsed JSON value.
- * @returns The known numbers, whole and within their range; the rest is left out.
+ * @returns The known numbers, within their range and whole unless they can have a fraction; the rest is left out.
  */
 export function readNumberOverrides(raw: unknown): NumberOverrides {
 	const out: NumberOverrides = {};
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
 	for (const [key, value] of Object.entries(raw)) {
 		const range = numberRange(key);
-		if (range && typeof value === "number" && Number.isFinite(value)) out[key] = Math.min(range.max, Math.max(range.min, Math.trunc(value)));
+		if (range && typeof value === "number" && Number.isFinite(value)) out[key] = Math.min(range.max, Math.max(range.min, range.fraction ? value : Math.trunc(value)));
 	}
 	return out;
 }
@@ -225,6 +227,27 @@ export function withHandSet<T extends Breakdown>(worked: T, key: string, numbers
 }
 
 /**
+ * How many slots of a pool are used, with any that don't fit in its maximum.
+ *
+ * @param slot - The pool, or undefined when the character doesn't have it.
+ * @returns The number used.
+ */
+export function usedSlots(slot: SpellSlotLevel | undefined): number {
+	return slot ? Math.max(0, slot.max - slot.current) + (slot.over ?? 0) : 0;
+}
+
+/**
+ * A pool with a maximum and a number of slots used.
+ *
+ * @param max - The maximum.
+ * @param used - The slots used; more than the maximum are kept as `over`.
+ * @returns The pool.
+ */
+export function slotPool(max: number, used: number): SpellSlotLevel {
+	return { current: Math.max(0, max - used), max, ...(used > max ? { over: used - max } : {}) };
+}
+
+/**
  * A pool's slots with a new maximum. Slots already used stay used.
  *
  * @param slot - The pool now, or undefined when the character doesn't have it.
@@ -232,8 +255,7 @@ export function withHandSet<T extends Breakdown>(worked: T, key: string, numbers
  * @returns The pool.
  */
 export function withSlotMax(slot: SpellSlotLevel | undefined, max: number): SpellSlotLevel {
-	const used = slot ? Math.max(0, slot.max - slot.current) : 0;
-	return { current: Math.max(0, max - used), max };
+	return slotPool(max, usedSlots(slot));
 }
 
 /**
@@ -255,7 +277,8 @@ export function withSlotsByHand(slots: Record<string, SpellSlotLevel>, numbers: 
 
 /**
  * Spell slots after the numbers set by hand changed: pools set by hand get
- * their number, and pools no longer set go back to what the classes give.
+ * their number, and pools no longer set go back to what they were, or to what
+ * the classes give after a level-up since.
  *
  * @param slots - The slots now.
  * @param before - The numbers set by hand before the change.
@@ -273,10 +296,20 @@ export function slotsAfterNumbers(
 	for (const key of Object.keys(before)) {
 		if (!key.startsWith("slots:") || key in after) continue;
 		const pool = key.slice("slots:".length);
-		if (worked[pool]) out[pool] = withSlotMax(slots[pool], worked[pool].max);
+		// A level-up works the pools out again without `own`, so then the classes decide.
+		const own = slots[pool]?.own;
+		const max = own === undefined ? worked[pool]?.max : own;
+		if (typeof max === "number") out[pool] = withSlotMax(slots[pool], max);
 		else delete out[pool];
 	}
-	return withSlotsByHand(out, after);
+	const set = withSlotsByHand(out, after);
+	for (const key of Object.keys(after)) {
+		if (!key.startsWith("slots:")) continue;
+		const pool = key.slice("slots:".length);
+		const own = key in before ? slots[pool]?.own : (slots[pool]?.max ?? null);
+		if (own !== undefined) set[pool] = { ...set[pool], own };
+	}
+	return set;
 }
 
 /**

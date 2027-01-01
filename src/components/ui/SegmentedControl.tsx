@@ -3,7 +3,13 @@
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useTheme } from "../../theme/ThemeContext";
-import { FONTS, radii } from "../../theme/tokens";
+import { FONTS } from "../../theme/tokens";
+
+/**
+ * How much of the width equal segments ask for together, in percent; they grow into the rest. Not 100: the
+ * control's border takes a few pixels of it, so the last segment would always move to another row.
+ */
+const GROW_SHARE = 96;
 
 /** One option of a segmented control. */
 export interface SegmentOption<T extends string> {
@@ -19,7 +25,8 @@ export interface SegmentOption<T extends string> {
  * @param props.options - The options, left to right.
  * @param props.value - The selected option's value.
  * @param props.onChange - Called with an option's value when it is tapped (not when the selected one is tapped again).
- * @param props.grow - Stretches the control to its container's width with equal segments.
+ * @param props.grow - Stretches the control to its container's width with equal segments. When a label doesn't fit in its share
+ *   (a narrow phone, larger system text), segments move to another row, so no word breaks.
  * @param props.testID - Test id prefix; each segment gets `${testID}-${value}`.
  * @returns The control.
  */
@@ -56,7 +63,7 @@ export function SegmentedControl<T extends string>({
 						}}
 						style={[
 							styles.segment,
-							grow && styles.segmentGrow,
+							grow && [styles.segmentGrow, { minWidth: `${Math.floor(GROW_SHARE / options.length)}%` }],
 							i > 0 && { borderLeftWidth: 1, borderLeftColor: t.border },
 							selected && { backgroundColor: t.accent },
 						]}
@@ -70,11 +77,13 @@ export function SegmentedControl<T extends string>({
 }
 
 const styles = StyleSheet.create({
-	row: { flexDirection: "row", borderWidth: 1.5, borderRadius: radii.full, overflow: "hidden" },
+	// The radius is half a row's height: round ends on one row, and corners that don't cut into the text on more.
+	row: { flexDirection: "row", flexWrap: "wrap", borderWidth: 1.5, borderRadius: 20, overflow: "hidden" },
 	fit: { alignSelf: "flex-start" },
 	grow: { alignSelf: "stretch" },
 	segment: { minHeight: 36, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
-	// Equal segments can be narrow (six abilities on a phone), so they keep little space at the sides or words would break.
-	segmentGrow: { flex: 1, paddingHorizontal: 4 },
+	// Equal segments can be narrow (six abilities on a phone), so they keep little space at the sides. Not `flex: 1`:
+	// that would let one get smaller than its label.
+	segmentGrow: { flexGrow: 1, paddingHorizontal: 4 },
 	label: { fontFamily: FONTS.bodySemiBold, fontSize: 15 },
 });

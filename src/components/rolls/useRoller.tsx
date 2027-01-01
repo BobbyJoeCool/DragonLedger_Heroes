@@ -142,7 +142,7 @@ export function useRoller(): Roller {
 				label: `${req.title} damage${crit ? " (critical)" : ""}`,
 				// One component per damage type, so each type's total is kept (for resistances).
 				components: (result.parts ?? [result]).map((r) => ({
-					label: result.parts ? `${req.title} (${r.damageType ?? "damage"})` : req.title,
+					label: result.parts ? (r.from ?? `${req.title} (${r.damageType ?? "damage"})`) : req.title,
 					formula: r.formula,
 					rolls: r.dice.map((d) => d.value),
 					subtotal: result.parts ? r.total : r.total - r.modifier,
@@ -151,7 +151,7 @@ export function useRoller(): Roller {
 				advantageState: null,
 				rawD20Rolls: null,
 				modifiers: req.parts,
-				context: { crit: rule, damageType: result.damageType, ...(result.parts ? { parts: result.parts.map((r) => ({ damageType: r.damageType, total: r.total })) } : {}) },
+				context: { crit: rule, damageType: result.damageType, ...(result.parts ? { parts: result.parts.map((r) => ({ damageType: r.damageType, total: r.total, ...(r.from ? { from: r.from } : {}) })) } : {}) },
 			}, req.characterId).catch((e: unknown) => req.onSaveError?.(e));
 			const close = popup.open({
 				title: req.title,
@@ -178,7 +178,7 @@ export function useRoller(): Roller {
 		(req: D20Request, chosen: AdvantageState, useAuto: boolean) => {
 			const own = !req.characterId;
 			const sources = useAuto && own ? conditionAdvantage(conditionsNow(), req.kind, req.saveAbility) : [];
-			const parts = own ? [...req.parts, ...exhaustionParts(exhaustionNow()), ...rollBonusDice(ownDice(req.kind, req.skillKey))] : req.parts;
+			const parts = own ? [...req.parts, ...exhaustionParts(exhaustionNow(), req.number?.worked !== undefined), ...rollBonusDice(ownDice(req.kind, req.skillKey))] : req.parts;
 			const result: D20TestResult = rollD20Test(parts, chosen, sources);
 			req.onResult?.(result);
 			// Explain automatic sources together with the player's choice, so a cancelled roll says so.
@@ -233,7 +233,7 @@ export function useRoller(): Roller {
 
 	const rollOptions = useCallback(
 		(req: D20Request) => {
-			const parts = req.characterId ? req.parts : [...req.parts, ...exhaustionParts(exhaustionNow())];
+			const parts = req.characterId ? req.parts : [...req.parts, ...exhaustionParts(exhaustionNow(), req.number?.worked !== undefined)];
 			const total = parts.reduce((s, p) => s + p.amount, 0);
 			const dice = req.characterId ? null : describeBonusDice(ownDice(req.kind, req.skillKey));
 			/**

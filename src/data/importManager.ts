@@ -121,6 +121,8 @@ export async function isTypeCached(type: ContentType): Promise<boolean> {
 	if (type === "feats") return isFeatureTypeCached(SRD_SOURCE_ID, FEATURE_TYPES.feats);
 	// Mundane and magic items share contentItems, and magic items can fail on their own, so both must be there.
 	if (type === "items") return (await isCached(PRIMARY_TABLE.items, SRD_SOURCE_ID)) && (await isMagicItemCached(SRD_SOURCE_ID));
+	// Subclasses are written last, so without them the classes' download stopped halfway.
+	if (type === "classes") return (await isCached(PRIMARY_TABLE.classes, SRD_SOURCE_ID)) && (await isCached("contentSubclasses", SRD_SOURCE_ID));
 	return isCached(PRIMARY_TABLE[type], SRD_SOURCE_ID);
 }
 

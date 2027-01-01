@@ -362,16 +362,19 @@ it("finds features by class level, and a background's feat by its name", () => {
 	const table = JSON.stringify({ classTableData: [{ level: 6, column_value: "+15 ft." }, { level: 2, column_value: "+10 ft." }] });
 	const found = ruleFeaturesOf({
 		classes: [{ classId: "monk", subclassId: "hand", level: 5 }],
-		progressions: { monk: { progression: '[{"level":2,"featureId":"move"},{"level":7,"featureId":"later"}]' }, hand: { progression: '[{"level":3,"featureId":"sub"}]' } },
+		progressions: { monk: { progression: '[{"level":2,"featureId":"move"},{"level":7,"featureId":"later"}]' }, hand: { progression: '[{"level":3,"featureId":"sub"},{"level":3,"featureId":"bare"}]' } },
 		otherIds: ["bgFeat", "missing"],
-		features: { move: row("move", "Move", MONK_SPEED, { extraData: table }), later: row("later", "Later", "x"), sub: row("sub", "Sub", "y"), bgFeat: row("bgFeat", "Feat", "Alert") },
+		features: { bare: { ...row("bare", "Bare", ""), description: null }, move: row("move", "Move", MONK_SPEED, { extraData: table }), later: row("later", "Later", "x"), sub: row("sub", "Sub", "y"), bgFeat: row("bgFeat", "Feat", "Alert") },
 		feats: [row("alert", "Alert", "You gain the following benefits.", { mechanicalEffects: JSON.stringify(["When you roll Initiative, you can add your Proficiency Bonus to the roll."]) })],
 	});
 	expect(found.map((f) => [f.id, f.gainedAt, f.classLevel, f.tableValue])).toEqual([
 		["move", 2, 5, 10],
 		["sub", 3, 5, null],
+		// One without text is there too, so a choice made for it is found in Notes.
+		["bare", 3, 5, null],
 		["alert", 1, null, null],
 	]);
-	expect(found[2].text).toContain("Proficiency Bonus");
+	expect(found[2].text).toBe("");
+	expect(found[3].text).toContain("Proficiency Bonus");
 	expect(featText({ description: null, mechanicalEffects: "[]" })).toBeNull();
 });

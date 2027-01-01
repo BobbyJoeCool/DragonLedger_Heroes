@@ -21,6 +21,7 @@ import * as contentDb from "../../db/contentDb";
 
 jest.mock("../../db/characterDb", () => ({
 	saveCharacterState: jest.fn(async () => {}),
+	saveStateWithHistory: jest.fn(async () => {}),
 	addRollHistoryEntry: jest.fn(async () => "roll-id"),
 	addMoneyLogEntry: jest.fn(async () => "log-id"),
 	getRollHistory: jest.fn(async () => []),

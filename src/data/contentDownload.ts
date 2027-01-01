@@ -62,9 +62,10 @@ async function checkDevice(): Promise<void> {
 async function addSamples(): Promise<void> {
 	samplesDone = true;
 	try {
-		const added = await seedCharactersIfEmpty();
-		// The samples aren't the player's new characters, so Home shouldn't light one up.
-		await useCharacterStore.getState().loadCharacterList({ startOver: added });
+		// The samples aren't the player's new characters, so Home shouldn't light one up. It's told before they're
+		// saved: Home can reload its list at any time.
+		await seedCharactersIfEmpty((sampleIds) => useCharacterStore.setState({ sampleIds }));
+		await useCharacterStore.getState().loadCharacterList();
 	} catch (e) {
 		console.warn("Seeding sample characters failed:", reason(e));
 	}

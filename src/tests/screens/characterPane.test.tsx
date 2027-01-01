@@ -24,6 +24,7 @@ import * as contentDb from "../../db/contentDb";
 
 jest.mock("../../db/characterDb", () => ({
 	saveCharacterState: jest.fn(async () => {}),
+	saveStateWithHistory: jest.fn(async () => {}),
 	addRollHistoryEntry: jest.fn(async () => "roll-id"),
 	getRollHistory: jest.fn(async () => []),
 }));
@@ -229,7 +230,7 @@ describe("numbers set by hand", () => {
 
 	it("says so when saving fails, and keeps the number it had", async () => {
 		await renderPane();
-		(charDb.saveCharacterState as jest.Mock).mockRejectedValueOnce(new Error("locked"));
+		(charDb.saveStateWithHistory as jest.Mock).mockRejectedValueOnce(new Error("locked"));
 		fireEvent(screen.getByTestId("stat-armorClass"), "longPress");
 		fireEvent.press(screen.getByTestId("by-hand-armorClass"));
 		await raise();
@@ -346,12 +347,21 @@ describe("attack rolls", () => {
 		expect(screen.getByTestId("attack-greataxe-total")).toHaveTextContent("13");
 	});
 
+	it("takes nothing off an attack bonus set by hand", async () => {
+		seed({ exhaustionLevel: 2, numberOverrides: { "hit:greataxe": 9 } });
+		useCharacterStore.setState({ resolvedEffects: resolveMechanicalEffects([], 5, { "hit:greataxe": 9 }) });
+		await renderPane();
+		rollFaces(20, 10);
+		fireEvent.press(screen.getByTestId("attack-greataxe-hit"));
+		expect(screen.getByTestId("attack-greataxe-total")).toHaveTextContent("19");
+	});
+
 	it("long press shows the bonus breakdown and rolls with advantage", async () => {
 		await renderPane();
 		fireEvent(screen.getByTestId("attack-greataxe-hit"), "longPress");
 		const breakdown = screen.getByTestId("attack-greataxe-breakdown");
 		expect(within(breakdown).getByText("Strength modifier")).toBeTruthy();
-		expect(within(breakdown).getByText("Proficiency")).toBeTruthy();
+		expect(within(breakdown).getByText("Proficiency: Paladin")).toBeTruthy();
 		expect(screen.getByText("ATTACK BONUS · +7")).toBeTruthy();
 		rollFaces(20, 4, 15);
 		fireEvent.press(screen.getByRole("button", { name: "Roll with Advantage" }));
@@ -587,6 +597,32 @@ describe("concentration", () => {
 		});
 		expect(screen.getByTestId("concentration-outcome")).toHaveTextContent("Concentration on Bless ends.");
 		expect(current().combat.concentration).toBeNull();
+	});
+
+	it("opens what gives the save bonus on top of the check, which follows a change made there", async () => {
+		const chain = { kind: "item" as const, key: "item:chain-mail", name: "Chain Mail" };
+		/**
+		 * The character's effects with an item that adds to saves.
+		 *
+		 * @param amount - What it adds.
+		 * @returns The resolved effects.
+		 */
+		const guarded = (amount: number) => resolveSourcedEffects([{ effect: { type: "FlatBonus", id: "s", target: "savingThrowAll", amount }, source: chain }], 5, {});
+		seed({ combat: concentrating });
+		useCharacterStore.setState({ resolvedEffects: guarded(1) });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("hp-capsule"));
+		fireEvent.press(screen.getByTestId("hp-add-1"));
+		await act(async () => fireEvent.press(screen.getByTestId("hp-apply")));
+		/** @returns The check's breakdown, also under another popup. */
+		const bonus = () => screen.getByTestId("concentration-bonus", { includeHiddenElements: true });
+		expect(bonus()).toHaveTextContent(/\+3/);
+		// It reads the character's species first, for the drag limit.
+		await act(async () => fireEvent.press(screen.getByLabelText("Chain Mail, +1")));
+		expect(screen.getByText("Take off")).toBeTruthy();
+		// The check is still there underneath, with the new bonus.
+		act(() => useCharacterStore.setState({ resolvedEffects: guarded(4) }));
+		expect(bonus()).toHaveTextContent(/\+6/);
 	});
 
 	it("opens the check only after the damage is saved, so the save can't undo the damage", async () => {
@@ -864,6 +900,16 @@ describe("core stats", () => {
 		expect(screen.getByLabelText("Speed 30 feet, climb 30 feet, swim 30 feet")).toBeTruthy();
 		fireEvent(screen.getByTestId("stat-speed"), "longPress");
 		expect(screen.getByText(/Your climb speed is 30 ft\. Your swim speed is 30 ft\./)).toBeTruthy();
+	});
+
+	it("lists what gives a speed besides walking, and opens it", async () => {
+		const chain = { kind: "item" as const, key: "item:chain-mail", name: "Chain Mail" };
+		const fly = { type: "SpeedModifier" as const, id: "f", mode: "fly" as const, amount: 60, operation: "set" as const };
+		useCharacterStore.setState({ resolvedEffects: resolveSourcedEffects([{ effect: fly, source: chain }], 5, {}) });
+		await renderPane();
+		fireEvent(screen.getByTestId("stat-speed"), "longPress");
+		fireEvent.press(screen.getByLabelText("Fly speed, Chain Mail"));
+		expect(screen.getByText("Take off")).toBeTruthy();
 	});
 
 	it("long press explains Armor Class", async () => {

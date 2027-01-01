@@ -230,6 +230,20 @@ describe("choices made in the builder or Level up", () => {
 		expect(groups.flatMap((g) => g.rows).some((r) => r.key === "saved:a")).toBe(false);
 	});
 
+	it("puts skills picked for a class with that class, and leaves the rest where it was", () => {
+		const skills = pick("s", "", "Athletics, Religion", 1, { name: "Paladin skills", grantedById: null, sourceContentId: null, chosenOptions: { slotKey: "paladin:skills:1", summary: "Athletics, Religion" } });
+		const other = { ...skills, id: "o", name: "Wizard skills", chosenOptions: { slotKey: "wizard:skills:1" } };
+		const { groups } = buildFeatureGroups(sources({ saved: [skills, other] }), {});
+		const paladin = groups.find((g) => g.rows.some((r) => r.key === "loh"))!;
+		expect(paladin.rows.map((r) => r.key)).toContain("saved:s");
+		expect(paladin.rows.map((r) => r.key)).not.toContain("saved:o");
+		expect(groups.flatMap((g) => g.rows).filter((r) => r.key === "saved:s")).toHaveLength(1);
+		// A feat picked for a class's level is a feat first, so it stays with the feats.
+		const archery = pick("f", "", "Archery", 1, { name: "Archery", grantSource: "feat", grantedById: null, sourceContentId: "archery", chosenOptions: { slotKey: "paladin:fightingStyle:2", summary: "Archery" } });
+		const withFeat = buildFeatureGroups(sources({ saved: [archery] }), {}).groups;
+		expect(withFeat.find((g) => g.rows.some((r) => r.key === "saved:f"))!.id).toBe("background");
+	});
+
 	it("keeps the player's own wording when they edited the feature", () => {
 		const { groups } = buildFeatureGroups(sources({ saved: [pick("a", "asi", "+2 Strength", 4)] }), { asi: { text: "My words." } });
 		expect(groups.flatMap((g) => g.rows).find((r) => r.key === "asi")!.text).toBe("My words.");

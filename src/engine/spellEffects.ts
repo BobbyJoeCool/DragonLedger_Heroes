@@ -33,7 +33,7 @@
 import type { ActiveSpell, CharacterClass, FeatureOverride } from "../types/character";
 import type { ContentSpell } from "../types/content";
 import type { AbilityKey, FlatBonusEffect, MechanicalEffect } from "../types/mechanicalEffects";
-import { activeSpellName } from "./activeSpells";
+import { SPELL_KEY, activeSpellName } from "./activeSpells";
 import { ABILITY_WORDS, OFFERS_OPTIONS, effectKind, sentencesOf, type SourcedEffect, type TextContext } from "./featureText";
 import { DAMAGE_TYPES } from "./hp";
 import { bonusesTo, readStatement } from "./itemEffects";
@@ -50,11 +50,11 @@ export interface SpellEffect extends SourcedEffect {
 export interface SpellChoice {
 	/** Asked above the options. */
 	title: string;
+	/** What can be picked; empty when the spell needs something the character doesn't have. */
 	options: { value: string; label: string }[];
+	/** Said instead of the options when there are none. */
+	none?: string;
 }
-
-/** The start of a source key for a spell's effects; the rest is the spell's content id. */
-const SPELL_KEY = "spell:";
 
 /** Time that every sentence of a spell has, so it says nothing extra. */
 const LASTING_FIRST = /^(?:until (?:the spell ends|the (?:start|end) of your next turn)|for the duration|while the target is within \d+ feet of you|while in the aura), /;
@@ -92,20 +92,21 @@ const BONUS_AT_SLOT = /bonus increases to \+(\d+) with a level (\d+)(?:\s*[–-]
 const LISTED = /\b(?:choose|of your choice:|choose a damage type:) ((?:\w+, )+(?:(?:or|and) )?\w+)/;
 
 /**
- * The key a spell's switches are kept under in the character's settings.
+ * The key an active spell's switches are kept under in the character's settings.
+ * Every casting has its own: two casters' Magic Weapons are two sources.
  *
- * @param spellId - The spell's content id.
+ * @param entryId - The active spell's entry id.
  * @returns The key.
  */
-export function spellSourceKey(spellId: string): string {
-	return `${SPELL_KEY}${spellId}`;
+export function spellSourceKey(entryId: string): string {
+	return `${SPELL_KEY}${entryId}`;
 }
 
 /**
- * The spell a source key is about.
+ * The active spell a source key is about.
  *
  * @param key - The key, from {@link spellSourceKey}.
- * @returns The spell's content id, or null when the key isn't a spell's.
+ * @returns The entry's id, or null when the key isn't a spell's.
  */
 export function spellOfSource(key: string): string | null {
 	return key.startsWith(SPELL_KEY) ? key.slice(SPELL_KEY.length) : null;
@@ -271,7 +272,7 @@ export function spellChoice(spell: Pick<ContentSpell, "description">, weapons: {
 	const text = spell.description;
 	if (!text || OFFERS_OPTIONS.test(text)) return null;
 	for (const s of sentencesOf(text)) {
-		if (/^you touch a nonmagical weapon\b/.test(s)) return weapons.length ? { title: "Weapon", options: weapons.map((w) => ({ value: w.id, label: w.name })) } : null;
+		if (/^you touch a nonmagical weapon\b/.test(s)) return { title: "Weapon", options: weapons.map((w) => ({ value: w.id, label: w.name })), none: "This character has no nonmagical weapon for this spell." };
 		if (/\bchoose a skill\b/.test(s)) return { title: "Skill", options: Object.entries(SKILL_NAMES).map(([value, label]) => ({ value, label })) };
 		const listed = LISTED.exec(s)?.[1].split(/,? (?:or|and) |, /);
 		if (listed?.every((w) => (DAMAGE_TYPES as readonly string[]).includes(w))) return { title: "Damage type", options: listed.map((w) => ({ value: w, label: w[0].toUpperCase() + w.slice(1) })) };
@@ -319,12 +320,16 @@ export function spellEffectList(
 	overrides?: Record<string, FeatureOverride>,
 ): SpellEffect[] {
 	const ctx: TextContext = { ...NO_LEVELS, level: classes.reduce((sum, c) => sum + c.level, 0) };
-	const read = active.flatMap((entry, order) => {
+	const read = active.flatMap((entry) => {
 		const spell = spells[entry.spellId];
 		if (!spell) return [];
 		const level = entry.castLevel ?? spell.level;
-		const source = { kind: "spell" as const, key: spellSourceKey(entry.spellId), name: activeSpellName(entry) };
-		return readSpellText(spell, entry, ctx).map((effect) => ({ effect, source, effectKey: effectKind(effect), order, level }));
+		const source = { kind: "spell" as const, key: spellSourceKey(entry.id), name: activeSpellName(entry) };
+		const o = overrides?.[source.key];
+		return readSpellText(spell, entry, ctx).map((effect) => {
+			const effectKey = effectKind(effect);
+			return { effect, source, effectKey, spellId: entry.spellId, level, off: !!o?.switchedOff || !!o?.effectsOff?.includes(effectKey) };
+		});
 	});
 	/** What already counts, by spell and what it changes. */
 	const taken = new Set<string>();
@@ -332,15 +337,12 @@ export function spellEffectList(
 	for (const e of [...read].sort((a, b) => b.level - a.level)) {
 		// Two casters can each make a different weapon magic.
 		const weapon = e.effect.type === "FlatBonus" ? (e.effect.weaponId ?? "") : "";
-		const id = `${e.source.key}|${e.effectKey}|${weapon}`;
+		const id = `${e.spellId}|${e.effectKey}|${weapon}`;
 		if (!taken.has(id)) counting.add(e);
-		taken.add(id);
+		// One that's switched off leaves its place to the next casting.
+		if (!e.off) taken.add(id);
 	}
-	return read.map((e): SpellEffect => {
-		const { effect, source, effectKey } = e;
-		const o = overrides?.[source.key];
-		return { effect, source, effectKey, counts: counting.has(e), off: !!o?.switchedOff || !!o?.effectsOff?.includes(effectKey) };
-	});
+	return read.map((e): SpellEffect => ({ effect: e.effect, source: e.source, effectKey: e.effectKey, counts: counting.has(e), off: e.off }));
 }
 
 /**

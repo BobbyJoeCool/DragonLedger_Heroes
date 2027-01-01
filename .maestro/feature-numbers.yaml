@@ -82,6 +82,9 @@ onFlowComplete:
 - longPressOn:
     id: "stat-speed"
 - assertVisible: ".*Your climb speed is 30 ft. Your swim speed is 30 ft."
+- assertVisible:
+    id: "speed-source-climb"
+- takeScreenshot: speed-sources
 - tapOn:
     id: "stat-explain-close"
 
@@ -112,6 +115,21 @@ onFlowComplete:
     id: "sheet-tab-character"
 - scrollUntilVisible:
     element: "Speed 30 feet, climb 30 feet, swim 30 feet"
+    centerElement: true
+    timeout: 60000
+
+# The Speed popup names the feature too. Opened from there, Whole feature stops both speeds.
+- waitForAnimationToEnd
+- longPressOn:
+    id: "stat-speed"
+- tapOn:
+    id: "speed-source-climb"
+- tapOn:
+    id: "feature-effects-all"
+- tapOn:
+    id: "feature-effects-close"
+- scrollUntilVisible:
+    element: "Speed 30 feet"
     centerElement: true
     timeout: 60000
 

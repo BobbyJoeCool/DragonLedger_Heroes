@@ -147,7 +147,8 @@ export function recoverSpellSlots(
 	if (restType === "short") return currentSlots;
 	const recovered: Record<string, SpellSlotLevel> = {};
 	for (const [key, slot] of Object.entries(currentSlots)) {
-		recovered[key] = { ...slot, current: slot.max };
+		const { over: _used, ...pool } = slot;
+		recovered[key] = { ...pool, current: slot.max };
 	}
 	return recovered;
 }

@@ -51,11 +51,10 @@ import { queueSettled } from "../data/characterQueue";
 
 interface CharacterStore {
 	characters: Character[];
-	/**
-	 * Goes up each time the list starts over: 0 before the first load, then 1, and one more when the samples are added.
-	 * Home only counts a character as new when it joins a list that didn't just start over.
-	 */
-	listStarts: number;
+	/** Whether the list was read. The first characters in it aren't new ones, so Home doesn't light up their cards. */
+	listLoaded: boolean;
+	/** The sample characters being added on a new install. They aren't the player's new characters either. */
+	sampleIds: string[];
 	activeCharacterId: string | null;
 	activeCharacter: Character | null;
 	activeState: CharacterState | null;
@@ -80,13 +79,10 @@ interface CharacterStore {
 	/**
 	 * Reads every character from the database into `characters`.
 	 *
-	 * Side effect: raises `listStarts` on the first load, and when asked to.
-	 *
-	 * @param options.startOver - Counts everyone in the list as already there, so Home lights up no card.
 	 * @returns Resolves when the list is in the store.
 	 * @throws When the database can't be read.
 	 */
-	loadCharacterList: (options?: { startOver?: boolean }) => Promise<void>;
+	loadCharacterList: () => Promise<void>;
 	loadCharacter: (id: string) => Promise<void>;
 	/**
 	 * Reads the active character's rules features and items again and works its
@@ -139,7 +135,12 @@ interface CharacterStore {
 	 * hand or the inventory changed, the ability scores and maximum HP follow, and current HP stays within the maximum.
 	 * Side effects: writes characterState; reads the rows of items that are new to the character. Does nothing with no active character.
 	 */
-	saveState: (state: CharacterState) => Promise<void>;
+	/**
+	 * Saves the play state and updates the numbers that follow it.
+	 * Side effects: writes characterState, and a rollHistory row in the same transaction when `log` gives one, so a
+	 * change that has to be undoable is never saved without its entry. Does nothing with no active character.
+	 */
+	saveState: (state: CharacterState, log?: (saved: CharacterState, computedMaxHp: number) => Omit<RollHistoryEntry, "id" | "createdAt" | "characterId">) => Promise<void>;
 	updateHp: (currentHp: number, tempHp?: number) => Promise<void>;
 	updateInventory: (inventory: InventoryEntry[]) => Promise<void>;
 	updateSpellSlots: (slots: Record<string, SpellSlotLevel>) => Promise<void>;
@@ -341,7 +342,8 @@ export function activeNumbersWith(change: Partial<NumberState>): Pick<CharacterS
 
 export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	characters: [],
-	listStarts: 0,
+	listLoaded: false,
+	sampleIds: [],
 	activeCharacterId: null,
 	activeCharacter: null,
 	activeState: null,
@@ -360,9 +362,9 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	computedMaxHp: 0,
 	characterLevel: 0,
 
-	loadCharacterList: async ({ startOver = false } = {}) => {
+	loadCharacterList: async () => {
 		const characters = await charDb.getAllCharacters();
-		set((s) => ({ characters, listStarts: startOver || s.listStarts === 0 ? s.listStarts + 1 : s.listStarts }));
+		set({ characters, listLoaded: true });
 	},
 
 	loadCharacter: async (id) => {
@@ -514,7 +516,7 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 		if (fresh?.id === id) set({ characters: get().characters.map((c) => (c.id === id ? fresh : c)) });
 	},
 
-	saveState: async (raw) => {
+	saveState: async (raw, log) => {
 		const id = get().activeCharacterId;
 		if (!id) return;
 		// Keep 0 HP, death saves, Unconscious and concentration consistent whatever changed.
@@ -528,7 +530,8 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 			const max = effectiveMaxHp(activeNumbersWith(state).computedMaxHp, state.maxHpOverride);
 			if (state.currentHp > max) state = { ...state, currentHp: max };
 		}
-		await charDb.saveCharacterState(id, state);
+		if (log) await charDb.saveStateWithHistory(id, state, log(state, numbersChanged ? activeNumbersWith(state).computedMaxHp : get().computedMaxHp));
+		else await charDb.saveCharacterState(id, state);
 		// Worked out after the write, from whatever else changed meanwhile.
 		set({ activeState: state, ...(numbersChanged && get().activeCharacterId === id ? activeNumbersWith(state) : {}) });
 
@@ -661,7 +664,23 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	saveSettings: async (settings) => {
 		const id = get().activeCharacterId;
 		if (!id) return;
-		const before = get().activeSettings.featureOverrides;
+		const { activeSettings: was, resolvedEffects, effectiveScores, computedMaxHp } = get();
+		const before = was.featureOverrides;
+		/**
+		 * Runs the write; when it fails, the sheet goes back to what is saved, unless the settings changed again meanwhile.
+		 *
+		 * @param write - The write.
+		 * @returns Resolves when written.
+		 * @throws When the write fails.
+		 */
+		const orBack = async (write: () => Promise<unknown>) => {
+			try {
+				await write();
+			} catch (e) {
+				if (get().activeCharacterId === id && get().activeSettings === settings) set({ activeSettings: was, resolvedEffects, effectiveScores, computedMaxHp });
+				throw e;
+			}
+		};
 		// Update the store before writing, so any other settings change made
 		// meanwhile (pane layout, dice presets) starts from these settings.
 		if (settings.featureOverrides === before) {
@@ -681,16 +700,18 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 			});
 			if (max < maxBefore) {
 				// An edited custom feature gives fewer hit points now, so current HP may have to come down with it.
-				await inTransaction(async (tx) => {
-					await charDb.saveCharacterSettings(id, settings, tx);
-					await capCurrentHp(id, max, tx);
-				});
+				await orBack(() =>
+					inTransaction(async (tx) => {
+						await charDb.saveCharacterSettings(id, settings, tx);
+						await capCurrentHp(id, max, tx);
+					}),
+				);
 				const state = get().activeState;
 				if (get().activeCharacterId === id && state) set({ activeState: { ...state, currentHp: Math.min(state.currentHp, effectiveMaxHp(max, state.maxHpOverride)) } });
 				return;
 			}
 		}
-		await charDb.saveCharacterSettings(id, settings);
+		await orBack(() => charDb.saveCharacterSettings(id, settings));
 	},
 
 	saveDetails: async (details, characterId) => {

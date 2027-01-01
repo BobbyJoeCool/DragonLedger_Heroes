@@ -15,6 +15,7 @@ import type { ChoiceSlot } from "../../engine/builder";
 import { readOpenChoices } from "../../engine/openChoices";
 import { skillBreakdown } from "../../engine/skills";
 import { initialWizardState, type ChoiceValue, type WizardState } from "../../screens/wizard/WizardState";
+import { levelUpGainsSince } from "../../engine/levelUp";
 import { useCharacterStore } from "../../store/characterStore";
 import type { ContentBackground, ContentFeature, ContentRace } from "../../types/content";
 import { CHOICE_CONTENT } from "../helpers/choiceFixtures";
@@ -302,6 +303,101 @@ it("saves class skills as coming from the class, also ones picked later", async 
 	expect(lines("stealth")).toHaveLength(2);
 });
 
+describe("preparing spells later", () => {
+	/**
+	 * Prepares and unprepares spells, as the Spells pane does.
+	 *
+	 * @param id - The character.
+	 * @param prepared - The ids that are prepared from now on.
+	 */
+	const prepare = async (id: string, ...prepared: string[]) => {
+		const state = await charDb.getCharacterState(id);
+		await charDb.saveCharacterState(id, { ...state, knownSpells: state.knownSpells.map((k) => ({ ...k, isPrepared: prepared.includes(k.contentId) })) });
+		await useCharacterStore.getState().loadCharacter(id);
+	};
+	/**
+	 * The ids of the prepared spells.
+	 *
+	 * @param id - The character.
+	 * @returns The ids.
+	 */
+	const preparedOf = async (id: string) => (await charDb.getCharacterState(id)).knownSpells.filter((k) => k.isPrepared).map((k) => k.contentId);
+	const BOOK = ["Alarm", "Burning Hands", "Detect Magic", "Mage Armor", "Shield", "Sleep"];
+
+	it("stops at the prepared limit, counting spells prepared on the Spells pane", async () => {
+		const id = await make("wiz", 1);
+		await makeOpenChoice(id, "wiz:spellbook:1", { ids: BOOK }, CONTENT);
+		await prepare(id, "Alarm", "Shield", "Sleep");
+		const { activeCharacter, activeClasses, activeState, activeFeatures, activeHpRolls, effectiveScores } = useCharacterStore.getState();
+		const choice = readOpenChoices((await charDb.getCharacterSettings(id)).openChoices).find((c) => c.slot.kind === "prepared")!;
+		const who = { character: activeCharacter!, classes: activeClasses, state: activeState!, features: activeFeatures, hpRolls: activeHpRolls, scores: effectiveScores!, proficiencies: [] };
+		// 4 at level 1, 3 of them used.
+		expect(openChoiceLimits(choice, who, CONTENT).room).toBe(1);
+		await makeOpenChoice(id, "wiz:prepared:1", { ids: ["Mage Armor", "Detect Magic"] }, CONTENT);
+		expect(await preparedOf(id)).toEqual(["Alarm", "Mage Armor", "Shield", "Sleep"]);
+		expect(await openList(id)).toContain("wiz:prepared:1×3@1");
+		// Full: nothing is saved.
+		expect(await makeOpenChoice(id, "wiz:prepared:1", { ids: ["Detect Magic"] }, CONTENT)).toBe(false);
+		expect(await openList(id)).toContain("wiz:prepared:1×3@1");
+		// A limit set by hand counts in place of the table's.
+		const state = await charDb.getCharacterState(id);
+		await charDb.saveCharacterState(id, { ...state, numberOverrides: { "prepared:wiz": 5 } });
+		expect(await makeOpenChoice(id, "wiz:prepared:1", { ids: ["Detect Magic", "Burning Hands"] }, CONTENT)).toBe(true);
+		expect(await preparedOf(id)).toHaveLength(5);
+	});
+
+	it("opens every pick again when the level that brought a prepared spell is undone, and then the other pick", async () => {
+		const id = await make("wiz", 1);
+		await makeOpenChoice(id, "wiz:spellbook:1", { ids: BOOK }, CONTENT);
+		await levelUp(id, "wiz", [{ slot: { key: "wiz:spellbook:2", kind: "spellbook", classId: "wiz", level: 2, count: 2, featureId: null }, value: { ids: ["Magic Missile"] } }]);
+		await makeOpenChoice(id, "wiz:prepared:1", { ids: ["Magic Missile"] }, CONTENT);
+		await makeOpenChoice(id, "wiz:prepared:1", { ids: ["Alarm"] }, CONTENT);
+		expect(await openList(id)).toContain("wiz:prepared:1×2@1");
+		await undoLevelUp(id, (await latestUndoableLevelUp(id))!, CONTENT);
+		expect(await openList(id)).toContain("wiz:prepared:1×3@1");
+		await undoOpenChoice(id, (await latestUndoableChoice(id))!);
+		expect(await openList(id)).toContain("wiz:prepared:1×4@1");
+	});
+});
+
+it("takes HP a kept choice owes to an undone level off only once", async () => {
+	const id = await make("fig", 4);
+	const before = await hp(id);
+	await levelUp(id, "fig");
+	await makeOpenChoice(id, "fig:asi:4", { scores: { CON: 2 } }, CONTENT);
+	/**
+	 * Logs an HP change and saves it.
+	 *
+	 * @param currentHp - Current HP after it.
+	 */
+	const change = async (currentHp: number) => {
+		await useCharacterStore.getState().loadCharacter(id);
+		const state = await charDb.getCharacterState(id);
+		await charDb.addRollHistoryEntry({ characterId: id, rollType: "hp", label: "HP", components: [], grandTotal: null, advantageState: null, rawD20Rolls: null, modifiers: null, context: { undoPatch: { currentHp: state.currentHp }, maxHp: { computed: useCharacterStore.getState().computedMaxHp, byHand: null } } });
+		await charDb.saveCharacterState(id, { ...state, currentHp });
+	};
+	// Down to 0 uses the gain up, so the 10 HP healed after it stay.
+	await change(0);
+	await change(10);
+	await undoLevelUp(id, (await latestUndoableLevelUp(id))!, CONTENT);
+	expect(await hp(id)).toEqual([10, before[1] + 4]);
+});
+
+it("doesn't count an item put on since as part of a kept choice", async () => {
+	const id = await make("fig", 6);
+	const before = await hp(id);
+	await levelUp(id, "fig");
+	await makeOpenChoice(id, "fig:subclass:3", { subclassId: "champion" }, CONTENT);
+	mockDb.prepare("INSERT INTO contentItems (id, sourceId, name, type, weight, cost, description) VALUES ('amulet', 'srd', 'Amulet of Health', 'wondrous-item', 0, '0', 'Your Constitution is 19 while you wear this amulet.')").run();
+	const state = await charDb.getCharacterState(id);
+	await charDb.saveCharacterState(id, { ...state, inventory: [...state.inventory, { id: "a", itemContentId: "amulet", quantity: 1, equipped: true, attuned: true }] });
+	await undoLevelUp(id, (await latestUndoableLevelUp(id))!, CONTENT);
+	// The level's 7 and the Champion's 1 for it are gone from current HP, and nothing for the amulet's 2 more a level.
+	expect(await hp(id)).toEqual([before[0] + 4, before[1] + 4 + 6 * 2]);
+	const [choice] = await charDb.getRollHistory(id);
+	expect((choice.context as { choice: { hpGain: number } }).choice.hpGain).toBe(4);
+});
+
 describe("taking an increase or feat back", () => {
 	/**
 	 * The row that holds an Ability Score Improvement.
@@ -341,6 +437,27 @@ describe("taking an increase or feat back", () => {
 		await setHp(id, max + 4);
 		await takeBackChoice(id, await asiRow(id), CONTENT);
 		expect(await hp(id)).toEqual([max, max]);
+	});
+
+	it("lets damage from before the pick be undone to the full HP when the pick's HP stayed", async () => {
+		const id = await make("fig", 4);
+		const [current] = await hp(id);
+		// 20 damage, then +4 from Constitution: below the old maximum, so taking the pick back leaves current HP alone.
+		const damage = await charDb.addRollHistoryEntry({ characterId: id, rollType: "hp", label: "Took 20 damage", components: [], grandTotal: null, advantageState: null, rawD20Rolls: null, modifiers: null, context: { undoPatch: { currentHp: current - 10 } } });
+		await setHp(id, current - 20);
+		await makeOpenChoice(id, "fig:asi:4", { scores: { CON: 2 } }, CONTENT);
+		await takeBackChoice(id, await asiRow(id), CONTENT);
+		expect((await hp(id))[0]).toBe(current - 16);
+		expect(levelUpGainsSince(await charDb.getRollHistory(id), damage)).toEqual([4]);
+		expect(await latestUndoableChoice(id)).toBeNull();
+	});
+
+	it("keeps no HP for older damage when the maximum took it away", async () => {
+		const id = await make("fig", 4);
+		const damage = await charDb.addRollHistoryEntry({ characterId: id, rollType: "hp", label: "HP", components: [], grandTotal: null, advantageState: null, rawD20Rolls: null, modifiers: null, context: { undoPatch: { currentHp: 5 } } });
+		await makeOpenChoice(id, "fig:asi:4", { scores: { CON: 2 } }, CONTENT);
+		await takeBackChoice(id, await asiRow(id), CONTENT);
+		expect(levelUpGainsSince(await charDb.getRollHistory(id), damage)).toEqual([]);
 	});
 
 	it("leaves nothing of it to undo, and says so when it's already gone", async () => {
@@ -384,6 +501,22 @@ describe("taking an increase or feat back", () => {
 		await undoLevelUp(id, (await latestUndoableLevelUp(id))!, CONTENT);
 		expect(await hp(id)).toEqual(before);
 		expect(await openList(id)).not.toContain("fig:asi:4×1@4");
+	});
+
+	it("stops when the content can't be read, instead of counting without it", async () => {
+		const id = await make("fig", 3);
+		await levelUp(id, "fig", [{ slot: ASI, value: { scores: { CON: 2 } } }]);
+		const before = [await hp(id), await openList(id), await charDb.getRollHistory(id)];
+		const entry = (await latestUndoableLevelUp(id))!;
+		const row = await asiRow(id);
+		mockDb.exec("ALTER TABLE contentClasses RENAME TO unreadable");
+		await expect(takeBackChoice(id, row, CONTENT).catch(ownError)).rejects.toThrow("contentClasses");
+		await expect(undoLevelUp(id, entry, CONTENT).catch(ownError)).rejects.toThrow("contentClasses");
+		mockDb.exec("ALTER TABLE unreadable RENAME TO contentClasses");
+		expect([await hp(id), await openList(id), await charDb.getRollHistory(id)]).toEqual(before);
+		// Readable again, both work.
+		expect(await takeBackChoice(id, row, CONTENT)).toBe(true);
+		expect(await undoLevelUp(id, entry, CONTENT)).toBe(true);
 	});
 
 	it("changes nothing when a write fails", async () => {

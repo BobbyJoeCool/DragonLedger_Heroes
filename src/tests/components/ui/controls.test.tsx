@@ -101,12 +101,26 @@ describe("SegmentedControl", () => {
 	});
 
 	it("keeps little space beside the labels of equal segments, so short words don't break on a phone", () => {
+		/** @returns The space beside the first label. */
 		const padding = () => StyleSheet.flatten(screen.getByRole("tab", { name: "A–Z" }).props.style).paddingHorizontal;
 		render(<SegmentedControl options={[...options]} value="az" onChange={jest.fn()} grow />);
 		expect(padding()).toBe(4);
 		// Segments as wide as their words don't need it.
 		screen.rerender(<SegmentedControl options={[...options]} value="az" onChange={jest.fn()} />);
 		expect(padding()).toBe(12);
+	});
+
+	it("lets equal segments move to another row instead of getting narrower than their label", () => {
+		render(<SegmentedControl options={[...options]} value="az" onChange={jest.fn()} grow />);
+		const segment = StyleSheet.flatten(screen.getByRole("tab", { name: "A–Z" }).props.style);
+		expect(segment.flexGrow).toBe(1);
+		// Together less than the whole width: with the control's border, 100% would always move the last one down.
+		expect(parseFloat(segment.minWidth) * options.length).toBeLessThan(98);
+		expect(parseFloat(segment.minWidth) * options.length).toBeGreaterThan(85);
+		// `flex` or `flexShrink` would squeeze a long word instead.
+		expect(segment.flex).toBeUndefined();
+		expect(segment.flexShrink).toBeUndefined();
+		expect(StyleSheet.flatten((screen.toJSON() as unknown as { props: { style: object } }).props.style)).toMatchObject({ flexWrap: "wrap" });
 	});
 });
 

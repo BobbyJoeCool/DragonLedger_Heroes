@@ -109,6 +109,27 @@ name: Compendium
     element:
       id: "spell-srd-2024_paladin-srd-2024_shield-of-faith"
 
+# The sheet's own picker knows Divine Smite is his already, and doesn't offer to add it.
+- scrollUntilVisible:
+    element:
+      id: "spells-add"
+    direction: UP
+    visibilityPercentage: 100
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "spells-add"
+- tapOn:
+    id: "add-spell-search"
+- inputText: "Divine Smite"
+- pressKey: Enter
+- assertVisible:
+    id: "add-spell-row-srd-2024_divine-smite-known"
+- assertNotVisible:
+    id: "add-spell-row-srd-2024_divine-smite-add"
+- tapOn:
+    id: "add-spell-close"
+
 # The Owlbear's attack is in Theron's Roll history.
 - tapOn:
     id: "sheet-menu-button"

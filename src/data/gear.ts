@@ -27,12 +27,15 @@ export const NO_GEAR: Gear = { inventory: [], items: {}, activeSpells: [], spell
  *
  * @param table - The content table.
  * @param ids - The ids; repeats are read once.
+ * @param strict - For a save that uses the numbers: a failed read stops it.
  * @returns The rows by id; none when they can't be read, so the sheet still opens with the numbers it has.
+ * @throws When the rows can't be read and strict is set.
  */
-async function rowsById<T extends { id: string }>(table: "contentItems" | "contentSpells", ids: string[]): Promise<Record<string, T>> {
+async function rowsById<T extends { id: string }>(table: "contentItems" | "contentSpells", ids: string[], strict: boolean): Promise<Record<string, T>> {
 	try {
 		return Object.fromEntries((await getByIds<T>(table, [...new Set(ids)])).map((row) => [row.id, row]));
-	} catch {
+	} catch (e) {
+		if (strict) throw e;
 		return {};
 	}
 }
@@ -43,10 +46,12 @@ async function rowsById<T extends { id: string }>(table: "contentItems" | "conte
  * Side effect: reads the content tables.
  *
  * @param inventory - The entries.
+ * @param strict - For a save that uses the numbers: a failed read stops it.
  * @returns The rows by content id.
+ * @throws When the rows can't be read and strict is set.
  */
-export function loadItemRows(inventory: readonly InventoryEntry[]): Promise<Record<string, ContentItem>> {
-	return rowsById<ContentItem>("contentItems", inventory.flatMap((e) => (e.custom ? [] : [e.itemContentId])));
+export function loadItemRows(inventory: readonly InventoryEntry[], strict = false): Promise<Record<string, ContentItem>> {
+	return rowsById<ContentItem>("contentItems", inventory.flatMap((e) => (e.custom ? [] : [e.itemContentId])), strict);
 }
 
 /**
@@ -55,10 +60,12 @@ export function loadItemRows(inventory: readonly InventoryEntry[]): Promise<Reco
  * Side effect: reads the content tables.
  *
  * @param spells - The active spells.
+ * @param strict - For a save that uses the numbers: a failed read stops it.
  * @returns The rows by content id.
+ * @throws When the rows can't be read and strict is set.
  */
-export function loadSpellRows(spells: readonly ActiveSpell[]): Promise<Record<string, ContentSpell>> {
-	return spells.length ? rowsById<ContentSpell>("contentSpells", spells.map((s) => s.spellId)) : Promise.resolve({});
+export function loadSpellRows(spells: readonly ActiveSpell[], strict = false): Promise<Record<string, ContentSpell>> {
+	return spells.length ? rowsById<ContentSpell>("contentSpells", spells.map((s) => s.spellId), strict) : Promise.resolve({});
 }
 
 /**
@@ -67,10 +74,12 @@ export function loadSpellRows(spells: readonly ActiveSpell[]): Promise<Record<st
  * Side effect: reads the content tables.
  *
  * @param state - The character's state.
+ * @param strict - For a save that uses the numbers: a failed read stops it.
  * @returns The inventory, active spells and their rows.
+ * @throws When the rows can't be read and strict is set.
  */
-export async function loadGear(state: Pick<CharacterState, "inventory" | "activeSpells">): Promise<Gear> {
+export async function loadGear(state: Pick<CharacterState, "inventory" | "activeSpells">, strict = false): Promise<Gear> {
 	const activeSpells = activeSpellsOf(state);
-	const [items, spells] = await Promise.all([loadItemRows(state.inventory), loadSpellRows(activeSpells)]);
+	const [items, spells] = await Promise.all([loadItemRows(state.inventory, strict), loadSpellRows(activeSpells, strict)]);
 	return { inventory: state.inventory, items, activeSpells, spells };
 }

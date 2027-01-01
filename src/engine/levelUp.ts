@@ -6,7 +6,7 @@
  */
 
 import type { NumberOverrides, ProficiencyChoice, RollHistoryEntry, SpellSlotLevel } from "../types/character";
-import { numberKeys } from "./byHand";
+import { numberKeys, slotPool, usedSlots } from "./byHand";
 import { effectiveMaxHp, levelHp } from "./hp";
 import type { OpenChoice } from "./openChoices";
 import type { UndoPatch } from "./undo";
@@ -35,7 +35,7 @@ export interface LevelUpRecord {
 	/** Feature rows added (ASI, feats, Weapon Mastery, skills). */
 	featureIds: string[];
 	/** Spells added to the spell list. */
-	addedSpells: { contentId: string; sourceClassId: string }[];
+	addedSpells: AddedSpell[];
 	/** Spells already in the spellbook that it prepared. Missing when there were none. */
 	preparedSpells?: { contentId: string; sourceClassId: string }[];
 	/** Skills it gave that were set by hand to less than proficient, and to what. Missing when there were none. */
@@ -44,6 +44,17 @@ export interface LevelUpRecord {
 	slotsBefore?: Record<string, SpellSlotLevel>;
 	/** Set when a later level-up was undone: that later one already ended this one's undo, for good. */
 	superseded?: boolean;
+}
+
+/** A spell a set of picks added to the spell list. */
+export interface AddedSpell {
+	contentId: string;
+	sourceClassId: string;
+	/**
+	 * The feature it was picked for (Magical Discoveries), or null for one learned with the class. It tells apart
+	 * a spell that was swapped since and the same spell learned the usual way. Missing on older records.
+	 */
+	pickedFor?: string | null;
 }
 
 /** The Roll history type of a choice made after its level-up. */
@@ -58,7 +69,7 @@ export interface ChoiceRecord {
 	/** Current HP gained: hpGain, or 0 when the character was at 0 HP or the maximum was set by hand. */
 	currentGain: number;
 	featureIds: string[];
-	addedSpells: { contentId: string; sourceClassId: string }[];
+	addedSpells: AddedSpell[];
 	preparedSpells: { contentId: string; sourceClassId: string }[];
 	skillsByHand: { id: string; proficiency: ProficiencyChoice }[];
 	/** Keys of the choices a subclass brought with it. */
@@ -278,7 +289,7 @@ export function withoutGain<T extends Pick<RollHistoryEntry, "context">>(later: 
 /**
  * Maximum HP gained by each level-up, and each choice made later, after a Roll
  * history entry and still in effect (undoing one deletes its entry), so undoing
- * that older entry can keep them.
+ * that older entry can keep them. HP that stayed after a pick was taken back counts too.
  *
  * @param entries - Roll history, newest first.
  * @param entryId - The older entry.
@@ -289,7 +300,12 @@ export function levelUpGainsSince(entries: readonly Pick<RollHistoryEntry, "id" 
 	if (at < 0) return [];
 	return entries
 		.slice(0, at)
-		.map((e) => levelUpRecordOf(e)?.hpGain ?? (choiceRecordOf(e)?.hpGain || undefined))
+		.map((e) => {
+			// HP that stayed when a pick was taken back (data/openChoices takeBackChoice).
+			const kept = (e.context as { hpKept?: number } | null)?.hpKept ?? 0;
+			const leveled = levelUpRecordOf(e)?.hpGain;
+			return leveled === undefined ? (choiceRecordOf(e)?.hpGain ?? 0) + kept || undefined : leveled + kept;
+		})
 		.filter((g): g is number => typeof g === "number")
 		.reverse();
 }
@@ -305,8 +321,7 @@ export function levelUpGainsSince(entries: readonly Pick<RollHistoryEntry, "id" 
 export function slotsAfterUndo(now: Record<string, SpellSlotLevel>, before: Record<string, SpellSlotLevel>): Record<string, SpellSlotLevel> {
 	const out: Record<string, SpellSlotLevel> = {};
 	for (const [key, was] of Object.entries(before)) {
-		const slot = now[key] ?? was;
-		out[key] = { max: was.max, current: Math.max(0, was.max - Math.max(0, slot.max - slot.current)) };
+		out[key] = slotPool(was.max, usedSlots(now[key] ?? was));
 	}
 	return out;
 }

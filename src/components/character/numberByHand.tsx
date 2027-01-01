@@ -15,7 +15,7 @@ import { useCharacterStore } from "../../store/characterStore";
 import { numberRange, slotsAfterNumbers, withNumber } from "../../engine/byHand";
 import { signed } from "../../engine/rolls";
 import { PopupText } from "../rolls/RollViews";
-import { recordStateChange } from "./stateHistory";
+import { stateChangeEntry } from "./stateHistory";
 
 /** A number that can be set by hand. */
 export interface HandNumber {
@@ -173,7 +173,7 @@ function SetByHandPanel({ number, onDone }: { number: HandNumber; onDone: (value
 /**
  * Sets a number by hand on the open character, or clears it, and adds it to Roll history so it can be undone.
  *
- * Side effects: saves the character's state and adds a Roll history row; may read the class rows. Does nothing with no
+ * Side effects: saves the character's state and adds a Roll history row, both or neither; may read the class rows. Does nothing with no
  * character, or when another one was opened meanwhile.
  *
  * @param number - The number.
@@ -191,22 +191,19 @@ export async function saveNumber(number: HandNumber, value: number | null): Prom
 	const before = store.activeState;
 	if (store.activeCharacterId !== id || !before) return;
 	const numberOverrides = withNumber(before.numberOverrides, number.key, value);
-	await store.saveState({ ...before, numberOverrides, spellSlots: slotsAfterNumbers(before.spellSlots, before.numberOverrides, numberOverrides, worked) });
-	// The saved state, since a lower Constitution can bring current HP down with it.
-	const after = useCharacterStore.getState();
-	if (after.activeCharacterId !== id || !after.activeState) return;
-	await recordStateChange(
-		{
-			rollType: "byHand",
-			label: value === null ? `${number.name} no longer set by hand` : `${number.name} set by hand to ${shown(number, value)}`,
-			components: [],
-			grandTotal: value,
-			advantageState: null,
-			rawD20Rolls: null,
-			modifiers: null,
-		},
-		before,
-		after.activeState,
+	const entry = {
+		rollType: "byHand",
+		label: value === null ? `${number.name} no longer set by hand` : `${number.name} set by hand to ${shown(number, value)}`,
+		components: [],
+		grandTotal: value,
+		advantageState: null,
+		rawD20Rolls: null,
+		modifiers: null,
+	};
+	await store.saveState(
+		{ ...before, numberOverrides, spellSlots: slotsAfterNumbers(before.spellSlots, before.numberOverrides, numberOverrides, worked) },
+		// The saved state, since a lower Constitution can bring current HP down with it.
+		(saved, computedMaxHp) => stateChangeEntry(entry, before, saved, computedMaxHp),
 	);
 }
 

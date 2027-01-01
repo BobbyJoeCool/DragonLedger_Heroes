@@ -170,9 +170,12 @@ export function openCastSpell(popup: PopupController, spell: ContentSpell, sourc
 function CastPanel({ spell, source, state, onCast }: { spell: ContentSpell; source: CastSource; state: CharacterState; onCast: () => void }) {
 	const t = useTheme();
 	const lasts = spellDuration(spell.duration).lasts;
-	const [onMe, setOnMe] = useState(lasts && isSelfSpell(spell));
+	const [wantsOnMe, setOnMe] = useState(lasts && isSelfSpell(spell));
 	const [choice, setChoice] = useState<ActiveSpell["choice"]>();
 	const needed = useMemo(() => (lasts ? choiceNow(spell) : null), [lasts, spell]);
+	// Magic Weapon without a weapon it works on can still be cast on someone else's.
+	const cantBeOnMe = !!needed && !needed.options.length;
+	const onMe = wantsOnMe && !cantBeOnMe;
 	const options = castOptions(state, spell, source);
 	const held = state.combat?.concentration;
 	const castable = options.some((o) => o.available);
@@ -192,9 +195,9 @@ function CastPanel({ spell, source, state, onCast }: { spell: ContentSpell; sour
 				<View style={styles.onMe}>
 					<View style={styles.onMeText}>
 						<Text style={[styles.pickName, { color: t.ink }]}>On me</Text>
-						<Text style={[styles.pickSub, { color: t.muted }]}>Active on this character until it ends</Text>
+						<Text style={[styles.pickSub, { color: t.muted }]}>{(cantBeOnMe && needed.none) || "Active on this character until it ends"}</Text>
 					</View>
-					<Switch value={onMe} onValueChange={setOnMe} accessibilityLabel="On me" testID="spell-cast-on-me" />
+					<Switch value={onMe} onValueChange={setOnMe} disabled={cantBeOnMe} accessibilityLabel="On me" testID="spell-cast-on-me" />
 				</View>
 			) : null}
 			{onMe && needed && castable ? <ChoiceChips title={needed.title} options={needed.options} value={choice?.value} onPick={setChoice} testID="spell-cast-choice" /> : null}
@@ -321,14 +324,22 @@ export function openSwapSpell(popup: PopupController, spells: ContentSpell[], so
 	 * @returns The known spells.
 	 */
 	const known = () => useCharacterStore.getState().activeState?.knownSpells ?? [];
+	let close = () => {};
 	/**
-	 * Saves the known spells.
+	 * Saves the known spells and closes the window. It stays open when that fails, to try again.
 	 *
 	 * @param next - The new list.
+	 * @returns Resolves when saved, or when the error is shown.
 	 */
-	const save = (next: KnownSpellEntry[]) => void useCharacterStore.getState().updateKnownSpells(next);
+	const save = async (next: KnownSpellEntry[]) => {
+		try {
+			await useCharacterStore.getState().updateKnownSpells(next);
+			close();
+		} catch {
+			popup.open({ title: "Couldn't save", testID: "swap-spell-error", children: <PopupText>{`${spell.name} is still there. Try again.`}</PopupText>, actions: [{ label: "OK" }] });
+		}
+	};
 	const feature = entry.pickedFor?.name ?? "Extra spell";
-	let close = () => {};
 	close = popup.open({
 		title: `Swap ${spell.name}`,
 		subtitle: feature,
@@ -341,15 +352,12 @@ export function openSwapSpell(popup: PopupController, spells: ContentSpell[], so
 				swap={{
 					feature,
 					listNames,
-					onPick: (next) => {
-						save(swapSpell(known(), entry, next));
-						close();
-					},
+					onPick: (next) => void save(swapSpell(known(), entry, next)),
 				}}
 			/>
 		),
 		actions: [
-			{ label: "Remove", variant: "secondary", onPress: () => save(removeSpell(known(), entry.contentId, source)) },
+			{ label: "Remove", variant: "secondary", closes: false, onPress: () => void save(removeSpell(known(), entry.contentId, source)) },
 			{ label: "Cancel", variant: "secondary" },
 		],
 	});

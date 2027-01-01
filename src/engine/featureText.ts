@@ -427,11 +427,55 @@ function ruleKeys(rule: RuleFeature): string[] {
 	return [nameKey(rule.name), nameKey(rule.id.replace(/^.*_/, ""))];
 }
 
+/** Ends the kind of an effect that grows with the character, so it and a fixed one of the same kind don't share a switch. */
+const SCALES = "~scales";
+
+/**
+ * Whether an effect's switch is off.
+ *
+ * @param off - The switches that are off (FeatureOverride.effectsOff).
+ * @param effectKey - The effect's key.
+ * @param keys - The keys of every effect of the same source.
+ * @returns True when it's off.
+ */
+export function isSwitchedOff(off: readonly string[] | undefined, effectKey: string, keys: readonly string[]): boolean {
+	if (!off?.length) return false;
+	return off.includes(effectKey) || off.includes(olderKey(effectKey, keys) ?? effectKey);
+}
+
+/**
+ * The switches with one effect's turned off or on.
+ *
+ * @param off - The switches that are off.
+ * @param effectKey - The effect's key.
+ * @param on - Whether it counts from now on.
+ * @param keys - The keys of every effect of the same source.
+ * @returns The switches that are off, or undefined for none.
+ */
+export function withSwitch(off: readonly string[] | undefined, effectKey: string, on: boolean, keys: readonly string[]): string[] | undefined {
+	const older = olderKey(effectKey, keys);
+	const rest = (off ?? []).filter((k) => k !== effectKey && k !== older);
+	const next = on ? rest : [...rest, effectKey];
+	return next.length ? next : undefined;
+}
+
+/**
+ * The key a growing effect's switch was saved under before those had their own ending.
+ *
+ * @param effectKey - The effect's key.
+ * @param keys - The keys of every effect of the same source.
+ * @returns The older key, or null when it has none or another effect uses it now.
+ */
+function olderKey(effectKey: string, keys: readonly string[]): string | null {
+	const older = effectKey.replace(SCALES, "");
+	return older === effectKey || keys.includes(older) ? null : older;
+}
+
 /** One effect of a character's features, with what gives it. */
 export interface SourcedEffect {
 	effect: MechanicalEffect;
 	source: EffectSource;
-	/** What it changes, unique within its source. It has no amounts, so a switch stays off when a level changes the number. */
+	/** What it changes, unique within its source. It has no amounts, so a switch stays off when a level changes the number. An effect that grows with the character is told apart, so it stays on its own bonus when the text changes. */
 	effectKey: string;
 	/** The player switched it off, by itself or with the whole feature. */
 	off: boolean;
@@ -481,7 +525,9 @@ function sourceOf(row: CharacterFeature, rules: RuleFeature[]): EffectSource {
 	const contentId = row.grantedById ?? row.sourceContentId;
 	const rule = rules.find((r) => contentId !== null && (r.id === contentId || r.rowKey === contentId));
 	// A choice made for a listed feature points at it with grantedById, also when that feature has no text of its own.
-	const listed = rule ? (rule.rowKey ?? rule.id) : row.grantedById;
+	// One whose feature isn't on the character (an import matched to another class) has a row of its own there. Without
+	// any rules they couldn't be read, so what was saved stands.
+	const listed = rule ? (rule.rowKey ?? rule.id) : rules.length ? null : row.grantedById;
 	const key = row.grantSource === "manual" ? `custom:${row.id}` : (listed ?? `saved:${row.id}`);
 	const picked = row.grantSource === "class" && slotKeyOf(row) !== null && row.grantedAtLevel !== null;
 	return { kind: "feature", key, name: row.snapshot?.name ?? row.name, ...(picked ? { detail: `level ${row.grantedAtLevel}` } : {}) };
@@ -552,7 +598,7 @@ export function characterEffectList(
 	const replaced = new Map<MechanicalEffect, MechanicalEffect | null>();
 	/** Which copy of a feature gave an effect. One copy can give two (+1 to Initiative, and the proficiency bonus). */
 	const taken = new Map<string, number>();
-	const out: { effect: MechanicalEffect; from: EffectSource; row: CharacterFeature | null }[] = [];
+	const out: { effect: MechanicalEffect; from: EffectSource; row: CharacterFeature | null; follows: boolean }[] = [];
 	for (const { effect, follows, keys, source, from, row } of read) {
 		const what = changes(effect);
 		const id = readKey(effect);
@@ -571,24 +617,28 @@ export function characterEffectList(
 			continue;
 		}
 		for (const s of same) replaced.set(s.effect, null);
-		out.push({ effect, from, row });
+		out.push({ effect, from, row, follows });
 	}
 	const kept = saved.flatMap(({ effect, row }) => {
 		const counts = replaced.has(effect) ? replaced.get(effect) : effect;
-		return counts ? [{ effect: counts, from: sourceOf(row, rules), row }] : [];
+		return counts ? [{ effect: counts, from: sourceOf(row, rules), row, follows: false }] : [];
 	});
 	/** How many effects of a source changed the same thing so far, to number the later ones. */
 	const times = new Map<string, number>();
-	return [...kept, ...out].map(({ effect, from, row }) => {
+	const list = [...kept, ...out].map(({ effect, from, row, follows }) => {
 		// Picks for different levels can share one row in Notes, so the pick is part of the key.
 		const slotKey = slotKeyOf(row);
-		const what = slotKey ? `${effectKind(effect)}@${slotKey}` : effectKind(effect);
+		const kind = follows ? `${effectKind(effect)}${SCALES}` : effectKind(effect);
+		const what = slotKey ? `${kind}@${slotKey}` : kind;
 		const n = (times.get(`${from.key}|${what}`) ?? 0) + 1;
 		times.set(`${from.key}|${what}`, n);
-		const effectKey = n > 1 ? `${what}#${n}` : what;
-		const o = overrides?.[from.key];
+		return { effect, source: from, effectKey: n > 1 ? `${what}#${n}` : what };
+	});
+	return list.map((e) => {
+		const o = overrides?.[e.source.key];
+		const keys = list.filter((x) => x.source.key === e.source.key).map((x) => x.effectKey);
 		// Checked after repeats are left out: switching one copy off must not bring the other one back.
-		return { effect, source: from, effectKey, off: !!o?.switchedOff || !!o?.effectsOff?.includes(effectKey) };
+		return { ...e, off: !!o?.switchedOff || isSwitchedOff(o?.effectsOff, e.effectKey, keys) };
 	});
 }
 
@@ -610,7 +660,7 @@ export interface RuleSources {
  * background, with the levels that decide their numbers.
  *
  * @param sources - The character's classes and the content rows.
- * @returns The features that have text.
+ * @returns The features; one without text has an empty one, so a choice made for it is still found in Notes.
  */
 export function ruleFeaturesOf({ classes, progressions, otherIds, features, feats }: RuleSources): RuleFeature[] {
 	const out = new Map<string, RuleFeature>();
@@ -618,7 +668,7 @@ export function ruleFeaturesOf({ classes, progressions, otherIds, features, feat
 		for (const source of [c.classId, c.subclassId]) {
 			for (const [id, gainedAt] of featuresUpTo((source && progressions[source]?.progression) || null, c.level)) {
 				const f = features[id];
-				if (f?.description) out.set(id, { id, name: f.name, text: f.description, classLevel: c.level, gainedAt, tableValue: classTableValue(f, c.level) });
+				if (f) out.set(id, { id, name: f.name, text: f.description ?? "", classLevel: c.level, gainedAt, tableValue: classTableValue(f, c.level) });
 			}
 		}
 	}

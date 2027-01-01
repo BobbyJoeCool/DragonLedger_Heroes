@@ -4,7 +4,7 @@
  * broken entries are dropped and missing fields get the app's defaults.
  */
 
-import { toActiveSpells } from "../../engine/activeSpells";
+import { switchesByCasting, toActiveSpells } from "../../engine/activeSpells";
 import { readNumberOverrides } from "../../engine/byHand";
 import { toFreeCasts } from "../../engine/freeCasts";
 import { readSpellLists } from "../../engine/spellLists";
@@ -28,6 +28,7 @@ import {
 	type KnownSpellEntry,
 	type QuickAccessPin,
 	type SkillEntry,
+	SpellSlotLevel,
 } from "../../types/character";
 import type { MechanicalEffect } from "../../types/mechanicalEffects";
 import { ImportError, type ImportedCharacter, type ReadFile } from "./types";
@@ -97,6 +98,21 @@ function pools(v: unknown): Record<string, { current: number; max: number }> {
 		out[key] = { current: int(pool.current, max, 0, max), max };
 	}
 	return out;
+}
+
+/**
+ * Spell slots, with what a maximum set by hand keeps on them.
+ *
+ * @param v - Any parsed JSON value.
+ * @returns The pools.
+ */
+function slotPools(v: unknown): Record<string, SpellSlotLevel> {
+	return Object.fromEntries(
+		Object.entries(pools(v)).map(([key, pool]) => {
+			const { over, own } = (v as Record<string, Record<string, unknown>>)[key];
+			return [key, { ...pool, ...(typeof over === "number" && over > 0 ? { over: int(over, 0) } : {}), ...(own === null || typeof own === "number" ? { own: own === null ? null : int(own, 0, 0) } : {}) }];
+		}),
+	);
 }
 
 /**
@@ -266,7 +282,7 @@ function readState(v: unknown): CharacterState {
 		tempHp: int(s.tempHp, 0),
 		exhaustionLevel: int(s.exhaustionLevel, 0, 0, 6),
 		inventory: inventory(s.inventory),
-		spellSlots: pools(s.spellSlots),
+		spellSlots: slotPools(s.spellSlots),
 		knownSpells: knownSpells(s.knownSpells),
 		classResources: pools(s.classResources),
 		conditions: conditions(s.conditions),
@@ -426,6 +442,8 @@ function readBundle(raw: Raw): CharacterBundle {
 	if (!name) throw new ImportError("A character in this file has no name.");
 	const classes = readClasses(c.classes, name);
 	const details: Raw = isObject(c.details) ? c.details : {};
+	const state = readState(raw.state);
+	const settings = readSettings(raw.settings);
 	return {
 		character: {
 			id: text(c.id) ?? "",
@@ -443,7 +461,7 @@ function readBundle(raw: Raw): CharacterBundle {
 			createdAt: 0,
 			updatedAt: 0,
 		},
-		state: readState(raw.state),
+		state,
 		features: objects(raw.features)
 			.filter((f) => text(f.name))
 			.map((f): CharacterFeature => ({
@@ -506,7 +524,8 @@ function readBundle(raw: Raw): CharacterBundle {
 			noteDate: typeof n.noteDate === "number" ? n.noteDate : null,
 			sessionNumber: typeof n.sessionNumber === "number" ? n.sessionNumber : null,
 		})),
-		settings: readSettings(raw.settings),
+		// Files from before a spell's switches were kept by casting have them by spell.
+		settings: settings.featureOverrides ? { ...settings, featureOverrides: switchesByCasting(settings.featureOverrides, state.activeSpells) } : settings,
 	};
 }
 

@@ -114,14 +114,17 @@ describe("spellChoice", () => {
 	it("offers what the text lists, every skill, or the character's weapons", () => {
 		expect(spellChoice(SPELLS.protectionFromEnergy, [])).toMatchObject({ title: "Damage type", options: [{ value: "acid", label: "Acid" }, { value: "cold" }, { value: "fire" }, { value: "lightning" }, { value: "thunder" }] });
 		expect(spellChoice(SPELLS.guidance, [])!.options).toHaveLength(18);
-		expect(spellChoice(SPELLS.magicWeapon, sword)).toEqual({ title: "Weapon", options: [{ value: "sword", label: "Longsword" }] });
+		expect(spellChoice(SPELLS.magicWeapon, sword)).toMatchObject({ title: "Weapon", options: [{ value: "sword", label: "Longsword" }] });
 		const enhance = spellRow("Enhance Ability", "You touch a creature and choose Strength, Dexterity, Intelligence, Wisdom, or Charisma. For the duration, the target has Advantage on ability checks using the chosen ability.");
 		expect(spellChoice(enhance, [])).toMatchObject({ title: "Ability", options: [{ value: "STR", label: "Strength" }, { value: "DEX" }, { value: "INT" }, { value: "WIS" }, { value: "CHA" }] });
 	});
 
 	it("asks nothing when there's nothing to pick", () => {
 		expect(spellChoice(SPELLS.bless, sword)).toBeNull();
-		expect(spellChoice(SPELLS.magicWeapon, [])).toBeNull();
+	});
+
+	it("says what's missing when the character has no weapon for the spell", () => {
+		expect(spellChoice(SPELLS.magicWeapon, [])).toEqual({ title: "Weapon", options: [], none: "This character has no nonmagical weapon for this spell." });
 	});
 
 	it("knows which spells are always on the caster", () => {
@@ -141,9 +144,16 @@ describe("spellEffectList", () => {
 		expect(resolve(active).weaponBonuses).toHaveLength(4);
 	});
 
+	it("gives each casting its own switches, and a casting that's switched off leaves its place to the next", () => {
+		const weapons = ["a", "b"].map((id) => on(SPELLS.magicWeapon, { id, choice: { value: id, label: id } }));
+		expect(resolve(weapons, { [spellSourceKey("a")]: { switchedOff: true } }).weaponBonuses.map((b) => b.weaponId)).toEqual(["b", "b"]);
+		const aids = [on(SPELLS.aid, { id: "a" }), on(SPELLS.aid, { id: "b", castLevel: 3 })];
+		expect(resolve(aids, { [spellSourceKey("b")]: { switchedOff: true } }).flatBonuses.maxHp).toBe(5);
+	});
+
 	it("can be switched off by effect or as a whole, and ignores a spell that isn't in the content", () => {
-		const key = spellSourceKey(SPELLS.haste.id);
-		expect(spellOfSource(key)).toBe(SPELLS.haste.id);
+		const key = spellSourceKey("Haste");
+		expect(spellOfSource(key)).toBe("Haste");
 		expect(spellOfSource("item:x")).toBeNull();
 		const active = [on(SPELLS.haste)];
 		expect(resolve(active, { [key]: { effectsOff: ["ac:bonus"] } })).toMatchObject({ ac: { bonuses: 0 }, speedFactors: [{ factor: 2 }] });
@@ -195,13 +205,24 @@ describe("what the numbers come to", () => {
 		const entry = { id: "e", itemContentId: "sword", quantity: 1, equipped: true, attuned: false };
 		expect(weaponAttack(entry, sword, SCORES, 5, true, resolve([on(SPELLS.divineFavor)]))!.damage.parts).toMatchObject([
 			{ modifier: 3, damageType: "slashing" },
-			{ dice: [{ count: 1, sides: 4 }], modifier: 0, damageType: "radiant" },
+			{ dice: [{ count: 1, sides: 4 }], modifier: 0, damageType: "radiant", from: "Divine Favor" },
 		]);
 		expect(weaponAttack(entry, sword, SCORES, 5, true, resolve([]))!.damage.parts).toBeUndefined();
 	});
 });
 
 describe("dice rolled along", () => {
+	it("leaves out dice from an imported file that no one could roll", () => {
+		/**
+		 * Extra dice on attacks.
+		 *
+		 * @param text - The dice, as the file has them.
+		 * @returns The effect.
+		 */
+		const dice = (text: string): MechanicalEffect => ({ type: "DiceBonus", id: text, target: "attack", dice: text });
+		expect(resolve([], {}, ["999999999d6", "1d0", "0d4", "many", "3", "1d4"].map(dice)).diceBonuses.map((b) => b.dice)).toEqual(["1d4"]);
+	});
+
 	it("Bless goes with attacks and saves, Guidance with its skill only", () => {
 		const dice = resolve([on(SPELLS.bless), on(SPELLS.guidance, { choice: { value: "stealth", label: "Stealth" } })]).diceBonuses;
 		/**

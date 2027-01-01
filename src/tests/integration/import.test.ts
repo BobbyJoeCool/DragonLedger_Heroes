@@ -10,7 +10,7 @@ import { CREATE_TABLES_SQL } from "../../db/schemaSql";
 import { buildExportFile, loadCharacterBundle } from "../../data/characterExport";
 import { readDragonLedger } from "../../data/import/dragonLedger";
 import { findUnmatched } from "../../data/import/match";
-import { useCharacterStore } from "../../store/characterStore";
+import { activeNumbersWith, useCharacterStore } from "../../store/characterStore";
 import { loadCatalog, pendingKinds, saveImports, withFeatures } from "../../data/import/save";
 import { useContentStore } from "../../store/contentStore";
 import { setDownloads } from "../helpers/contentStatus";
@@ -293,6 +293,30 @@ it("keeps another app's hit point maximum when the matched species adds to it to
 	expect(await maximum("characterCraft")).toBe(13);
 	// Except when the rules give less than the file's own bonus did: 12 and 3 stay 15.
 	expect(await maximum("characterCraft", 10, 3)).toBe(15);
+});
+
+it("keeps another app's hit point maximum when a worn item adds to it", async () => {
+	mockDb.pragma("foreign_keys = OFF");
+	insertContent("contentItems", "srd_axe", "Berserker Axe", { description: "While attuned to this weapon, your Hit Point maximum increases by 1 for each level you have attained." });
+	insertContent("contentItems", "srd_amulet", "Amulet of Health", { description: "Your Constitution is 19 while you wear this amulet." });
+	/**
+	 * Imports the fixture (12 hit points) with an item, and opens it.
+	 *
+	 * @param itemContentId - The item.
+	 * @param equipped - Whether it's in use.
+	 * @returns The maximum on the sheet, and with the item taken off.
+	 */
+	const maximum = async (itemContentId: string, equipped = true) => {
+		const file = bundle();
+		file.state.inventory = [{ id: "i", itemContentId, quantity: 1, equipped, attuned: true }];
+		const [{ id }] = await saveImports([{ bundle: file, origin: { source: "fightClub", fileName: null, original: "" } }]);
+		await useCharacterStore.getState().loadCharacter(id);
+		expect(useCharacterStore.getState().activeState!.maxHpOverride).toBeNull();
+		return [useCharacterStore.getState().computedMaxHp, activeNumbersWith({ inventory: [] }).computedMaxHp];
+	};
+	expect(await maximum("srd_axe")).toEqual([12, 11]);
+	expect(await maximum("srd_amulet")).toEqual([12, 10]);
+	expect(await maximum("srd_rope")).toEqual([12, 12]);
 });
 
 it("keeps another app's final scores when a class feature raises them too", async () => {

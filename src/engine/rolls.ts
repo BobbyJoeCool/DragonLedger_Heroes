@@ -132,9 +132,12 @@ export function describeAdvantage(sources: AdvantageSource[]): string | null {
  * The bonus parts Exhaustion adds to a d20 test (2024: −2 per level).
  *
  * @param exhaustionLevel - Current Exhaustion level, 0–6.
+ * @param setByHand - Whether the roll's bonus was set by hand.
  * @returns One "Exhaustion" part, or none at level 0.
  */
-export function exhaustionParts(exhaustionLevel: number): BonusPart[] {
+export function exhaustionParts(exhaustionLevel: number, setByHand = false): BonusPart[] {
+	// The player's own number is the last word (engine/byHand), so nothing comes off it.
+	if (setByHand) return [];
 	const penalty = EXHAUSTION_EFFECTS.d20Penalty(exhaustionLevel);
 	return penalty > 0 ? [{ label: `Exhaustion ${exhaustionLevel}`, amount: -penalty }] : [];
 }
@@ -267,6 +270,8 @@ export interface DamageSpec {
 	dice: DiceTerm[];
 	modifier: number;
 	damageType: string | null;
+	/** What adds this part, when it isn't the attack itself ("Divine Favor"). */
+	from?: string;
 	/**
 	 * Damage of more than one type ("2d4 + 4 slashing plus 1d6 acid"): each
 	 * part is rolled and totalled on its own. dice, modifier and damageType
@@ -275,11 +280,16 @@ export interface DamageSpec {
 	parts?: DamageSpec[];
 }
 
+/** The most dice one formula can roll; the Tarrasque's Hit Points are 33d20. Every die is rolled and shown, so a huge count would freeze the app. */
+const MAX_DICE = 100;
+/** The most sides a die can have. */
+const MAX_SIDES = 1000;
+
 /**
  * Reads a dice formula such as "1d12", "2d6+3" or "1d8 + 1d6 - 1".
  *
  * @param formula - The formula.
- * @returns Its dice and flat modifier, or null when it isn't a dice formula.
+ * @returns Its dice and flat modifier, or null when it isn't a dice formula, has a die or a count of 0, or is far past any real roll.
  */
 export function parseDamageFormula(formula: string): { dice: DiceTerm[]; modifier: number } | null {
 	const compact = formula.replace(/\s+/g, "").replace(/−/g, "-");
@@ -297,6 +307,8 @@ export function parseDamageFormula(formula: string): { dice: DiceTerm[]; modifie
 			modifier += sign * parseInt(body, 10);
 		}
 	}
+	const count = dice.reduce((n, d) => n + d.count, 0);
+	if (count > MAX_DICE || dice.some((d) => d.count < 1 || d.sides < 1 || d.sides > MAX_SIDES)) return null;
 	return { dice, modifier };
 }
 
@@ -347,8 +359,20 @@ export interface DamageResult {
 	/** How the total was reached, e.g. "12 (max) + (7) + 4 slashing". */
 	breakdown: string;
 	damageType: string | null;
+	/** What adds this part, when it isn't the attack itself. */
+	from?: string;
 	/** Each damage type's own result, when the spec had parts. */
 	parts?: DamageResult[];
+}
+
+/**
+ * One part of a damage roll as text.
+ *
+ * @param part - Its total, damage type and what adds it.
+ * @returns "9 slashing", or "3 radiant (Divine Favor)".
+ */
+export function damagePartText({ total, damageType, from }: Pick<DamageResult, "total" | "damageType" | "from">): string {
+	return `${total}${damageType ? ` ${damageType}` : ""}${from ? ` (${from})` : ""}`;
 }
 
 /**
@@ -367,7 +391,7 @@ export interface DamageResult {
  */
 export function rollDamage(spec: DamageSpec, crit: CritRule | null = null): DamageResult {
 	if (spec.parts && spec.parts.length > 1) {
-		const parts = spec.parts.map((p) => rollDamage(p, crit));
+		const parts = spec.parts.map((p) => ({ ...rollDamage(p, crit), ...(p.from ? { from: p.from } : {}) }));
 		const dice = parts.flatMap((r) => r.dice);
 		return {
 			dice,
@@ -376,7 +400,7 @@ export function rollDamage(spec: DamageSpec, crit: CritRule | null = null): Dama
 			total: parts.reduce((n, r) => n + r.total, 0),
 			crit,
 			formula: parts.map((r) => r.formula).join(" plus "),
-			breakdown: parts.map((r) => `${r.total}${r.damageType ? ` ${r.damageType}` : ""}`).join(" + "),
+			breakdown: parts.map(damagePartText).join(" + "),
 			damageType: spec.damageType,
 			parts,
 		};

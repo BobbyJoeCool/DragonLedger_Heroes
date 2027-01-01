@@ -100,7 +100,7 @@ Every element follows the same gesture rules. Sketches: boards 11, 12.
 
 - Tap any bonus (attack, skill, check, save, initiative) for a fast normal roll.
 - Fast rolls apply automatic advantage or disadvantage from conditions and say why (setting, on by default).
-- Dice from an active spell are rolled along: Bless adds its d4 to attack rolls and saving throws, Guidance to the chosen skill, Bane takes a d4 off, and Divine Favor adds 1d4 Radiant damage to weapons. The result has a line for each, by the spell’s name, and the roll options say it before the roll.
+- Dice from an active spell are rolled along: Bless adds its d4 to attack rolls and saving throws, Guidance to the chosen skill, Bane takes a d4 off, and Divine Favor adds 1d4 Radiant damage to weapons. The result and Roll history name the spell beside its die or its damage, and the roll options say it before the roll.
 - Long press a to-hit or check for Roll / Roll with Advantage / Roll with Disadvantage.
 - After a hit roll, the result offers **Roll damage** and **Roll crit**. A natural 20 highlights Roll crit.
 - Long press damage for Roll damage / Roll crit.
@@ -233,7 +233,7 @@ These work for features and items:
 | Senses | You have Darkvision with a range of N feet. |
 | Resistances, immunities | You have Resistance to Poison damage. |
 
-What has to be turned on, lasts for a time or needs a choice (a Ring of Resistance's damage type) stays text. Two of the same item count once. The sentences are kept in `src/engine/itemEffects.ts`.
+What has to be turned on, lasts for a time or needs a choice (a Ring of Resistance's damage type) stays text. Two of the same item count once; one that's switched off leaves it to the other. A condition the app can't check ("while you wear this cloak and are in dim light") keeps the whole sentence as text. The sentences are kept in `src/engine/itemEffects.ts`.
 
 **Numbers from active spells.** A spell counts while it's active on the character, read from its own text. Only sentences about the target count ("you" for a spell with a range of Self), and a sentence that starts with a condition ("While in this cloud form") doesn't. The wordings above work, and these:
 
@@ -250,13 +250,13 @@ What has to be turned on, lasts for a time or needs a choice (a Ring of Resistan
 | A chosen weapon's attack and damage | That weapon becomes a magic weapon with a +N bonus to attack rolls and damage rolls. |
 | Resistances | The creature has Resistance to one damage type of your choice. |
 
-The same spell twice counts once, the stronger one. Advantage and disadvantage from a spell, a changed size, and options to choose from (Alter Self) stay text. The sentences are kept in `src/engine/spellEffects.ts`.
+The same spell twice counts once, the strongest casting that isn't switched off. Advantage and disadvantage from a spell, a changed size, and options to choose from (Alter Self) stay text. The sentences are kept in `src/engine/spellEffects.ts`.
 
 **Where a number comes from.** The breakdown behind a long press has a line per feature, by name, and says which class, background or feature gives a proficiency, or that it was set by hand. A line with › opens its source: a feature shows its effects, each with a switch, plus one for the **Whole feature** when it has several; an item shows its item actions (Take off, End attunement, Effects); an active spell shows its card with its switches and **End spell**. **Effects** has the same switches for an item, one for the **Whole item**, and says when they don't count because the item isn't worn or attuned. The switches belong to that one item on that character. An effect switched off doesn't count for this character, and the feature stays on the sheet. The switches are only on the source, never in the breakdown.
 
 **Set by hand.** Any number can be set by the player: ability scores, checks, saves, skills, tools, passive scores, proficiency bonus, Armor Class, Initiative, speeds, a weapon's attack and damage modifiers, spell save DC and attack, prepared spells, spell slots, hit dice, carrying capacity, the drag limit and the attunement limit. Its breakdown (long press) ends with a **Set by hand** button that opens a popup with the number, **Set** and **Clear**. A number set by hand has a small ✎ on the sheet. Its breakdown keeps every line, adds a "Set by hand" line for the difference, and says what the number would be.
 
-The number stays the same until it's cleared, through level-ups too. Numbers that use it follow it: a Strength set by hand changes Athletics, and a Constitution set by hand changes maximum HP. Each change is in Roll history and can be undone. Maximum HP keeps its own Set and Clear in its breakdown. For spell slots, long press the spell level's title; for the attunement limit, the count in Equipment.
+The number stays the same until it's cleared, through level-ups too. Numbers that use it follow it: a Strength set by hand changes Athletics, and a Constitution set by hand changes maximum HP. Each change is in Roll history and can be undone. A roll set by hand is the final number: Exhaustion doesn’t come off it again. Lowering a number of spell slots keeps the used ones in mind, so clearing it doesn’t give them back. A drag limit below the carrying capacity counts as the capacity too. Maximum HP keeps its own Set and Clear in its breakdown. For spell slots, long press the spell level's title; for the attunement limit, the count in Equipment.
 
 A feature the character has twice (imported, and from the matched class) counts once. Scores imported from another app already have everything in them, so Import takes these increases off the saved scores and the sheet shows the file's numbers. The sentences are kept in `src/engine/featureText.ts`.
 
@@ -321,20 +321,22 @@ The Spellbook groups spells by where they come from, each source with its own st
 
 Spells granted by features (Divine Smite, Find Steed, subclass spells) arrive as stars automatically. Tap a spell name for its detail card.
 
-**Spells picked for a feature** (Magical Discoveries) are stars too, with the feature’s name on their card. A long press opens the card instead of dropping the star. **Swap** on the card replaces the spell at any time: the list starts on the feature’s own spell lists, at levels the class can cast, and **All spells** goes past both. **Remove** is in the Swap window.
+**Spells picked for a feature** (Magical Discoveries) are stars too, with the feature’s name on their card. A long press opens the card instead of dropping the star. **Swap** on the card replaces the spell at any time: the list starts on the feature’s own spell lists, at levels the class can cast, and **All spells** goes past both. **Remove** is in the Swap window. Spells the class always has can’t be swapped in. When a class feature gives the picked spell as well, the card names both.
 
 **Casting:** Cast on the detail card lists every way to cast the spell. Each feature that gives free casts of it has its own line with its name and what’s left (“Free cast · Favored Enemy (2 left)”, “Free cast · Fey Touched (1 left)”), whichever source the spell was opened from and even when the class’s own copy isn’t prepared, and only the chosen one is spent. Free casts saved without a name show the class or species instead.
 
 **Active spells:** any spell that lasts can be active on the character, also when it changes no numbers.
 
 - **Casting:** the Cast popup has an **On me** switch for a spell that lasts. It starts on for a range of Self and off for the rest.
-- **From someone else:** **+** in the Conditions box, then Spell: search and tap. It asks for the slot level only when that matters.
-- **A choice** (Protection from Energy's damage type, Guidance's skill, Magic Weapon's weapon) is picked when the spell starts, and the badge shows it: “Protection from Energy (Fire)”.
+- **From someone else:** **+** in the Conditions box, then Spell: search and tap. It asks for the slot level only when that matters, and who cast it only when the character is concentrating on that spell and it isn’t on them yet.
+- **A choice** (Protection from Energy's damage type, Guidance's skill, Magic Weapon's weapon, from the nonmagical ones) is picked when the spell starts, and the badge shows it: “Protection from Energy (Fire)”. A character without a nonmagical weapon is told so, and can only cast Magic Weapon on someone else's.
 - **Time:** End turn counts rounds and minutes (a minute is 10 rounds). A Short rest takes an hour off and a Long rest eight, and both list the spells that end. A spell without a set time stays until it's ended.
 - **Concentration:** a spell the character concentrates on shows on the concentration chip, with its time, instead of on a badge of its own. Losing concentration ends it, and ending it drops concentration. Someone else's concentration isn't known, so the player ends that spell.
-- Starting and ending a spell are in Roll history and can be undone.
+- **The same spell twice:** each casting has its own badge, card, switches and time. The strongest one counts, and the card of the other says so.
+- **Hit points:** Aid raises current HP with the maximum. When it ends, the maximum comes down and current HP only drops if it’s above that, however it ended.
+- Starting and ending a spell are in Roll history and can be undone, also when End turn ended it. Undo leaves the other spells and their time as they are.
 
-**All together view:** one list by spell level, each spell with a source badge; a pinned bar on top holds one stats line per source.
+**All together view:** one list by spell level, each spell with a source badge; a pinned bar on top holds one stats line per source, with the same chips as the source headers: a long press shows where a number comes from and sets it by hand. **Pact** beside a Warlock’s slots does the same for how many there are.
 
 **Filters:** Prepared = prepared + always prepared. Known = spells learned or added (Wizard spellbook, Sorcerer/Bard known list); for Cleric/Paladin, All is the full class list.
 
@@ -405,7 +407,7 @@ These popups and modes cover health, recovery and turn-by-turn play. Sketches: b
 | ☰ → Short rest | Short rest | Hit dice stepper, HP preview, list of short-rest resets and active spells |
 | ☰ → Long rest | Long rest | Before → after for HP, hit dice (all back), slots, resources, exhaustion −1, temp HP, active spells; Interrupted rest switch |
 | ⚂ button | Dice roller | Expression, die buttons d4–d100 with counts, modifier, Normal/Advantage/Disadvantage, Save as preset, Roll |
-| ☰ → Roll history | Roll history | Every roll with dice, filter chips (Attacks, Damage, Saves, Checks, HP), Undo last HP change, Undo level up, Undo last choice |
+| ☰ → Roll history | Roll history | Every roll with dice, filter chips (Attacks, Damage, Saves, Checks, HP), Undo last change (HP, rests, casts, numbers set by hand…), Undo level up, Undo last choice |
 | Damage while concentrating | Concentration check | DC (10 or half the damage), bonus breakdown, Roll save / Drop concentration |
 
 **HP rules shown in the UI:** damage comes off Temp HP first; healing stops at max; Temp HP replaces, never stacks; a natural 20 on a death save returns 1 HP; damage at 0 HP adds a failure (a crit adds two).
@@ -423,7 +425,7 @@ All “add” flows use pickers that share one detail card with the Compendium. 
 
 **Pickers**
 
-- **Conditions and active spells:** Condition | Spell on top. Spells: search over every spell that lasts, then its choice and slot level when they matter. Conditions: 2-column grid of the 14 conditions, active ones filled with ✓; Exhaustion −/+; Lasts (until removed, a number of rounds counted down by End turn, until end of next turn). Always lists every condition, also when its source is switched off in Settings.
+- **Conditions and active spells:** Condition | Spell on top. Spells: search over every spell that lasts, then its choice and slot level when they matter. Conditions: 2-column grid of the 14 conditions, active ones filled with ✓; Exhaustion −/+; Lasts (until removed, a number of rounds counted down by End turn, until end of next turn). Lists every downloaded condition, also when its source is switched off in Settings.
 - **Add spell:** search; chips for the source’s list vs All classes, level, Ritual, Concentration; rows with + Add or ✓ Known (also for a spell the class or subclass always has prepared); Add to (source). Off-list spells get a small badge.
 - **Add item:** search; category chips (Weapons, Armor, Gear, Tools, Magic, Packs); rows with weight and cost; Into (container) and Qty; Pay for it switch; + Custom item. Packs unpack into their items.
 - **Detail card:** stat lines (casting time, range, components, duration), text, then Back / + Add to \[source\].
@@ -496,7 +498,7 @@ All three are step-by-step flows with Back / Next and a draft saved automaticall
 
 1. Class: this class or another (multiclass checks the 13+ requirement). Hit points: fixed value or roll; preview of the new max.
 2. What’s new: features, slots, spellbook spells and prepared-spell count at the new level.
-3. Choices, only when the level has any (subclass, ASI or feat, Fighting Style, new spells). They work as in the builder: spells start on the list picked last time, and a subclass picked here shows its own choices right below. A Wizard’s Prepared spells lists the unprepared spells in the spellbook, old and new. Next always works: anything not picked is left for later.
+3. Choices, only when the level has any (subclass, ASI or feat, Fighting Style, new spells). They work as in the builder: spells start on the list picked last time, and a subclass picked here shows its own choices right below. A Wizard’s Prepared spells lists the unprepared spells in the spellbook, old and new, and stops at the prepared limit of the new level (or the one set by hand); what doesn’t fit is left for later. Next always works: anything not picked is left for later.
 4. Summary before → after, with what’s left for later, then Level up. Undoable until the next long rest, together with choices made since for that level.
 
 **Choices left for later** (the card at the top of the Character pane, or ☰ → Choices to make)
@@ -511,7 +513,7 @@ All three are step-by-step flows with Back / Next and a draft saved automaticall
 **Import** (Create New → Import character)
 
 1. Source: Dragon Ledger JSON, Fight Club 5e, Character Craft, with one line of “where to find the export” help; Choose file. “More apps coming soon” is plain text.
-2. What was read: name, species, class, and a ✓ / ⚠ checklist (abilities, skills, spells, items, features). A file with several characters lists them all, ticked; untick the ones to leave out. When a character needs rules content that isn’t here, the step says whether it is still downloading or failed, with Try again after a failure and Continue anyway to match by hand (not when there are no classes at all: a character needs one). When the content arrives, the step updates by itself.
+2. What was read: name, species, class, and a ✓ / ⚠ checklist (abilities, skills, spells, items, features). A file with several characters lists them all, ticked; untick the ones to leave out. When a character needs rules content that isn’t here, the step says whether it is still downloading or failed, with Try again after a failure (after either, the file is checked again and the matches picked by hand stay) and Continue anyway to match by hand (not when there are no classes at all: a character needs one). When the content arrives, the step updates by itself.
 3. Fix what didn’t match: a best-guess match for each item to confirm, or keep as custom; offer to update 2014 options to 2024. A class must be matched. Species, background and subclass can be left blank; a spell, condition or creature without a match is left out. Skipped when everything matched.
 4. Done: card preview, Back to Home / Open sheet. The original file is kept in the database so the import can be redone: card ⋮ menu → Import again, which adds a new character.
 

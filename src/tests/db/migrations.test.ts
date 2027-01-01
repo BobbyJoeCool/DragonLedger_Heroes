@@ -7,7 +7,7 @@
  */
 
 import Database from "better-sqlite3";
-import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, migrateV10ToV11, migrateV11ToV12, migrateV12ToV13, migrateV14ToV15, migrateV15ToV16, EMPTY_COMBAT_JSON, overridesToEntries, type MigrationDb } from "../../db/migrations";
+import { hasColumn, hasTable, migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, migrateV10ToV11, migrateV11ToV12, migrateV12ToV13, migrateV14ToV15, migrateV15ToV16, migrateV16ToV17, EMPTY_COMBAT_JSON, overridesToEntries, type MigrationDb } from "../../db/migrations";
 import { EMPTY_COMBAT } from "../../engine/vitals";
 
 describe("migrateV14ToV15", () => {
@@ -47,6 +47,28 @@ describe("migrateV15ToV16", () => {
 		db.prepare(`UPDATE characterState SET activeSpells = '[{"id":"a"}]'`).run();
 		await migrateV15ToV16(adapt(db));
 		expect(db.prepare("SELECT activeSpells FROM characterState").get()).toEqual({ activeSpells: '[{"id":"a"}]' });
+		db.close();
+	});
+});
+
+describe("migrateV16ToV17", () => {
+	it("moves a spell's switches to its castings, once, and leaves other settings alone", async () => {
+		const db = new Database(":memory:");
+		await expect(migrateV16ToV17(adapt(db))).resolves.toBeUndefined();
+		db.exec(`CREATE TABLE characterState (characterId TEXT PRIMARY KEY, activeSpells TEXT); CREATE TABLE characterSettings (characterId TEXT PRIMARY KEY, preferences TEXT)`);
+		const bless = JSON.stringify([{ id: "a", spellId: "srd_bless", name: "Bless", castBy: "other", timeLeft: null }]);
+		db.prepare(`INSERT INTO characterState VALUES ('c1', ?), ('c2', '[]'), ('c3', '[]')`).run(bless);
+		const other = '{"featureOverrides":{"x":{"hidden":true}}}';
+		db.prepare(`INSERT INTO characterSettings VALUES ('c1', '{"cardTint":"red","featureOverrides":{"spell:srd_bless":{"switchedOff":true}}}'), ('c2', ?), ('c3', '{"spell:broken')`).run(other);
+		const want = [
+			{ characterId: "c1", preferences: '{"cardTint":"red","featureOverrides":{"spell:a":{"switchedOff":true}}}' },
+			{ characterId: "c2", preferences: other },
+			{ characterId: "c3", preferences: '{"spell:broken' },
+		];
+		for (let run = 0; run < 2; run++) {
+			await migrateV16ToV17(adapt(db));
+			expect(db.prepare("SELECT * FROM characterSettings ORDER BY characterId").all()).toEqual(want);
+		}
 		db.close();
 	});
 });

@@ -14,6 +14,7 @@ import type { ContentClass, ContentFeature, ContentSpell } from "../../types/con
 let mockInTransaction = false;
 jest.mock("../../db/schema", () => ({
 	getDb: () => ({
+		getAllAsync: async () => [],
 		withTransactionAsync: async (fn: () => Promise<void>) => {
 			mockInTransaction = true;
 			try {
@@ -118,7 +119,7 @@ describe("applyLevelUp", () => {
 			hpGain: 9,
 			currentGain: 9,
 			featureIds: ["feat-1"],
-			addedSpells: [{ contentId: "bless", sourceClassId: "pal" }],
+			addedSpells: [{ contentId: "bless", sourceClassId: "pal", pickedFor: null }],
 			slotsBefore: STATE.spellSlots,
 		});
 		expect(charDb.addRollHistoryEntry).toHaveBeenCalledWith(
@@ -285,7 +286,7 @@ describe("a Wizard's spellbook", () => {
 		);
 		const after = jest.mocked(charDb.saveCharacterState).mock.calls[0][1];
 		expect(after.knownSpells).toEqual([known("shield", true), known("alarm", true), known("bless", false)]);
-		expect(record.addedSpells).toEqual([{ contentId: "bless", sourceClassId: "wiz" }]);
+		expect(record.addedSpells).toEqual([{ contentId: "bless", sourceClassId: "wiz", pickedFor: null }]);
 		expect(record.preparedSpells).toEqual([{ contentId: "alarm", sourceClassId: "wiz" }]);
 
 		const entry = { id: "r1", rollType: LEVEL_UP_ROLL_TYPE, context: { levelUp: record } } as unknown as RollHistoryEntry;

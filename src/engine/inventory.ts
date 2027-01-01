@@ -230,7 +230,8 @@ export function carriedWeight(inventory: InventoryEntry[], items: Record<string,
 
 /**
  * Carrying capacity and the drag, lift or push limit (2024), or as set by
- * hand. The limit is twice the capacity, also twice one set by hand.
+ * hand. The limit is twice the capacity, also twice one set by hand. A drag
+ * limit set below the capacity is the most the character can carry, too.
  *
  * @param strength - Strength score.
  * @param size - Size name ("Medium"); unknown sizes count as Medium.
@@ -240,7 +241,8 @@ export function carriedWeight(inventory: InventoryEntry[], items: Record<string,
 export function carryingLimits(strength: number, size: string | null | undefined, byHand: NumberOverrides): CarryingLimits {
 	const factor = SIZE_FACTOR[(size ?? "medium").toLowerCase()] ?? 1;
 	const capacity = byHand[numberKeys.capacity] ?? strength * 15 * factor;
-	return { capacity, drag: byHand[numberKeys.drag] ?? capacity * 2 };
+	const drag = byHand[numberKeys.drag] ?? capacity * 2;
+	return { capacity: Math.min(capacity, drag), drag };
 }
 
 /**

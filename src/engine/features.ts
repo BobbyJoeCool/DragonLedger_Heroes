@@ -272,6 +272,8 @@ export function buildFeatureGroups(
 	};
 
 	const groups: FeatureGroup[] = [];
+	/** The rows of each class's group, for the picks added to them below. */
+	const classGroups = new Map<string, FeatureRow[]>();
 	for (const c of [...sources.classes].sort((a, b) => a.order - b.order)) {
 		const rows: FeatureRow[] = [];
 		for (const [id, level] of featuresUpTo(c.progression, c.level)) {
@@ -285,7 +287,7 @@ export function buildFeatureGroups(
 				if (f) rows.push(row(id, f.name, f.description, level, badge));
 			}
 		}
-		rows.sort((a, b) => (b.level ?? 0) - (a.level ?? 0) || a.name.localeCompare(b.name));
+		classGroups.set(c.classId, rows);
 		groups.push({
 			id: `class-${c.classId}`,
 			title: c.subclassName ? `${c.name} · ${c.subclassName}` : c.name,
@@ -301,13 +303,22 @@ export function buildFeatureGroups(
 	}
 	const listed = new Set(groups.flatMap((g) => g.rows.map((r) => r.key)));
 	if (sources.background) for (const id of sources.background.featureIds) listed.add(id);
-	const saved = (sources.saved ?? [])
+	const own = (sources.saved ?? [])
 		.filter((f) => f.grantSource !== "manual" && !listed.has(f.grantedById ?? f.sourceContentId ?? ""))
 		.map((f) => ({
+			// What was picked for a class's level ("Fighter skills") belongs with that class: the choice's key starts with its id.
+			// A picked feat stays with the feats.
+			classId: f.grantSource === "feat" ? undefined : [...classGroups.keys()].find((id) => String((f.chosenOptions as { slotKey?: unknown } | null)?.slotKey ?? "").startsWith(`${id}:`)),
 			...row(`saved:${f.id}`, f.snapshot?.name ?? f.name, f.description ?? f.snapshot?.text ?? null, f.grantedAtLevel, null),
 			// Feats the player added can be removed; class and background grants can only be hidden.
 			removableId: f.grantSource === "feat" && !f.isAutomatic ? f.id : null,
 		}));
+	const saved = own.flatMap(({ classId, ...r }) => {
+		if (classId === undefined) return [r];
+		classGroups.get(classId)!.push(r);
+		return [];
+	});
+	for (const rows of classGroups.values()) rows.sort((a, b) => (b.level ?? 0) - (a.level ?? 0) || a.name.localeCompare(b.name));
 	if (sources.background || saved.length) {
 		const rows = (sources.background?.featureIds ?? [])
 			.filter((id) => sources.features[id])

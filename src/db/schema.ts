@@ -1,7 +1,9 @@
+/** Opens the app's SQLite database and brings its tables up to the current schema version. */
+
 import * as SQLite from "expo-sqlite";
 import { newId } from "../utils/uuid";
 import { CREATE_TABLES_SQL } from "./schemaSql";
-import { migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, migrateV10ToV11, migrateV11ToV12, migrateV12ToV13, migrateV14ToV15, migrateV15ToV16 } from "./migrations";
+import { migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7ToV8, migrateV8ToV9, migrateV9ToV10, migrateV10ToV11, migrateV11ToV12, migrateV12ToV13, migrateV14ToV15, migrateV15ToV16, migrateV16ToV17 } from "./migrations";
 
 /**
  * Current schema version. v4 added appSettings.hapticsOnLongPress, v5
@@ -15,9 +17,9 @@ import { migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7To
  * draft (characters.draftState), v14 Import (the characterImports table, which
  * CREATE TABLE IF NOT EXISTS adds, so it needs no migration), v15 numbers set by
  * hand (characterState.numberOverrides), v16 the spells active on a character
- * (characterState.activeSpells).
+ * (characterState.activeSpells), v17 the switches of a spell's effects kept by casting.
  */
-export const SCHEMA_VERSION = 16;
+export const SCHEMA_VERSION = 17;
 
 const DB_NAME = "heroes.db";
 
@@ -60,6 +62,7 @@ export async function initializeDatabase(): Promise<void> {
 		await migrateV12ToV13(db);
 		await migrateV14ToV15(db);
 		await migrateV15ToV16(db);
+		await migrateV16ToV17(db);
 		await db.execAsync(CREATE_TABLES_SQL);
 		await ensureAppSettings();
 	});
