@@ -107,6 +107,7 @@ export function useCombatControls(): CombatControls {
 				rollType: "initiative",
 				testID: "combat-initiative-roll",
 				onResult: (r) => apply(r.total),
+				onChange: (r) => void update((s) => setInitiative(s, r.total)),
 			};
 			roller.fastRoll(req);
 		},

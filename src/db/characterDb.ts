@@ -1,3 +1,9 @@
+/**
+ * Reads and writes the character tables: characters, their state, classes,
+ * features, Hit Point rolls, companions, transforms, settings, notes, money
+ * and Roll history. JSON columns are parsed and written here.
+ */
+
 import { getDb } from "./schema";
 import { newId } from "../utils/uuid";
 import type {
@@ -26,10 +32,23 @@ import { inTransaction, queuedWriter, type Writer } from "./transaction";
 
 // ─── Private helpers ──────────────────────────────────────────────────────────
 
+/**
+ * Makes the id of a new row.
+ *
+ * @returns The id.
+ */
 function generateId(): string {
 	return newId();
 }
 
+/**
+ * Reads a JSON column.
+ *
+ * @param raw - The column's value.
+ * @param fallback - What an empty column means.
+ * @returns The parsed value, or the fallback.
+ * @throws SyntaxError when the column holds text that isn't JSON.
+ */
 function parseJson<T>(raw: unknown, fallback: T): T {
 	if (typeof raw !== "string" || raw === "") return fallback;
 	return JSON.parse(raw) as T;
@@ -143,6 +162,13 @@ export async function getAllCharacters(): Promise<Character[]> {
 	);
 }
 
+/**
+ * Reads a character.
+ *
+ * @param id - The character's id.
+ * @returns Resolves with the character.
+ * @throws When there's no character with that id.
+ */
 export async function getCharacter(id: string): Promise<Character> {
 	const db = getDb();
 	const row = await db.getFirstAsync<Record<string, unknown>>(
@@ -440,6 +466,13 @@ export async function deleteCharacter(id: string, options: { onlyDraft?: boolean
 
 // ─── Character State ────────────────────────────────────────────────────────
 
+/**
+ * Reads a character's state (HP, inventory, conditions and everything else that changes in play).
+ *
+ * @param id - The character's id.
+ * @returns Resolves with the state.
+ * @throws When the character has no state row.
+ */
 export async function getCharacterState(id: string): Promise<CharacterState> {
 	const db = getDb();
 	const row = await db.getFirstAsync<Record<string, unknown>>(
@@ -525,6 +558,12 @@ export async function saveCharacterState(
 
 // ─── Character Classes ──────────────────────────────────────────────────────
 
+/**
+ * Reads a character's classes.
+ *
+ * @param characterId - The character's id.
+ * @returns Resolves with the classes, in the order they were taken.
+ */
 export async function getCharacterClasses(
 	characterId: string,
 ): Promise<CharacterClass[]> {
@@ -603,6 +642,12 @@ export async function removeCharacterClass(
 
 // ─── Character Features ─────────────────────────────────────────────────────
 
+/**
+ * Reads a character's features.
+ *
+ * @param characterId - The character's id.
+ * @returns Resolves with the features.
+ */
 export async function getCharacterFeatures(
 	characterId: string,
 ): Promise<CharacterFeature[]> {
@@ -713,6 +758,12 @@ export async function removeCharacterFeaturesBySource(
 
 // ─── HP Rolls ───────────────────────────────────────────────────────────────
 
+/**
+ * Reads the Hit Points a character got at each level.
+ *
+ * @param characterId - The character's id.
+ * @returns Resolves with the rolls, by level.
+ */
 export async function getCharacterHpRolls(
 	characterId: string,
 ): Promise<CharacterHpRoll[]> {
@@ -771,6 +822,12 @@ export async function deleteHpRoll(id: string, tx: Writer = queuedWriter): Promi
 
 // ─── Companions ─────────────────────────────────────────────────────────────
 
+/**
+ * Reads a character's companions.
+ *
+ * @param characterId - The character's id.
+ * @returns Resolves with the companions.
+ */
 export async function getCharacterCompanions(
 	characterId: string,
 ): Promise<CharacterCompanion[]> {
@@ -862,6 +919,12 @@ export async function updateCompanionHp(
 
 // ─── Transforms ─────────────────────────────────────────────────────────────
 
+/**
+ * Reads the forms a character can change into.
+ *
+ * @param characterId - The character's id.
+ * @returns Resolves with the forms.
+ */
 export async function getCharacterTransforms(
 	characterId: string,
 ): Promise<CharacterTransform[]> {
@@ -993,6 +1056,12 @@ export async function removeNote(id: string): Promise<void> {
 
 // ─── Character Settings ─────────────────────────────────────────────────────
 
+/**
+ * Reads a character's settings.
+ *
+ * @param characterId - The character's id.
+ * @returns Resolves with the settings.
+ */
 export async function getCharacterSettings(
 	characterId: string,
 ): Promise<CharacterSettings> {
@@ -1132,6 +1201,13 @@ export async function addMoneyLogEntry(entry: Omit<MoneyLogEntry, "id" | "create
 
 // ─── Roll History ───────────────────────────────────────────────────────────
 
+/**
+ * Reads a character's latest rolls and changes.
+ *
+ * @param characterId - The character's id.
+ * @param limit - How many at most.
+ * @returns Resolves with them, the newest first.
+ */
 export async function getRollHistory(
 	characterId: string,
 	limit = 50,
@@ -1240,6 +1316,27 @@ async function pruneRollHistory(
      )`,
 		[characterId, characterId, limit],
 	);
+}
+
+/**
+ * Changes what a Roll history entry says was rolled, when advantage is added to a roll or taken off it afterwards.
+ *
+ * Side effect: updates a rollHistory row.
+ *
+ * @param id - The row's id.
+ * @param roll - The roll as it stands now.
+ * @returns Resolves when saved.
+ * @throws When the write fails.
+ */
+export async function updateRollHistoryRoll(id: string, roll: Pick<RollHistoryEntry, "components" | "grandTotal" | "advantageState" | "rawD20Rolls" | "context">): Promise<void> {
+	await queuedWriter.runAsync(`UPDATE rollHistory SET components = ?, grandTotal = ?, advantageState = ?, rawD20Rolls = ?, context = ? WHERE id = ?`, [
+		JSON.stringify(roll.components),
+		roll.grandTotal,
+		roll.advantageState,
+		roll.rawD20Rolls ? JSON.stringify(roll.rawD20Rolls) : null,
+		roll.context ? JSON.stringify(roll.context) : null,
+		id,
+	]);
 }
 
 /**

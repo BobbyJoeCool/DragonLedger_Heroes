@@ -165,6 +165,13 @@ it("opens files of the version before this one", () => {
 });
 
 it("keeps nested containers, and frees items in a loop of containers or with a repeated id", () => {
+	/**
+	 * Makes an inventory entry as a file holds it.
+	 *
+	 * @param id - Its id.
+	 * @param containerId - What it's in; omit for nothing.
+	 * @returns The entry.
+	 */
 	const item = (id: string, containerId?: string) => ({ id, itemContentId: "srd_rope", containerId });
 	const read = readChanged((r) => (r.state.inventory = [item("box"), item("bag", "box"), item("coin", "bag"), item("x", "y"), item("y", "x"), item("coin")]));
 	expect(read.state.inventory.map((e) => [e.id, e.containerId])).toEqual([["box", undefined], ["bag", "box"], ["coin", "bag"], ["x", undefined], ["y", "x"]]);
@@ -201,6 +208,12 @@ it("keeps the effects the player switched off, and drops switches it can't read"
 });
 
 it("keeps numbers set by hand, drops ones it can't read, and reads files made before there were any", () => {
+	/**
+	 * Reads a file with these numbers set by hand.
+	 *
+	 * @param numberOverrides - What the file holds.
+	 * @returns What the import keeps.
+	 */
 	const read = (numberOverrides: unknown) => readChanged((r) => void (r.state.numberOverrides = numberOverrides)).state.numberOverrides;
 	expect(read({ initiative: 4, speed: "fast", wings: 2 })).toEqual({ initiative: 4 });
 	expect(read(undefined)).toEqual({});
@@ -213,6 +226,17 @@ it("drops effects whose words the engine doesn't know, such as an object's built
 		r.features = [{ name: "Wings", mechanicalEffectsOverride: [{ ...speed, mode: "constructor" }, speed, { ...sense, sense: "toString" }, sense, { ...sense, operation: "double" }] }];
 	});
 	expect(read.features[0].mechanicalEffectsOverride).toEqual([speed, sense]);
+});
+
+it("keeps advantage, attacks against the character and saves that fail, and drops ones it can't read", () => {
+	const good = [
+		{ type: "Advantage", id: "a", state: "advantage", roll: "save", ability: "DEX", when: "against spells" },
+		{ type: "AttacksAgainst", id: "b", state: "disadvantage" },
+		{ type: "SaveFailure", id: "c", abilities: ["STR", "DEX"] },
+	];
+	const bad = [{ ...good[0], state: "both" }, { ...good[0], roll: "toString" }, { ...good[0], ability: "LCK" }, { ...good[1], when: 5 }, { ...good[2], abilities: "STR" }];
+	const read = readChanged((r) => void (r.features = [{ name: "Ward", mechanicalEffectsOverride: [...bad, ...good] }]));
+	expect(read.features[0].mechanicalEffectsOverride).toEqual(good);
 });
 
 it("counts a coin that isn't a number as none, without stopping the backup", () => {

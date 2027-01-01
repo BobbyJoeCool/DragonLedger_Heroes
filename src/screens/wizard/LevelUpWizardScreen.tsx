@@ -145,6 +145,7 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 		scores: useCharacterStore((s) => s.effectiveScores),
 		items: useCharacterStore((s) => s.activeItems),
 		spells: useCharacterStore((s) => s.activeSpellRows),
+		conditionRows: useCharacterStore((s) => s.activeConditionRows),
 		rules: useCharacterStore((s) => s.activeRules),
 		level: useCharacterStore((s) => s.characterLevel),
 		computedMax: useCharacterStore((s) => s.computedMaxHp),
@@ -157,7 +158,7 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 	// Saving reloads the character at its new level before this screen closes. Keeping the
 	// character as it was when Level up was pressed stops the steps changing under it.
 	const [saving, setSaving] = useState<typeof current | null>(null);
-	const { character, classes, scores, items, spells, rules, level, computedMax, state, settings, features, hpRolls, proficiencies } = saving ?? current;
+	const { character, classes, scores, items, spells, conditionRows, rules, level, computedMax, state, settings, features, hpRolls, proficiencies } = saving ?? current;
 	const busy = saving !== null;
 	// A maximum set by hand replaces the computed one, and a level-up doesn't change it.
 	const maxOverride = state?.maxHpOverride ?? null;
@@ -281,7 +282,7 @@ function LevelUpWizardScreenBody({ navigation, route }: RootStackProps<"LevelUpW
 		() => (character ? effectiveScoresFor(character, classes, features, settings, rules, state?.numberOverrides ?? {}, NO_GEAR) : scores),
 		[character, classes, features, settings, rules, state?.numberOverrides, scores],
 	);
-	const gear = { inventory: state?.inventory ?? [], items, activeSpells: activeSpellsOf(state), spells };
+	const gear = { inventory: state?.inventory ?? [], items, activeSpells: activeSpellsOf(state), spells, conditions: state?.conditions ?? [], conditionRows };
 
 	/**
 	 * The picks that can be saved, and the scores before each choice: current

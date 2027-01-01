@@ -67,7 +67,7 @@ describe("readSpellText", () => {
 		[SPELLS.divineFavor, ["+1d4 radiant damage with weapons"], {}],
 		[SPELLS.fly, ["Fly speed 60 ft"], {}],
 		[SPELLS.guidance, ["+1d4 to Stealth checks"], { choice: { value: "stealth", label: "Stealth" } }],
-		[SPELLS.haste, ["Speed doubled", "+2 Armor Class"], {}],
+		[SPELLS.haste, ["Speed doubled", "+2 Armor Class", "Advantage on Dexterity saving throws"], {}],
 		[SPELLS.mageArmor, ["Armor Class 13 + Dexterity without armor"], {}],
 		[SPELLS.magicWeapon, ["+1 to attack rolls with this weapon", "+1 to damage rolls with this weapon"], { choice: { value: "sword", label: "Longsword" } }],
 		[SPELLS.passWithoutTrace, ["+10 Stealth"], {}],
@@ -81,7 +81,35 @@ describe("readSpellText", () => {
 
 	it("counts all of Warding Bond, which only names the target in its condition", () => {
 		expect(reads(SPELLS.wardingBond).slice(0, 2)).toEqual(["+1 Armor Class", "+1 to all saving throws"]);
-		expect(reads(SPELLS.wardingBond)[2]).toMatch(/^Resistance: acid, bludgeoning/);
+		expect(reads(SPELLS.wardingBond)[2]).toBe("Resistance: all damage");
+	});
+
+	it("reads advantage on the character's rolls and on attacks against them", () => {
+		expect(reads(spellRow("Blur", "Your body becomes blurred. For the duration, any creature has Disadvantage on attack rolls against you.", { range: "Self" }))).toEqual(["Attacks against you: Disadvantage"]);
+		expect(reads(spellRow("Foresight", "You touch a willing creature. For the duration, the target has Advantage on D20 Tests, and other creatures have Disadvantage on attack rolls against it."))).toEqual(["Advantage on D20 Tests", "Attacks against you: Disadvantage"]);
+		expect(reads(spellRow("Holy Aura", "While in the aura, creatures of your choice have Advantage on all saving throws, and other creatures have Disadvantage on attack rolls against them.", { range: "Self" }))).toEqual(["Advantage on saving throws", "Attacks against you: Disadvantage"]);
+		expect(reads(spellRow("Protection from Poison", "For the duration, the target has Advantage on saving throws to avoid or end the Poisoned condition, and it has Resistance to Poison damage."))).toEqual(["Advantage on saving throws to avoid or end the Poisoned condition", "Resistance: poison"]);
+		expect(reads(spellRow("Shining Smite", "Until the spell ends, the target sheds Bright Light in a 5-foot radius, attack rolls against it have Advantage, and it can't benefit from the Invisible condition."))).toEqual(["Attacks against you: Advantage"]);
+	});
+
+	it("tells the caster from the character in a spell on someone else", () => {
+		expect(reads(spellRow("Curse", "You touch a creature. The target has Disadvantage on attack rolls against you."))).toEqual(["Disadvantage on attack rolls against the caster"]);
+		expect(reads(spellRow("Ward", "You touch a creature. Other creatures have Disadvantage on attack rolls against you."))).toEqual([]);
+	});
+
+	it("leaves out a spell that gives both, depending on how it's cast", () => {
+		expect(reads(spellRow("Enlarge/Reduce", "Enlarge. The target also has Advantage on Strength checks and Strength saving throws. Reduce. The target also has Disadvantage on Strength checks and Strength saving throws."))).toEqual([]);
+	});
+
+	it("gives advantage with the ability that was picked", () => {
+		const choice = { value: "WIS", label: "Wisdom" };
+		const enhance = spellRow("Enhance Ability", "You touch a creature and choose Strength, Dexterity, Intelligence, Wisdom, or Charisma. For the duration, the target has Advantage on ability checks using the chosen ability.");
+		expect(reads(enhance, { choice })).toEqual(["Advantage on Wisdom checks"]);
+		expect(reads(enhance)).toEqual([]);
+		const hex = spellRow("Hex", "You place a curse on a creature. Also, choose one ability when you cast the spell. The target has Disadvantage on ability checks made with the chosen ability.");
+		expect(spellChoice(hex, [])).toMatchObject({ title: "Ability" });
+		expect(spellChoice(hex, [])!.options).toHaveLength(6);
+		expect(reads(hex, { choice })).toEqual(["Disadvantage on Wisdom checks"]);
 	});
 
 	it("changes nothing until a choice is made", () => {

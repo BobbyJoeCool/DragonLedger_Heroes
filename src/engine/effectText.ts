@@ -4,9 +4,12 @@
  */
 
 import type { DiceBonusEffect, FlatBonusEffect, MechanicalEffect, SpeedModifierEffect } from "../types/mechanicalEffects";
+import { rollWords } from "./advantageText";
+import { DAMAGE_TYPES } from "./hp";
 import { flatAmount } from "./mechanicalEffects";
 import { signed } from "./rolls";
 import { ABILITY_NAMES } from "./sheetStats";
+import { situationText } from "./situationText";
 import { SKILL_NAMES } from "./skills";
 
 const FLAT_NAMES: Record<FlatBonusEffect["target"], string> = {
@@ -45,6 +48,9 @@ const DICE_NAMES: Record<DiceBonusEffect["target"], string> = {
 	weaponDamage: "damage with weapons",
 };
 
+/** Advantage and Disadvantage as the rules write them. */
+export const STATE_NAMES = { advantage: "Advantage", disadvantage: "Disadvantage" };
+
 const PROFICIENCY_NAMES = { half: "Half proficiency", full: "Proficiency", expertise: "Expertise" };
 
 /**
@@ -67,6 +73,7 @@ export function describeEffect(effect: MechanicalEffect, level: number): string 
 		}
 		case "SpeedModifier": {
 			const name = SPEED_NAMES[effect.mode];
+			if (effect.operation === "multiply" && effect.amount === 0) return "Speed 0";
 			if (effect.operation === "multiply") return effect.amount === 2 ? `${name} doubled` : effect.amount === 0.5 ? `${name} halved` : `${name} × ${effect.amount}`;
 			if (effect.equalsWalk) return `${name} equal to your Speed`;
 			const limit = effect.condition ? (SPEED_LIMITS[effect.condition] ?? "") : "";
@@ -79,7 +86,7 @@ export function describeEffect(effect: MechanicalEffect, level: number): string 
 			return effect.skillKey ? `${amount} ${SKILL_NAMES[effect.skillKey] ?? effect.skillKey}` : `${amount} ${FLAT_NAMES[effect.target]}${only}`;
 		}
 		case "DamageResistance":
-			return `${effect.level[0].toUpperCase()}${effect.level.slice(1)}: ${effect.damageTypes.join(", ")}`;
+			return `${effect.level[0].toUpperCase()}${effect.level.slice(1)}: ${DAMAGE_TYPES.every((d) => effect.damageTypes.includes(d)) ? "all damage" : effect.damageTypes.join(", ")}`;
 		case "AC": {
 			const limit = effect.requiresNoShield ? " without armor or a shield" : effect.requiresUnarmored ? " without armor" : "";
 			if (effect.mode === "minimum") return `Armor Class ${effect.amount ?? 0}, when it's lower`;
@@ -94,6 +101,14 @@ export function describeEffect(effect: MechanicalEffect, level: number): string 
 			const what = effect.skillKey ? `to ${SKILL_NAMES[effect.skillKey] ?? effect.skillKey} checks` : DICE_NAMES[effect.target];
 			return `${effect.subtract ? "−" : "+"}${effect.dice} ${effect.damageType ? `${effect.damageType} ` : ""}${what}`;
 		}
+		case "Advantage": {
+			const when = effect.unlessIncapacitated ? ", unless you're Incapacitated" : effect.when ? ` ${situationText(effect.when)}` : "";
+			return `${STATE_NAMES[effect.state]} on ${rollWords(effect, ABILITY_NAMES)}${when}`;
+		}
+		case "AttacksAgainst":
+			return `Attacks against you: ${STATE_NAMES[effect.state]}${effect.when ? ` ${effect.when}` : ""}`;
+		case "SaveFailure":
+			return `${effect.abilities.map((a) => ABILITY_NAMES[a]).join(" and ")} saving throws fail`;
 		case "Custom":
 			return effect.description;
 	}

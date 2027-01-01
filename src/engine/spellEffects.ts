@@ -21,20 +21,23 @@
  * - "Your attacks with weapons deal an extra 1d4 Radiant damage on a hit."
  * - "That weapon becomes a magic weapon with a +N bonus to attack rolls and
  *   damage rolls." The player picks the weapon.
- * - Every other sentence that works for a feature: senses, resistances, immunities.
+ * - "The target has Advantage on ability checks using the chosen ability." The player picks the ability.
+ * - Every other sentence that works for a feature: senses, resistances,
+ *   immunities, Advantage and Disadvantage, also of others "on attack rolls against the target".
  *
  * "Until the spell ends", "for the duration" and the like can go before or
- * after. Advantage, conditions and anything that asks for an action stay text.
+ * after. Conditions and anything that asks for an action stay text.
  *
  * Spells of the same name don't add up: each thing they change counts once,
  * from the one cast at the highest level. Pure functions, no side effects.
  */
 
-import type { ActiveSpell, CharacterClass, FeatureOverride } from "../types/character";
+import { ABILITY_KEYS, type ActiveSpell, type CharacterClass, type FeatureOverride } from "../types/character";
 import type { ContentSpell } from "../types/content";
-import type { AbilityKey, FlatBonusEffect, MechanicalEffect } from "../types/mechanicalEffects";
+import type { AbilityKey, AdvantageEffect, FlatBonusEffect, MechanicalEffect } from "../types/mechanicalEffects";
 import { SPELL_KEY, activeSpellName } from "./activeSpells";
-import { ABILITY_WORDS, OFFERS_OPTIONS, effectKind, sentencesOf, type SourcedEffect, type TextContext } from "./featureText";
+import { ABILITY_WORDS } from "./abilities";
+import { OFFERS_OPTIONS, effectKind, sentencesOf, type SourcedEffect, type TextContext } from "./featureText";
 import { DAMAGE_TYPES } from "./hp";
 import { bonusesTo, readStatement } from "./itemEffects";
 import { ABILITY_NAMES } from "./sheetStats";
@@ -62,7 +65,9 @@ const LASTING_LAST = /(?:,? (?:until the spell ends|for the duration|before the 
 /** "The target", "one willing creature you touch", "an affected target", "a creature of your choice within range". */
 const TARGET = "(?:the|each|one|an?)(?: affected)?(?: willing)? (?:target|creature)(?: you touch)?";
 /** Where a sentence starts a new statement about the same creature. */
-const NEXT_STATEMENT = new RegExp(`(?:;|,)(?: and)? (?=(?:it|its|you|your|${TARGET})\\b)| and (?=(?:it|the target) (?:has|gains|takes)\\b)`);
+const NEXT_STATEMENT = new RegExp(`(?:;|,)(?: and)? (?=(?:it|its|you|your|other creatures|attack rolls against|${TARGET})\\b)| and (?=(?:it|the target) (?:has|gains|takes)\\b)`);
+/** Attack rolls against the character, who is the target, or the caster of a spell on themselves. */
+const AGAINST = /^(.*\battack rolls? against )(it|them|you|the (?:target|creature))\b(.*)$/;
 /** A statement about the target by name; "it" is only the target after one of these ("it" can also be a wall or an eye). */
 const NAMES_TARGET = new RegExp(`^${TARGET}\\b`);
 /** Only true some of the time, so the sheet can't count what follows (Wind Walk's cloud form). */
@@ -80,6 +85,7 @@ const CHOSEN_RESISTANCE = /^you have resistance to one damage type of your choic
 const D20_DICE =
 	/^whenever (?:you|(?:a|the) (?:target|creature)(?: that fails this save)?) makes? an attack roll or a saving throw(?: before the spell ends)?, (?:you|the (?:target|creature)) (adds?|must subtract) (\d*d\d+) (?:to|from) the attack roll or save$/;
 const SKILL_DICE = /^you add (\d*d\d+) to any ability check using the chosen skill$/;
+const CHOSEN_CHECKS = /^you have (advantage|disadvantage) on ability checks (?:using|made with) the chosen ability$/;
 const WEAPON_DICE = /^your attacks with weapons deal an extra (\d*d\d+) (\w+) damage on a hit$/;
 const CHOSEN_WEAPON = /^that weapon becomes a magic weapon with a \+(\d+) bonus to attack rolls and damage rolls$/;
 
@@ -144,15 +150,22 @@ export function higherLevelText(spell: Pick<ContentSpell, "extraData">): string 
  * @returns The statement about "you", or null when it's about someone else.
  */
 function aboutYou(statement: string, self: boolean): string | null {
+	const against = AGAINST.exec(statement);
+	// "Other creatures have Disadvantage on attack rolls against it." In a spell on someone else, "you" is its caster.
+	if (against && !/^(?:it|its|you|your)\b/.test(statement) && !NAMES_TARGET.test(statement)) return against[2] === "you" && !self ? null : `${against[1]}you${against[3]}`;
 	const caster = /^you(?:r)?\b/.test(statement);
 	if (caster && !self) return null;
+	// "The target has Disadvantage on attack rolls against you": said before "the target" becomes "you".
+	const named = self ? statement : statement.replace(/\bagainst you\b/g, "against the caster");
 	const s = caster
 		? // Auras: "you and your allies have", "you and each creature you choose have".
 			statement.replace(/^you and (?:your allies|each creature you choose) /, "you ")
-		: statement
+		: named
 				.replace(new RegExp(`^(?:${TARGET}|it)'s `), "your ")
 				.replace(/^its /, "your ")
-				.replace(new RegExp(`^(?:${TARGET}|it) `), "you ");
+				.replace(new RegExp(`^(?:${TARGET}|it) `), "you ")
+				// Holy Aura: the caster is one of them.
+				.replace(/^creatures of your choice have /, "you have ");
 	if (!/^your? /.test(s)) return null;
 	return s
 		.replace(/^you also /, "you ")
@@ -175,7 +188,7 @@ function aboutYou(statement: string, self: boolean): string | null {
  * @param ctx - The levels that decide its numbers.
  * @returns The effects, or null when it isn't one the sheet can count.
  */
-function readSpellStatement(s: string, spell: string, cast: Pick<ActiveSpell, "choice">, ctx: TextContext): MechanicalEffect[] | null {
+export function readSpellStatement(s: string, spell: string, cast: Pick<ActiveSpell, "choice">, ctx: TextContext): MechanicalEffect[] | null {
 	let m = HIT_POINTS.exec(s);
 	if (m) return [{ type: "FlatBonus", id: "text-hp", target: "maxHp", amount: Number(m[1]) }];
 	m = AC_AT_LEAST.exec(s);
@@ -194,6 +207,8 @@ function readSpellStatement(s: string, spell: string, cast: Pick<ActiveSpell, "c
 	if (CHOSEN_RESISTANCE.test(s)) return cast.choice ? [{ type: "DamageResistance", id: "text-damage", damageTypes: [cast.choice.value], level: "resistance" }] : [];
 	m = SKILL_DICE.exec(s);
 	if (m) return cast.choice ? [{ type: "DiceBonus", id: "text-dice", target: "check", dice: m[1], skillKey: cast.choice.value }] : [];
+	m = CHOSEN_CHECKS.exec(s);
+	if (m) return cast.choice ? [{ type: "Advantage", id: `text-${m[1]}`, state: m[1] as "advantage" | "disadvantage", roll: "check", ability: cast.choice.value as AbilityKey }] : [];
 	m = WEAPON_DICE.exec(s);
 	if (m) return [{ type: "DiceBonus", id: "text-dice", target: "weaponDamage", dice: m[1], damageType: m[2] }];
 	return readStatement(s, spell, ctx);
@@ -258,7 +273,9 @@ export function readSpellText(spell: ContentSpell, cast: Pick<ActiveSpell, "cast
 		}
 	}
 	const higher = higherLevelText(spell);
-	return found.map((effect) => atLevel(effect, higher, cast.castLevel ?? spell.level));
+	// Enlarge/Reduce gives Advantage one way and Disadvantage the other, and the sheet doesn't know which was picked.
+	const both = new Set(found.flatMap((e) => (e.type === "Advantage" && found.some((x) => x.type === "Advantage" && x.state !== e.state && x.roll === e.roll && x.ability === e.ability) ? [e] : [])));
+	return found.filter((e) => !both.has(e as AdvantageEffect)).map((effect) => atLevel(effect, higher, cast.castLevel ?? spell.level));
 }
 
 /**
@@ -273,6 +290,8 @@ export function spellChoice(spell: Pick<ContentSpell, "description">, weapons: {
 	if (!text || OFFERS_OPTIONS.test(text)) return null;
 	for (const s of sentencesOf(text)) {
 		if (/^you touch a nonmagical weapon\b/.test(s)) return { title: "Weapon", options: weapons.map((w) => ({ value: w.id, label: w.name })), none: "This character has no nonmagical weapon for this spell." };
+		// Contagion also asks for an ability, for saves that only matter while poisoned.
+		if (/\bchoose one ability\b/.test(s) && /ability checks (?:using|made with) the chosen ability/i.test(text)) return { title: "Ability", options: ABILITY_KEYS.map((value) => ({ value, label: ABILITY_NAMES[value] })) };
 		if (/\bchoose a skill\b/.test(s)) return { title: "Skill", options: Object.entries(SKILL_NAMES).map(([value, label]) => ({ value, label })) };
 		const listed = LISTED.exec(s)?.[1].split(/,? (?:or|and) |, /);
 		if (listed?.every((w) => (DAMAGE_TYPES as readonly string[]).includes(w))) return { title: "Damage type", options: listed.map((w) => ({ value: w, label: w[0].toUpperCase() + w.slice(1) })) };

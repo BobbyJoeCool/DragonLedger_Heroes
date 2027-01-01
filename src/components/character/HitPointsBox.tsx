@@ -26,12 +26,12 @@ import { DAMAGE_TYPES, adjustForDamageType, applyHpChange, effectiveMaxHp, level
 import { featureParts, hitDicePools, spendHitDice, type HitDicePool } from "../../engine/sheetStats";
 import { openSource } from "../notes/sourcePopups";
 import type { BonusPart } from "../../engine/rolls";
-import { exhaustionParts, rollBonusDice, type BonusPart as RollPart } from "../../engine/rolls";
+import { describeAdvantage, exhaustionParts, rollBonusDice, rollD20Test, type BonusPart as RollPart } from "../../engine/rolls";
 import { applyDeathSaveRoll, isDead, isStable, revive, takeDamage, type DeathSaveResult } from "../../engine/vitals";
 import type { RollHistoryEntry } from "../../types/character";
 import type { ContentClass } from "../../types/content";
 import { BonusDiceLines, BreakdownTable, DieFace, PopupText } from "../rolls/RollViews";
-import { ownDice } from "../rolls/useRoller";
+import { autoNow, ownAdvantage, ownDice } from "../rolls/useRoller";
 import { numberKeys } from "../../engine/byHand";
 import { ByHand, HandMark, handWords, type HandNumber } from "./numberByHand";
 import { openConcentrationCheck } from "./concentration";
@@ -167,7 +167,7 @@ function DeathSaves({ popup }: { popup: PopupController }) {
 }
 
 /**
- * Rolls a death save (with bonuses to all saves, dice such as Bless and the Exhaustion penalty) and shows the result.
+ * Rolls a death save (with bonuses to all saves, dice such as Bless, the Exhaustion penalty and Advantage that always counts) and shows the result.
  *
  * Side effects: saves the character's state, adds a Roll history row, opens a popup.
  *
@@ -181,8 +181,10 @@ function rollDeathSave(popup: PopupController) {
 	const effects = store.resolvedEffects;
 	if (effects) parts.push(...featureParts(effects, ["flat:savingThrowAll"], effects.flatBonuses.savingThrowAll));
 	parts.push(...exhaustionParts(state.exhaustionLevel), ...rollBonusDice(ownDice("save")));
-	const natural = rollDie(20);
-	const total = natural + parts.reduce((n, p) => n + p.amount, 0);
+	const sources = autoNow() ? ownAdvantage({ kind: "deathSave" }).always : [];
+	const roll = rollD20Test(parts, null, sources);
+	const { natural, total } = roll;
+	const reason = describeAdvantage(sources);
 	const { state: next, result } = applyDeathSaveRoll(state, natural, total);
 	void store.saveState(next);
 	const words: Record<DeathSaveResult, string> = {
@@ -196,10 +198,10 @@ function rollDeathSave(popup: PopupController) {
 		{
 			rollType: "deathSave",
 			label: `Death save: ${result}`,
-			components: [{ label: "d20", formula: "1d20", rolls: [natural], subtotal: natural }],
+			components: [{ label: "d20", formula: roll.dice.length > 1 ? "2d20" : "1d20", rolls: roll.dice, subtotal: natural }],
 			grandTotal: total,
-			advantageState: null,
-			rawD20Rolls: [natural],
+			advantageState: roll.advantage,
+			rawD20Rolls: roll.dice,
 			modifiers: parts.length ? parts : null,
 			context: { result },
 		},
@@ -212,7 +214,12 @@ function rollDeathSave(popup: PopupController) {
 		testID: "death-save-result",
 		children: (
 			<View style={styles.result}>
-				<DieFace value={natural} />
+				{reason ? <PopupText testID="death-save-reason">{reason}</PopupText> : null}
+				<View style={styles.dice}>
+					{roll.dice.map((d, i) => (
+						<DieFace key={i} value={d} struck={roll.dice.length > 1 && i !== roll.keptIndex} testID={`death-save-die-${i}`} />
+					))}
+				</View>
 				<Text testID="death-save-total" style={[styles.bigTotal]}>
 					{total}
 				</Text>
@@ -778,6 +785,7 @@ const styles = StyleSheet.create({
 	bar: { height: 36, borderRadius: 18, borderWidth: 2, overflow: "hidden", justifyContent: "center", alignItems: "center" },
 	barText: { color: "#F5F0E3", fontFamily: FONTS.bodyBold, fontSize: 17 },
 	result: { alignItems: "center", gap: 8 },
+	dice: { flexDirection: "row", gap: 8 },
 	deathSaves: { gap: 8, marginTop: 10 },
 	marksRow: { flexDirection: "row", alignItems: "center", gap: 10 },
 	marksLabel: { width: 96, fontSize: 15 },

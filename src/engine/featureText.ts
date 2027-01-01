@@ -29,6 +29,8 @@
  *   Tremorsense and Truesight work too.
  * - Resistances: "You have Resistance to Cold damage.", or Immunity, with one
  *   damage type or a list.
+ * - Advantage, Disadvantage, attack rolls against the character and saves that
+ *   fail by themselves: see engine/advantageText.
  *
  * A whole sentence has to match. Anything else, such as a bonus that lasts for
  * a minute or comes after "While transformed, you gain the following benefits",
@@ -38,6 +40,8 @@
 import type { CharacterClass, CharacterFeature, FeatureOverride } from "../types/character";
 import type { ContentFeature } from "../types/content";
 import type { AbilityKey, MechanicalEffect, SenseGrantEffect, SpeedModifierEffect } from "../types/mechanicalEffects";
+import { ABILITY_WORDS } from "./abilities";
+import { readAdvantage } from "./advantageText";
 import { jsonList } from "./compendium";
 import { featuresUpTo } from "./features";
 import { DAMAGE_TYPES } from "./hp";
@@ -106,16 +110,6 @@ export interface TextEffect {
 	/** It follows ability scores or levels, so it's better than a number saved once. */
 	follows: boolean;
 }
-
-/** The abilities by name in lower case. */
-export const ABILITY_WORDS: Record<string, AbilityKey> = {
-	strength: "STR",
-	dexterity: "DEX",
-	constitution: "CON",
-	intelligence: "INT",
-	wisdom: "WIS",
-	charisma: "CHA",
-};
 
 /** 2014 class features start with the level they come at: "Beginning at 1st level, while you are wearing no armor…". */
 const FROM_LEVEL = /^(?:(?:beginning|starting) )?at (\d+)(?:st|nd|rd|th) level,? /;
@@ -318,7 +312,7 @@ export function readSentence(sentence: string, first: boolean, name: string, ctx
 		const [amount, max] = [Number(m[2]), Number(m[3])];
 		return (abilitiesIn(m[1]) ?? []).map((ability) => ({ effect: { type: "AbilityScoreBonus", id: `text-score-${ability}`, ability, amount, max }, follows: false }));
 	}
-	return null;
+	return readAdvantage(s)?.map((effect) => ({ effect, follows: false })) ?? null;
 }
 
 /**
@@ -371,6 +365,9 @@ function changes(effect: MechanicalEffect): string | null {
 	if (effect.type === "AbilityScoreBonus") return `${effect.atLeast ? "scoreAtLeast" : "score"}:${effect.ability}`;
 	if (effect.type === "DamageResistance") return `damage:${effect.level}:${[...effect.damageTypes].sort().join("+")}`;
 	if (effect.type === "SenseGrant") return `sense:${effect.sense}`;
+	if (effect.type === "Advantage") return `${effect.state}:${effect.roll}:${effect.skillKey ?? effect.ability ?? ""}:${effect.when ?? ""}`;
+	if (effect.type === "AttacksAgainst") return `against:${effect.state}:${effect.when ?? ""}`;
+	if (effect.type === "SaveFailure") return `saveFailure:${[...effect.abilities].sort().join("+")}`;
 	if (effect.type === "SpeedModifier") return `speed:${effect.mode}:${effect.operation}`;
 	return null;
 }

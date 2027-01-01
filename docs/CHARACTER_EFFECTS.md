@@ -125,7 +125,7 @@ flowchart TD
 | Known spell | Spells pane, Compendium, or a choice | Remove it from the spell list; one picked for a feature is swapped or removed on its card | No change |
 | Spell a class or subclass always gives, such as a Paladin's Divine Smite | Gaining the level | Goes with the level; it has no Remove | No change |
 | Active spell | On me when casting it, or + in the Conditions box, also when someone else cast it | End it by hand; it also ends when its time runs out. One the character cast also ends when the character drops concentration on it; one from someone else doesn't. Or switch off its effects, on its card. | No change |
-| Condition | Conditions box | Remove it. One with a timer also ends when its rounds run out; one added from the box has no timer. | No change |
+| Condition | Conditions box | Remove it. One with a timer also ends when its rounds run out; one added from the box has no timer. Or switch off its effects, on its card. | No change |
 
 Effects can be switched off one by one, or all at once with the whole feature.
 
@@ -141,14 +141,15 @@ Effects can be switched off one by one, or all at once with the whole feature.
 | Maximum HP | yes: hit die, each level | yes | yes | yes | planned |
 | Current HP | no | goes up with the maximum when leveling up or making a choice | no | goes up with the maximum when the spell starts (Aid) | no |
 | Armor Class | no | yes | yes | yes | planned |
-| Initiative | no | yes | yes | yes | advantage, disadvantage and Exhaustion: yes |
-| Speed, and fly, climb, swim, burrow | yes: species | yes | yes, and too much weight | yes | Exhaustion: yes; others: planned |
-| Saving throws | yes: the first class's two saves | planned | yes | yes, also dice | disadvantage and Exhaustion: yes |
-| Skills and tools | yes: class and background | proficiency from a choice: yes; bonuses: planned | bonuses: yes | bonuses: yes, also dice | disadvantage and Exhaustion: yes |
-| Attack rolls | no | planned | yes | yes, also dice | advantage, disadvantage and Exhaustion: yes |
+| Initiative | no | yes, also advantage | yes, also advantage | yes, also advantage | advantage, disadvantage and Exhaustion: yes |
+| Speed, and fly, climb, swim, burrow | yes: species | yes | yes, and too much weight | yes | yes, also Exhaustion |
+| Saving throws | yes: the first class's two saves | advantage: yes; bonuses: planned | yes, also advantage | yes, also dice and advantage | disadvantage, failing by itself and Exhaustion: yes |
+| Skills and tools | yes: class and background | proficiency from a choice and advantage: yes; bonuses: planned | bonuses and advantage: yes | bonuses and advantage: yes, also dice | disadvantage and Exhaustion: yes |
+| Attack rolls | no | advantage: yes; bonuses: planned | yes, also advantage | yes, also dice and advantage | advantage, disadvantage and Exhaustion: yes |
+| Attacks against the character | no | yes: a line under Core Stats | yes | yes | yes |
 | Damage rolls | no | planned | yes | yes, also dice | no |
 | Spell save DC and spell attack | no | planned | yes | yes | planned |
-| Resistances and immunities | no | yes | yes | yes | planned |
+| Resistances and immunities | no | yes | yes | yes | yes (Petrified) |
 | Darkvision and other senses | no | yes | yes | yes | no |
 | Carrying capacity | no | planned | planned | planned | no |
 | Attunement slots | no | planned | planned | no | no |
@@ -240,9 +241,7 @@ flowchart TD
 | Gap | Fixed in |
 |---|---|
 | Resource pools aren't made from class features; the player sets up each one in Notes | Phase 10.10 |
-| Advantage and disadvantage from items and active spells don't count | Phase 10.2 |
-| Conditions only affect rolls, and Exhaustion also speed; the rules for them are fixed in the code | Phase 10.2 |
-| Bonuses are only found when a feature's, an item's or a spell's text matches a known sentence ([Numbers from features, items and active spells](UI_DESIGN.md)) | Phase 10.4 |
+| Bonuses are only found when a feature's, an item's, a spell's or a condition's text matches a known sentence ([Numbers from features, items and active spells](UI_DESIGN.md)) | Phase 10.4 |
 
 ## Decided for custom content
 

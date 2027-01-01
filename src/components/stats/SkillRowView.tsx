@@ -33,6 +33,7 @@ export function skillRequest(row: SkillRow): D20Request {
 		kindLabel: `${kindLabel} · ${ABILITY_NAMES[row.ability]}`,
 		bonusLabel: row.kind === "tool" ? "Tool bonus" : "Skill bonus",
 		kind: "check",
+		ability: row.ability,
 		parts: row.breakdown.parts,
 		number: { key: numberKeys.skill(row.id), name: row.name, value: row.breakdown.total, worked: row.breakdown.worked, signed: true },
 		...(row.kind === "skill" && row.baseKey ? { skillKey: row.baseKey } : {}),
@@ -107,6 +108,13 @@ export function SkillRowView({
  */
 export function PipLegend() {
 	const t = useTheme();
+	/**
+	 * One pip with its meaning.
+	 *
+	 * @param node - The pip.
+	 * @param label - What it means.
+	 * @returns The pair.
+	 */
 	const item = (node: React.ReactNode, label: string) => (
 		<View style={styles.legendItem}>
 			{node}

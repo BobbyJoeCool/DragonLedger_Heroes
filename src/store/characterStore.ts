@@ -1,6 +1,6 @@
 /**
  * The Zustand store with the character list and the open character: their
- * rows, what their features, items and active spells add up to, and the actions that save
+ * rows, what their features, items, active spells and conditions add up to, and the actions that save
  * changes. Actions write to the database and then update the store.
  */
 
@@ -41,6 +41,7 @@ import { trackedUseEffects } from "../engine/features";
 import { characterEffectList, withEditedText, type RuleFeature } from "../engine/featureText";
 import { countingItemEffects } from "../engine/itemEffects";
 import { activeSpellsOf } from "../engine/activeSpells";
+import { countingConditionEffects, type ConditionRows } from "../engine/conditionEffects";
 import { countingSpellEffects } from "../engine/spellEffects";
 import type { ContentItem, ContentSpell } from "../types/content";
 import { loadGear, loadItemRows, loadSpellRows, type Gear } from "../data/gear";
@@ -66,6 +67,8 @@ interface CharacterStore {
 	activeItems: Record<string, ContentItem>;
 	/** Rows of the spells active on the open character, by content id. */
 	activeSpellRows: Record<string, ContentSpell>;
+	/** Every condition row by content id, for what the character's conditions do. */
+	activeConditionRows: ConditionRows;
 	activeHpRolls: CharacterHpRoll[];
 	activeCompanions: CharacterCompanion[];
 	activeTransforms: CharacterTransform[];
@@ -191,8 +194,10 @@ interface CharacterStore {
 	/**
 	 * Adds a roll (or HP change) to the active character's Roll history.
 	 * Side effect: inserts a rollHistory row. Does nothing with no active character.
+	 *
+	 * @returns The new row's id, or undefined with no active character.
 	 */
-	recordRoll: (entry: Omit<RollHistoryEntry, "id" | "createdAt" | "characterId">) => Promise<void>;
+	recordRoll: (entry: Omit<RollHistoryEntry, "id" | "createdAt" | "characterId">) => Promise<string | undefined>;
 	/**
 	 * Saves a state whose money changed (with any inventory change, e.g. a
 	 * purchase) and adds the change to the money log, with the new purse as `after`.
@@ -214,14 +219,14 @@ function computeLevel(classes: CharacterClass[]): number {
 /**
  * Resolves the mechanical effects of a character's features (saved ones and
  * the ones their rules text gives), of the items they wear, hold or are
- * attuned to and of the spells active on them, plus the uses tracked on features in the Notes pane, which become resources.
+ * attuned to, of the spells active on them and of their conditions, plus the uses tracked on features in the Notes pane, which become resources.
  *
  * @param features - The character's features.
  * @param rules - The features their class, subclass, species and background give.
  * @param classes - The character's classes (for scaling).
  * @param settings - The character's settings (feature overrides).
  * @param byHand - The numbers the player set by hand.
- * @param gear - What the character carries and the spells active on them.
+ * @param gear - What the character carries, the spells active on them and their conditions.
  * @returns The resolved effects.
  */
 function resolveAllEffects(
@@ -236,8 +241,9 @@ function resolveAllEffects(
 	const counting = characterEffectList(withEditedText(features, overrides), rules, classes, overrides).filter((e) => !e.off);
 	const items = countingItemEffects(gear.inventory, gear.items, classes, overrides);
 	const spells = countingSpellEffects(gear.activeSpells, gear.spells, classes, overrides);
+	const conditions = countingConditionEffects(gear.conditions, gear.conditionRows, classes, overrides);
 	const uses = trackedUseEffects(overrides).map((effect) => ({ effect, source: null }));
-	return resolveSourcedEffects([...counting, ...items, ...spells, ...uses], computeLevel(classes), byHand);
+	return resolveSourcedEffects([...counting, ...items, ...spells, ...conditions, ...uses], computeLevel(classes), byHand);
 }
 
 /**
@@ -313,8 +319,18 @@ async function capCurrentHp(id: string, computedMax: number, tx: Writer): Promis
 	if (state.currentHp > max) await charDb.saveCharacterState(id, { ...state, currentHp: max }, tx);
 }
 
+/**
+ * Which conditions a character has, to tell whether they changed. The time they have left changes nothing else.
+ *
+ * @param state - The state, or null.
+ * @returns Their ids in one text.
+ */
+function conditionIds(state: Pick<CharacterState, "conditions"> | null): string {
+	return (state?.conditions ?? []).map((c) => c.conditionContentId).join("|");
+}
+
 /** The parts of a character's state that change their numbers. */
-type NumberState = Pick<CharacterState, "numberOverrides" | "inventory" | "activeSpells">;
+type NumberState = Pick<CharacterState, "numberOverrides" | "inventory" | "activeSpells" | "conditions">;
 
 /**
  * What the open character has on them, with other parts of the state than the ones they have now.
@@ -323,14 +339,14 @@ type NumberState = Pick<CharacterState, "numberOverrides" | "inventory" | "activ
  * @returns The gear.
  */
 function activeGear(change: Partial<NumberState> = {}): Gear {
-	const { activeItems, activeSpellRows, activeState } = useCharacterStore.getState();
-	return { inventory: change.inventory ?? activeState?.inventory ?? [], items: activeItems, activeSpells: change.activeSpells ?? activeSpellsOf(activeState), spells: activeSpellRows };
+	const { activeConditionRows, activeItems, activeSpellRows, activeState } = useCharacterStore.getState();
+	return { inventory: change.inventory ?? activeState?.inventory ?? [], items: activeItems, activeSpells: change.activeSpells ?? activeSpellsOf(activeState), spells: activeSpellRows, conditions: change.conditions ?? activeState?.conditions ?? [], conditionRows: activeConditionRows };
 }
 
 /**
  * What the open character's numbers come to when parts of their state are different.
  *
- * @param change - The numbers set by hand, inventory or active spells; the ones they have now when left out.
+ * @param change - The numbers set by hand, inventory, active spells or conditions; the ones they have now when left out.
  * @returns The effects, ability scores and maximum HP the sheet uses.
  */
 export function activeNumbersWith(change: Partial<NumberState>): Pick<CharacterStore, "resolvedEffects" | "effectiveScores" | "computedMaxHp"> {
@@ -352,6 +368,7 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	activeRules: [],
 	activeItems: {},
 	activeSpellRows: {},
+	activeConditionRows: {},
 	activeHpRolls: [],
 	activeCompanions: [],
 	activeTransforms: [],
@@ -398,6 +415,7 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 			activeRules: rules,
 			activeItems: gear.items,
 			activeSpellRows: gear.spells,
+			activeConditionRows: gear.conditionRows,
 			activeHpRolls: hpRolls,
 			activeCompanions: companions,
 			activeTransforms: transforms,
@@ -413,7 +431,7 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 	refreshRules: async () => {
 		const { activeCharacterId: id, activeCharacter, activeClasses, activeState } = get();
 		if (!id || !activeCharacter) return;
-		const [rules, gear] = await Promise.all([loadRuleFeatures(activeCharacter, activeClasses), loadGear({ inventory: activeState?.inventory ?? [], activeSpells: activeSpellsOf(activeState) })]);
+		const [rules, gear] = await Promise.all([loadRuleFeatures(activeCharacter, activeClasses), loadGear({ inventory: activeState?.inventory ?? [], activeSpells: activeSpellsOf(activeState), conditions: activeState?.conditions ?? [] })]);
 		const now = get();
 		// Another character was opened, or this one was loaded again, while the content was read.
 		if (now.activeCharacterId !== id || now.activeCharacter !== activeCharacter || now.activeClasses !== activeClasses) return;
@@ -425,9 +443,11 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 			items: activeItems,
 			activeSpells: activeSpellsOf(now.activeState),
 			spells: activeSpellRows,
+			conditions: now.activeState?.conditions ?? [],
+			conditionRows: gear.conditionRows,
 		});
 		const scores = effectiveAbilityScores(activeCharacter.baseAbilityScores, resolved);
-		set({ activeRules: rules, activeItems, activeSpellRows, resolvedEffects: resolved, effectiveScores: scores, computedMaxHp: maxHp(now.activeHpRolls, abilityModifier(scores.CON), resolved) });
+		set({ activeRules: rules, activeItems, activeSpellRows, activeConditionRows: gear.conditionRows, resolvedEffects: resolved, effectiveScores: scores, computedMaxHp: maxHp(now.activeHpRolls, abilityModifier(scores.CON), resolved) });
 	},
 
 	clearActiveCharacter: () => {
@@ -440,6 +460,7 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 			activeRules: [],
 			activeItems: {},
 			activeSpellRows: {},
+			activeConditionRows: {},
 			activeHpRolls: [],
 			activeCompanions: [],
 			activeTransforms: [],
@@ -522,9 +543,9 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 		// Keep 0 HP, death saves, Unconscious and concentration consistent whatever changed.
 		let state = normalizeVitals(raw);
 		const before = get().activeState;
-		// Wearing, taking off or attuning to an item can change any number, and so can a spell that starts or ends.
+		// Wearing, taking off or attuning to an item can change any number, and so can a spell or condition that starts or ends.
 		const numbersChanged =
-			state.inventory !== before?.inventory || state.activeSpells !== before?.activeSpells || JSON.stringify(state.numberOverrides ?? {}) !== JSON.stringify(before?.numberOverrides ?? {});
+			state.inventory !== before?.inventory || state.activeSpells !== before?.activeSpells || conditionIds(state) !== conditionIds(before) || JSON.stringify(state.numberOverrides ?? {}) !== JSON.stringify(before?.numberOverrides ?? {});
 		if (numbersChanged) {
 			// A lower Constitution lowers the maximum, and current HP can't stay above it.
 			const max = effectiveMaxHp(activeNumbersWith(state).computedMaxHp, state.maxHpOverride);
@@ -752,8 +773,8 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 
 	recordRoll: async (entry) => {
 		const id = get().activeCharacterId;
-		if (!id) return;
-		await charDb.addRollHistoryEntry({ ...entry, characterId: id });
+		if (!id) return undefined;
+		return charDb.addRollHistoryEntry({ ...entry, characterId: id });
 	},
 
 	saveMoneyChange: async (state, log) => {

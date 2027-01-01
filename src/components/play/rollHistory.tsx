@@ -106,7 +106,7 @@ function advantageDetail(component: RollHistoryEntry["components"][number], adva
 
 /**
  * The second line of a row: the dice rolled (with each damage type's total
- * when a roll had several), or an HP change.
+ * when a roll had several) and what made a save fail by itself, or an HP change.
  *
  * @param entry - The entry.
  * @returns The text, or null when there's nothing to add.
@@ -117,6 +117,7 @@ export function rollDetail(entry: RollHistoryEntry): string | null {
 		after?: { currentHp?: number };
 		crit?: string | null;
 		parts?: { damageType: string | null; total: number; from?: string }[];
+		fails?: string[];
 	} | null;
 	// Damage formulas carry their modifier ("1d8 + 3"); keep only the dice, the modifier is added once below.
 	const dice = entry.components
@@ -126,8 +127,9 @@ export function rollDetail(entry: RollHistoryEntry): string | null {
 	const modText = mod ? ` ${mod > 0 ? "+" : "−"} ${Math.abs(mod)}` : "";
 	// The "double" crit rule rolls the dice once and doubles them.
 	// Damage of several types: each type's own total too, for resistances ("… · 9 slashing + 4 acid").
+	const fails = ctx?.fails?.length ? ` · fails automatically: ${ctx.fails.join(", ")}` : "";
 	const byType = ctx?.parts?.length ? ` · ${ctx.parts.map(damagePartText).join(" + ")}` : "";
-	if (dice.length) return (ctx?.crit === "double" ? `(${dice.join(" + ")}) × 2${modText}` : `${dice.join(" + ")}${modText}`) + byType;
+	if (dice.length) return (ctx?.crit === "double" ? `(${dice.join(" + ")}) × 2${modText}` : `${dice.join(" + ")}${modText}`) + byType + fails;
 	if (byType) return byType.slice(3);
 	if (typeof ctx?.before?.currentHp === "number" && typeof ctx?.after?.currentHp === "number") {
 		return `HP ${ctx.before.currentHp} → ${ctx.after.currentHp}`;
@@ -154,6 +156,7 @@ function clock(ms: number): string {
  * @param popup - The popup controller.
  */
 export function openRollHistory(popup: PopupController): void {
+	/** Closes the popup; set once it is open. */
 	let close = () => {};
 	close = popup.open({ title: "Roll History", subtitle: "Latest rolls", testID: "roll-history", children: <RollHistoryPanel popup={popup} onClose={() => close()} /> });
 }

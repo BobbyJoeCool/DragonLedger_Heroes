@@ -23,6 +23,16 @@ export const ZERO_HP_SOURCE = "0 HP";
 /** Conditions that leave a creature Incapacitated, which ends concentration. */
 const INCAPACITATING = new Set(["incapacitated", "paralyzed", "petrified", "stunned", "unconscious"]);
 
+/**
+ * Whether the character is Incapacitated, by that condition or one that brings it.
+ *
+ * @param state - The state.
+ * @returns True when they are.
+ */
+export function isIncapacitated(state: Pick<CharacterState, "conditions">): boolean {
+	return state.conditions.some((c) => INCAPACITATING.has(conditionKey(c.conditionContentId)));
+}
+
 /** No concentration and a fresh turn. */
 export const EMPTY_COMBAT: CombatState = {
 	concentration: null,
@@ -121,7 +131,7 @@ export function normalizeVitals(state: CharacterState): CharacterState {
 		next = { ...next, conditions: [...conditions, added] };
 	}
 	const combat = next.combat ?? EMPTY_COMBAT;
-	if (combat.concentration && next.conditions.some((c) => INCAPACITATING.has(conditionKey(c.conditionContentId)))) {
+	if (combat.concentration && isIncapacitated(next)) {
 		next = { ...next, combat: { ...combat, concentration: null } };
 	}
 	return endLostSpells(next);

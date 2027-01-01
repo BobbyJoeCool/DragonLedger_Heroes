@@ -345,6 +345,9 @@ const EFFECT_FIELDS: Record<MechanicalEffect["type"], Record<string, FieldRule>>
 	SenseGrant: { sense: ["darkvision", "blindsight", "tremorsense", "truesight"], range: "number", operation: ["set", "add", "max"], "orAdd?": "number" },
 	ResourceGrant: { resourceKey: "string", displayName: "string", maxFormula: "string", resetOn: ["shortRest", "longRest", "dawn", "never"] },
 	DiceBonus: { target: ["attack", "save", "check", "weaponDamage"], dice: "string", "subtract?": "boolean", "skillKey?": "string", "damageType?": "string" },
+	Advantage: { state: ["advantage", "disadvantage"], roll: ["attack", "check", "initiative", "save", "deathSave", "d20"], "ability?": ABILITY_KEYS, "skillKey?": "string", "when?": "string", "unlessIncapacitated?": "boolean" },
+	AttacksAgainst: { state: ["advantage", "disadvantage"], "when?": "string" },
+	SaveFailure: { abilities: "abilities" },
 	Custom: { description: "string" },
 };
 

@@ -43,7 +43,7 @@ export interface SpeedModifierEffect extends BaseEffect {
 	type: "SpeedModifier";
 	mode: "walk" | "fly" | "swim" | "climb" | "burrow";
 	amount: number;
-	/** "multiply" is for the walking speed, after everything that adds to it (Haste: 2, Slow: 0.5). */
+	/** "multiply" is for the walking speed, after everything that adds to it (Haste: 2, Slow: 0.5). By 0 stops every speed ("Your Speed is 0 and can't increase"). */
 	operation: "set" | "add" | "multiply";
 	/** What the character can't wear for it to count. A Monk's speed needs no armor and no shield. */
 	condition?: "noArmor" | "noArmorOrShield" | "noHeavyArmor";
@@ -132,6 +132,38 @@ export interface DiceBonusEffect extends BaseEffect {
 	damageType?: string;
 }
 
+/** A kind of roll advantage can be for. "d20" is every D20 Test. */
+export type AdvantageRoll = "attack" | "check" | "initiative" | "save" | "deathSave" | "d20";
+
+/** Advantage or Disadvantage on the character's own rolls (Cloak of Elvenkind, Poisoned). */
+export interface AdvantageEffect extends BaseEffect {
+	type: "Advantage";
+	state: "advantage" | "disadvantage";
+	roll: AdvantageRoll;
+	/** Only checks or saves with this ability. */
+	ability?: AbilityKey;
+	/** Only checks with this skill. */
+	skillKey?: string;
+	/** What has to be going on for it, in the rules' words ("against spells"). The sheet can't know, so the player says so after rolling. */
+	when?: string;
+	/** It stops while the character is Incapacitated (Danger Sense). */
+	unlessIncapacitated?: boolean;
+}
+
+/** Advantage or Disadvantage that others have on attack rolls against the character (Blur, Blinded). */
+export interface AttacksAgainstEffect extends BaseEffect {
+	type: "AttacksAgainst";
+	state: "advantage" | "disadvantage";
+	/** Which attacks, in words that follow "Advantage" ("if the attacker is within 5 feet of you"); every attack when missing. */
+	when?: string;
+}
+
+/** Saving throws that fail whatever is rolled (Paralyzed: Strength and Dexterity). */
+export interface SaveFailureEffect extends BaseEffect {
+	type: "SaveFailure";
+	abilities: AbilityKey[];
+}
+
 export interface CustomEffect extends BaseEffect {
 	type: "Custom";
 	description: string;
@@ -147,4 +179,7 @@ export type MechanicalEffect =
 	| SenseGrantEffect
 	| ResourceGrantEffect
 	| DiceBonusEffect
+	| AdvantageEffect
+	| AttacksAgainstEffect
+	| SaveFailureEffect
 	| CustomEffect;

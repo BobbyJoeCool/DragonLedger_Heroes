@@ -456,6 +456,7 @@ it("doesn't let the level-up before an undone one be undone", async () => {
 
 it("keeps a draft saved while another transaction is open, even when that one rolls back", async () => {
 	const id = await createDraft(DRAFT);
+	/** Ends the wait, so the other transaction fails; set by the promise below. */
 	let fail: () => void = () => undefined;
 	const blocked = new Promise<void>((resolve) => (fail = resolve));
 	const failing = inTransaction(async (tx) => {
@@ -535,6 +536,25 @@ describe("hit points from a species trait", () => {
 		expect((await charDb.getCharacterState(id)).currentHp).toBe(20);
 	});
 
+	it("counts a condition from when it's added until it's removed, also after the character is opened again", async () => {
+		const id = await createDraft(DRAFT);
+		await finishDraft(id, DRAFT, CONTENT);
+		const store = useCharacterStore.getState();
+		await store.loadCharacter(id);
+		/** @returns The names of what gives the character advantage or disadvantage. */
+		const sources = () => useCharacterStore.getState().resolvedEffects!.advantages.map((a) => a.source?.name);
+		expect(sources()).toEqual([]);
+		await store.saveState({ ...useCharacterStore.getState().activeState!, conditions: [{ conditionContentId: "srd-2024_poisoned" }] });
+		expect(sources()).toEqual(["Poisoned", "Poisoned"]);
+		await store.loadCharacter(id);
+		expect(sources()).toEqual(["Poisoned", "Poisoned"]);
+		await store.saveSettings({ featureOverrides: { "condition:srd-2024_poisoned": { switchedOff: true } } });
+		expect(sources()).toEqual([]);
+		await store.saveSettings({ featureOverrides: {} });
+		await store.saveState({ ...useCharacterStore.getState().activeState!, conditions: [] });
+		expect(sources()).toEqual([]);
+	});
+
 	it("lowers the maximum and current HP when an effect is switched off, and gives the maximum back", async () => {
 		const id = await createDraft(DRAFT);
 		await finishDraft(id, DRAFT, CONTENT);
@@ -556,6 +576,18 @@ describe("hit points from a species trait", () => {
 		const id = await createDraft(DRAFT);
 		await charDb.addRollHistoryEntry({ characterId: id, rollType: "initiative", label: "Initiative", components: [], grandTotal: 5, advantageState: null, rawD20Rolls: null, modifiers: [{ label: "Alert", amount: 2, source: { kind: "feature", key: "a", name: "Alert" } } as never], context: null });
 		expect((await charDb.getRollHistory(id, 1))[0].modifiers).toEqual([{ label: "Alert", amount: 2 }]);
+	});
+
+	it("changes what a roll's history row says, and nothing else of it", async () => {
+		const id = await createDraft(DRAFT);
+		const roll = { characterId: id, rollType: "savingThrow", label: "Wisdom saving throw", components: [{ label: "d20", formula: "1d20", rolls: [4], subtotal: 4 }], grandTotal: 5, advantageState: null, rawD20Rolls: [4], modifiers: [{ label: "Wisdom modifier", amount: 1 }], context: { reasons: [] } };
+		const other = await charDb.addRollHistoryEntry(roll);
+		const row = await charDb.addRollHistoryEntry(roll);
+		const change = { components: [{ label: "d20", formula: "2d20", rolls: [4, 17], subtotal: 17 }], grandTotal: 18, advantageState: "advantage" as const, rawD20Rolls: [4, 17], context: { reasons: ["Mantle"] } };
+		await charDb.updateRollHistoryRoll(row, change);
+		const history = await charDb.getRollHistory(id, 5);
+		expect(history.find((e) => e.id === row)).toMatchObject({ ...change, label: roll.label, modifiers: roll.modifiers });
+		expect(history.find((e) => e.id === other)).toMatchObject({ grandTotal: 5, rawD20Rolls: [4] });
 	});
 
 	it("keeps damage that was still being saved when the feat was removed, and follows edited text", async () => {

@@ -305,10 +305,10 @@ function waitingNote(entry: InventoryEntry, item: ContentItem, effects: ItemEffe
 }
 
 /** What a switch leaves alone, by what gives the effects. */
-const STAYS = { feature: "The feature stays on the sheet.", item: "The item stays as it is.", spell: "The spell stays active." };
+const STAYS = { feature: "The feature stays on the sheet.", item: "The item stays as it is.", spell: "The spell stays active.", condition: "The condition stays, and its switches are remembered for the next time." };
 
 /**
- * The switches of a feature's, an item's or an active spell's effects: one for all of them when
+ * The switches of a feature's, an item's, an active spell's or a condition's effects: one for all of them when
  * there are several, one per effect, then the text.
  *
  * Side effect: the switches save the character's settings.
@@ -320,7 +320,7 @@ const STAYS = { feature: "The feature stays on the sheet.", item: "The item stay
  * @param props.note - Something to say above the switches, or null.
  * @returns The panel's content.
  */
-export function EffectSwitches({ sourceKey, effects, what, text, note = null }: { sourceKey: string; effects: SourcedEffect[]; what: "feature" | "item" | "spell"; text: string | null; note?: string | null }) {
+export function EffectSwitches({ sourceKey, effects, what, text, note = null }: { sourceKey: string; effects: SourcedEffect[]; what: "feature" | "item" | "spell" | "condition"; text: string | null; note?: string | null }) {
 	const t = useTheme();
 	const override = useCharacterStore((s) => s.activeSettings.featureOverrides?.[sourceKey]);
 	const level = useCharacterStore((s) => s.characterLevel);
@@ -338,7 +338,13 @@ export function EffectSwitches({ sourceKey, effects, what, text, note = null }: 
 		setFailed(false);
 		saveFeatureOverride(sourceKey, change).catch(() => setFailed(true));
 	};
-	if (!effects.length) return <PopupText testID="feature-effects-none">{`This ${what} doesn't change any numbers.`}</PopupText>;
+	if (!effects.length)
+		return (
+			<>
+				<PopupText testID="feature-effects-none">{what === "condition" ? "This condition doesn't change anything the sheet counts." : `This ${what} doesn't change any numbers.`}</PopupText>
+				{text ? <PopupText testID="feature-effects-text">{text}</PopupText> : null}
+			</>
+		);
 
 	/**
 	 * Switches one effect off or on.

@@ -17,7 +17,10 @@
  * - "You have a Swim Speed of N feet." Climb, fly and burrow work too.
  * - "Your Hit Point maximum increases by N for each level you have attained."
  * - "Your spell save DC and spell attack bonus each increase by N."
- * - Every sentence that works for a feature: speeds, senses, resistances, a base Armor Class.
+ * - Every sentence that works for a feature: speeds, senses, resistances, a
+ *   base Armor Class, Advantage and Disadvantage.
+ *
+ * Armor marked as giving Disadvantage on Stealth checks does so without any text.
  *
  * An item's sentences often say more than one thing ("…, and you know
  * Abyssal"), so each part is read by itself. What has to be turned on, lasts
@@ -31,7 +34,9 @@
 import type { CharacterClass, FeatureOverride, InventoryEntry } from "../types/character";
 import type { ContentItem } from "../types/content";
 import type { FlatBonusEffect, MechanicalEffect, SpeedModifierEffect } from "../types/mechanicalEffects";
-import { ABILITY_WORDS, OFFERS_OPTIONS, TEMPORARY, effectKind, readSentence, sentencesOf, type SourcedEffect, type TextContext } from "./featureText";
+import { ABILITY_WORDS } from "./abilities";
+import { readAdvantage } from "./advantageText";
+import { OFFERS_OPTIONS, TEMPORARY, effectKind, readSentence, sentencesOf, type SourcedEffect, type TextContext } from "./featureText";
 import { itemFor, itemName } from "./inventory";
 import { isWeapon } from "./sheetStats";
 import { SKILL_NAMES } from "./skills";
@@ -64,8 +69,8 @@ const USING = "(?:you(?:'re| are)? )?(wear(?:ing)?|hold(?:ing)?|wield(?:ing)?|ca
 const USE_FIRST = new RegExp(`^(?:while|when|as long as) ${USING} ${THE_ITEM}${ITS_NAME}, (.+)$`);
 /** "… while you wear this cloak" */
 const USE_LAST = new RegExp(`^(.+?),? while ${USING} ${THE_ITEM}${ITS_NAME}$`);
-/** "While the weapon is on your person, …" */
-const ON_PERSON = /^while (?:it|this|the)\b[^,]*\bon your person, (.+)$/;
+/** "While the weapon is on your person, …", "As long as this weapon is within your reach and you are attuned to it, …" */
+const ON_PERSON = /^(?:while|as long as) (?:it|this|the)\b[^,]*\b(?:on your person|within your reach\b[^,]*), (.+)$/;
 /** "You gain the following benefits", or "This medallion provides three benefits while it is on your person". */
 const BENEFITS = /\b(?:the following|these|provides \w+)(?: \w+)? (?:benefits?|effects?|properties)\b/;
 /** A sentence that starts like this is about something that isn't always true. Being without armor can be checked. */
@@ -73,7 +78,9 @@ const DEPENDS = /^(?:if|when|whenever|while|once|as long as|during|for|in|on|at)
 /** A part of a sentence that says when the rest of it is true. */
 const QUALIFIED = /\b(?:if|when|whenever|while|until|unless|as long as|instead|only|except)\b/;
 /** Between two things a sentence says about the character. */
-const NEXT_PART = /,? and (?=(?:you|your|can)\b)|, (?=(?:you|your)\b)/;
+const NEXT_PART = /,? and (?=(?:you|your|can|spell attack rolls have|attack rolls against you have)\b)|, (?=(?:you|your)\b)/;
+/** Mithral has the Stealth mark of the armor it's made like, and its text says it doesn't count. */
+const QUIET_ARMOR = /\bimposes disadvantage on dexterity \(stealth\) checks\b[^.]*\bdoesn['\u2019]t\b/i;
 
 const BONUS = /^you (?:gain|have) a (?:\+(\d+) )?bonus to (.+)$/;
 /** "…determined by the Shield's rarity, in addition to the Shield's normal bonus to AC" */
@@ -245,7 +252,7 @@ function readPart(part: string, item: ContentItem, entryId: string, ctx: TextCon
 }
 
 /**
- * Reads everything an item's text does to the sheet's numbers.
+ * Reads everything an item's text does to the sheet's numbers, and what its armor does to Stealth.
  *
  * @param item - The item, with its text.
  * @param entryId - Its inventory entry.
@@ -254,10 +261,15 @@ function readPart(part: string, item: ContentItem, entryId: string, ctx: TextCon
  */
 export function readItemText(item: ContentItem, entryId: string, ctx: TextContext): ItemTextEffect[] {
 	const text = item.description;
-	if (!text || OFFERS_OPTIONS.test(text)) return [];
 	const out: ItemTextEffect[] = [];
+	if (item.stealthDisadvantage && !QUIET_ARMOR.test(text ?? "")) {
+		out.push({ effect: { type: "Advantage", id: "armor-stealth", state: "disadvantage", roll: "check", skillKey: "stealth" }, use: "worn" });
+	}
+	if (!text || OFFERS_OPTIONS.test(text)) return out;
 	// A sentence that doesn't say "while wearing it" counts too, unless an earlier one was about something temporary.
 	let plainUse: ItemUse | null = "worn";
+	/** The same, before something temporary. */
+	let usualUse: ItemUse = "worn";
 	for (const sentence of sentencesOf(text)) {
 		const s = sentence.replace(/^in addition, /, "");
 		const longer = LONGER_DARKVISION.exec(s);
@@ -288,10 +300,16 @@ export function readItemText(item: ContentItem, entryId: string, ctx: TextContex
 			continue;
 		}
 		if (BENEFITS.test(rest)) {
-			plainUse = /\bon your person\b/.test(s) ? "carried" : (said ?? "worn");
+			plainUse = usualUse = /\bon your person\b/.test(s) ? "carried" : (said ?? "worn");
 			continue;
 		}
-		if (!/^(?:you|your|if you|while you|when you)\b/.test(rest)) continue;
+		if (!/^(?:you|your|if you|while you|when you)\b/.test(rest)) {
+			// The rules can also say it about the item or an attacker: "the robe gives you Advantage on…", "any creature has Disadvantage on attack rolls against you".
+			const use = said ?? plainUse;
+			const pieces = rest.split(NEXT_PART).map((p) => [p, readAdvantage(p)] as const);
+			if (use && !pieces.some(([p, read]) => !read && QUALIFIED.test(p))) out.push(...pieces.flatMap(([, read]) => read ?? []).map((effect) => ({ effect, use })));
+			continue;
+		}
 		const weapons: string[] = [];
 		// "If you aren't wearing armor, your base Armor Class is…" is one thing, with its condition.
 		const parts = (/^you/.test(rest) ? rest.split(NEXT_PART) : [rest]).map((p) => p.replace(/^you also /, "you "));
@@ -302,7 +320,9 @@ export function readItemText(item: ContentItem, entryId: string, ctx: TextContex
 		for (const effect of read.flatMap((r) => r ?? [])) {
 			const own = effect.type === "FlatBonus" && effect.weaponId !== undefined;
 			if (own && !isWeapon(item)) continue;
-			const use = said ?? plainUse;
+			// Advantage for a situation is only offered after a roll, so it can come after something temporary (Scarab of Protection).
+			const offered = effect.type === "Advantage" && effect.when !== undefined;
+			const use = said ?? plainUse ?? (offered ? usualUse : null);
 			// After something temporary, a weapon's own bonus is most likely part of it.
 			if (use) out.push({ effect, use: own ? "attack" : use });
 		}

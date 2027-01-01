@@ -1,8 +1,8 @@
 /**
  * The roll engine behind every roll popup (docs/UI_DESIGN.md, "Interaction
- * rules → Rolls"): d20 tests with advantage and disadvantage, automatic
- * advantage from the character's own conditions, Exhaustion's penalty, and
- * damage rolls under each critical-hit rule.
+ * rules → Rolls"): d20 tests with advantage and disadvantage, what of it the
+ * character's own effects give, saves that fail by themselves, Exhaustion's
+ * penalty, and damage rolls under each critical-hit rule.
  *
  * Pure functions. Dice come from {@link rollDie}, which uses Math.random.
  */
@@ -10,10 +10,11 @@
 import type { CritRule } from "../types/character";
 import { rollDice, rollDie, type AdvantageState } from "./dice";
 import { EXHAUSTION_EFFECTS } from "./conditions";
-import type { DiceBonus, EffectSource } from "./mechanicalEffects";
+import type { DiceBonus, EffectSource, RollAdvantage, SaveFailure } from "./mechanicalEffects";
+import { situationText } from "./situationText";
 
-/** What kind of d20 test is being rolled; decides which conditions apply. */
-export type D20TestKind = "attack" | "check" | "save" | "initiative";
+/** What kind of d20 test is being rolled; decides which effects apply. */
+export type D20TestKind = "attack" | "check" | "save" | "initiative" | "deathSave";
 
 /** One labelled part of a bonus, shown in breakdowns ("Strength modifier +4"). */
 export interface BonusPart {
@@ -31,33 +32,26 @@ export interface AdvantageSource {
 	reason: string;
 }
 
-/** What a condition does to the character's own d20 tests (2024 rules). */
-interface ConditionRule {
-	/** Condition name shown in reasons. */
-	name: string;
-	/** d20 test kinds it gives advantage on. */
-	advantage?: D20TestKind[];
-	/** d20 test kinds it gives disadvantage on. */
-	disadvantage?: D20TestKind[];
-	/** Saving throw abilities it gives disadvantage on. */
-	saveDisadvantage?: string[];
+/** Advantage or disadvantage that depends on what the roll is for, which only the player knows. */
+export interface AdvantageSituation extends AdvantageSource {
+	/** Tells the situations of a roll apart. */
+	key: string;
+	/** When it counts, in the rules' words ("against spells"). */
+	when: string;
 }
 
-/**
- * The 2024 conditions that change the character's own rolls. Initiative is a
- * Dexterity check, so conditions that affect checks affect initiative too.
- * Conditions that only change rolls against the character (or make saves fail
- * outright) aren't listed.
- */
-const CONDITION_RULES: Record<string, ConditionRule> = {
-	blinded: { name: "Blinded", disadvantage: ["attack"] },
-	frightened: { name: "Frightened", disadvantage: ["attack", "check", "initiative"] },
-	incapacitated: { name: "Incapacitated", disadvantage: ["initiative"] },
-	invisible: { name: "Invisible", advantage: ["attack", "initiative"] },
-	poisoned: { name: "Poisoned", disadvantage: ["attack", "check", "initiative"] },
-	prone: { name: "Prone", disadvantage: ["attack"] },
-	restrained: { name: "Restrained", disadvantage: ["attack"], saveDisadvantage: ["DEX"] },
-};
+/** What a d20 test is, for finding what applies to it. */
+export interface D20Test {
+	kind: D20TestKind;
+	/** The ability of a check or save ("DEX"). Initiative is always a Dexterity check. */
+	ability?: string;
+	/** For a skill check, the skill ("stealth"). */
+	skillKey?: string;
+	/** The save is to keep concentrating, so what helps with that counts by itself. */
+	concentration?: boolean;
+	/** The character is Incapacitated now, which stops some advantage (Danger Sense). */
+	incapacitated?: boolean;
+}
 
 /**
  * Turns a condition content id into its rules key: "poisoned" and
@@ -72,29 +66,75 @@ export function conditionKey(conditionId: string): string {
 }
 
 /**
- * Lists the advantage and disadvantage the character's conditions give a d20 test.
+ * Whether advantage on some roll covers a test.
  *
- * @param conditionIds - Content ids of the character's active conditions.
- * @param kind - The kind of test being rolled.
- * @param saveAbility - For saves, the ability ("DEX"), so Restrained can apply.
- * @returns One source per condition that applies, in the order given.
+ * @param a - The advantage.
+ * @param test - The test.
+ * @returns True when the test is one of its rolls.
  */
-export function conditionAdvantage(
-	conditionIds: string[],
-	kind: D20TestKind,
-	saveAbility?: string,
-): AdvantageSource[] {
-	const sources: AdvantageSource[] = [];
-	for (const id of conditionIds) {
-		const rule = CONDITION_RULES[conditionKey(id)];
-		if (!rule) continue;
-		if (rule.advantage?.includes(kind)) sources.push({ state: "advantage", reason: rule.name });
-		const dis =
-			rule.disadvantage?.includes(kind) ||
-			(kind === "save" && saveAbility !== undefined && rule.saveDisadvantage?.includes(saveAbility));
-		if (dis) sources.push({ state: "disadvantage", reason: rule.name });
+function covers(a: Pick<RollAdvantage, "roll" | "ability" | "skillKey">, test: D20Test): boolean {
+	switch (a.roll) {
+		case "d20":
+			return true;
+		case "save":
+			// A Death Saving Throw is a saving throw without an ability.
+			return test.kind === "save" ? !a.ability || a.ability === test.ability : test.kind === "deathSave" && !a.ability;
+		case "check":
+			if (test.kind !== "check" && test.kind !== "initiative") return false;
+			if (a.skillKey !== undefined) return a.skillKey === test.skillKey;
+			return !a.ability || a.ability === (test.kind === "initiative" ? "DEX" : test.ability);
+		default:
+			return a.roll === test.kind;
 	}
-	return sources;
+}
+
+/**
+ * The advantage and disadvantage a d20 test has: what always applies, and what
+ * depends on the situation. Sources that give the same in the same situation are one entry.
+ *
+ * @param advantages - What the character's features, items, spells and conditions give.
+ * @param test - The test.
+ * @returns The sources that count by themselves, and the situations the player can add.
+ */
+export function advantageForTest(advantages: readonly RollAdvantage[], test: D20Test): { always: AdvantageSource[]; situations: AdvantageSituation[] } {
+	const always: AdvantageSource[] = [];
+	const situations = new Map<string, AdvantageSituation>();
+	for (const a of advantages) {
+		if (!covers(a, test) || (a.unlessIncapacitated && test.incapacitated)) continue;
+		const reason = a.source?.name ?? "An effect";
+		if (!a.when || (test.concentration && /\bconcentration\b/.test(a.when))) {
+			if (!always.some((x) => x.state === a.state && x.reason === reason)) always.push({ state: a.state, reason });
+			continue;
+		}
+		const key = `${a.state}:${a.when}`;
+		const same = situations.get(key);
+		if (!same) situations.set(key, { key, state: a.state, when: a.when, reason });
+		else if (!same.reason.split(", ").includes(reason)) same.reason += `, ${reason}`;
+	}
+	return { always, situations: [...situations.values()] };
+}
+
+/**
+ * What makes a saving throw fail whatever is rolled (Paralyzed, for Strength and Dexterity).
+ *
+ * @param failures - What the character's effects say about failing saves.
+ * @param test - The test.
+ * @returns The names of the causes; none when the roll decides.
+ */
+export function automaticFailures(failures: readonly SaveFailure[], test: D20Test): string[] {
+	if (test.kind !== "save") return [];
+	return [...new Set(failures.flatMap((f) => (f.abilities.some((a) => a === test.ability) ? [f.source?.name ?? "An effect"] : [])))];
+}
+
+/**
+ * Says what a situation is and gives, for its button: "Against spells: Advantage".
+ *
+ * @param situation - The situation.
+ * @returns The label.
+ */
+export function situationLabel({ when, state }: Pick<AdvantageSituation, "when" | "state">): string {
+	const text = situationText(when);
+	return `${text[0].toUpperCase()}${text.slice(1)}: ${state === "advantage" ? "Advantage" : "Disadvantage"}`;
 }
 
 /**
@@ -151,7 +191,7 @@ export function exhaustionParts(exhaustionLevel: number, setByHand = false): Bon
  * @returns The ones that apply.
  */
 export function diceForTest(bonuses: readonly DiceBonus[], kind: D20TestKind, skillKey?: string): DiceBonus[] {
-	const target = kind === "initiative" ? "check" : kind;
+	const target = kind === "initiative" ? "check" : kind === "deathSave" ? "save" : kind;
 	return bonuses.filter((b) => b.target === target && (b.skillKey === undefined || b.skillKey === skillKey));
 }
 
@@ -209,7 +249,7 @@ export interface D20TestResult {
  *
  * @param parts - Bonus parts to add (modifier, proficiency, Exhaustion...).
  * @param chosen - Advantage the player chose (long press), or null.
- * @param sources - Automatic sources (from conditions) to combine with the choice.
+ * @param sources - Automatic sources (from the character's effects) to combine with the choice.
  * @returns The result.
  */
 export function rollD20Test(
@@ -217,9 +257,23 @@ export function rollD20Test(
 	chosen: AdvantageState = null,
 	sources: AdvantageSource[] = [],
 ): D20TestResult {
+	return readD20Test([rollDie(20)], parts, chosen, sources);
+}
+
+/**
+ * Works out a d20 test from dice already rolled, so advantage can be added to
+ * a roll or taken off it without rolling it again. The first d20 always stays.
+ *
+ * @param rolled - The d20s so far, first one first. A second is rolled when the test needs it and it isn't there.
+ * @param parts - Bonus parts to add.
+ * @param chosen - Advantage the player chose, or null.
+ * @param sources - The sources to combine with the choice.
+ * @returns The result.
+ */
+export function readD20Test(rolled: readonly number[], parts: BonusPart[], chosen: AdvantageState, sources: AdvantageSource[]): D20TestResult {
 	const all: AdvantageSource[] = chosen ? [{ state: chosen, reason: "Chosen" }, ...sources] : sources;
 	const advantage = combineAdvantage(all);
-	const dice = advantage ? [rollDie(20), rollDie(20)] : [rollDie(20)];
+	const dice = advantage ? [rolled[0], rolled[1] ?? rollDie(20)] : [rolled[0]];
 	let keptIndex = 0;
 	if (advantage === "advantage") keptIndex = dice[1] > dice[0] ? 1 : 0;
 	if (advantage === "disadvantage") keptIndex = dice[1] < dice[0] ? 1 : 0;
