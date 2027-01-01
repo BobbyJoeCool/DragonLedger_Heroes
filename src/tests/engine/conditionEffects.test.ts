@@ -50,7 +50,7 @@ describe("conditionEffectList", () => {
 		["charmed", []],
 		["exhaustion", []],
 		["grappled", ["Speed 0", "Disadvantage on attack rolls against any target other than the grappler"]],
-		["invisible", ["Advantage on Initiative", "Attacks against you: Disadvantage", "Advantage on attack rolls"]],
+		["invisible", ["Advantage on Initiative", "Attacks against you: Disadvantage unless the attacker can see you", "Advantage on attack rolls"]],
 		["paralyzed", ["Speed 0", "Strength and Dexterity saving throws fail", "Attacks against you: Advantage", "Disadvantage on Initiative"]],
 		["petrified", ["Speed 0", "Attacks against you: Advantage", "Strength and Dexterity saving throws fail", "Resistance: all damage", "Disadvantage on Initiative"]],
 		["prone", ["Disadvantage on attack rolls", "Attacks against you: Advantage if the attacker is within 5 feet of you", "Attacks against you: Disadvantage if the attacker is farther away"]],
@@ -73,8 +73,28 @@ describe("conditionEffectList", () => {
 
 	it("reads a custom condition, and ends when two name each other", () => {
 		const rows = rowsOf({ cursed: "You have the Marked condition. Your Speed is halved.", marked: "You have the Cursed condition. You take a −2 penalty to AC." });
-		expect(does("cursed", rows)).toEqual(["Speed halved"]);
+		expect(does("cursed", rows)).toEqual(["Speed halved", "−2 Armor Class"]);
 		expect(does("marked", rowsOf({ ...TEXTS, marked: "You have the Poisoned condition. You gain a +1 bonus to AC." }))).toEqual(["+1 Armor Class", "Disadvantage on attack rolls", "Disadvantage on ability checks"]);
+	});
+
+	it("counts what several conditions bring once, under the condition's own badge when the character has it", () => {
+		const rows = rowsOf({ marked: "You gain a +1 bonus to AC.", cursed: "You have the Marked condition.", hunted: "You have the Marked condition." });
+		/**
+		 * The names of the conditions whose effect counts.
+		 *
+		 * @param ids - The conditions the character has.
+		 * @param off - The one that's switched off, if any.
+		 * @returns The names.
+		 */
+		const from = (ids: string[], off?: string) =>
+			countingConditionEffects(ids.map((conditionContentId) => ({ conditionContentId })), rows, [], off ? { [conditionSourceKey(off)]: { switchedOff: true } } : {}).map((e) => e.source.key);
+		expect(from(["cursed", "marked", "hunted"])).toEqual([conditionSourceKey("marked")]);
+		expect(from(["cursed", "hunted"])).toEqual([conditionSourceKey("cursed")]);
+		// One that's switched off leaves it to the other.
+		expect(from(["cursed", "marked"], "marked")).toEqual([conditionSourceKey("cursed")]);
+		// Without the Compendium's texts, the rules' own conditions do the same.
+		const own = countingConditionEffects([{ conditionContentId: "srd-2024_stunned" }, { conditionContentId: "srd-2024_paralyzed" }], {}, []);
+		expect(own.filter((e) => e.effect.type === "Advantage")).toHaveLength(1);
 	});
 
 	it("switches off one effect or the whole condition", () => {

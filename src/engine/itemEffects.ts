@@ -70,15 +70,22 @@ const USE_FIRST = new RegExp(`^(?:while|when|as long as) ${USING} ${THE_ITEM}${I
 /** "… while you wear this cloak" */
 const USE_LAST = new RegExp(`^(.+?),? while ${USING} ${THE_ITEM}${ITS_NAME}$`);
 /** "While the weapon is on your person, …", "As long as this weapon is within your reach and you are attuned to it, …" */
-const ON_PERSON = /^(?:while|as long as) (?:it|this|the)\b[^,]*\b(?:on your person|within your reach\b[^,]*), (.+)$/;
+const ON_PERSON = /^(?:while|as long as) (?:it|this|the)\b[^,]*\b(?:on your person|within your reach(?: and you(?:'re| are) attuned to it)?), (.+)$/;
 /** "You gain the following benefits", or "This medallion provides three benefits while it is on your person". */
 const BENEFITS = /\b(?:the following|these|provides \w+)(?: \w+)? (?:benefits?|effects?|properties)\b/;
 /** A sentence that starts like this is about something that isn't always true. Being without armor can be checked. */
 const DEPENDS = /^(?:if|when|whenever|while|once|as long as|during|for|in|on|at) (?!you aren't wearing (?:any )?armor\b)/;
+/** One of those that's over right away, or a curse that lasts as long as the attunement, so what follows still counts. */
+const NOTHING_TO_TURN_ON = /^(?:(?:if|when|whenever) you (?:hit|fail|succeed|roll)|as long as you remain cursed)\b/;
 /** A part of a sentence that says when the rest of it is true. */
 const QUALIFIED = /\b(?:if|when|whenever|while|until|unless|as long as|instead|only|except)\b/;
 /** Between two things a sentence says about the character. */
 const NEXT_PART = /,? and (?=(?:you|your|can|spell attack rolls have|attack rolls against you have)\b)|, (?=(?:you|your)\b)/;
+/** When a benefit stops for a while, said after it (Cloak of Displacement), and how the sheet says it. */
+const SUSPENDED: [RegExp, string][] = [
+	[/^if you take damage, (?:the|this) property ceases to function until the start of your next turn$/, "you took damage since your last turn"],
+	[/^(?:the|this) property is suppressed while your speed is 0$/, "your Speed is 0"],
+];
 /** Mithral has the Stealth mark of the armor it's made like, and its text says it doesn't count. */
 const QUIET_ARMOR = /\bimposes disadvantage on dexterity \(stealth\) checks\b[^.]*\bdoesn['\u2019]t\b/i;
 
@@ -268,8 +275,10 @@ export function readItemText(item: ContentItem, entryId: string, ctx: TextContex
 	if (!text || OFFERS_OPTIONS.test(text)) return out;
 	// A sentence that doesn't say "while wearing it" counts too, unless an earlier one was about something temporary.
 	let plainUse: ItemUse | null = "worn";
-	/** The same, before something temporary. */
-	let usualUse: ItemUse = "worn";
+	/** The same, for advantage in a situation: it also counts after something that only takes a moment, such as a Reaction. */
+	let usualUse: ItemUse | null = "worn";
+	/** When what the text said about attackers doesn't count. */
+	const suspended: string[] = [];
 	for (const sentence of sentencesOf(text)) {
 		const s = sentence.replace(/^in addition, /, "");
 		const longer = LONGER_DARKVISION.exec(s);
@@ -277,8 +286,17 @@ export function readItemText(item: ContentItem, entryId: string, ctx: TextContex
 			for (const { effect } of out) if (effect.type === "SenseGrant" && effect.sense === "darkvision") effect.orAdd = Number(longer[1]);
 			continue;
 		}
+		const against = out.findLast(({ effect }) => effect.type === "AttacksAgainst")?.effect;
+		const stops = against && SUSPENDED.find(([pattern]) => pattern.test(s))?.[1];
+		if (stops && against.type === "AttacksAgainst") {
+			suspended.push(stops);
+			against.when = `unless ${suspended.join(" or ")}`;
+			continue;
+		}
 		if (TEMPORARY.test(s)) {
 			plainUse = null;
+			// What has to be turned on or lasts a while can be what gives the rest.
+			if (TEMPORARY.test(s.replace(/\breaction\b/g, ""))) usualUse = null;
 			continue;
 		}
 		const first = USE_FIRST.exec(s);
@@ -297,6 +315,7 @@ export function readItemText(item: ContentItem, entryId: string, ctx: TextContex
 			}
 			// What follows can be a result of it ("If you do, …"), so only sentences that say when they count are read from here.
 			plainUse = null;
+			if (!NOTHING_TO_TURN_ON.test(rest)) usualUse = null;
 			continue;
 		}
 		if (BENEFITS.test(rest)) {
@@ -320,7 +339,7 @@ export function readItemText(item: ContentItem, entryId: string, ctx: TextContex
 		for (const effect of read.flatMap((r) => r ?? [])) {
 			const own = effect.type === "FlatBonus" && effect.weaponId !== undefined;
 			if (own && !isWeapon(item)) continue;
-			// Advantage for a situation is only offered after a roll, so it can come after something temporary (Scarab of Protection).
+			// Advantage for a situation is only offered after a roll, so it can come after a Reaction (Scarab of Protection) or a hit (Holy Avenger).
 			const offered = effect.type === "Advantage" && effect.when !== undefined;
 			const use = said ?? plainUse ?? (offered ? usualUse : null);
 			// After something temporary, a weapon's own bonus is most likely part of it.

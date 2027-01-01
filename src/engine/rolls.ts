@@ -88,6 +88,9 @@ function covers(a: Pick<RollAdvantage, "roll" | "ability" | "skillKey">, test: D
 	}
 }
 
+/** "To maintain concentration", for every concentration save and not only some of them. */
+const ANY_CONCENTRATION = /^to (?:maintain|keep) (?:your )?concentration(?: on (?:an?|any) spells?)?(?: when you take damage)?$/;
+
 /**
  * The advantage and disadvantage a d20 test has: what always applies, and what
  * depends on the situation. Sources that give the same in the same situation are one entry.
@@ -102,7 +105,7 @@ export function advantageForTest(advantages: readonly RollAdvantage[], test: D20
 	for (const a of advantages) {
 		if (!covers(a, test) || (a.unlessIncapacitated && test.incapacitated)) continue;
 		const reason = a.source?.name ?? "An effect";
-		if (!a.when || (test.concentration && /\bconcentration\b/.test(a.when))) {
+		if (!a.when || (test.concentration && ANY_CONCENTRATION.test(a.when))) {
 			if (!always.some((x) => x.state === a.state && x.reason === reason)) always.push({ state: a.state, reason });
 			continue;
 		}

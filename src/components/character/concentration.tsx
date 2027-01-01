@@ -165,10 +165,11 @@ function rollConcentrationSave(popup: PopupController, dc: number, classes: Reco
 	const spell = state?.combat?.concentration;
 	const parts = conSaveParts(classes);
 	if (!state || !spell || !parts) return;
-	const sources = autoNow() ? ownAdvantage(CON_SAVE).always : [];
+	const { always, fails } = ownAdvantage(CON_SAVE);
+	const sources = autoNow() ? always : [];
 	const bonuses = [...parts, ...rollBonusDice(ownDice("save"))];
 	const result = rollD20Test(bonuses, null, sources);
-	const kept = result.total >= dc;
+	const kept = !fails.length && result.total >= dc;
 	const next = kept ? state : dropConcentration(state);
 	if (!kept) void store.saveState(next);
 	void recordStateChange(
@@ -180,7 +181,7 @@ function rollConcentrationSave(popup: PopupController, dc: number, classes: Reco
 			advantageState: result.advantage,
 			rawD20Rolls: result.dice,
 			modifiers: bonuses,
-			context: { dc, kept },
+			context: { dc, kept, ...(fails.length ? { fails } : {}) },
 		},
 		state,
 		next,
@@ -191,7 +192,7 @@ function rollConcentrationSave(popup: PopupController, dc: number, classes: Reco
 		testID: "concentration-result",
 		children: (
 			<View>
-				<D20ResultView result={result} reason={describeAdvantage(sources)} testID="concentration" />
+				<D20ResultView result={result} reason={describeAdvantage(sources)} fails={fails} testID="concentration" />
 				<PopupText testID="concentration-outcome">
 					{kept ? `Concentration on ${spell.name} holds.` : `Concentration on ${spell.name} ends.`}
 				</PopupText>

@@ -184,6 +184,8 @@ export function sentencesOf(text: string): string[] {
 				.replace(/^\s*(?:[-*•]\s+)?\*{2,3}[^*]+\*{2,3}\s*/, "")
 				.replace(/[*_]/g, "")
 				.replace(/[\u2018\u2019]/g, "'")
+				// The rules print penalties with a true minus sign.
+				.replace(/\u2212/g, "-")
 				// The period of "10 ft." only ends the sentence before a capital or at the end.
 				.replace(/\bft\.(?=\s+[A-Z]|\s*$)/g, "feet.")
 				.replace(/\bft\b\.?/g, "feet")

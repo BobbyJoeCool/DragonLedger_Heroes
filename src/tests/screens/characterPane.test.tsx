@@ -663,6 +663,22 @@ describe("concentration", () => {
 		expect(current().combat.concentration).not.toBeNull();
 	});
 
+	it("ends concentration when the save fails by itself, whatever was rolled, and says why", async () => {
+		seed({ combat: concentrating });
+		const hex = { kind: "condition" as const, key: "condition:dazed", name: "Dazed" };
+		useCharacterStore.setState({ resolvedEffects: resolveSourcedEffects([{ effect: { type: "SaveFailure", id: "f", abilities: ["CON"] }, source: hex }], 5) });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("hp-capsule"));
+		fireEvent.press(screen.getByTestId("hp-add-1"));
+		await act(async () => void fireEvent.press(screen.getByTestId("hp-apply")));
+		rollFaces(20, 19);
+		await act(async () => void fireEvent.press(screen.getByRole("button", { name: "Roll save" })));
+		expect(screen.getByTestId("concentration-fails")).toHaveTextContent("Fails automatically: Dazed");
+		expect(screen.getByTestId("concentration-outcome")).toHaveTextContent("Concentration on Bless ends.");
+		expect(current().combat.concentration).toBeNull();
+		expect(lastRoll()).toMatchObject({ rollType: "concentration", context: { kept: false, fails: ["Dazed"] } });
+	});
+
 	it("opens what gives the save bonus on top of the check, which follows a change made there", async () => {
 		const chain = { kind: "item" as const, key: "item:chain-mail", name: "Chain Mail" };
 		/**

@@ -1,7 +1,8 @@
 # Conditions as effects (#98): Elara (Wizard 2, Speed 30) gets Restrained, Paralyzed and Frightened.
 # Speed drops to 0 and a line under Core Stats names what gives attackers Advantage; the line opens the
 # condition's card, where the effect on Speed is switched off and on again. A Strength save then says it
-# fails, and Frightened is a button on a check that adds the second d20. It removes the conditions again.
+# fails, and Frightened is a button on a check that adds the second d20 and takes it back; Roll history
+# follows. It removes the conditions again. Like Combat and dice, it needs a Roll history without an earlier run's.
 # Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
 appId: host.exp.Exponent
 name: Conditions
@@ -107,8 +108,34 @@ onFlowComplete:
     id: "check-STR-die-1"
 - assertVisible: "Rolled with disadvantage: Frightened.*"
 - takeScreenshot: conditions-situation-added
+# A second tap takes it back, and a third adds the same d20 again.
+- tapOn:
+    id: "check-STR-situation-0"
+- assertNotVisible:
+    id: "check-STR-die-1"
+- tapOn:
+    id: "check-STR-situation-0"
+- assertVisible:
+    id: "check-STR-die-1"
 - tapOn:
     id: "check-STR-result-close"
+
+# Roll history has the one check, with what it came to. (No other flow rolls a Strength check.)
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-roll-history"
+- assertVisible:
+    id: "roll-history"
+- assertVisible: "1d20 with disadvantage.*"
+- assertVisible: ".*fails automatically: Paralyzed"
+- assertVisible: "Strength ability check"
+- assertNotVisible:
+    text: "Strength ability check"
+    index: 1
+- takeScreenshot: conditions-history
+- tapOn:
+    id: "roll-history-close"
 
 - runFlow: subflows/remove-conditions.yaml
 - scrollUntilVisible:

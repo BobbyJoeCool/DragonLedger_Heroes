@@ -89,7 +89,14 @@ describe("readSpellText", () => {
 		expect(reads(spellRow("Foresight", "You touch a willing creature. For the duration, the target has Advantage on D20 Tests, and other creatures have Disadvantage on attack rolls against it."))).toEqual(["Advantage on D20 Tests", "Attacks against you: Disadvantage"]);
 		expect(reads(spellRow("Holy Aura", "While in the aura, creatures of your choice have Advantage on all saving throws, and other creatures have Disadvantage on attack rolls against them.", { range: "Self" }))).toEqual(["Advantage on saving throws", "Attacks against you: Disadvantage"]);
 		expect(reads(spellRow("Protection from Poison", "For the duration, the target has Advantage on saving throws to avoid or end the Poisoned condition, and it has Resistance to Poison damage."))).toEqual(["Advantage on saving throws to avoid or end the Poisoned condition", "Resistance: poison"]);
-		expect(reads(spellRow("Shining Smite", "Until the spell ends, the target sheds Bright Light in a 5-foot radius, attack rolls against it have Advantage, and it can't benefit from the Invisible condition."))).toEqual(["Attacks against you: Advantage"]);
+		const smite = "The target hit by the strike takes an extra 2d6 Radiant damage from the attack. Until the spell ends, the target sheds Bright Light in a 5-foot radius, attack rolls against it have Advantage, and it can't benefit from the Invisible condition.";
+		expect(reads(spellRow("Faerie Light", smite))).toEqual(["Attacks against you: Advantage"]);
+		// Cast on oneself, the target is the one who's hit.
+		expect(reads(spellRow("Shining Smite", smite, { range: "Self" }))).toEqual([]);
+	});
+
+	it("keeps Advantage and Disadvantage of one spell that are for different situations", () => {
+		expect(reads(spellRow("Odd Ward", "The target has Advantage on saving throws against spells. The target has Disadvantage on saving throws against poison."))).toEqual(["Advantage on saving throws against spells", "Disadvantage on saving throws against poison"]);
 	});
 
 	it("tells the caster from the character in a spell on someone else", () => {
@@ -165,6 +172,27 @@ describe("spellEffectList", () => {
 		const active = [on(SPELLS.aid, { id: "a" }), on(SPELLS.aid, { id: "b", castLevel: 3, castBy: "self" })];
 		expect(spellEffectList(active, ROWS, [])!.map((e) => e.counts)).toEqual([false, true]);
 		expect(resolve(active).flatBonuses.maxHp).toBe(10);
+	});
+
+	it("counts one casting of a spell with a choice, the latest of two that are as strong", () => {
+		const enhance = spellRow("Enhance Ability", "You touch a creature and choose Strength, Dexterity, Intelligence, Wisdom, or Charisma. For the duration, the target has Advantage on ability checks using the chosen ability.", { level: 2 });
+		const rows = { ...ROWS, [enhance.id]: enhance };
+		const [dex, cha] = [on(enhance, { id: "a", choice: { value: "DEX", label: "Dexterity" } }), on(enhance, { id: "b", choice: { value: "CHA", label: "Charisma" } })];
+		/**
+		 * The abilities that get advantage.
+		 *
+		 * @param active - The castings.
+		 * @param overrides - The player's switches.
+		 * @returns The abilities.
+		 */
+		const abilities = (active: ActiveSpell[], overrides: Record<string, FeatureOverride> = {}) => countingSpellEffects(active, rows, [], overrides).map((e) => e.effect.type === "Advantage" && e.effect.ability);
+		expect(abilities([dex, cha])).toEqual(["CHA"]);
+		expect(abilities([{ ...dex, castLevel: 3 }, cha])).toEqual(["DEX"]);
+		expect(abilities([dex, cha], { [spellSourceKey("b")]: { switchedOff: true } })).toEqual(["DEX"]);
+		const guided = ["stealth", "arcana"].map((value) => on(SPELLS.guidance, { id: value, choice: { value, label: value } }));
+		expect(resolve(guided).diceBonuses.map((d) => d.skillKey)).toEqual(["arcana"]);
+		const wards = ["fire", "cold"].map((value) => on(SPELLS.protectionFromEnergy, { id: value, choice: { value, label: value } }));
+		expect(resolve(wards).damageResistances).toEqual({ cold: "resistance" });
 	});
 
 	it("counts two casters' Magic Weapons on two weapons", () => {

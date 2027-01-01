@@ -29,7 +29,8 @@
  * after. Conditions and anything that asks for an action stay text.
  *
  * Spells of the same name don't add up: each thing they change counts once,
- * from the one cast at the highest level. Pure functions, no side effects.
+ * from the one cast at the highest level. Two castings with another choice (Guidance's
+ * skill) count once as well, the latest of two that are as strong. Pure functions, no side effects.
  */
 
 import { ABILITY_KEYS, type ActiveSpell, type CharacterClass, type FeatureOverride } from "../types/character";
@@ -70,6 +71,8 @@ const NEXT_STATEMENT = new RegExp(`(?:;|,)(?: and)? (?=(?:it|its|you|your|other 
 const AGAINST = /^(.*\battack rolls? against )(it|them|you|the (?:target|creature))\b(.*)$/;
 /** A statement about the target by name; "it" is only the target after one of these ("it" can also be a wall or an eye). */
 const NAMES_TARGET = new RegExp(`^${TARGET}\\b`);
+/** A statement about the target, or about attack rolls against it. */
+const STRUCK = new RegExp(`^(?:its?|${TARGET})\\b|\\battack rolls? against (?:it|the (?:target|creature))\\b`);
 /** Only true some of the time, so the sheet can't count what follows (Wind Walk's cloud form). */
 const SOMETIMES = /^(?:if|when|whenever|while|once|during|on|as|at)\b/;
 /** Shield of Faith: the bonus comes after what the spell looks like. */
@@ -150,6 +153,8 @@ export function higherLevelText(spell: Pick<ContentSpell, "extraData">): string 
  * @returns The statement about "you", or null when it's about someone else.
  */
 function aboutYou(statement: string, self: boolean): string | null {
+	// In a spell on the caster, "the target" and "it" are who they strike with it (Shining Smite).
+	if (self && STRUCK.test(statement)) return null;
 	const against = AGAINST.exec(statement);
 	// "Other creatures have Disadvantage on attack rolls against it." In a spell on someone else, "you" is its caster.
 	if (against && !/^(?:it|its|you|your)\b/.test(statement) && !NAMES_TARGET.test(statement)) return against[2] === "you" && !self ? null : `${against[1]}you${against[3]}`;
@@ -247,8 +252,7 @@ export function readSpellText(spell: ContentSpell, cast: Pick<ActiveSpell, "cast
 	const self = isSelfSpell(spell);
 	const found: MechanicalEffect[] = [];
 	for (const sentence of sentencesOf(text)) {
-		// The rules print penalties with a true minus sign.
-		const s = sentence.replace(/\u2212/g, "-").replace(LASTING_FIRST, "").replace(LASTING_LAST, "");
+		const s = sentence.replace(LASTING_FIRST, "").replace(LASTING_LAST, "");
 		const d20 = D20_DICE.exec(sentence);
 		if (d20) {
 			const subtract = d20[1] === "must subtract" ? { subtract: true } : {};
@@ -274,7 +278,7 @@ export function readSpellText(spell: ContentSpell, cast: Pick<ActiveSpell, "cast
 	}
 	const higher = higherLevelText(spell);
 	// Enlarge/Reduce gives Advantage one way and Disadvantage the other, and the sheet doesn't know which was picked.
-	const both = new Set(found.flatMap((e) => (e.type === "Advantage" && found.some((x) => x.type === "Advantage" && x.state !== e.state && x.roll === e.roll && x.ability === e.ability) ? [e] : [])));
+	const both = new Set(found.flatMap((e) => (e.type === "Advantage" && found.some((x) => x.type === "Advantage" && x.state !== e.state && x.roll === e.roll && x.ability === e.ability && x.skillKey === e.skillKey && x.when === e.when) ? [e] : [])));
 	return found.filter((e) => !both.has(e as AdvantageEffect)).map((effect) => atLevel(effect, higher, cast.castLevel ?? spell.level));
 }
 
@@ -324,6 +328,20 @@ export function castLevelsThatMatter(spell: ContentSpell): number[] {
 }
 
 /**
+ * Whether an effect is for what was picked when the spell started (Guidance's skill, Enhance Ability's ability, a damage type).
+ *
+ * @param effect - The effect.
+ * @param choice - What was picked, if anything.
+ * @returns True when it is. A picked weapon isn't included: each weapon is its own target.
+ */
+function isChosen(effect: MechanicalEffect, choice: string | undefined): boolean {
+	if (choice === undefined) return false;
+	if (effect.type === "DamageResistance") return effect.damageTypes.length === 1 && effect.damageTypes[0] === choice;
+	if (effect.type === "DiceBonus") return effect.skillKey === choice;
+	return effect.type === "Advantage" && effect.ability === choice;
+}
+
+/**
  * Every effect of the spells active on a character, whether it counts now or not.
  *
  * @param active - The active spells.
@@ -347,16 +365,25 @@ export function spellEffectList(
 		const o = overrides?.[source.key];
 		return readSpellText(spell, entry, ctx).map((effect) => {
 			const effectKey = effectKind(effect);
-			return { effect, source, effectKey, spellId: entry.spellId, level, off: !!o?.switchedOff || !!o?.effectsOff?.includes(effectKey) };
+			return { effect, source, effectKey, spellId: entry.spellId, choice: entry.choice?.value, level, off: !!o?.switchedOff || !!o?.effectsOff?.includes(effectKey) };
 		});
 	});
 	/** What already counts, by spell and what it changes. */
 	const taken = new Set<string>();
 	const counting = new Set<object>();
-	for (const e of [...read].sort((a, b) => b.level - a.level)) {
+	/**
+	 * Whether an effect is for what was picked for its spell.
+	 *
+	 * @param e - The effect, with its casting's choice.
+	 * @returns True when it is.
+	 */
+	const chosen = (e: (typeof read)[number]) => isChosen(e.effect, e.choice);
+	// Between two that are as strong, the rules take the latest. That only matters when something else was picked for it.
+	for (const e of [...read.filter((x) => !chosen(x)), ...read.filter(chosen).reverse()].sort((a, b) => b.level - a.level)) {
 		// Two casters can each make a different weapon magic.
 		const weapon = e.effect.type === "FlatBonus" ? (e.effect.weaponId ?? "") : "";
-		const id = `${e.spellId}|${e.effectKey}|${weapon}`;
+		// Another skill, ability or damage type picked for the same spell is still the same spell.
+		const id = `${e.spellId}|${chosen(e) ? `chosen:${e.effect.type}` : e.effectKey}|${weapon}`;
 		if (!taken.has(id)) counting.add(e);
 		// One that's switched off leaves its place to the next casting.
 		if (!e.off) taken.add(id);

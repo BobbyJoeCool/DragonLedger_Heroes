@@ -121,6 +121,13 @@ describe("advantageForTest", () => {
 		expect(situations).toMatchObject([{ reason: "Cloak, Ring" }]);
 	});
 
+	it("doesn't count advantage that's only for some concentration saves", () => {
+		const ward = [{ state: "advantage" as const, roll: "save" as const, when: "to maintain concentration against spell damage" }];
+		expect(advantageForTest(ward, { kind: "save", ability: "CON", concentration: true }).always).toEqual([]);
+		const caster = [{ ...ward[0], when: "to maintain your concentration on a spell when you take damage" }];
+		expect(advantageForTest(caster, { kind: "save", ability: "CON", concentration: true }).always).toHaveLength(1);
+	});
+
 	it("counts advantage for concentration by itself on that save only", () => {
 		const mind = [{ state: "advantage" as const, roll: "save" as const, ability: "CON" as const, when: "to maintain concentration" }];
 		expect(advantageForTest(mind, { kind: "save", ability: "CON", concentration: true })).toMatchObject({ always: [{}], situations: [] });
