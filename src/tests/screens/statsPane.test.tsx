@@ -24,6 +24,7 @@ jest.mock("../../db/characterDb", () => ({
 	saveStateWithHistory: jest.fn(async () => {}),
 	saveCharacterSettings: jest.fn(async () => {}),
 	addRollHistoryEntry: jest.fn(async () => "roll-id"),
+	updateRollHistoryRoll: jest.fn(async () => {}),
 	getRollHistory: jest.fn(async () => []),
 }));
 
@@ -229,6 +230,49 @@ describe("proficiency and abilities", () => {
 		fireEvent.press(screen.getByTestId("save-WIS"));
 		expect(screen.getByTestId("save-WIS-total")).toHaveTextContent("14");
 		expect(lastRoll()).toMatchObject({ rollType: "savingThrow", grandTotal: 14 });
+	});
+
+	it("rolls a save that fails by itself, and says what makes it fail", async () => {
+		const paralyzed = { kind: "condition" as const, key: "condition:srd-2024_paralyzed", name: "Paralyzed" };
+		useCharacterStore.setState({ resolvedEffects: resolveSourcedEffects([{ effect: { type: "SaveFailure", id: "f", abilities: ["STR", "DEX"] }, source: paralyzed }], 5) });
+		await renderPane();
+		rollD20(18, 18);
+		fireEvent.press(screen.getByTestId("save-DEX"));
+		expect(screen.getByTestId("save-DEX-total")).toHaveTextContent("18");
+		expect(screen.getByTestId("save-DEX-fails")).toHaveTextContent("Fails automatically: Paralyzed");
+		expect(lastRoll()).toMatchObject({ grandTotal: 18, context: { fails: ["Paralyzed"] } });
+		fireEvent.press(screen.getByTestId("save-DEX-result-close"));
+		fireEvent.press(screen.getByTestId("save-WIS"));
+		expect(screen.queryByTestId("save-WIS-fails")).toBeNull();
+	});
+
+	it("gives advantage only to the skill or ability it's for, and a button to the situation", async () => {
+		const cloak = { kind: "item" as const, key: "item:c", name: "Cloak of Elvenkind" };
+		const mantle = { kind: "item" as const, key: "item:m", name: "Mantle of Spell Resistance" };
+		useCharacterStore.setState({
+			resolvedEffects: resolveSourcedEffects(
+				[
+					{ effect: { type: "Advantage", id: "a", state: "advantage", roll: "check", ability: "DEX", skillKey: "stealth" }, source: cloak },
+					{ effect: { type: "Advantage", id: "b", state: "advantage", roll: "save", when: "against spells" }, source: mantle },
+				],
+				5,
+			),
+		});
+		await renderPane();
+		rollD20(5, 15, 7, 8, 19);
+		fireEvent.press(screen.getByTestId("skill-stealth-bonus"));
+		expect(screen.getByTestId("skill-stealth-reason")).toHaveTextContent(/Cloak of Elvenkind/);
+		expect(screen.getByTestId("skill-stealth-total")).toHaveTextContent("15");
+		fireEvent.press(screen.getByTestId("skill-stealth-result-close"));
+		fireEvent.press(screen.getByTestId("check-DEX"));
+		expect(screen.queryByTestId("check-DEX-reason")).toBeNull();
+		fireEvent.press(screen.getByTestId("check-DEX-result-close"));
+
+		fireEvent.press(screen.getByTestId("save-CHA"));
+		expect(screen.getByText("Mantle of Spell Resistance")).toBeTruthy();
+		await act(async () => void fireEvent.press(screen.getByRole("button", { name: "Against spells: Advantage" })));
+		expect(screen.getByTestId("save-CHA-total")).toHaveTextContent("22");
+		expect(charDb.updateRollHistoryRoll).toHaveBeenCalledWith("roll-id", expect.objectContaining({ grandTotal: 22, rawD20Rolls: [8, 19] }));
 	});
 
 	it("offers the breakdown and three ways to roll a check on long press", async () => {

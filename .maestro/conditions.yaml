@@ -1,0 +1,149 @@
+# Conditions as effects (#98): Elara (Wizard 2, Speed 30) gets Restrained, Paralyzed and Frightened.
+# Speed drops to 0 and a line under Core Stats names what gives attackers Advantage; the line opens the
+# condition's card, where the effect on Speed is switched off and on again. A Strength save then says it
+# fails, and Frightened is a button on a check that adds the second d20 and takes it back; Roll history
+# follows. It removes the conditions again. Like Combat and dice, it needs a Roll history without an earlier run's.
+# Scrolls get 60 s instead of Maestro's default 20 s: one swipe takes about 5 s on GitHub's runners.
+appId: host.exp.Exponent
+name: Conditions
+onFlowComplete:
+  # Only when a step above failed: take off what it left on.
+  - runFlow: subflows/open-app.yaml
+  - tapOn: "Elara Brightleaf.*"
+  - runFlow: subflows/remove-conditions.yaml
+---
+- runFlow: subflows/open-app.yaml
+- tapOn: "Elara Brightleaf.*"
+# The sheet opens on the pane used last.
+- tapOn:
+    id: "sheet-tab-character"
+- scrollUntilVisible:
+    element:
+      id: "conditions-add"
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: "conditions-add"
+- tapOn:
+    id: "condition-pick-restrained"
+- assertVisible:
+    id: "condition-restrained"
+
+# Speed is 0, and the line under the stats opens the condition.
+- scrollUntilVisible:
+    element:
+      id: "trait-attacksAgainst"
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- assertVisible: "Speed 0 feet"
+- assertVisible: "Attacks against you: Advantage \\(Restrained\\)"
+- takeScreenshot: conditions-stats
+- tapOn:
+    id: "trait-attacksAgainst"
+- tapOn: "Advantage, Restrained"
+- assertVisible:
+    id: "condition-rules"
+- takeScreenshot: conditions-card
+# Its effect on Speed is the first one.
+- tapOn:
+    id: "feature-effect-0"
+- tapOn:
+    id: "condition-rules-close"
+- assertVisible: "Speed 30 feet"
+
+# Switched on again from the badge, with a long press.
+- scrollUntilVisible:
+    element:
+      id: "condition-restrained"
+    direction: UP
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- longPressOn:
+    id: "condition-restrained"
+- tapOn:
+    id: "feature-effect-0"
+- tapOn:
+    id: "condition-rules-close"
+
+- tapOn:
+    id: "conditions-add"
+- tapOn:
+    id: "condition-pick-paralyzed"
+- tapOn:
+    id: "conditions-add"
+- tapOn:
+    id: "condition-pick-frightened"
+
+# A save that fails by itself is rolled, and says so.
+- tapOn:
+    id: "sheet-tab-stats"
+- scrollUntilVisible:
+    element:
+      id: "save-STR"
+    centerElement: true
+    direction: UP
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: "save-STR"
+- assertVisible: "Fails automatically: Paralyzed"
+- takeScreenshot: conditions-fails
+- tapOn:
+    id: "save-STR-result-close"
+
+# Frightened depends on what the character sees, so it's a button: it adds the second d20 to the roll.
+- tapOn:
+    id: "check-STR"
+- assertVisible:
+    id: "check-STR-die-0"
+- assertNotVisible:
+    id: "check-STR-die-1"
+- takeScreenshot: conditions-situation
+- tapOn:
+    id: "check-STR-situation-0"
+- assertVisible:
+    id: "check-STR-die-1"
+- assertVisible: "Rolled with disadvantage: Frightened.*"
+- takeScreenshot: conditions-situation-added
+# A second tap takes it back, and a third adds the same d20 again.
+- tapOn:
+    id: "check-STR-situation-0"
+- assertNotVisible:
+    id: "check-STR-die-1"
+- tapOn:
+    id: "check-STR-situation-0"
+- assertVisible:
+    id: "check-STR-die-1"
+- tapOn:
+    id: "check-STR-result-close"
+
+# Roll history has the one check, with what it came to. (No other flow rolls a Strength check.)
+- tapOn:
+    id: "sheet-menu-button"
+- tapOn:
+    id: "menu-roll-history"
+- assertVisible:
+    id: "roll-history"
+- assertVisible: "1d20 with disadvantage.*"
+- assertVisible: ".*fails automatically: Paralyzed"
+- assertVisible: "Strength ability check"
+- assertNotVisible:
+    text: "Strength ability check"
+    index: 1
+- takeScreenshot: conditions-history
+- tapOn:
+    id: "roll-history-close"
+
+- runFlow: subflows/remove-conditions.yaml
+- scrollUntilVisible:
+    element: "Speed 30 feet"
+    centerElement: true
+    timeout: 60000
+- assertNotVisible:
+    id: "trait-attacksAgainst"
+- tapOn:
+    id: "sheet-home"
+- assertVisible: "Elara Brightleaf.*"

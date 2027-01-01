@@ -16,6 +16,16 @@ import type {
 } from "./mechanicalEffects";
 import { rollD20, type AdvantageState, type D20RollResult } from "./dice";
 
+/** The abilities by name in lower case. */
+export const ABILITY_WORDS: Record<string, AbilityKey> = {
+	strength: "STR",
+	dexterity: "DEX",
+	constitution: "CON",
+	intelligence: "INT",
+	wisdom: "WIS",
+	charisma: "CHA",
+};
+
 export const SKILLS: Record<string, AbilityKey> = {
 	acrobatics: "DEX",
 	animalHandling: "WIS",

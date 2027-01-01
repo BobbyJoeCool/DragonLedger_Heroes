@@ -6,10 +6,11 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Touchable } from "../gestures";
+import { Button } from "../ui/Button";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS } from "../../theme/tokens";
 import type { EffectSource } from "../../engine/mechanicalEffects";
-import { signed, type BonusPart, type D20TestResult, type DamageResult } from "../../engine/rolls";
+import { signed, situationLabel, type AdvantageSituation, type BonusPart, type D20TestResult, type DamageResult } from "../../engine/rolls";
 
 /**
  * One die's face: a small framed number.
@@ -61,9 +62,10 @@ export function DieFace({
  * @param props.result - The roll.
  * @param props.testID - Test id prefix.
  * @param props.reason - The automatic advantage sentence, when there is one.
+ * @param props.fails - What makes the save fail whatever was rolled.
  * @returns The result layout.
  */
-export function D20ResultView({ result, reason, testID }: { result: D20TestResult; reason: string | null; testID?: string }) {
+export function D20ResultView({ result, reason, fails = [], testID }: { result: D20TestResult; reason: string | null; fails?: string[]; testID?: string }) {
 	const t = useTheme();
 	const bonus = result.bonus === 0 ? "" : result.bonus > 0 ? ` + ${result.bonus}` : ` − ${Math.abs(result.bonus)}`;
 	const formula =
@@ -75,6 +77,11 @@ export function D20ResultView({ result, reason, testID }: { result: D20TestResul
 			{reason ? (
 				<View testID={testID ? `${testID}-reason` : undefined} style={[styles.reason, { borderColor: t.border, backgroundColor: t.surface }]}>
 					<Text style={[styles.reasonText, { color: t.ink }]}>{reason}</Text>
+				</View>
+			) : null}
+			{fails.length ? (
+				<View testID={testID ? `${testID}-fails` : undefined} style={[styles.reason, { borderColor: t.danger, backgroundColor: t.surface }]}>
+					<Text style={[styles.reasonText, { color: t.danger }]}>{`Fails automatically: ${fails.join(", ")}`}</Text>
 				</View>
 			) : null}
 			<Text style={[styles.formula, { color: t.muted }]}>{formula}</Text>
@@ -92,6 +99,33 @@ export function D20ResultView({ result, reason, testID }: { result: D20TestResul
 			</Text>
 			<BonusDiceLines parts={result.parts} testID={testID ? `${testID}-bonus-dice` : undefined} />
 		</View>
+	);
+}
+
+/**
+ * The situations that would change a roll, each with a button that adds it or
+ * takes it back: "Against spells: Advantage", under what gives it.
+ *
+ * @param props.situations - The situations.
+ * @param props.picked - The keys of the ones that count.
+ * @param props.onToggle - Adds a situation or takes it back.
+ * @param props.testID - Test id prefix.
+ * @returns The buttons, or nothing when there are none.
+ */
+export function Situations({ situations, picked, onToggle, testID }: { situations: AdvantageSituation[]; picked: readonly string[]; onToggle: (key: string) => void; testID: string }) {
+	const t = useTheme();
+	return (
+		<>
+			{situations.map((s, i) => {
+				const on = picked.includes(s.key);
+				return (
+					<View key={s.key} style={styles.situation}>
+						<Text style={[styles.formula, { color: t.muted }]}>{on ? `${s.reason} · counted, tap to take it back` : s.reason}</Text>
+						<Button label={situationLabel(s)} variant={on ? "primary" : "secondary"} onPress={() => onToggle(s.key)} testID={`${testID}-situation-${i}`} />
+					</View>
+				);
+			})}
+		</>
 	);
 }
 
@@ -166,6 +200,12 @@ export function BreakdownTable({
 }) {
 	const t = useTheme();
 	const sum = total ?? parts.reduce((s, p) => s + p.amount, 0);
+	/**
+	 * Writes an amount, with its sign unless the table is for a plain number.
+	 *
+	 * @param n - The amount.
+	 * @returns The text.
+	 */
 	const fmt = (n: number) => (unsigned ? String(n) : signed(n));
 	return (
 		<View testID={testID} style={[styles.table, { borderColor: t.border, backgroundColor: t.surface }]}>
@@ -222,6 +262,7 @@ const styles = StyleSheet.create({
 	reason: { alignSelf: "stretch", borderWidth: 1, borderRadius: 8, paddingVertical: 6, paddingHorizontal: 10 },
 	reasonText: { fontFamily: FONTS.body, fontSize: 15 },
 	formula: { fontFamily: FONTS.body, fontSize: 16 },
+	situation: { alignItems: "center", gap: 4, marginTop: 10 },
 	diceRow: { flexDirection: "row", gap: 8 },
 	die: { width: 44, height: 44, borderWidth: 2, borderRadius: 6, alignItems: "center", justifyContent: "center" },
 	struckDie: { opacity: 0.6 },

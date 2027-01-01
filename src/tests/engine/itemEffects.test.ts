@@ -103,7 +103,42 @@ describe("reading an item's text", () => {
 			"While wearing it, you gain the following benefits. Poison Resistance. You have Resistance to Poison damage. Spider Climb. You have a Climb Speed equal to your Speed and can move up, down, and across vertical surfaces and along ceilings, while leaving your hands free.";
 		expect(reads(arachnida)).toEqual(["Resistance: poison [worn]", "Climb speed equal to your Speed [worn]"]);
 		const scarab = "This beetle-shaped medallion provides three benefits while it is on your person. Defense. You gain a +1 bonus to Armor Class. Spell Resistance. You have Advantage on saving throws against spells.";
-		expect(reads(scarab)).toEqual(["+1 Armor Class [carried]"]);
+		expect(reads(scarab)).toEqual(["+1 Armor Class [carried]", "Advantage on saving throws against spells [carried]"]);
+	});
+
+	it("reads advantage, also when the sentence is about the item or an attacker", () => {
+		expect(reads("While you wear this cloak, Wisdom (Perception) checks made to perceive you have Disadvantage, and you have Advantage on Dexterity (Stealth) checks.")).toEqual(["Advantage on Stealth checks [worn]"]);
+		expect(reads("The robe gives you Advantage on Wisdom (Perception) checks that rely on sight.")).toEqual(["Advantage on Perception checks that rely on sight [worn]"]);
+		expect(reads("While you wear this cloak, it magically projects an illusion, causing any creature to have Disadvantage on attack rolls against you. If you take damage, the property ceases to function until the start of your next turn. This property is suppressed while your Speed is 0.")).toEqual(["Attacks against you: Disadvantage unless you took damage since your last turn or your Speed is 0 [worn]"]);
+		expect(reads("While holding this Shield, you have Advantage on saving throws against spells and other magical effects, and spell attack rolls have Disadvantage against you.")).toEqual([
+			"Advantage on saving throws against spells and other magical effects [worn]",
+			"Attacks against you: Disadvantage on spell attack rolls [worn]",
+		]);
+		const warning = "As long as this weapon is within your reach and you are attuned to it, you and allies within 30 feet of you gain the following benefits.\n\n**Supernatural Readiness.** Each subject has Advantage on its Initiative rolls.";
+		expect(reads(warning)).toEqual(["Advantage on Initiative [carried]"]);
+	});
+
+	it("offers advantage for a situation after something temporary, and doesn't count the kind that's always on", () => {
+		const avenger = "When you hit a Fiend with it, that creature takes an extra 2d10 Radiant damage. You and all creatures Friendly to you in the Emanation have Advantage on saving throws against spells.";
+		expect(reads(avenger)).toEqual(["Advantage on saving throws against spells [worn]"]);
+		expect(reads("As a Bonus Action, you can light it for 1 hour. You have Advantage on ability checks.")).toEqual([]);
+		const reaction = "If you fail a saving throw, you can take a Reaction to expend 1 charge. You have Advantage on saving throws against spells.";
+		expect(reads(reaction)).toEqual(["Advantage on saving throws against spells [worn]"]);
+	});
+
+	it("doesn't offer advantage that has to be turned on first", () => {
+		expect(reads("You can take a Bonus Action to activate it for 1 minute. You have Advantage on saving throws against spells.")).toEqual([]);
+		expect(reads("While the ring glows, it sheds light. You have Advantage on saving throws against spells.")).toEqual([]);
+	});
+
+	it("keeps a requirement the app can't check after \"within your reach\"", () => {
+		expect(reads("As long as this weapon is within your reach and in dim light, you gain a +1 bonus to Armor Class.")).toEqual([]);
+		expect(reads("As long as this weapon is within your reach, you gain a +1 bonus to Armor Class.")).toEqual(["+1 Armor Class [carried]"]);
+	});
+
+	it("gives Disadvantage on Stealth in armor that's marked with it, except Mithral", () => {
+		expect(reads("", { stealthDisadvantage: true })).toEqual(["Disadvantage on Stealth checks [worn]"]);
+		expect(reads("Mithral is a light, flexible metal. If the armor normally imposes Disadvantage on Dexterity (Stealth) checks or has a Strength requirement, the mithral version of the armor doesn\u2019t.", { stealthDisadvantage: true })).toEqual([]);
 	});
 
 	it("reads a condition the sheet knows, and leaves one it doesn't as text", () => {

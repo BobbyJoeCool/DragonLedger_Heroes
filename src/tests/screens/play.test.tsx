@@ -16,7 +16,7 @@ import { recordStateChange } from "../../components/character/stateHistory";
 import { openRollHistory, rollDetail } from "../../components/play/rollHistory";
 import { useCharacterStore } from "../../store/characterStore";
 import { useSettingsStore } from "../../store/settingsStore";
-import { resolveMechanicalEffects } from "../../engine/mechanicalEffects";
+import { resolveMechanicalEffects, resolveSourcedEffects } from "../../engine/mechanicalEffects";
 import { EMPTY_COMBAT } from "../../engine/vitals";
 import type { AppSettings, CharacterState, RollHistoryEntry } from "../../types/character";
 import * as charDb from "../../db/characterDb";
@@ -91,7 +91,7 @@ function makeState(change: Partial<CharacterState> = {}): CharacterState {
 function seed(change: Partial<CharacterState> = {}) {
 	useCharacterStore.setState({
 		activeCharacterId: "c1",
-		activeCharacter: { id: "c1", name: "Drake", raceId: "srd-2024_human" } as never,
+		activeCharacter: { id: "c1", name: "Drake", raceId: "srd-2024_human", baseAbilityScores: { STR: 16, DEX: 12, CON: 14, INT: 8, WIS: 10, CHA: 16 } } as never,
 		activeState: makeState(change),
 		activeClasses: [{ id: "k1", characterId: "c1", classId: "srd-2024_paladin", subclassId: null, level: 5, order: 0 }],
 		resolvedEffects: resolveMechanicalEffects([], 5),
@@ -174,6 +174,17 @@ describe("combat bar", () => {
 		fireEvent.press(screen.getByTestId("combat-initiative-roll-result-close"));
 		expect(screen.getByTestId("combat-round")).toHaveTextContent("Round 1");
 		expect(screen.getByLabelText("Initiative 15, roll again")).toBeTruthy();
+	});
+
+	it("changes the Initiative when a situation is added to the roll, and nothing else", async () => {
+		const gift = { kind: "feature" as const, key: "g", name: "Forest Born" };
+		useCharacterStore.setState({ resolvedEffects: resolveSourcedEffects([{ effect: { type: "Advantage", id: "a", state: "advantage", roll: "initiative", when: "in a forest" }, source: gift }], 5) });
+		await renderHarness();
+		rollFaces(20, 4, 17);
+		await act(async () => void fireEvent.press(screen.getByTestId("start-combat")));
+		expect(current().combat!.initiative).toBe(5);
+		await act(async () => void fireEvent.press(screen.getByRole("button", { name: "In a forest: Advantage" })));
+		expect(current()).toMatchObject({ inCombat: true, combat: { round: 1, initiative: 18 } });
 	});
 
 	it("takes Exhaustion off the Initiative it rolls, but not off one set by hand", async () => {
@@ -357,6 +368,7 @@ describe("roll history", () => {
 	it("logs the maximum with HP changes only", async () => {
 		useCharacterStore.setState({ activeCharacterId: "c1", computedMaxHp: 52 });
 		const entry = { rollType: "healing" as const, label: "Healed", components: [], grandTotal: null, advantageState: null, rawD20Rolls: null, modifiers: null };
+		/** @returns The context of every entry written so far. */
 		const contexts = () => jest.mocked(charDb.addRollHistoryEntry).mock.calls.map(([e]) => e.context);
 		jest.mocked(charDb.addRollHistoryEntry).mockClear();
 		await recordStateChange(entry, makeState(), makeState({ currentHp: 45 }));
@@ -469,6 +481,11 @@ describe("roll history", () => {
 		});
 		expect(screen.getByText("1d20 with advantage (4 | 18 → 18) + 3")).toBeTruthy();
 		expect(screen.getByText("2d20 with disadvantage (7 | 2 → 2, 11 | 15 → 11)")).toBeTruthy();
+	});
+
+	it("says what made a save fail by itself", () => {
+		const save = entry("r8", "savingThrow", "Dexterity saving throw", { components: [{ label: "d20", formula: "1d20", rolls: [18], subtotal: 18 }], grandTotal: 18, context: { fails: ["Paralyzed"] } });
+		expect(rollDetail(save)).toBe("1d20 (18) · fails automatically: Paralyzed");
 	});
 
 	it("shows the doubled dice of a double-damage crit", async () => {

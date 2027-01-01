@@ -1,5 +1,5 @@
 /**
- * Adds up every effect a character has (from features, feats, worn items and active spells)
+ * Adds up every effect a character has (from features, feats, worn items, active spells and conditions)
  * into what the sheet's calculations use, keeping what gives each part. Pure
  * functions, no side effects.
  */
@@ -16,6 +16,9 @@ import type {
 	SenseGrantEffect,
 	ResourceGrantEffect,
 	DiceBonusEffect,
+	AdvantageEffect,
+	AttacksAgainstEffect,
+	SaveFailureEffect,
 } from "../types/mechanicalEffects";
 import type { NumberOverrides } from "../types/character";
 import { characterProficiency, proficiencyBonus } from "./abilities";
@@ -25,11 +28,11 @@ import { parseDamageFormula } from "./rolls";
 
 /** What a change to a number comes from, so the sheet can name it and open it. */
 export interface EffectSource {
-	kind: "feature" | "item" | "spell";
+	kind: "feature" | "item" | "spell" | "condition";
 	/**
 	 * A feature's key in the Notes pane (its content id, "saved:<row>" or "custom:<row>"). For an item, "item:<entry id>"
 	 * when one of its effects gives the number, or its content id for the armor or shield itself.
-	 * For a spell, "spell:<active spell's entry id>".
+	 * For a spell, "spell:<active spell's entry id>"; for a condition, "condition:<its content id>".
 	 */
 	key: string;
 	name: string;
@@ -102,6 +105,21 @@ export interface SpeedFactor {
 
 /** Dice rolled along with some rolls. */
 export interface DiceBonus extends Pick<DiceBonusEffect, "target" | "dice" | "subtract" | "skillKey" | "damageType"> {
+	source?: EffectSource;
+}
+
+/** Advantage or Disadvantage on some of the character's rolls. */
+export interface RollAdvantage extends Pick<AdvantageEffect, "state" | "roll" | "ability" | "skillKey" | "when" | "unlessIncapacitated"> {
+	source?: EffectSource;
+}
+
+/** Advantage or Disadvantage on attack rolls against the character. */
+export interface AttacksAgainst extends Pick<AttacksAgainstEffect, "state" | "when"> {
+	source?: EffectSource;
+}
+
+/** Saving throws that fail by themselves. */
+export interface SaveFailure extends Pick<SaveFailureEffect, "abilities"> {
 	source?: EffectSource;
 }
 
@@ -230,6 +248,12 @@ export interface ResolvedEffects {
 	speedFactors: SpeedFactor[];
 	/** Dice rolled along with attack rolls, saves, checks or weapon damage. */
 	diceBonuses: DiceBonus[];
+	/** Advantage and Disadvantage on the character's own rolls, the ones for some situations included. */
+	advantages: RollAdvantage[];
+	/** Advantage and Disadvantage on attack rolls against the character. */
+	attacksAgainst: AttacksAgainst[];
+	/** Saving throws that fail whatever is rolled. */
+	saveFailures: SaveFailure[];
 	flatBonuses: ResolvedFlatBonuses;
 	damageResistances: Record<string, ResistanceLevel>;
 	ac: ResolvedAC;
@@ -292,6 +316,9 @@ export function resolveSourcedEffects(effects: readonly EffectWithSource[], char
 		conditionalSpeeds: [],
 		speedFactors: [],
 		diceBonuses: [],
+		advantages: [],
+		attacksAgainst: [],
+		saveFailures: [],
 		flatBonuses: {
 			maxHp: 0,
 			initiative: 0,
@@ -395,6 +422,19 @@ export function resolveSourcedEffects(effects: readonly EffectWithSource[], char
 				result.diceBonuses.push({ ...bonus, ...named });
 				break;
 			}
+			case "Advantage": {
+				const { type: _type, id: _id, ...advantage } = effect;
+				result.advantages.push({ ...advantage, ...named });
+				break;
+			}
+			case "AttacksAgainst": {
+				const { type: _type, id: _id, ...against } = effect;
+				result.attacksAgainst.push({ ...against, ...named });
+				break;
+			}
+			case "SaveFailure":
+				result.saveFailures.push({ abilities: effect.abilities, ...named });
+				break;
 			case "Custom":
 				result.customDescriptions.push(effect.description);
 				break;

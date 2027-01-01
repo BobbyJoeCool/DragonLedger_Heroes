@@ -1,0 +1,42 @@
+# Takes Restrained, Paralyzed and Frightened off the character whose sheet is open, each only when it's on.
+appId: host.exp.Exponent
+---
+- tapOn:
+    id: "sheet-tab-character"
+- scrollUntilVisible:
+    element:
+      id: "conditions-add"
+    direction: UP
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      visible:
+        id: "condition-restrained"
+    commands:
+      - tapOn:
+          id: "condition-restrained"
+      - tapOn: "Remove"
+      - assertNotVisible:
+          id: "condition-restrained"
+- runFlow:
+    when:
+      visible:
+        id: "condition-paralyzed"
+    commands:
+      - tapOn:
+          id: "condition-paralyzed"
+      - tapOn: "Remove"
+      - assertNotVisible:
+          id: "condition-paralyzed"
+- runFlow:
+    when:
+      visible:
+        id: "condition-frightened"
+    commands:
+      - tapOn:
+          id: "condition-frightened"
+      - tapOn: "Remove"
+      - assertNotVisible:
+          id: "condition-frightened"

@@ -43,7 +43,7 @@ export function abilityRequest(ability: AbilityKey, kind: "check" | "save", b: B
 		kind,
 		parts: b.parts,
 		number: { key: kind === "check" ? numberKeys.check(ability) : numberKeys.save(ability), name: `${name} ${kind}`, value: b.total, worked: b.worked, signed: true },
-		saveAbility: kind === "save" ? ability : undefined,
+		ability,
 		rollType: kind === "check" ? "abilityCheck" : "savingThrow",
 		testID: `${kind}-${ability}`,
 	};

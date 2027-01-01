@@ -1,22 +1,45 @@
 /**
- * Tests for the roll engine: automatic advantage from conditions, d20 tests,
+ * Tests for the roll engine: the advantage a roll gets from effects, saves that fail by themselves, d20 tests,
  * Exhaustion's penalty, damage formulas and the three crit rules.
  */
 
 import {
+	advantageForTest,
+	automaticFailures,
 	combineAdvantage,
-	conditionAdvantage,
 	conditionKey,
 	describeAdvantage,
 	describeCritRule,
 	exhaustionParts,
 	formatDamage,
 	parseDamageFormula,
+	readD20Test,
 	rollD20Test,
 	rollDamage,
 	signed,
+	situationLabel,
+	type D20Test,
 	type DamageSpec,
 } from "../../engine/rolls";
+import { conditionEffectList } from "../../engine/conditionEffects";
+import { resolveSourcedEffects } from "../../engine/mechanicalEffects";
+
+/**
+ * What conditions come to, from the short version of the rules the app keeps.
+ *
+ * @param ids - The conditions.
+ * @returns The resolved effects.
+ */
+const effects = (ids: string[]) => resolveSourcedEffects(conditionEffectList(ids.map((conditionContentId) => ({ conditionContentId })), {}, []), 5);
+
+/**
+ * The advantage that conditions always give a test.
+ *
+ * @param ids - The conditions.
+ * @param test - The test.
+ * @returns The sources.
+ */
+const always = (ids: string[], test: D20Test) => advantageForTest(effects(ids).advantages, test).always;
 
 /**
  * Makes Math.random return values that roll the given faces in order.
@@ -40,38 +63,102 @@ describe("conditionKey", () => {
 	});
 });
 
-describe("conditionAdvantage", () => {
+describe("advantageForTest", () => {
 	it("gives disadvantage on attacks and checks for Poisoned", () => {
-		expect(conditionAdvantage(["poisoned"], "attack")).toEqual([{ state: "disadvantage", reason: "Poisoned" }]);
-		expect(conditionAdvantage(["poisoned"], "check")).toHaveLength(1);
-		expect(conditionAdvantage(["poisoned"], "save")).toEqual([]);
+		expect(always(["poisoned"], { kind: "attack" })).toEqual([{ state: "disadvantage", reason: "Poisoned" }]);
+		expect(always(["poisoned"], { kind: "check", ability: "STR" })).toHaveLength(1);
+		expect(always(["poisoned"], { kind: "save", ability: "STR" })).toEqual([]);
+		expect(always(["poisoned"], { kind: "deathSave" })).toEqual([]);
 	});
 
-	it("applies check conditions to initiative, and Invisible gives advantage", () => {
-		expect(conditionAdvantage(["frightened"], "initiative")[0].state).toBe("disadvantage");
-		expect(conditionAdvantage(["invisible"], "initiative")[0].state).toBe("advantage");
-		expect(conditionAdvantage(["incapacitated"], "initiative")[0].state).toBe("disadvantage");
+	it("applies what's for checks to initiative, and Invisible gives advantage", () => {
+		expect(always(["poisoned"], { kind: "initiative" })[0].state).toBe("disadvantage");
+		expect(always(["invisible"], { kind: "initiative" })[0].state).toBe("advantage");
+		expect(always(["incapacitated"], { kind: "initiative" })[0].state).toBe("disadvantage");
 	});
 
 	it("gives Restrained disadvantage on Dexterity saves only", () => {
-		expect(conditionAdvantage(["restrained"], "save", "DEX")).toHaveLength(1);
-		expect(conditionAdvantage(["restrained"], "save", "STR")).toEqual([]);
+		expect(always(["restrained"], { kind: "save", ability: "DEX" })).toHaveLength(1);
+		expect(always(["restrained"], { kind: "save", ability: "STR" })).toEqual([]);
 	});
 
 	it("ignores conditions that don't change the character's rolls", () => {
-		expect(conditionAdvantage(["charmed", "deafened", "unknown"], "attack")).toEqual([]);
+		expect(always(["charmed", "deafened", "unknown", "exhaustion"], { kind: "attack" })).toEqual([]);
+	});
+
+	it("keeps what depends on the situation apart", () => {
+		const { always: counts, situations } = advantageForTest(effects(["frightened"]).advantages, { kind: "attack" });
+		expect(counts).toEqual([]);
+		expect(situations).toMatchObject([{ state: "disadvantage", when: "while the source of fear is within line of sight", reason: "Frightened" }]);
+		expect(situationLabel(situations[0])).toBe("While the source of fear is within line of sight: Disadvantage");
+	});
+
+	it("matches the roll, the ability and the skill", () => {
+		const stealth = [{ state: "advantage" as const, roll: "check" as const, skillKey: "stealth" }];
+		expect(advantageForTest(stealth, { kind: "check", ability: "STR", skillKey: "stealth" }).always).toHaveLength(1);
+		expect(advantageForTest(stealth, { kind: "check", ability: "DEX" }).always).toEqual([]);
+		const dexterity = [{ state: "advantage" as const, roll: "check" as const, ability: "DEX" as const }];
+		expect(advantageForTest(dexterity, { kind: "initiative" }).always).toHaveLength(1);
+		expect(advantageForTest(dexterity, { kind: "check", ability: "STR", skillKey: "athletics" }).always).toEqual([]);
+		const saves = [{ state: "advantage" as const, roll: "save" as const }];
+		expect(advantageForTest(saves, { kind: "deathSave" }).always).toHaveLength(1);
+		expect(advantageForTest([{ ...saves[0], ability: "WIS" }], { kind: "deathSave" }).always).toEqual([]);
+		for (const kind of ["attack", "check", "save", "initiative", "deathSave"] as const) {
+			expect(advantageForTest([{ state: "advantage", roll: "d20" }], { kind }).always).toHaveLength(1);
+		}
+	});
+
+	it("names two sources of the same situation on one button, and each only once", () => {
+		/**
+		 * Makes a source with a name.
+		 *
+		 * @param name - The name, also its key.
+		 * @returns The source.
+		 */
+		const source = (name: string) => ({ kind: "item" as const, key: name, name });
+		const spells = { state: "advantage" as const, roll: "save" as const, when: "against spells" };
+		const { situations } = advantageForTest([{ ...spells, source: source("Cloak") }, { ...spells, source: source("Ring") }, { ...spells, source: source("Ring") }], { kind: "save", ability: "WIS" });
+		expect(situations).toMatchObject([{ reason: "Cloak, Ring" }]);
+	});
+
+	it("doesn't count advantage that's only for some concentration saves", () => {
+		const ward = [{ state: "advantage" as const, roll: "save" as const, when: "to maintain concentration against spell damage" }];
+		expect(advantageForTest(ward, { kind: "save", ability: "CON", concentration: true }).always).toEqual([]);
+		const caster = [{ ...ward[0], when: "to maintain your concentration on a spell when you take damage" }];
+		expect(advantageForTest(caster, { kind: "save", ability: "CON", concentration: true }).always).toHaveLength(1);
+	});
+
+	it("counts advantage for concentration by itself on that save only", () => {
+		const mind = [{ state: "advantage" as const, roll: "save" as const, ability: "CON" as const, when: "to maintain concentration" }];
+		expect(advantageForTest(mind, { kind: "save", ability: "CON", concentration: true })).toMatchObject({ always: [{}], situations: [] });
+		expect(advantageForTest(mind, { kind: "save", ability: "CON" })).toMatchObject({ always: [], situations: [{}] });
+	});
+
+	it("stops what an Incapacitated character loses", () => {
+		const danger = [{ state: "advantage" as const, roll: "save" as const, ability: "DEX" as const, unlessIncapacitated: true }];
+		expect(advantageForTest(danger, { kind: "save", ability: "DEX" }).always).toHaveLength(1);
+		expect(advantageForTest(danger, { kind: "save", ability: "DEX", incapacitated: true }).always).toEqual([]);
+	});
+});
+
+describe("automaticFailures", () => {
+	it("names what makes a save fail, for the abilities it's about", () => {
+		const { saveFailures } = effects(["paralyzed", "stunned"]);
+		expect(automaticFailures(saveFailures, { kind: "save", ability: "DEX" })).toEqual(["Paralyzed", "Stunned"]);
+		expect(automaticFailures(saveFailures, { kind: "save", ability: "WIS" })).toEqual([]);
+		expect(automaticFailures(saveFailures, { kind: "check", ability: "DEX" })).toEqual([]);
 	});
 });
 
 describe("combineAdvantage and describeAdvantage", () => {
 	it("cancels advantage against disadvantage however many there are", () => {
-		const sources = conditionAdvantage(["invisible", "poisoned", "prone"], "attack");
+		const sources = always(["invisible", "poisoned", "prone"], { kind: "attack" });
 		expect(combineAdvantage(sources)).toBeNull();
 		expect(describeAdvantage(sources)).toBe("Advantage and disadvantage cancel: Invisible, Poisoned, Prone.");
 	});
 
 	it("names the reason for one-sided sources, and says nothing with none", () => {
-		expect(describeAdvantage(conditionAdvantage(["poisoned"], "attack"))).toBe("Rolled with disadvantage: Poisoned.");
+		expect(describeAdvantage(always(["poisoned"], { kind: "attack" }))).toBe("Rolled with disadvantage: Poisoned.");
 		expect(describeAdvantage([])).toBeNull();
 	});
 });
@@ -103,7 +190,7 @@ describe("rollD20Test", () => {
 
 	it("keeps the lower of two with disadvantage and reports the sources", () => {
 		rollFaces(20, 14, 6);
-		const sources = conditionAdvantage(["poisoned"], "attack");
+		const sources = always(["poisoned"], { kind: "attack" });
 		const r = rollD20Test(parts, null, sources);
 		expect(r.dice).toEqual([14, 6]);
 		expect(r.keptIndex).toBe(1);
@@ -113,9 +200,20 @@ describe("rollD20Test", () => {
 
 	it("combines the player's choice with automatic sources", () => {
 		rollFaces(20, 3);
-		const r = rollD20Test(parts, "advantage", conditionAdvantage(["poisoned"], "attack"));
+		const r = rollD20Test(parts, "advantage", always(["poisoned"], { kind: "attack" }));
 		expect(r.advantage).toBeNull();
 		expect(r.dice).toHaveLength(1);
+	});
+
+	it("works out the same dice again when a situation is added or taken back", () => {
+		const spells = [{ state: "advantage" as const, reason: "Mantle" }];
+		rollFaces(20, 7, 15);
+		const first = rollD20Test(parts);
+		const added = readD20Test(first.dice, parts, null, spells);
+		expect(added).toMatchObject({ dice: [7, 15], keptIndex: 1, natural: 15, total: 23, advantage: "advantage" });
+		// The first d20 is the one that stays when advantage and disadvantage cancel.
+		expect(readD20Test(added.dice, parts, "disadvantage", spells)).toMatchObject({ dice: [7], natural: 7, advantage: null });
+		expect(readD20Test(added.dice, parts, null, [])).toMatchObject({ dice: [7], total: 15 });
 	});
 
 	it("keeps the higher with advantage and flags a natural 20", () => {

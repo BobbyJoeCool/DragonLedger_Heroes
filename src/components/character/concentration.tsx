@@ -15,13 +15,12 @@ import { Touchable } from "../gestures";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
-import { useSettingsStore } from "../../store/settingsStore";
-import { conditionAdvantage, describeAdvantage, describeBonusDice, exhaustionParts, rollBonusDice, rollD20Test, type BonusPart } from "../../engine/rolls";
+import { describeAdvantage, describeBonusDice, exhaustionParts, rollBonusDice, rollD20Test, type BonusPart } from "../../engine/rolls";
 import { saveBreakdown, withContentProficiencies } from "../../engine/skills";
 import type { ContentClass } from "../../types/content";
 import { activeSpellName, timeLabel } from "../../engine/activeSpells";
 import { dropConcentration, EMPTY_COMBAT } from "../../engine/vitals";
-import { ownDice } from "../rolls/useRoller";
+import { advantageAhead, autoNow, ownAdvantage, ownDice } from "../rolls/useRoller";
 import { BreakdownTable, D20ResultView, PopupText } from "../rolls/RollViews";
 import { openSource } from "../notes/sourcePopups";
 import { recordStateChange } from "./stateHistory";
@@ -92,12 +91,15 @@ export function openConcentrationCheck(popup: PopupController, dc: number, damag
 	});
 }
 
+/** The save to keep concentrating. Only what always counts for it matters: it isn't made against anything. */
+const CON_SAVE = { kind: "save", ability: "CON", concentration: true } as const;
+
 /**
  * The Constitution save's bonus, up to date: a line opens its source on top of the check, where it can change the bonus.
  *
  * @param props.popup - The popup controller.
  * @param props.classes - Class content rows by id.
- * @returns The breakdown and the dice rolled along.
+ * @returns The breakdown, the dice rolled along and the advantage that counts.
  */
 function SaveBonus({ popup, classes }: { popup: PopupController; classes: Record<string, ContentClass> }) {
 	// Read again whenever the numbers or the state change.
@@ -105,10 +107,16 @@ function SaveBonus({ popup, classes }: { popup: PopupController; classes: Record
 	useCharacterStore((s) => s.activeState);
 	const parts = conSaveParts(classes) ?? [];
 	const dice = describeBonusDice(ownDice("save"));
+	const ahead = advantageAhead({ ...ownAdvantage(CON_SAVE), situations: [] }, autoNow());
 	return (
 		<>
 			<BreakdownTable parts={parts} totalLabel="Total bonus" total={parts.reduce((n, p) => n + p.amount, 0)} onSource={(s) => openSource(popup, s, { over: true })} testID="concentration-bonus" />
 			{dice ? <PopupText testID="concentration-dice-note">{dice}</PopupText> : null}
+			{ahead.map((line) => (
+				<PopupText key={line} testID="concentration-advantage-note">
+					{line}
+				</PopupText>
+			))}
 		</>
 	);
 }
@@ -157,11 +165,11 @@ function rollConcentrationSave(popup: PopupController, dc: number, classes: Reco
 	const spell = state?.combat?.concentration;
 	const parts = conSaveParts(classes);
 	if (!state || !spell || !parts) return;
-	const auto = useSettingsStore.getState().settings?.fastRollAutoAdvantage ?? true;
-	const sources = auto ? conditionAdvantage(state.conditions.map((c) => c.conditionContentId), "save", "CON") : [];
+	const { always, fails } = ownAdvantage(CON_SAVE);
+	const sources = autoNow() ? always : [];
 	const bonuses = [...parts, ...rollBonusDice(ownDice("save"))];
 	const result = rollD20Test(bonuses, null, sources);
-	const kept = result.total >= dc;
+	const kept = !fails.length && result.total >= dc;
 	const next = kept ? state : dropConcentration(state);
 	if (!kept) void store.saveState(next);
 	void recordStateChange(
@@ -173,7 +181,7 @@ function rollConcentrationSave(popup: PopupController, dc: number, classes: Reco
 			advantageState: result.advantage,
 			rawD20Rolls: result.dice,
 			modifiers: bonuses,
-			context: { dc, kept },
+			context: { dc, kept, ...(fails.length ? { fails } : {}) },
 		},
 		state,
 		next,
@@ -184,7 +192,7 @@ function rollConcentrationSave(popup: PopupController, dc: number, classes: Reco
 		testID: "concentration-result",
 		children: (
 			<View>
-				<D20ResultView result={result} reason={describeAdvantage(sources)} testID="concentration" />
+				<D20ResultView result={result} reason={describeAdvantage(sources)} fails={fails} testID="concentration" />
 				<PopupText testID="concentration-outcome">
 					{kept ? `Concentration on ${spell.name} holds.` : `Concentration on ${spell.name} ends.`}
 				</PopupText>

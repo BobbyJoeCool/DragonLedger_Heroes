@@ -1,7 +1,7 @@
 /**
  * The lines at the bottom of Core Stats (docs/UI_DESIGN.md, "Character pane"):
- * resistances, immunities, vulnerabilities and senses, each kind on a line of
- * its own and only when the character has any. Tap a line to see what gives each one.
+ * resistances, immunities, vulnerabilities, senses and what others have on
+ * attacks against the character, each kind on a line of its own and only when there is any. Tap a line to see what gives each one.
  */
 
 import React from "react";
@@ -21,6 +21,7 @@ const MEANING: Record<TraitLine["kind"], string> = {
 	immunity: "You take no damage of these types. The Hit Points popup works it out when you pick the damage type.",
 	vulnerability: "You take double damage of these types. The Hit Points popup works it out when you pick the damage type.",
 	sense: "What you can sense besides normal sight, and how far.",
+	attacksAgainst: "What others have on attack rolls against you. Tell whoever rolls them. Advantage and Disadvantage that count at the same time cancel out.",
 };
 
 /**
@@ -38,7 +39,8 @@ export function TraitLines({ resolved, size }: { resolved: ResolvedEffects; size
 	return (
 		<View style={[styles.lines, { borderTopColor: t.border }]} testID="trait-lines">
 			{lines.map((line) => {
-				const text = line.entries.map((e) => e.label).join(", ");
+				// Who causes it matters right away for attacks: "Disadvantage (Blur)".
+				const text = line.entries.map((e) => (line.kind === "attacksAgainst" && e.sources.length ? `${e.label} (${e.sources.map((s) => s.name).join(", ")})` : e.label)).join(", ");
 				return (
 					<Touchable
 						key={line.kind}
@@ -71,7 +73,7 @@ function openTraits(popup: PopupController, line: TraitLine, size: string | null
 }
 
 /**
- * The popup's rows: a resistance or sense, and each feature or item that gives it.
+ * The popup's rows: a resistance, a sense or a kind of attack, and each feature, item, spell or condition that gives it.
  *
  * Side effect: tapping a source closes the popup and opens it.
  *

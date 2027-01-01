@@ -1,24 +1,29 @@
 /**
  * What a character has on them that changes their numbers besides their
- * features: the items they carry and the spells active on them, with the rows
- * their effects are read from (engine/itemEffects, engine/spellEffects).
+ * features: the items they carry, the spells active on them and the conditions
+ * they have, with the rows their effects are read from (engine/itemEffects,
+ * engine/spellEffects, engine/conditionEffects).
  */
 
-import { getByIds } from "../db/contentDb";
+import { getAll, getByIds } from "../db/contentDb";
 import { activeSpellsOf } from "../engine/activeSpells";
-import type { ActiveSpell, CharacterState, InventoryEntry } from "../types/character";
-import type { ContentItem, ContentSpell } from "../types/content";
+import type { ActiveSpell, CharacterState, ConditionEntry, InventoryEntry } from "../types/character";
+import type { ConditionRows } from "../engine/conditionEffects";
+import type { ContentCondition, ContentItem, ContentSpell } from "../types/content";
 
-/** A character's inventory and active spells, with their rows by content id. */
+/** A character's inventory, active spells and conditions, with their rows by content id. */
 export interface Gear {
 	inventory: readonly InventoryEntry[];
 	items: Record<string, ContentItem>;
 	activeSpells: readonly ActiveSpell[];
 	spells: Record<string, ContentSpell>;
+	conditions: readonly ConditionEntry[];
+	/** Every condition row, since one condition can bring another (Paralyzed: Incapacitated). */
+	conditionRows: ConditionRows;
 }
 
 /** Nothing, for the scores a character has by themselves: an increase stops at 20 for those, not for the Strength a belt gives. */
-export const NO_GEAR: Gear = { inventory: [], items: {}, activeSpells: [], spells: {} };
+export const NO_GEAR: Gear = { inventory: [], items: {}, activeSpells: [], spells: {}, conditions: [], conditionRows: {} };
 
 /**
  * Reads content rows by id.
@@ -69,17 +74,35 @@ export function loadSpellRows(spells: readonly ActiveSpell[], strict = false): P
 }
 
 /**
+ * Reads every condition row. There are few, and one that's added in play then has its text at once.
+ *
+ * Side effect: reads the content tables.
+ *
+ * @param strict - For a save that uses the numbers: a failed read stops it.
+ * @returns The rows by content id; none when they can't be read (the rules' own conditions still work then).
+ * @throws When the rows can't be read and strict is set.
+ */
+export async function loadConditionRows(strict = false): Promise<ConditionRows> {
+	try {
+		return Object.fromEntries((await getAll<ContentCondition>("contentConditions")).map((row) => [row.id, row]));
+	} catch (e) {
+		if (strict) throw e;
+		return {};
+	}
+}
+
+/**
  * What a character read from the database has on them, with the rows.
  *
  * Side effect: reads the content tables.
  *
  * @param state - The character's state.
  * @param strict - For a save that uses the numbers: a failed read stops it.
- * @returns The inventory, active spells and their rows.
+ * @returns The inventory, active spells, conditions and their rows.
  * @throws When the rows can't be read and strict is set.
  */
-export async function loadGear(state: Pick<CharacterState, "inventory" | "activeSpells">, strict = false): Promise<Gear> {
+export async function loadGear(state: Pick<CharacterState, "inventory" | "activeSpells" | "conditions">, strict = false): Promise<Gear> {
 	const activeSpells = activeSpellsOf(state);
-	const [items, spells] = await Promise.all([loadItemRows(state.inventory, strict), loadSpellRows(activeSpells, strict)]);
-	return { inventory: state.inventory, items, activeSpells, spells };
+	const [items, spells, conditionRows] = await Promise.all([loadItemRows(state.inventory, strict), loadSpellRows(activeSpells, strict), loadConditionRows(strict)]);
+	return { inventory: state.inventory, items, activeSpells, spells, conditions: state.conditions ?? [], conditionRows };
 }

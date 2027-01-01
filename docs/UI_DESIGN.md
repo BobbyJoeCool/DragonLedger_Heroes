@@ -99,9 +99,11 @@ Every element follows the same gesture rules. Sketches: boards 11, 12.
 **Rolls**
 
 - Tap any bonus (attack, skill, check, save, initiative) for a fast normal roll.
-- Fast rolls apply automatic advantage or disadvantage from conditions and say why (setting, on by default).
+- Fast rolls apply the advantage and disadvantage that always counts, from features, items, active spells and conditions, and say why (setting, on by default).
+- Advantage that depends on the situation is a button on the result, under the name of what gives it: “Against spells: Advantage”. Tap it: the second d20 joins the same roll, and Roll history changes with it. Tap it again: it’s taken back. Death saves and concentration checks count only what always applies.
+- A save a condition makes fail is still rolled, and the result and Roll history say “Fails automatically: Paralyzed”. A concentration check that fails this way ends concentration.
 - Dice from an active spell are rolled along: Bless adds its d4 to attack rolls and saving throws, Guidance to the chosen skill, Bane takes a d4 off, and Divine Favor adds 1d4 Radiant damage to weapons. The result and Roll history name the spell beside its die or its damage, and the roll options say it before the roll.
-- Long press a to-hit or check for Roll / Roll with Advantage / Roll with Disadvantage.
+- Long press a to-hit or check for Roll / Roll with Advantage / Roll with Disadvantage. It lists the advantage that counts and the situations first.
 - After a hit roll, the result offers **Roll damage** and **Roll crit**. A natural 20 highlights Roll crit.
 - Long press damage for Roll damage / Roll crit.
 - Crit damage follows the app setting: Roll dice twice (2024 default), Max dice + roll, or Roll once and double.
@@ -178,7 +180,7 @@ The Character pane holds everything used turn to turn, in five boxes. Sketch: Pa
 
 **2. Conditions**
 
-- Active conditions are badges. Tap: offer to remove. Long press: the condition’s rules card. **+** opens the picker for a condition or a spell.
+- Active conditions are badges. Tap: offer to remove. Long press: its card, with its rules and a switch for each effect. The switches are remembered for the next time the character has it. **+** opens the picker for a condition or a spell.
 - Spells that are active on the character are badges here too, with the time left: “Mage Armor · 8 h”. Tap: offer to end it. Long press: its card, with a switch for each effect. See Active spells in the Spells pane.
 - Exhaustion: always-visible 6-segment capsule, green to red, no penalty text. Long press explains it; penalties apply automatically.
 
@@ -195,7 +197,7 @@ The Character pane holds everything used turn to turn, in five boxes. Sketch: Pa
 
 Long press any stat: explanation and calculation. Frame, box and number colors are theme tokens.
 
-**Resistances and senses.** Short lines under the six stats: Resistances, Immunities, Vulnerabilities and Senses, each only when the character has any ("Senses  Darkvision 60 ft"). Tap a line to see the feature or item that gives each one; tapping that opens it.
+**Resistances, senses and attacks against you.** Short lines under the six stats: Resistances, Immunities, Vulnerabilities, Senses and Attacks against you, each only when the character has any ("Senses  Darkvision 60 ft", "Attacks against you  Disadvantage (Blur)"). When that doesn't always count, the line says so ("Disadvantage unless the attacker can see you"). Tap a line to see the feature, item, spell or condition that gives each one; tapping that opens it.
 
 **Numbers from features.** Armor Class, maximum HP, Initiative, Speed and the ability scores include what the character's class, subclass, species, background and own features say in their rules text. A whole sentence has to match one of these, so custom content gets the same numbers by using them (N and M are numbers):
 
@@ -232,6 +234,9 @@ These work for features and items:
 | --- | --- |
 | Senses | You have Darkvision with a range of N feet. |
 | Resistances, immunities | You have Resistance to Poison damage. |
+| Advantage on rolls | You have Advantage on Dexterity saving throws. *(or Disadvantage; attack rolls, ability checks, one skill or ability, saving throws, Initiative, D20 Tests)* |
+| Advantage in a situation | You have Advantage on saving throws against spells. *(a button on the roll)* |
+| Attacks against the character | Attack rolls against you have Disadvantage. |
 
 What has to be turned on, lasts for a time or needs a choice (a Ring of Resistance's damage type) stays text. Two of the same item count once; one that's switched off leaves it to the other. A condition the app can't check ("while you wear this cloak and are in dim light") keeps the whole sentence as text. The sentences are kept in `src/engine/itemEffects.ts`.
 
@@ -250,9 +255,11 @@ What has to be turned on, lasts for a time or needs a choice (a Ring of Resistan
 | A chosen weapon's attack and damage | That weapon becomes a magic weapon with a +N bonus to attack rolls and damage rolls. |
 | Resistances | The creature has Resistance to one damage type of your choice. |
 
-The same spell twice counts once, the strongest casting that isn't switched off. Advantage and disadvantage from a spell, a changed size, and options to choose from (Alter Self) stay text. The sentences are kept in `src/engine/spellEffects.ts`.
+The same spell twice counts once: the strongest casting that isn't switched off. That's also so when another skill, ability or damage type was picked for it; then the latest of two that are as strong counts. Magic Weapon counts once for each weapon. A spell that gives Advantage with a chosen ability (Enhance Ability, Hex) asks for it. A changed size, and options to choose from (Alter Self), stay text. The sentences are kept in `src/engine/spellEffects.ts`, and those about Advantage in `src/engine/advantageText.ts`.
 
-**Where a number comes from.** The breakdown behind a long press has a line per feature, by name, and says which class, background or feature gives a proficiency, or that it was set by hand. A line with › opens its source: a feature shows its effects, each with a switch, plus one for the **Whole feature** when it has several; an item shows its item actions (Take off, End attunement, Effects); an active spell shows its card with its switches and **End spell**. **Effects** has the same switches for an item, one for the **Whole item**, and says when they don't count because the item isn't worn or attuned. The switches belong to that one item on that character. An effect switched off doesn't count for this character, and the feature stays on the sheet. The switches are only on the source, never in the breakdown.
+**Numbers from conditions.** A condition counts while the character has it, read from its own text, in the same way: Advantage and Disadvantage, attacks against the character, a Speed of 0, Resistance to all damage, and saves that fail. A condition that brings another one (Paralyzed brings Incapacitated) counts both, and what two conditions bring counts once. Without the condition's text, the app uses a short version of the 2024 rules. Exhaustion isn't read: its capsule counts it, by level. The sentences are kept in `src/engine/conditionEffects.ts`.
+
+**Where a number comes from.** The breakdown behind a long press has a line per feature, by name, and says which class, background or feature gives a proficiency, or that it was set by hand. A line with › opens its source: a feature shows its effects, each with a switch, plus one for the **Whole feature** when it has several; an item shows its item actions (Take off, End attunement, Effects); an active spell shows its card with its switches and **End spell**; a condition shows its card with its switches. **Effects** has the same switches for an item, one for the **Whole item**, and says when they don't count because the item isn't worn or attuned. The switches belong to that one item on that character. An effect switched off doesn't count for this character, and the feature stays on the sheet. The switches are only on the source, never in the breakdown.
 
 **Set by hand.** Any number can be set by the player: ability scores, checks, saves, skills, tools, passive scores, proficiency bonus, Armor Class, Initiative, speeds, a weapon's attack and damage modifiers, spell save DC and attack, prepared spells, spell slots, hit dice, carrying capacity, the drag limit and the attunement limit. Its breakdown (long press) ends with a **Set by hand** button that opens a popup with the number, **Set** and **Clear**. A number set by hand has a small ✎ on the sheet. Its breakdown keeps every line, adds a "Set by hand" line for the difference, and says what the number would be.
 
@@ -550,7 +557,7 @@ These are the decisions still open or made as best guesses; each needs a yes or 
 - [x] Builder can start above level 1 (to enter an existing character by hand). **Decided (Phase 9.9): yes, levels 1–20; the Details step asks for every choice up to the starting level.**
 - [x] Creating a multiclass character without 13 in the primary abilities. **Decided (Phase 9.9): Review warns, Create still works. Level up blocks it.**
 - [ ] Combat is a bar over the panes turned on from ☰, not its own tab.
-- [x] Fast rolls apply automatic advantage/disadvantage from conditions (setting, on by default). **Decided (Phase 9.5): yes, from the character's own 2024 conditions (Blinded, Frightened, Incapacitated, Invisible, Poisoned, Prone, Restrained); Exhaustion is a −2 per level penalty, not disadvantage. Features don't grant it yet.**
+- [x] Fast rolls apply automatic advantage/disadvantage from conditions (setting, on by default). **Decided (Phase 9.5): yes, from the character's own 2024 conditions (Blinded, Frightened, Incapacitated, Invisible, Poisoned, Prone, Restrained); Exhaustion is a −2 per level penalty, not disadvantage. Since Phase 10.2 features, items and active spells give it too, and what depends on the situation (Frightened, Grappled) is a button on the roll.**
 - [ ] Settings has a 2024 / 2014 rules switch, 2024 default.
 - [ ] “Match the device” theme switching exists, off by default.
 - [ ] Over-capacity rule treats an overloaded pack as dragging (the 2024 rules only cap Speed while dragging, lifting or pushing).

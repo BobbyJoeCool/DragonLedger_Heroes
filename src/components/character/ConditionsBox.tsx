@@ -3,7 +3,7 @@
  * active spells and conditions as badges, a + that adds either, and the
  * always-visible six-segment Exhaustion capsule.
  *
- * - Tap a badge: offer to remove or end it. Long press: its rules card, for a spell with what it changes.
+ * - Tap a badge: offer to remove or end it. Long press: its rules card with what it changes.
  * - While concentrating, a "Concentrating: Bless ✕" chip comes first (✕ drops it, long press shows the spell).
  * - Tap an Exhaustion segment: set the level (tap the current top segment to lower it by one).
  * - Long press the capsule: what Exhaustion does (its penalties apply automatically).
@@ -17,8 +17,10 @@ import { useTheme } from "../../theme/ThemeContext";
 import { FIXED_COLORS, FONTS } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
 import { applyCondition, removeCondition } from "../../engine/conditions";
+import { nameOfCondition } from "../../engine/conditionEffects";
 import { conditionKey } from "../../engine/rolls";
 import { PopupText } from "../rolls/RollViews";
+import { openCondition } from "./conditionCard";
 import { ConcentrationChip } from "./concentration";
 import { ActiveSpellBadges, ActiveSpellPicker, openActiveSpell } from "../spells/activeSpells";
 import { openSpellDetail } from "../spells/spellPopups";
@@ -36,10 +38,7 @@ const EXHAUSTION_MAX = 6;
  * @returns The name.
  */
 export function conditionName(id: string, all: ContentCondition[]): string {
-	const row = all.find((c) => c.id === id);
-	if (row) return row.name;
-	const key = conditionKey(id);
-	return key.charAt(0).toUpperCase() + key.slice(1);
+	return nameOfCondition(id, all);
 }
 
 /**
@@ -122,23 +121,6 @@ export function ConditionsBox({ conditions }: { conditions: ContentCondition[] }
 		});
 	};
 
-	/**
-	 * Shows a condition's rules text.
-	 *
-	 * Side effect: opens a popup.
-	 *
-	 * @param id - The condition's content id.
-	 */
-	const showRules = (id: string) => {
-		const row = conditions.find((c) => c.id === id);
-		popup.open({
-			title: conditionName(id, conditions),
-			subtitle: "Condition",
-			testID: "condition-rules",
-			children: <PopupText>{row?.description ?? "No rules text for this condition."}</PopupText>,
-		});
-	};
-
 	return (
 		<SubBox label="Conditions" testID="conditions-box">
 			<View style={styles.badges}>
@@ -156,7 +138,7 @@ export function ConditionsBox({ conditions }: { conditions: ContentCondition[] }
 							variant="filled"
 							size="md"
 							onPress={() => offerRemove(c.conditionContentId)}
-							onLongPress={() => showRules(c.conditionContentId)}
+							onLongPress={() => openCondition(popup, c.conditionContentId)}
 							testID={`condition-${conditionKey(c.conditionContentId)}`}
 						/>
 					))

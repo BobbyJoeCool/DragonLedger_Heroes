@@ -13,6 +13,7 @@ import { abilityModifier, characterProficiency, lowestMaximumFirst } from "./abi
 import { BY_HAND_LABEL, numberKeys, withHandSet } from "./byHand";
 import type { AbilityKey } from "../types/mechanicalEffects";
 import { EXHAUSTION_EFFECTS } from "./conditions";
+import { DAMAGE_TYPES } from "./hp";
 import { parseDamageFormula, sumParts, type BonusPart, type DamageSpec } from "./rolls";
 
 /** Ability names for breakdowns. */
@@ -181,6 +182,7 @@ export interface SpeedInfo {
  * Haste and Slow multiply the walking speed after everything added to it. What
  * spells change about the walking speed also changes the other speeds by the
  * same number of feet (2024: "increases or decreases your Speed for a time").
+ * A Speed of 0 that can't increase (Grappled) stops every speed, after everything else.
  *
  * A speed set by hand is final: Exhaustion and the load don't change it. A mode
  * that equals the walking speed follows a walking speed set by hand.
@@ -217,13 +219,16 @@ export function speed(
 	parts.push(...featureParts({ parts: [...resolved.parts, ...conditional] }, ["speed"], counting.reduce((sum, s) => sum + s.amount, walk.add)));
 	const unhurried = sumParts(parts);
 	for (const { factor, source } of resolved.speedFactors) {
+		if (factor === 0) continue;
 		const now = sumParts(parts);
 		// Rounded down, like every half in the rules.
 		parts.push({ label: `${source ? sourceLabel(source) : "Features"} (${factor === 0.5 ? "half" : `×${factor}`})`, amount: Math.floor(now * factor) - now, ...(source ? { source } : {}) });
 	}
 	const normal = sumParts(parts);
 	const fromSpells = normal - unhurried + resolved.parts.reduce((sum, p) => sum + (p.target === "speed" && p.source.kind === "spell" ? p.amount : 0), 0);
-	const slow = EXHAUSTION_EFFECTS.speedReduction(exhaustionLevel);
+	const stop = resolved.speedFactors.find((f) => f.factor === 0);
+	if (stop) parts.push({ label: `${stop.source ? sourceLabel(stop.source) : "Features"} (Speed 0)`, amount: -normal, ...(stop.source ? { source: stop.source } : {}) });
+	const slow = stop ? 0 : EXHAUSTION_EFFECTS.speedReduction(exhaustionLevel);
 	if (slow > 0) parts.push({ label: `Exhaustion ${exhaustionLevel}`, amount: -slow });
 	let walkFeet = Math.max(0, sumParts(parts));
 	if (limit && walkFeet > limit.feet) {
@@ -244,7 +249,7 @@ export function speed(
 		 * @param full - The speed before them.
 		 * @returns What's left.
 		 */
-		const slowed = (full: number) => Math.min(Math.max(0, full - slow), limit?.feet ?? Infinity);
+		const slowed = (full: number) => (stop ? 0 : Math.min(Math.max(0, full - slow), limit?.feet ?? Infinity));
 		const worked = equalsWalk && walkByHand !== undefined ? Math.max(walkByHand + add, slowed(own)) : slowed(feet);
 		// Still listed when it's set to 0 or no longer comes from anything, so it can be cleared.
 		if (modeByHand !== undefined) return [{ mode, feet: modeByHand, worked }];
@@ -739,9 +744,9 @@ export function initiativeBreakdown(scores: AbilityScores, resolved: ResolvedEff
 	return withHandSet({ total: sumParts(parts), parts }, numberKeys.initiative, resolved.byHand);
 }
 
-/** One line of what protects a character or what they can sense, for the bottom of Core Stats. */
+/** One line of what protects a character, what they can sense or how others attack them, for the bottom of Core Stats. */
 export interface TraitLine {
-	kind: "resistance" | "immunity" | "vulnerability" | "sense";
+	kind: "resistance" | "immunity" | "vulnerability" | "sense" | "attacksAgainst";
 	/** "Resistances". */
 	title: string;
 	/** Each one with what gives it, best first ("Darkvision 60 ft", from Goggles of Night). */
@@ -749,16 +754,18 @@ export interface TraitLine {
 }
 
 /** The titles of the trait lines, in the order they show. */
-const TRAIT_TITLES: Record<TraitLine["kind"], string> = { resistance: "Resistances", immunity: "Immunities", vulnerability: "Vulnerabilities", sense: "Senses" };
+const TRAIT_TITLES: Record<TraitLine["kind"], string> = { resistance: "Resistances", immunity: "Immunities", vulnerability: "Vulnerabilities", sense: "Senses", attacksAgainst: "Attacks against you" };
 
 /**
- * The resistances, immunities, vulnerabilities and senses a character has now.
- * A type they're immune to isn't listed as a resistance as well.
+ * The resistances, immunities, vulnerabilities and senses a character has now,
+ * and the Advantage or Disadvantage others have on attacks against them.
+ * A type they're immune to isn't listed as a resistance as well, and what
+ * covers every damage type is one entry, "All damage".
  *
  * @param resolved - Resolved effects.
  * @returns A line per kind that has any, each entry with its sources (none when they aren't known).
  */
-export function traitLines(resolved: Pick<ResolvedEffects, "damageResistances" | "senses" | "traits">): TraitLine[] {
+export function traitLines(resolved: Pick<ResolvedEffects, "damageResistances" | "senses" | "traits" | "attacksAgainst">): TraitLine[] {
 	/**
 	 * A word with a capital.
 	 *
@@ -775,11 +782,40 @@ export function traitLines(resolved: Pick<ResolvedEffects, "damageResistances" |
 	 */
 	const from = (kind: TraitLine["kind"], name: string) => resolved.traits.filter((x) => x.kind === kind && x.name === name).map((x) => x.source);
 	const damage = Object.entries(resolved.damageResistances).sort(([a], [b]) => a.localeCompare(b));
+	/**
+	 * The damage types of a kind.
+	 *
+	 * @param kind - Resistance, immunity or vulnerability.
+	 * @returns "All damage" first, then the types something else gives as well.
+	 */
+	const damageEntries = (kind: TraitLine["kind"]) => {
+		const everything = from(kind, DAMAGE_TYPES[0]).filter((s) => DAMAGE_TYPES.every((name) => from(kind, name).some((x) => x.key === s.key)));
+		const rest = damage.flatMap(([name, level]) => {
+			const sources = from(kind, name).filter((s) => !everything.some((x) => x.key === s.key));
+			return level === kind && (sources.length || !everything.length) ? [{ label: title(name), sources }] : [];
+		});
+		return everything.length ? [{ label: "All damage", sources: everything }, ...rest] : rest;
+	};
+	/**
+	 * How others attack the character: what always counts first.
+	 *
+	 * @returns An entry per state and kind of attack.
+	 */
+	const attackEntries = () => {
+		const byLabel = new Map<string, EffectSource[]>();
+		for (const { state, when, source } of [...resolved.attacksAgainst].sort((a, b) => Number(!!a.when) - Number(!!b.when))) {
+			const label = `${title(state)}${when ? ` ${when}` : ""}`;
+			byLabel.set(label, [...(byLabel.get(label) ?? []), ...(source ? [source] : [])]);
+		}
+		return [...byLabel].map(([label, sources]) => ({ label, sources }));
+	};
 	return (Object.keys(TRAIT_TITLES) as TraitLine["kind"][]).flatMap((kind) => {
 		const entries =
 			kind === "sense"
 				? Object.entries(resolved.senses).flatMap(([name, range]) => (range > 0 ? [{ label: `${title(name)} ${range} ft`, sources: from(kind, name) }] : []))
-				: damage.flatMap(([name, level]) => (level === kind ? [{ label: title(name), sources: from(kind, name) }] : []));
+				: kind === "attacksAgainst"
+					? attackEntries()
+					: damageEntries(kind);
 		return entries.length ? [{ kind, title: TRAIT_TITLES[kind], entries }] : [];
 	});
 }

@@ -14,6 +14,7 @@ import { ruleFeaturesFrom, type FeatureOwner } from "./ruleFeatures";
 import type { Gear } from "./gear";
 import { characterEffects } from "../engine/featureText";
 import { countingItemEffects } from "../engine/itemEffects";
+import { countingConditionEffects } from "../engine/conditionEffects";
 import { countingSpellEffects } from "../engine/spellEffects";
 import { grantedSpells } from "../engine/spellbook";
 import { isRangedWeapon, isWeaponProficient } from "../engine/sheetStats";
@@ -1125,7 +1126,7 @@ function afterLevelUp(
 }
 
 /**
- * What a character's features, items and active spells come to.
+ * What a character's features, items, active spells and conditions come to.
  *
  * @param gear - What they carry and the spells active on them.
  * @param byHand - The numbers set by hand.
@@ -1136,7 +1137,8 @@ function effectsWithGear(gear: Gear, byHand: NumberOverrides, ...args: Parameter
 	const [, , classes, overrides] = args;
 	const items = countingItemEffects(gear.inventory, gear.items, classes, overrides).map((e) => e.effect);
 	const spells = countingSpellEffects(gear.activeSpells, gear.spells, classes, overrides).map((e) => e.effect);
-	return resolveMechanicalEffects([...characterEffects(...args), ...items, ...spells], classes.reduce((sum, c) => sum + c.level, 0), byHand);
+	const conditions = countingConditionEffects(gear.conditions, gear.conditionRows, classes, overrides).map((e) => e.effect);
+	return resolveMechanicalEffects([...characterEffects(...args), ...items, ...spells, ...conditions], classes.reduce((sum, c) => sum + c.level, 0), byHand);
 }
 
 /**

@@ -17,6 +17,7 @@ import { useCharacterStore } from "../../store/characterStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { useContentStore } from "../../store/contentStore";
 import { resolveMechanicalEffects, resolveSourcedEffects } from "../../engine/mechanicalEffects";
+import { conditionEffectList } from "../../engine/conditionEffects";
 import type { AppSettings, CharacterState, InventoryEntry, Loadout } from "../../types/character";
 import type { ContentClass, ContentCondition, ContentItem, ContentRace } from "../../types/content";
 import * as charDb from "../../db/characterDb";
@@ -25,7 +26,9 @@ import * as contentDb from "../../db/contentDb";
 jest.mock("../../db/characterDb", () => ({
 	saveCharacterState: jest.fn(async () => {}),
 	saveStateWithHistory: jest.fn(async () => {}),
+	saveCharacterSettings: jest.fn(async () => {}),
 	addRollHistoryEntry: jest.fn(async () => "roll-id"),
+	updateRollHistoryRoll: jest.fn(async () => {}),
 	getRollHistory: jest.fn(async () => []),
 }));
 
@@ -128,13 +131,13 @@ function makeState(change: Partial<CharacterState> = {}): CharacterState {
 
 /**
  * Puts the test character (a level 5 Paladin with a Greataxe and Chain Mail)
- * and app settings in the stores.
+ * and app settings in the stores. The conditions' effects count, read from the rules' short text.
  *
  * @param change - State fields to override.
  * @param settings - App settings to override.
  */
 function seed(change: Partial<CharacterState> = {}, settings: Partial<AppSettings> = {}) {
-	const resolved = resolveMechanicalEffects([], 5);
+	const resolved = resolveSourcedEffects(conditionEffectList(change.conditions ?? [], {}, [{ level: 5 }]), 5);
 	resolved.resources = [
 		{ resourceKey: "channelDivinity", displayName: "Channel Divinity", maxFormula: "2", resetOn: "shortRest", scaling: undefined },
 		{ resourceKey: "layOnHands", displayName: "Lay on Hands", maxFormula: "25", resetOn: "longRest", scaling: undefined },
@@ -150,6 +153,8 @@ function seed(change: Partial<CharacterState> = {}, settings: Partial<AppSetting
 		resolvedEffects: resolved,
 		effectiveScores: { STR: 18, DEX: 10, CON: 14, INT: 8, WIS: 12, CHA: 16 },
 		computedMaxHp: 52,
+		activeSettings: {},
+		activeConditionRows: Object.fromEntries(mockConditions.map((c) => [c.id, c])) as never,
 		characterLevel: 5,
 	});
 	useSettingsStore.setState({
@@ -330,6 +335,37 @@ describe("attack rolls", () => {
 		expect(screen.getByTestId("attack-greataxe-total")).toHaveTextContent("18");
 	});
 
+	it("offers a situation as a button, which adds the second d20 to the same roll and takes it back", async () => {
+		seed({ conditions: [{ conditionContentId: "srd-2024_frightened" }] });
+		await renderPane();
+		rollFaces(20, 14, 6);
+		fireEvent.press(screen.getByTestId("attack-greataxe-hit"));
+		expect(screen.getByTestId("attack-greataxe-total")).toHaveTextContent("21");
+		expect(screen.queryByTestId("attack-greataxe-die-1")).toBeNull();
+		expect(screen.getByText(/Frightened/)).toBeTruthy();
+
+		await act(async () => void fireEvent.press(screen.getByTestId("attack-greataxe-situation-0")));
+		expect(screen.getByTestId("attack-greataxe-total")).toHaveTextContent("13");
+		expect(screen.getByTestId("attack-greataxe-reason")).toHaveTextContent(/Rolled with disadvantage: Frightened/);
+		expect(charDb.addRollHistoryEntry).toHaveBeenCalledTimes(1);
+		expect(charDb.updateRollHistoryRoll).toHaveBeenLastCalledWith("roll-id", expect.objectContaining({ grandTotal: 13, advantageState: "disadvantage", rawD20Rolls: [14, 6] }));
+
+		await act(async () => void fireEvent.press(screen.getByTestId("attack-greataxe-situation-0")));
+		expect(screen.getByTestId("attack-greataxe-total")).toHaveTextContent("21");
+		expect(charDb.updateRollHistoryRoll).toHaveBeenLastCalledWith("roll-id", expect.objectContaining({ grandTotal: 21, advantageState: null }));
+		// The second d20 was kept: adding the situation again rolls nothing new.
+		await act(async () => void fireEvent.press(screen.getByTestId("attack-greataxe-situation-0")));
+		expect(screen.getByTestId("attack-greataxe-total")).toHaveTextContent("13");
+	});
+
+	it("lists what counts and the situations before rolling", async () => {
+		seed({ conditions: [{ conditionContentId: "srd-2024_poisoned" }, { conditionContentId: "srd-2024_frightened" }] });
+		await renderPane();
+		fireEvent(screen.getByTestId("attack-greataxe-hit"), "longPress");
+		expect(screen.getByTestId("attack-greataxe-advantage-note-0")).toHaveTextContent(/Poisoned/);
+		expect(screen.getByTestId("attack-greataxe-advantage-note-1")).toHaveTextContent(/Frightened/);
+	});
+
 	it("skips automatic disadvantage when the setting is off", async () => {
 		seed({ conditions: [{ conditionContentId: "srd-2024_poisoned" }] }, { fastRollAutoAdvantage: false });
 		await renderPane();
@@ -499,6 +535,19 @@ describe("death saves", () => {
 		expect(screen.getByTestId("death-save-status", { includeHiddenElements: true })).toHaveTextContent(/Stable/);
 	});
 
+	it("rolls a death save with the advantage an effect gives, and names it", async () => {
+		atZero();
+		const beacon = { kind: "spell" as const, key: "spell:b", name: "Beacon of Hope" };
+		useCharacterStore.setState({ resolvedEffects: resolveSourcedEffects([{ effect: { type: "Advantage", id: "a", state: "advantage", roll: "deathSave" }, source: beacon }], 5) });
+		await renderPane();
+		rollFaces(20, 4, 15);
+		await act(async () => void fireEvent.press(screen.getByTestId("death-save-roll")));
+		expect(screen.getByTestId("death-save-reason")).toHaveTextContent(/Beacon of Hope/);
+		expect(screen.getByTestId("death-save-die-1")).toBeTruthy();
+		expect(current()).toMatchObject({ deathSaveSuccesses: 1, deathSaveFailures: 0 });
+		expect(lastRoll()).toMatchObject({ grandTotal: 15, advantageState: "advantage" });
+	});
+
 	it("takes Exhaustion off the death save", async () => {
 		atZero({ exhaustionLevel: 1 });
 		await renderPane();
@@ -599,6 +648,37 @@ describe("concentration", () => {
 		expect(current().combat.concentration).toBeNull();
 	});
 
+	it("rolls the check with advantage on Constitution saves and says so before and after", async () => {
+		seed({ combat: concentrating });
+		const feat = { kind: "feature" as const, key: "w", name: "War Caster" };
+		useCharacterStore.setState({ resolvedEffects: resolveSourcedEffects([{ effect: { type: "Advantage", id: "a", state: "advantage", roll: "save", ability: "CON" }, source: feat }], 5) });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("hp-capsule"));
+		fireEvent.press(screen.getByTestId("hp-add-1"));
+		await act(async () => void fireEvent.press(screen.getByTestId("hp-apply")));
+		expect(screen.getByTestId("concentration-advantage-note")).toHaveTextContent(/War Caster/);
+		rollFaces(20, 3, 16);
+		await act(async () => void fireEvent.press(screen.getByRole("button", { name: "Roll save" })));
+		expect(screen.getByTestId("concentration-reason")).toHaveTextContent(/War Caster/);
+		expect(current().combat.concentration).not.toBeNull();
+	});
+
+	it("ends concentration when the save fails by itself, whatever was rolled, and says why", async () => {
+		seed({ combat: concentrating });
+		const hex = { kind: "condition" as const, key: "condition:dazed", name: "Dazed" };
+		useCharacterStore.setState({ resolvedEffects: resolveSourcedEffects([{ effect: { type: "SaveFailure", id: "f", abilities: ["CON"] }, source: hex }], 5) });
+		await renderPane();
+		fireEvent.press(screen.getByTestId("hp-capsule"));
+		fireEvent.press(screen.getByTestId("hp-add-1"));
+		await act(async () => void fireEvent.press(screen.getByTestId("hp-apply")));
+		rollFaces(20, 19);
+		await act(async () => void fireEvent.press(screen.getByRole("button", { name: "Roll save" })));
+		expect(screen.getByTestId("concentration-fails")).toHaveTextContent("Fails automatically: Dazed");
+		expect(screen.getByTestId("concentration-outcome")).toHaveTextContent("Concentration on Bless ends.");
+		expect(current().combat.concentration).toBeNull();
+		expect(lastRoll()).toMatchObject({ rollType: "concentration", context: { kept: false, fails: ["Dazed"] } });
+	});
+
 	it("opens what gives the save bonus on top of the check, which follows a change made there", async () => {
 		const chain = { kind: "item" as const, key: "item:chain-mail", name: "Chain Mail" };
 		/**
@@ -627,6 +707,7 @@ describe("concentration", () => {
 
 	it("opens the check only after the damage is saved, so the save can't undo the damage", async () => {
 		seed({ combat: concentrating });
+		/** Finishes the save; set when it starts. */
 		let finish = () => {};
 		(charDb.saveCharacterState as jest.Mock).mockImplementationOnce(() => new Promise<void>((r) => (finish = r)));
 		await renderPane();
@@ -857,6 +938,32 @@ describe("conditions and exhaustion", () => {
 			fireEvent.press(screen.getByRole("button", { name: "Remove" }));
 		});
 		expect(current().conditions).toEqual([]);
+	});
+
+	it("switches one effect of a condition off on its card, and the rolls follow", async () => {
+		seed({ conditions: [{ conditionContentId: "srd-2024_poisoned" }] });
+		await renderPane();
+		fireEvent(screen.getByTestId("condition-poisoned"), "longPress");
+		expect(within(screen.getByTestId("condition-rules")).getByText("Disadvantage on attack rolls")).toBeTruthy();
+		await act(async () => void fireEvent(screen.getByTestId("feature-effect-0"), "valueChange", false));
+		fireEvent.press(screen.getByTestId("condition-rules-close"));
+		rollFaces(20, 14);
+		fireEvent.press(screen.getByTestId("attack-greataxe-hit"));
+		expect(screen.queryByTestId("attack-greataxe-reason")).toBeNull();
+		expect(screen.getByTestId("attack-greataxe-total")).toHaveTextContent("21");
+		// The condition itself stays.
+		expect(current().conditions).toHaveLength(1);
+	});
+
+	it("lists attacks against the character under the stats, and opens the condition behind them", async () => {
+		seed({ conditions: [{ conditionContentId: "srd-2024_restrained" }] });
+		await renderPane();
+		expect(screen.getByLabelText("Attacks against you: Advantage (Restrained)")).toBeTruthy();
+		expect(screen.getByTestId("stat-speed-value")).toHaveTextContent(/^0/);
+		fireEvent.press(screen.getByTestId("trait-attacksAgainst"));
+		fireEvent.press(screen.getByLabelText("Advantage, Restrained"));
+		expect(screen.queryByTestId("trait-sources")).toBeNull();
+		expect(screen.getByTestId("condition-rules")).toBeTruthy();
 	});
 
 	it("lists the conditions also when every content source is switched off", async () => {

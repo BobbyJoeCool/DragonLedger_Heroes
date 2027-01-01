@@ -3,6 +3,7 @@
  * weapon sets, hit dice, and skill, passive and initiative breakdowns.
  */
 
+import { DAMAGE_TYPES } from "../../engine/hp";
 import { resolveMechanicalEffects, resolveSourcedEffects, type EffectSource, type ResolvedEffects } from "../../engine/mechanicalEffects";
 import {
 	armorClass,
@@ -16,6 +17,7 @@ import {
 	speedLines,
 	speedSources,
 	spendHitDice,
+	traitLines,
 	weaponAttack,
 	weaponProficiency,
 	weaponProperties,
@@ -84,6 +86,14 @@ function entry(id: string, equipped = true): InventoryEntry {
 	return { id, itemContentId: id, quantity: 1, equipped, attuned: false };
 }
 
+/**
+ * A weapon property as the content stores it.
+ *
+ * @param name - Its name.
+ * @param type - Its type ("Mastery"), or null.
+ * @param detail - Its detail ("range 20/60"), or null.
+ * @returns The property.
+ */
 const prop = (name: string, type: string | null = null, detail: string | null = null) => ({ property: { name, type }, detail });
 
 const GREATAXE = item({
@@ -180,6 +190,20 @@ describe("speed", () => {
 		);
 		expect(speed(30, set, 0).walk).toBe(45);
 		expect(speed(50, set, 0).walk).toBe(55);
+	});
+
+	it("stops every speed with a Speed of 0, whatever else there is, and names it", () => {
+		const grappled = { kind: "condition" as const, key: "condition:grappled", name: "Grappled" };
+		const effects = [
+			{ effect: { type: "SpeedModifier", id: "f", mode: "fly", amount: 60, operation: "set" }, source: null },
+			{ effect: { type: "SpeedModifier", id: "h", mode: "walk", amount: 2, operation: "multiply" }, source: null },
+			{ effect: { type: "SpeedModifier", id: "g", mode: "walk", amount: 0, operation: "multiply" }, source: grappled },
+		] as never[];
+		const info = speed(30, resolveSourcedEffects(effects, 5), 2);
+		expect(info).toMatchObject({ walk: 0, others: [{ mode: "fly", feet: 0 }] });
+		expect(info.parts.at(-1)).toEqual({ label: "Grappled (Speed 0)", amount: -60, source: grappled });
+		// A speed set by hand is the last word.
+		expect(speed(30, resolveSourcedEffects(effects, 5, { speed: 15 }), 0)).toMatchObject({ walk: 15, worked: 0 });
 	});
 
 	it("shows another movement mode", () => {
@@ -431,5 +455,44 @@ describe("skill, passive and initiative breakdowns", () => {
 			x.flatBonuses.initiative = 5;
 		});
 		expect(initiativeBreakdown(SCORES, r).total).toBe(7);
+	});
+});
+
+describe("traitLines", () => {
+	/**
+	 * Makes a source with a name.
+	 *
+	 * @param name - The name, also its key.
+	 * @returns The source.
+	 */
+	const source = (name: string) => ({ kind: "condition" as const, key: name, name });
+
+	it("lists what others have on attacks against the character, what always counts first", () => {
+		const effects = [
+			{ effect: { type: "AttacksAgainst", id: "a", state: "advantage", when: "if the attacker is within 5 feet of you" }, source: source("Prone") },
+			{ effect: { type: "AttacksAgainst", id: "b", state: "disadvantage" }, source: source("Blur") },
+			{ effect: { type: "AttacksAgainst", id: "c", state: "disadvantage" }, source: source("Invisible") },
+		] as never[];
+		expect(traitLines(resolveSourcedEffects(effects, 5))).toEqual([
+			{
+				kind: "attacksAgainst",
+				title: "Attacks against you",
+				entries: [
+					{ label: "Disadvantage", sources: [source("Blur"), source("Invisible")] },
+					{ label: "Advantage if the attacker is within 5 feet of you", sources: [source("Prone")] },
+				],
+			},
+		]);
+	});
+
+	it("says All damage for what covers every type, and lists what gives one type as well", () => {
+		const effects = [
+			{ effect: { type: "DamageResistance", id: "a", damageTypes: [...DAMAGE_TYPES], level: "resistance" }, source: source("Petrified") },
+			{ effect: { type: "DamageResistance", id: "b", damageTypes: ["fire"], level: "resistance" }, source: source("Ring") },
+		] as never[];
+		expect(traitLines(resolveSourcedEffects(effects, 5))[0].entries).toEqual([
+			{ label: "All damage", sources: [source("Petrified")] },
+			{ label: "Fire", sources: [source("Ring")] },
+		]);
 	});
 });
