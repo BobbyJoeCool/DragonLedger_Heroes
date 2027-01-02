@@ -8,6 +8,7 @@ import React, { useEffect, useState } from "react";
 import { View, Text, ActivityIndicator, StyleSheet } from "react-native";
 import { NavigationContainer } from "@react-navigation/native";
 import { StatusBar } from "expo-status-bar";
+import { removeUnusedDeleted } from "./src/db/customEntryDb";
 import { initializeDatabase } from "./src/db/schema";
 import { downloadContent } from "./src/data/contentDownload";
 import { useSettingsStore } from "./src/store/settingsStore";
@@ -49,6 +50,8 @@ function AppContent() {
 		(async () => {
 			try {
 				await initializeDatabase();
+				// Tidying up can wait for the next start; it never stops the app from opening.
+				await removeUnusedDeleted().catch(() => undefined);
 				await hydrateSettings();
 				void downloadContent();
 				setReady(true);

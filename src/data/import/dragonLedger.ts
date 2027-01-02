@@ -8,6 +8,7 @@ import { switchesByCasting, toActiveSpells } from "../../engine/activeSpells";
 import { readNumberOverrides } from "../../engine/byHand";
 import { toFreeCasts } from "../../engine/freeCasts";
 import { readSpellLists } from "../../engine/spellLists";
+import { CUSTOM_SOURCE_ID, type EntryDefinition } from "../../engine/customEntries";
 import { readOpenChoices } from "../../engine/openChoices";
 import { EXPORT_FORMAT, EXPORT_VERSION, buildExportFile, type CharacterBundle } from "../characterExport";
 import { EMPTY_COMBAT, toCombatState } from "../../engine/vitals";
@@ -433,6 +434,29 @@ function readScores(v: unknown, name: string): AbilityScores {
 }
 
 /**
+ * The custom entries a character has. Only the columns the app knows are read: their names become part of SQL.
+ *
+ * @param v - The file's `customEntries`.
+ * @returns The ones that are whole, each once.
+ */
+function readDefinitions(v: unknown): EntryDefinition[] {
+	const byId = new Map<string, EntryDefinition>();
+	for (const e of objects(v)) {
+		const id = text(e.id);
+		const fields: Raw = isObject(e.fields) ? e.fields : {};
+		const name = text(fields.name)?.trim();
+		if (e.kind !== "condition" || !id?.startsWith(`${CUSTOM_SOURCE_ID}_`) || !name) continue;
+		byId.set(id, {
+			kind: "condition",
+			id,
+			deletedAt: typeof e.deletedAt === "number" ? int(e.deletedAt, 0) : null,
+			fields: { name, featureIds: text(fields.featureIds) ?? "[]", description: text(fields.description), extraData: text(fields.extraData) },
+		});
+	}
+	return [...byId.values()];
+}
+
+/**
  * One character and everything that belongs to it.
  *
  * @param raw - One entry of the file's `characters`.
@@ -447,7 +471,9 @@ function readBundle(raw: Raw): CharacterBundle {
 	const details: Raw = isObject(c.details) ? c.details : {};
 	const state = readState(raw.state);
 	const settings = readSettings(raw.settings);
+	const customEntries = readDefinitions(raw.customEntries);
 	return {
+		...(customEntries.length ? { customEntries } : {}),
 		character: {
 			id: text(c.id) ?? "",
 			name,

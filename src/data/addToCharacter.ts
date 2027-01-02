@@ -83,7 +83,7 @@ export async function spellTargetsFor(characterId: string): Promise<SpellTarget[
  * @returns The state.
  * @throws When the character has no state row.
  */
-async function stateOf(characterId: string): Promise<CharacterState> {
+export async function stateOf(characterId: string): Promise<CharacterState> {
 	const store = useCharacterStore.getState();
 	if (store.activeCharacterId === characterId && store.activeState) return store.activeState;
 	return charDb.getCharacterState(characterId);
@@ -100,7 +100,7 @@ async function stateOf(characterId: string): Promise<CharacterState> {
  * @param state - The new state.
  * @returns Resolves when saved.
  */
-async function saveStateOf(characterId: string, state: CharacterState): Promise<void> {
+export async function saveStateOf(characterId: string, state: CharacterState): Promise<void> {
 	const store = useCharacterStore.getState();
 	if (store.activeCharacterId === characterId) await store.saveState(state);
 	else await charDb.saveCharacterState(characterId, state);

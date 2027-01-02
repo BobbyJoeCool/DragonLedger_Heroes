@@ -27,7 +27,7 @@ import { readSpellStatement } from "./spellEffects";
 const CONDITION_PREFIX = "condition:";
 
 /** "You have the Incapacitated and Prone conditions" */
-const ALSO_HAVE = /^you have the (\w+)(?: and (\w+))? conditions?$/;
+const ALSO_HAVE = /^you have the (.+) conditions?$/;
 const STOPPED = /^your speed is 0(?: and can't increase)?$/;
 /** Prone, after "An attack roll against you has Advantage if the attacker is within 5 feet of you". */
 const OTHERWISE = /^otherwise, (?:that|the) attack roll has (advantage|disadvantage)$/;
@@ -36,21 +36,23 @@ const WHEN_SEEN = /^if a creature can (?:somehow )?see you, you don't gain this 
 /** Between two things a sentence says about the character. */
 const NEXT_PART = /,? and (?=your? )/;
 
-/** What the 2024 rules' conditions do that the sheet counts, for when their text isn't there. */
-const RULES_TEXT: Record<string, string> = {
-	blinded: "Attack rolls against you have Advantage, and your attack rolls have Disadvantage.",
-	frightened: "You have Disadvantage on ability checks and attack rolls while the source of fear is within line of sight.",
-	grappled: "Your Speed is 0 and can't increase. You have Disadvantage on attack rolls against any target other than the grappler.",
-	incapacitated: "If you're Incapacitated when you roll Initiative, you have Disadvantage on the roll.",
-	invisible: "If you're Invisible when you roll Initiative, you have Advantage on the roll. Attack rolls against you have Disadvantage, and your attack rolls have Advantage. If a creature can somehow see you, you don't gain this benefit against that creature.",
-	paralyzed: "You have the Incapacitated condition. Your Speed is 0 and can't increase. You automatically fail Strength and Dexterity saving throws. Attack rolls against you have Advantage.",
-	petrified: "You have the Incapacitated condition. Your Speed is 0 and can't increase. Attack rolls against you have Advantage. You automatically fail Strength and Dexterity saving throws. You have Resistance to all damage.",
-	poisoned: "You have Disadvantage on attack rolls and ability checks.",
-	prone: "You have Disadvantage on attack rolls. An attack roll against you has Advantage if the attacker is within 5 feet of you. Otherwise, that attack roll has Disadvantage.",
-	restrained: "Your Speed is 0 and can't increase. Attack rolls against you have Advantage, and your attack rolls have Disadvantage. You have Disadvantage on Dexterity saving throws.",
-	stunned: "You have the Incapacitated condition. You automatically fail Strength and Dexterity saving throws. Attack rolls against you have Advantage.",
-	unconscious: "You have the Incapacitated and Prone conditions. Your Speed is 0 and can't increase. Attack rolls against you have Advantage. You automatically fail Strength and Dexterity saving throws.",
-};
+/** What the 2024 rules' conditions do that the sheet counts, for when their text isn't there. A Map, since a custom name can be anything ("Constructor"). */
+const RULES_TEXT: ReadonlyMap<string, string> = new Map(
+	Object.entries({
+		blinded: "Attack rolls against you have Advantage, and your attack rolls have Disadvantage.",
+		frightened: "You have Disadvantage on ability checks and attack rolls while the source of fear is within line of sight.",
+		grappled: "Your Speed is 0 and can't increase. You have Disadvantage on attack rolls against any target other than the grappler.",
+		incapacitated: "If you're Incapacitated when you roll Initiative, you have Disadvantage on the roll.",
+		invisible: "If you're Invisible when you roll Initiative, you have Advantage on the roll. Attack rolls against you have Disadvantage, and your attack rolls have Advantage. If a creature can somehow see you, you don't gain this benefit against that creature.",
+		paralyzed: "You have the Incapacitated condition. Your Speed is 0 and can't increase. You automatically fail Strength and Dexterity saving throws. Attack rolls against you have Advantage.",
+		petrified: "You have the Incapacitated condition. Your Speed is 0 and can't increase. Attack rolls against you have Advantage. You automatically fail Strength and Dexterity saving throws. You have Resistance to all damage.",
+		poisoned: "You have Disadvantage on attack rolls and ability checks.",
+		prone: "You have Disadvantage on attack rolls. An attack roll against you has Advantage if the attacker is within 5 feet of you. Otherwise, that attack roll has Disadvantage.",
+		restrained: "Your Speed is 0 and can't increase. Attack rolls against you have Advantage, and your attack rolls have Disadvantage. You have Disadvantage on Dexterity saving throws.",
+		stunned: "You have the Incapacitated condition. You automatically fail Strength and Dexterity saving throws. Attack rolls against you have Advantage.",
+		unconscious: "You have the Incapacitated and Prone conditions. Your Speed is 0 and can't increase. Attack rolls against you have Advantage. You automatically fail Strength and Dexterity saving throws.",
+	}),
+);
 
 /** One effect of a condition. */
 interface ConditionEffect extends SourcedEffect {
@@ -94,17 +96,85 @@ export function nameOfCondition(id: string, rows: Iterable<ContentCondition>): s
 	return key.charAt(0).toUpperCase() + key.slice(1);
 }
 
+/** A condition, and the text its effects are read from. */
+interface FoundCondition {
+	/** Its rules key ("prone"), or the last part of a custom one's id. */
+	key: string;
+	name: string;
+	/** Its row's text, or the short version of the rules' own; "" when the sheet knows nothing about it. */
+	text: string;
+	/** What tells it apart, however it was named: its row's id, or its key without a row. */
+	origin: string;
+}
+
 /**
- * The text a condition's effects are read from: its row's, or the short version of the rules' own.
+ * Finds a condition by id.
  *
- * @param id - The condition's content id, or its key ("prone") when another condition names it.
+ * @param id - Its content id, or its rules key.
  * @param rows - Condition rows by content id.
- * @returns The text ("" for one the sheet knows nothing about), and what tells the condition apart, however it was named.
+ * @returns The condition; without a row, what the rules say about its key.
  */
-function textOf(id: string, rows: ConditionRows): { text: string; origin: string } {
+function findById(id: string, rows: ConditionRows): FoundCondition {
 	const key = conditionKey(id);
-	const row = rows[id] ?? Object.values(rows).find((r) => conditionKey(r.id) === key);
-	return { text: row?.description || (RULES_TEXT[key] ?? ""), origin: row?.id ?? key };
+	const all = Object.values(rows);
+	const row = all.find((r) => r.id === id) ?? all.find((r) => conditionKey(r.id) === key);
+	return { key, name: row?.name ?? nameOfCondition(id, []), text: row?.description || (RULES_TEXT.get(key) ?? ""), origin: row?.id ?? key };
+}
+
+/**
+ * Finds the condition another one's text names.
+ *
+ * @param name - The name, as {@link sentencesOf} writes it.
+ * @param rows - Condition rows by content id.
+ * @returns The condition: the rules' own first, then a custom one, then a deleted one a character still has. Null when there's none.
+ */
+function findByName(name: string, rows: ConditionRows): FoundCondition | null {
+	const all = Object.values(rows);
+	if (RULES_TEXT.has(name) || all.some((r) => conditionKey(r.id) === name)) return findById(name, rows);
+	// A custom condition's id doesn't say its name. Written the way sentences are, so quotes and the like can't differ.
+	const named = all.filter((r) => sentencesOf(r.name).join(". ") === name);
+	const row = named.find((r) => !r.deletedAt) ?? named[0];
+	return row ? findById(row.id, rows) : null;
+}
+
+/**
+ * The conditions part of a sentence says the character also has.
+ *
+ * @param part - The part: "you have the incapacitated and prone conditions".
+ * @param rows - Condition rows by content id.
+ * @returns The conditions found (at least one), or null when the part says something else.
+ */
+function alsoHas(part: string, rows: ConditionRows): FoundCondition[] | null {
+	const names = ALSO_HAVE.exec(part)?.[1];
+	if (!names) return null;
+	// A custom name can have "and" or a comma in it, so the whole is tried first.
+	const whole = findByName(names, rows);
+	const found = whole ? [whole] : names.split(/,? and |, /).flatMap((name) => findByName(name, rows) ?? []);
+	return found.length ? found : null;
+}
+
+/**
+ * The conditions a condition brings, itself included: Stunned brings Incapacitated, and so does a custom one
+ * that says "You have the Incapacitated condition".
+ *
+ * @param id - The condition's content id.
+ * @param rows - Condition rows by content id.
+ * @returns What tells each apart (its row's id, or its key without a row), by key ("stunned", "incapacitated").
+ */
+export function conditionsWithin(id: string, rows: ConditionRows): Map<string, string> {
+	const found = new Map<string, string>();
+	/**
+	 * Adds a condition and everything it brings; one already added ends it, so two can name each other.
+	 *
+	 * @param c - The condition.
+	 */
+	const add = (c: FoundCondition) => {
+		if (found.has(c.key)) return;
+		found.set(c.key, c.origin);
+		for (const sentence of sentencesOf(c.text)) for (const part of sentence.split(NEXT_PART)) alsoHas(part, rows)?.forEach(add);
+	};
+	add(findById(id, rows));
+	return found;
 }
 
 /**
@@ -116,25 +186,23 @@ function textOf(id: string, rows: ConditionRows): { text: string; origin: string
  * @returns The effects, each once, its own before those of the conditions it brings.
  */
 export function readCondition(id: string, rows: ConditionRows, ctx: TextContext): MechanicalEffect[] {
-	return readWithOrigin(id, rows, ctx).map((e) => e.effect);
+	return readWithOrigin(findById(id, rows), rows, ctx).map((e) => e.effect);
 }
 
 /**
  * Reads a condition's effects, each with the condition whose text says it.
  *
- * @param id - The condition's content id.
+ * @param condition - The condition.
  * @param rows - Condition rows by content id.
  * @param ctx - The levels that decide its numbers.
  * @param seen - The conditions this one is part of, so two that name each other end.
  * @returns The effects, each once, its own before those of the conditions it brings.
  */
-function readWithOrigin(id: string, rows: ConditionRows, ctx: TextContext, seen: readonly string[] = []): Pick<ConditionEffect, "effect" | "origin">[] {
-	const key = conditionKey(id);
+function readWithOrigin({ key, name, text, origin }: FoundCondition, rows: ConditionRows, ctx: TextContext, seen: readonly string[] = []): Pick<ConditionEffect, "effect" | "origin">[] {
 	// The capsule counts Exhaustion, by level.
 	if (key === "exhaustion" || seen.includes(key)) return [];
 	const own: MechanicalEffect[] = [];
 	const brought: Pick<ConditionEffect, "effect" | "origin">[] = [];
-	const { text, origin } = textOf(id, rows);
 	for (const sentence of sentencesOf(text)) {
 		if (WHEN_SEEN.test(sentence)) {
 			// Said on the line about attackers. The character's own advantage still counts by itself: most targets can't see them.
@@ -147,10 +215,10 @@ function readWithOrigin(id: string, rows: ConditionRows, ctx: TextContext, seen:
 			continue;
 		}
 		for (const part of sentence.split(NEXT_PART)) {
-			const also = ALSO_HAVE.exec(part);
-			if (also) brought.push(...[also[1], also[2]].filter(Boolean).flatMap((other) => readWithOrigin(other, rows, ctx, [...seen, key])));
+			const also = alsoHas(part, rows);
+			if (also) brought.push(...also.flatMap((other) => readWithOrigin(other, rows, ctx, [...seen, key])));
 			else if (STOPPED.test(part)) own.push({ type: "SpeedModifier", id: "text-stopped", mode: "walk", amount: 0, operation: "multiply" });
-			else own.push(...(readSpellStatement(part, nameOfCondition(id, Object.values(rows)), {}, ctx) ?? []));
+			else own.push(...(readSpellStatement(part, name, {}, ctx) ?? []));
 		}
 	}
 	// Stunned and Paralyzed both bring Incapacitated; within one condition the same thing counts once.
@@ -180,7 +248,7 @@ export function conditionEffectList(
 	return conditions.flatMap(({ conditionContentId: id }) => {
 		const source = { kind: "condition" as const, key: conditionSourceKey(id), name: nameOfCondition(id, Object.values(rows)) };
 		const o = overrides?.[source.key];
-		return readWithOrigin(id, rows, ctx).map(({ effect, origin }) => {
+		return readWithOrigin(findById(id, rows), rows, ctx).map(({ effect, origin }) => {
 			const effectKey = effectKind(effect);
 			return { effect, source, effectKey, origin, off: !!o?.switchedOff || !!o?.effectsOff?.includes(effectKey) };
 		});
@@ -203,7 +271,7 @@ export function countingConditionEffects(...args: Parameters<typeof conditionEff
 	 * @param e - The effect.
 	 * @returns False when that condition only brings it.
 	 */
-	const direct = (e: ConditionEffect) => e.origin === textOf(conditionOfSource(e.source.key) ?? "", rows).origin;
+	const direct = (e: ConditionEffect) => e.origin === findById(conditionOfSource(e.source.key) ?? "", rows).origin;
 	const taken = new Set<string>();
 	const counting = new Set<ConditionEffect>();
 	// The condition's own badge comes first, so the breakdown names it.

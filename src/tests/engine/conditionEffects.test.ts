@@ -3,7 +3,7 @@
  * short version used without it, conditions that bring others, and switches.
  */
 
-import { conditionEffectList, conditionOfSource, conditionSourceKey, countingConditionEffects, nameOfCondition, type ConditionRows } from "../../engine/conditionEffects";
+import { conditionEffectList, conditionOfSource, conditionSourceKey, conditionsWithin, countingConditionEffects, nameOfCondition, type ConditionRows } from "../../engine/conditionEffects";
 import { describeEffect } from "../../engine/effectText";
 import { resolveSourcedEffects } from "../../engine/mechanicalEffects";
 import type { ContentCondition } from "../../types/content";
@@ -75,6 +75,43 @@ describe("conditionEffectList", () => {
 		const rows = rowsOf({ cursed: "You have the Marked condition. Your Speed is halved.", marked: "You have the Cursed condition. You take a −2 penalty to AC." });
 		expect(does("cursed", rows)).toEqual(["Speed halved", "−2 Armor Class"]);
 		expect(does("marked", rowsOf({ ...TEXTS, marked: "You have the Poisoned condition. You gain a +1 bonus to AC." }))).toEqual(["+1 Armor Class", "Disadvantage on attack rolls", "Disadvantage on ability checks"]);
+	});
+
+	it("finds a custom condition another one names: the rules' own first, and a deleted one last", () => {
+		/**
+		 * A condition row with only what the effects are read from: no source or other columns, so it can't be saved.
+		 *
+		 * @param id - Its id.
+		 * @param name - Its name.
+		 * @param description - Its text.
+		 * @param deletedAt - When it was deleted, or null.
+		 * @returns The partial row, by its id.
+		 */
+		const custom = (id: string, name: string, description: string, deletedAt: number | null = null) => ({ [id]: { id, name, description, deletedAt } as ContentCondition });
+		const rows = { ...custom("homebrew_1", "Jinxed", "You have the Hexed and Poisoned conditions."), ...custom("homebrew_2", "Hexed", "Your Speed is 0."), ...custom("homebrew_3", "Poisoned", "You gain a +1 bonus to AC.") };
+		expect(does("homebrew_1", rows)).toEqual(["Speed 0", "Disadvantage on attack rolls", "Disadvantage on ability checks"]);
+		// Deleted, it keeps working for who has it, unless there's another with its name.
+		const deleted = { ...rows, ...custom("homebrew_2", "Hexed", "Your Speed is 0.", 5) };
+		expect(does("homebrew_1", deleted)).toContain("Speed 0");
+		expect(does("homebrew_1", { ...deleted, ...custom("homebrew_4", "Hexed", "Your Speed is halved.") })).toContain("Speed halved");
+	});
+
+	it.each([
+		["Deep Hex", "You have the Deep Hex condition.", ["Speed 0"]],
+		["Blinded (copy)", "You have the Blinded (copy) condition.", ["Speed 0"]],
+		["Lost and Found", "You have the Lost and Found condition.", ["Speed 0"]],
+		["Hag\u2019s Eye", "You have the Hag's Eye and Poisoned conditions.", ["Speed 0", "Disadvantage on attack rolls", "Disadvantage on ability checks"]],
+		["Something else", "You have the Constructor condition.", []],
+		["Constructor", "You have the Constructor condition.", ["Speed 0"]],
+	])("finds %s by its whole name", (name, description, lines) => {
+		const rows = { homebrew_1: { id: "homebrew_1", name: "Jinxed", description }, homebrew_2: { id: "homebrew_2", name, description: "Your Speed is 0." } } as unknown as ConditionRows;
+		expect(does("homebrew_1", rows)).toEqual(lines);
+	});
+
+	it("lists the conditions one brings, through others, and ends when two name each other", () => {
+		expect([...conditionsWithin("srd-2024_unconscious", {}).keys()]).toEqual(["unconscious", "incapacitated", "prone"]);
+		const rows = rowsOf({ cursed: "You have the Marked condition.", marked: "You have the Cursed and Stunned conditions." });
+		expect([...conditionsWithin("cursed", rows).keys()]).toEqual(["cursed", "marked", "stunned", "incapacitated"]);
 	});
 
 	it("counts what several conditions bring once, under the condition's own badge when the character has it", () => {

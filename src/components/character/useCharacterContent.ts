@@ -23,7 +23,7 @@ export interface CharacterContent {
 	background: ContentBackground | null;
 	/** Item rows by item content id, for items in the inventory. */
 	items: Record<string, ContentItem>;
-	/** Every condition, sorted by name. */
+	/** Every condition, sorted by name, also deleted ones the character may still have. */
 	conditions: ContentCondition[];
 	/** Standard skill rows by id ("animal-handling"). */
 	skills: Record<string, ContentSkill>;
@@ -62,7 +62,7 @@ export function useCharacterContent(): CharacterContent {
 			Promise.all(classIds.map((id) => safe(getById<ContentClass>("contentClasses", id)))),
 			raceId ? safe(getById<ContentRace>("contentRaces", raceId)) : Promise.resolve(null),
 			Promise.all(itemIds.map((id) => safe(getById<ContentItem>("contentItems", id)))),
-			getAll<ContentCondition>("contentConditions").catch(() => [] as ContentCondition[]),
+			getAll<ContentCondition>("contentConditions", { withDeleted: true }).catch(() => [] as ContentCondition[]),
 			getAll<ContentSkill>("contentSkills").catch(() => [] as ContentSkill[]),
 			backgroundId ? safe(getById<ContentBackground>("contentBackgrounds", backgroundId)) : Promise.resolve(null),
 		]).then(([classRows, race, itemRows, conditions, skillRows, background]) => {

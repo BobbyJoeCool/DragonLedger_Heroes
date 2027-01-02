@@ -24,6 +24,7 @@ const EXPECTED_TABLES = [
 	"appSettings",
 	"customThemes",
 	"contentSources",
+	"customEntries",
 	"contentFeatures",
 	"contentActions",
 	"contentClasses",

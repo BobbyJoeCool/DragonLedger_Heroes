@@ -253,7 +253,7 @@ function RollHistoryPanel({ popup, onClose }: { popup: PopupController; onClose:
 					label: "Undo",
 					onPress: () => {
 						void (async () => {
-							const classes = await getAll<ContentClass>("contentClasses");
+							const classes = await getAll<ContentClass>("contentClasses", { withDeleted: true });
 							const done = await undoLevelUp(characterId, entry, { classes });
 							if (!done) {
 								popup.open({

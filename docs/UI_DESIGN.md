@@ -136,7 +136,7 @@ Home shows each character as a trading card in a 4-across grid (tablet landscape
 
 **Bottom bar:** wordmark logo left (no action) · large crimson **+ CREATE NEW** center · database connection pill right, only its dot on a phone (later: LAN status).
 
-**Create New menu:** Character Builder, or Import character. Import shows Dragon Ledger JSON, Fight Club 5e and Character Craft as badges; “More apps coming soon” is plain text, not a badge.
+**Create New menu:** Character Builder, Import character, or Custom content… (asks what kind, then opens its form; see Custom entries). Import shows Dragon Ledger JSON, Fight Club 5e and Character Craft as badges; “More apps coming soon” is plain text, not a badge.
 
 A new or imported card appears at the end of the grid with a short glow.
 
@@ -180,7 +180,7 @@ The Character pane holds everything used turn to turn, in five boxes. Sketch: Pa
 
 **2. Conditions**
 
-- Active conditions are badges. Tap: offer to remove. Long press: its card, with its rules and a switch for each effect. The switches are remembered for the next time the character has it. **+** opens the picker for a condition or a spell.
+- Active conditions are badges. Tap: offer to remove. Long press: its card, with its rules and a switch for each effect. The switches are remembered for the next time the character has it. **+** opens the picker for a condition or a spell. A custom condition that was deleted from the Compendium stays, works as before, and its card says so, with **Put it back**.
 - Spells that are active on the character are badges here too, with the time left: “Mage Armor · 8 h”. Tap: offer to end it. Long press: its card, with a switch for each effect. See Active spells in the Spells pane.
 - Exhaustion: always-visible 6-segment capsule, green to red, no penalty text. Long press explains it; penalties apply automatically.
 
@@ -257,7 +257,7 @@ What has to be turned on, lasts for a time or needs a choice (a Ring of Resistan
 
 The same spell twice counts once: the strongest casting that isn't switched off. That's also so when another skill, ability or damage type was picked for it; then the latest of two that are as strong counts. Magic Weapon counts once for each weapon. A spell that gives Advantage with a chosen ability (Enhance Ability, Hex) asks for it. A changed size, and options to choose from (Alter Self), stay text. The sentences are kept in `src/engine/spellEffects.ts`, and those about Advantage in `src/engine/advantageText.ts`.
 
-**Numbers from conditions.** A condition counts while the character has it, read from its own text, in the same way: Advantage and Disadvantage, attacks against the character, a Speed of 0, Resistance to all damage, and saves that fail. A condition that brings another one (Paralyzed brings Incapacitated) counts both, and what two conditions bring counts once. Without the condition's text, the app uses a short version of the 2024 rules. Exhaustion isn't read: its capsule counts it, by level. The sentences are kept in `src/engine/conditionEffects.ts`.
+**Numbers from conditions.** A condition counts while the character has it, read from its own text, in the same way: Advantage and Disadvantage, attacks against the character, a Speed of 0, Resistance to all damage, and saves that fail. A condition that brings another one (Paralyzed brings Incapacitated) counts both, and what two conditions bring counts once. Without the condition's text, the app uses a short version of the 2024 rules. Exhaustion isn't read: its capsule counts it, by level. A custom condition works the same: the sheet reads its text, and “You have the Incapacitated condition” ends concentration too. The sentences are kept in `src/engine/conditionEffects.ts`.
 
 **Where a number comes from.** The breakdown behind a long press has a line per feature, by name, and says which class, background or feature gives a proficiency, or that it was set by hand. A line with › opens its source: a feature shows its effects, each with a switch, plus one for the **Whole feature** when it has several; an item shows its item actions (Take off, End attunement, Effects); an active spell shows its card with its switches and **End spell**; a condition shows its card with its switches. **Effects** has the same switches for an item, one for the **Whole item**, and says when they don't count because the item isn't worn or attuned. The switches belong to that one item on that character. An effect switched off doesn't count for this character, and the feature stays on the sheet. The switches are only on the source, never in the breakdown.
 
@@ -432,7 +432,7 @@ All “add” flows use pickers that share one detail card with the Compendium. 
 
 **Pickers**
 
-- **Conditions and active spells:** Condition | Spell on top. Spells: search over every spell that lasts, then its choice and slot level when they matter. Conditions: 2-column grid of the 14 conditions, active ones filled with ✓; Exhaustion −/+; Lasts (until removed, a number of rounds counted down by End turn, until end of next turn). Lists every downloaded condition, also when its source is switched off in Settings.
+- **Conditions and active spells:** Condition | Spell on top. Spells: search over every spell that lasts, then its choice and slot level when they matter. Conditions: 2-column grid of the 14 conditions, active ones filled with ✓; Exhaustion −/+; Lasts (until removed, a number of rounds counted down by End turn, until end of next turn). Lists every downloaded condition, also when its source is switched off in Settings, and the player’s own.
 - **Add spell:** search; chips for the source’s list vs All classes, level, Ritual, Concentration; rows with + Add or ✓ Known (also for a spell the class or subclass always has prepared); Add to (source). Off-list spells get a small badge.
 - **Add item:** search; category chips (Weapons, Armor, Gear, Tools, Magic, Packs); rows with weight and cost; Into (container) and Qty; Pay for it switch; + Custom item. Packs unpack into their items.
 - **Detail card:** stat lines (casting time, range, components, duration), text, then Back / + Add to \[source\].
@@ -444,6 +444,18 @@ All “add” flows use pickers that share one detail card with the Compendium. 
 3. Entry: title in the display font, tapered dividers, stat lines, text, class chips, source chip, ☆ Bookmark and **Add to \[character\] ▾**. A spell the class already has, added or always prepared through a feature, isn’t added again; the message says so.
 
 Monster entries read like a stat block, and their attack lines can be tapped to roll. Bookmarks and recently viewed show when nothing is searched. Portrait shows list + entry; phone shows one at a time.
+
+**Custom entries**
+
+The player's own entries are listed with the SRD's, with the source chip Homebrew. Works today for conditions; each later step of Phase 10 adds its kinds.
+
+- **+ New** beside the search field opens a blank form, in every category that has one.
+- **Copy** is on every entry, the SRD's too, and opens the form with its text. **Edit** and **Delete** are only on the player's own.
+- **Form:** a page with the kind's fields, Cancel and Save. Nothing is saved before Save, leaving with changes asks first, and the fields are locked while it saves. A new entry opens in the Compendium.
+- **Edit** reaches every character who has the entry. Effects a player switched off stay off. Current HP comes down when the edit lowers their maximum, and concentration ends when they're now Incapacitated.
+- **Delete** asks first and names the characters who have it. They keep it, also when another entry of theirs brings it by name: it's hidden from the Compendium and every picker, and can be put back from their sheet. An entry nobody has is removed, and so is a hidden one once the last character loses it (when the app next starts).
+- **Pickers** add “· Homebrew” to the name, so the player's own Poisoned can be told from the rules'.
+- **Export as JSON** takes along the entries the character has. Import adds the ones this device doesn't have; one it has already keeps this device's text, and one that was deleted stays hidden.
 
 ## Settings
 

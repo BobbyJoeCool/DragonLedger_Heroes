@@ -40,7 +40,7 @@ export function useCardNames(): CardNames {
 		 * @returns The rows.
 		 */
 		const read = (table: "contentClasses" | "contentSubclasses" | "contentRaces") =>
-			getAll<{ id: string; name: string }>(table).catch(() => [] as { id: string; name: string }[]);
+			getAll<{ id: string; name: string }>(table, { withDeleted: true }).catch(() => [] as { id: string; name: string }[]);
 		Promise.all([read("contentClasses"), read("contentSubclasses"), read("contentRaces")]).then(([classes, subclasses, races]) => {
 			if (cancelled) return;
 			setNames({ classes: namesById(classes), subclasses: namesById(subclasses), races: namesById(races) });

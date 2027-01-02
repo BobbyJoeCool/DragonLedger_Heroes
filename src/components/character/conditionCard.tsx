@@ -6,8 +6,9 @@
 
 import React, { useMemo } from "react";
 import type { PopupController } from "../ui";
-import { conditionEffectList, conditionSourceKey, nameOfCondition } from "../../engine/conditionEffects";
+import { conditionEffectList, conditionSourceKey, conditionsWithin, nameOfCondition } from "../../engine/conditionEffects";
 import { useCharacterStore } from "../../store/characterStore";
+import { DeletedNote } from "../custom/DeletedNote";
 import { EffectSwitches } from "../notes/featurePopups";
 
 /**
@@ -28,7 +29,7 @@ export function openCondition(popup: PopupController, id: string): void {
 }
 
 /**
- * The effects of a condition with their switches, then its text.
+ * The effects of a condition with their switches, then its text. A custom one that was deleted, or that it brings, says so first.
  *
  * @param props.id - The condition's content id.
  * @returns The panel.
@@ -39,5 +40,13 @@ function ConditionPanel({ id }: { id: string }) {
 	const overrides = useCharacterStore((s) => s.activeSettings.featureOverrides);
 	// Read for this condition alone, so the card also works after the condition has ended.
 	const effects = useMemo(() => conditionEffectList([{ conditionContentId: id }], rows, classes, overrides), [id, rows, classes, overrides]);
-	return <EffectSwitches sourceKey={conditionSourceKey(id)} effects={effects} what="condition" text={rows[id]?.description ?? "No rules text for this condition."} />;
+	const deleted = useMemo(() => [...conditionsWithin(id, rows).values()].filter((each) => rows[each]?.deletedAt), [id, rows]);
+	return (
+		<>
+			{deleted.map((each) => (
+				<DeletedNote key={each} kind="condition" id={each} brought={each === id ? undefined : rows[each].name} />
+			))}
+			<EffectSwitches sourceKey={conditionSourceKey(id)} effects={effects} what="condition" text={rows[id]?.description ?? "No rules text for this condition."} />
+		</>
+	);
 }

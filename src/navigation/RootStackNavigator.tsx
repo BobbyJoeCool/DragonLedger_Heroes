@@ -1,3 +1,5 @@
+/** The app's root stack navigator: every full-screen page and its title. */
+
 import React from "react";
 import { isRunningInExpoGo } from "expo";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
@@ -5,6 +7,8 @@ import type { RootStackParamList } from "./types";
 import { HomeScreen } from "../screens/home/HomeScreen";
 import { SettingsScreen } from "../screens/settings/SettingsScreen";
 import { CustomContentHelpScreen } from "../screens/settings/CustomContentHelpScreen";
+import { CustomEntryScreen } from "../screens/custom/CustomEntryScreen";
+import { customKindInfo } from "../engine/customEntries";
 import { CharacterSheetScreen } from "../screens/sheet/CharacterSheetScreen";
 import { ResourcesScreen } from "../screens/sheet/more/ResourcesScreen";
 import { CompanionsScreen } from "../screens/sheet/more/CompanionsScreen";
@@ -47,6 +51,11 @@ export function RootStackNavigator() {
 			/>
 			<Stack.Screen name="Settings" component={SettingsScreen} />
 			<Stack.Screen name="CustomContentHelp" component={CustomContentHelpScreen} options={{ title: "Writing your own content" }} />
+			<Stack.Screen
+				name="CustomEntry"
+				component={CustomEntryScreen}
+				options={({ route: { params } }) => ({ title: `${params.editId ? "Edit" : params.copyOfId ? "Copy" : "New"} ${customKindInfo(params.kind).label.toLowerCase()}` })}
+			/>
 			<Stack.Screen
 				name="CharacterSheet"
 				component={CharacterSheetScreen}

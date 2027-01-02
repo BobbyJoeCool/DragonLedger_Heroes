@@ -6,6 +6,7 @@
 
 import { activeNumbersWith, useCharacterStore } from "../../store/characterStore";
 import * as charDb from "../../db/characterDb";
+import { conditionsWithin } from "../../engine/conditionEffects";
 import { normalizeVitals } from "../../engine/vitals";
 import { applyUndo, spellsAfterUndo, undoPatch, type UndoPatch } from "../../engine/undo";
 import type { CharacterState, RollHistoryEntry } from "../../types/character";
@@ -56,7 +57,7 @@ export function recordStateChange(
  * @returns The entry to save.
  */
 export function stateChangeEntry(entry: StateChange, before: CharacterState, after: CharacterState, computedMaxHp: number): Omit<RollHistoryEntry, "id" | "createdAt" | "characterId"> {
-	const patch = undoPatch(before, normalizeVitals(after));
+	const patch = undoPatch(before, normalizeVitals(after, (c) => conditionsWithin(c, useCharacterStore.getState().activeConditionRows).keys()));
 	const maxHp: HpLimit = { computed: computedMaxHp, byHand: after.maxHpOverride };
 	return { ...entry, context: { ...(entry.context ?? {}), ...(patch.currentHp !== undefined ? { maxHp } : {}), ...(Object.keys(patch).length ? { undoPatch: patch } : {}) } };
 }

@@ -187,6 +187,8 @@ export interface ContentSkill {
 }
 
 export interface ContentCondition {
+	/** When the player deleted it from the Compendium; null or missing when they didn't. Only from getAll's withDeleted. */
+	deletedAt?: number | null;
 	id: string;
 	sourceId: string;
 	name: string;

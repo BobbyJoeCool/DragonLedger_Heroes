@@ -2,7 +2,7 @@
 
 How to write a class or background so the Character Builder can read it. This page covers **starting equipment**. The app shows a shorter version under **Settings → Content sources → How to write your own**.
 
-The app has no editor for your own classes and backgrounds yet; [#62](https://github.com/BobbyJoeCool/DragonLedger_Heroes/issues/62) plans one. Until then, this describes the text the builder understands in any class or background it loads.
+Conditions can be written in the app: **Compendium → Conditions → + New**, or **+ CREATE NEW → Custom content…** on Home. The app has no editor for your own classes and backgrounds yet; [#62](https://github.com/BobbyJoeCool/DragonLedger_Heroes/issues/62) adds one, a kind at a time. Until then, this describes the text the builder understands in any class or background it loads.
 
 ## Where the text goes
 

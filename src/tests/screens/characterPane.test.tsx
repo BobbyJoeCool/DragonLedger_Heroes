@@ -12,6 +12,7 @@ import { PopupProvider } from "../../components/ui/Popup";
 import { Button, usePopup } from "../../components/ui";
 import { openRestPopup } from "../../components/character/restPopup";
 import { RestType } from "../../types/character";
+import { pickerConditions } from "../../components/character/ConditionsBox";
 import { CharacterPane } from "../../screens/sheet/CharacterPane";
 import { useCharacterStore } from "../../store/characterStore";
 import { useSettingsStore } from "../../store/settingsStore";
@@ -66,6 +67,9 @@ const mockItems: Record<string, Partial<ContentItem>> = {
 	"chain-mail": { id: "chain-mail", name: "Chain Mail", baseAc: 16, armorType: "heavy", damageDice: null },
 	shield: { id: "shield", name: "Shield", baseAc: 2, armorType: "heavy", damageDice: null },
 };
+const mockPutBack = jest.fn(async (_kind: string, _id: string) => {});
+jest.mock("../../data/customEntries", () => ({ putBackEntry: (kind: string, id: string) => mockPutBack(kind, id) }));
+
 const mockConditions: Partial<ContentCondition>[] = [
 	{ id: "srd-2024_poisoned", name: "Poisoned", description: "You have Disadvantage on attack rolls and ability checks." },
 	{ id: "srd-2024_prone", name: "Prone", description: "Prone rules." },
@@ -938,6 +942,62 @@ describe("conditions and exhaustion", () => {
 			fireEvent.press(screen.getByRole("button", { name: "Remove" }));
 		});
 		expect(current().conditions).toEqual([]);
+	});
+
+	it("offers the player's own conditions whatever their name, and not the deleted ones", () => {
+		/**
+		 * A condition row with only what the picker reads: no text or other columns, so it can't be saved.
+		 *
+		 * @param id - Its id.
+		 * @param sourceId - Its source.
+		 * @param name - Its name.
+		 * @param deletedAt - When it was deleted, or null.
+		 * @returns The partial row.
+		 */
+		const row = (id: string, sourceId: string, name: string, deletedAt: number | null = null) => ({ id, sourceId, name, deletedAt }) as ContentCondition;
+		const rows = [row("srd_poisoned", "srd2014", "Poisoned"), row("srd-2024_poisoned", "srd2024", "Poisoned"), row("homebrew_1", "homebrew", "Poisoned"), row("homebrew_2", "homebrew", "Gone", 5)];
+		expect(pickerConditions(rows).map((c) => c.id)).toEqual(["srd-2024_poisoned", "homebrew_1"]);
+	});
+
+	it("tells the player's own condition from the rules' with the same name", async () => {
+		jest.mocked(contentDb.getAll).mockImplementation((async (table: string) => (table === "contentConditions" ? [...mockConditions, { id: "homebrew_1", sourceId: "homebrew", name: "Poisoned", description: "Worse." }] : [])) as never);
+		await renderPane();
+		fireEvent.press(screen.getByTestId("conditions-add"));
+		expect(screen.getByTestId("condition-pick-poisoned")).toHaveTextContent("Poisoned");
+		expect(screen.getByTestId("condition-pick-1")).toHaveTextContent("Poisoned · Homebrew");
+		jest.mocked(contentDb.getAll).mockImplementation((async (table: string) => (table === "contentConditions" ? mockConditions : [])) as never);
+	});
+
+	it("names a deleted condition that another one brings", async () => {
+		seed({ conditions: [{ conditionContentId: "homebrew_1" }] });
+		const own = { sourceId: "homebrew", featureIds: "[]", extraData: null };
+		useCharacterStore.setState({
+			activeConditionRows: { homebrew_1: { ...own, id: "homebrew_1", name: "Jinxed", description: "You have the Hexed condition." }, homebrew_2: { ...own, id: "homebrew_2", name: "Hexed", description: null, deletedAt: 5 } },
+		});
+		await renderPane();
+		fireEvent(screen.getByTestId("condition-1"), "longPress");
+		expect(screen.getByText("Hexed, which this brings, was deleted from the Compendium. It still works here.")).toBeTruthy();
+		await act(async () => void fireEvent.press(screen.getByTestId("deleted-note-put-back")));
+		expect(mockPutBack).toHaveBeenLastCalledWith("condition", "homebrew_2");
+	});
+
+	it("says when a condition was deleted from the Compendium, and puts it back", async () => {
+		seed({ conditions: [{ conditionContentId: "homebrew_1" }] });
+		const hexed = { id: "homebrew_1", sourceId: "homebrew", name: "Hexed", featureIds: "[]", description: "Bad luck.", extraData: null };
+		useCharacterStore.setState({ activeConditionRows: { homebrew_1: { ...hexed, deletedAt: 5 } } });
+		await renderPane();
+		fireEvent(screen.getByTestId("condition-1"), "longPress");
+		expect(screen.getByText("Deleted from the Compendium. It still works here.")).toBeTruthy();
+		mockPutBack.mockRejectedValueOnce(new Error("locked"));
+		await act(async () => void fireEvent.press(screen.getByTestId("deleted-note-put-back")));
+		expect(screen.getByTestId("deleted-note-failed")).toBeTruthy();
+		await act(async () => void fireEvent.press(screen.getByTestId("deleted-note-put-back")));
+		expect(mockPutBack).toHaveBeenLastCalledWith("condition", "homebrew_1");
+		expect(screen.queryByTestId("deleted-note-failed")).toBeNull();
+		// The row is read again after that, and the note goes.
+		act(() => useCharacterStore.setState({ activeConditionRows: { homebrew_1: { ...hexed, deletedAt: null } } }));
+		expect(screen.queryByTestId("deleted-note")).toBeNull();
+		expect(screen.getByText("Bad luck.")).toBeTruthy();
 	});
 
 	it("switches one effect of a condition off on its card, and the rolls follow", async () => {

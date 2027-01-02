@@ -9,8 +9,9 @@
  * "Bookmarks" is the first category: with nothing searched it lists
  * Bookmarks and Recently viewed; a search there looks through every
  * category. An entry offers ☆ Bookmark, and Add to [character] ▾ for spells,
- * items and feats. Monster attacks roll for a chosen character and are saved
- * to their Roll history.
+ * items and feats. Kinds the player can write have + New in their list and Copy
+ * on every entry; the player's own entries have Edit and Delete too. Monster
+ * attacks roll for a chosen character and are saved to their Roll history.
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -23,6 +24,7 @@ import { ActionList } from "../../components/notes/notesShared";
 import { EntryView } from "../../components/compendium/EntryView";
 import { useCompendium, useSourcesWithContent } from "../../components/compendium/useCompendium";
 import { addEntryToCharacter, openPickCharacter, showNotice } from "../../components/compendium/compendiumPopups";
+import { openDeleteEntry } from "../../components/custom/customPopups";
 import { useRoller } from "../../components/rolls/useRoller";
 import { useTheme } from "../../theme/ThemeContext";
 import { FONTS, radii } from "../../theme/tokens";
@@ -45,6 +47,8 @@ import {
 	type CompendiumEntry,
 	type MonsterAttack,
 } from "../../engine/compendium";
+import { customKindOf, isOwnEntry } from "../../engine/customEntries";
+import type { RootStackParamList } from "../../navigation/types";
 import type { Character, CompendiumCategory, CompendiumRef, ContentSourceKey } from "../../types/character";
 import type { ContentAction, ContentMonster } from "../../types/content";
 
@@ -93,11 +97,14 @@ export function chipSlug(label: string): string {
  *
  * Side effects: reads the content tables; opening an entry saves Recently
  * viewed; Bookmark saves the bookmarks; Add to and attack rolls write to the
- * chosen character.
+ * chosen character; Delete deletes one of the player's own entries.
  *
+ * @param props.open - An entry to open (one that was just written), with its category's list.
+ * @param props.onOpened - Called once `open` is showing, to forget it.
+ * @param props.onWrite - Opens the page for writing an entry: + New, Copy and Edit.
  * @returns The page.
  */
-export function CompendiumPage() {
+export function CompendiumPage({ open, onOpened, onWrite }: { open?: CompendiumRef; onOpened?: () => void; onWrite: (params: RootStackParamList["CustomEntry"]) => void }) {
 	const t = useTheme();
 	const insets = useSafeAreaInsets();
 	const popup = usePopup();
@@ -150,12 +157,22 @@ export function CompendiumPage() {
 	 *
 	 * @param e - The entry.
 	 */
-	const openEntry = (e: CompendiumEntry) => {
+	const openEntry = (e: CompendiumRef) => {
 		const ref = { category: e.category, id: e.id };
 		setSelected(ref);
 		const next = pushRecent(useSettingsStore.getState().settings?.compendiumRecent ?? recent, ref);
 		if (next !== recent) setSettings({ compendiumRecent: next }).catch(() => undefined);
 	};
+
+	// An entry that was just written opens in its category's list.
+	useEffect(() => {
+		if (!open) return;
+		openView(open.category);
+		openEntry(open);
+		onOpened?.();
+		// Only when there's another entry to open: the functions are new on every render.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [open]);
 
 	/**
 	 * Adds or removes the open entry's bookmark.
@@ -396,6 +413,7 @@ export function CompendiumPage() {
 		const searching = query.trim() !== "" || group !== null;
 		const placeholder = view === "home" ? "Search everything" : `Search ${data.entries[view].length} ${categoryInfo(view).label.toLowerCase()}`;
 		const showHome = view === "home" && !searching;
+		const writes = view === "home" ? null : customKindOf(view);
 		return (
 			<View style={[layout === "one" ? styles.flex : styles.listColumn, { borderRightColor: t.border }]} testID="compendium-list">
 				{layout === "one" && view !== "home" ? (
@@ -405,16 +423,19 @@ export function CompendiumPage() {
 				) : null}
 				{layout === "two" ? categoryChips() : null}
 				<View style={styles.listHead}>
-					<TextInput
-						value={query}
-						onChangeText={setQuery}
-						placeholder={placeholder}
-						placeholderTextColor={t.muted}
-						accessibilityLabel={placeholder}
-						returnKeyType="search"
-						style={[styles.search, { borderColor: t.border, backgroundColor: t.surface, color: t.ink }]}
-						testID="compendium-search"
-					/>
+					<View style={styles.searchRow}>
+						<TextInput
+							value={query}
+							onChangeText={setQuery}
+							placeholder={placeholder}
+							placeholderTextColor={t.muted}
+							accessibilityLabel={placeholder}
+							returnKeyType="search"
+							style={[styles.search, { borderColor: t.border, backgroundColor: t.surface, color: t.ink }]}
+							testID="compendium-search"
+						/>
+						{writes ? <Button label="+ New" size="sm" onPress={() => onWrite({ kind: writes.kind })} testID="compendium-new" /> : null}
+					</View>
 					{groups.length ? (
 						<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipStrip} keyboardShouldPersistTaps="handled">
 							<Chip label="All" variant={group === null ? "filled" : "outline"} onPress={() => setGroup(null)} testID="compendium-chip-all" />
@@ -479,6 +500,7 @@ export function CompendiumPage() {
 		const playable = characters.filter((c) => !c.isDraft);
 		const addLabel = playable.length === 1 ? `Add to ${playable[0].name || "hero"}` : "Add to… ▾";
 		const rollName = characters.find((c) => c.id === rollFor)?.name;
+		const writes = customKindOf(selectedEntry.category);
 		return (
 			<View style={styles.flex}>
 				{layout === "one" ? (
@@ -501,6 +523,17 @@ export function CompendiumPage() {
 					<Text style={[styles.hint, styles.rollFor, { color: t.danger }]} testID="compendium-roll-save-error">
 						Couldn't save that roll to {rollSaveFailed}'s Roll history.
 					</Text>
+				) : null}
+				{writes ? (
+					<View style={styles.ownRow}>
+						<Button label="Copy" size="sm" variant="secondary" onPress={() => onWrite({ kind: writes.kind, copyOfId: selectedEntry.id })} testID="compendium-copy" />
+						{isOwnEntry(selectedRow) ? (
+							<>
+								<Button label="Edit" size="sm" variant="secondary" onPress={() => onWrite({ kind: writes.kind, editId: selectedEntry.id })} testID="compendium-edit" />
+								<Button label="Delete" size="sm" variant="secondary" onPress={() => void openDeleteEntry(popup, writes.kind, selectedEntry, () => setSelected(null))} testID="compendium-delete" />
+							</>
+						) : null}
+					</View>
 				) : null}
 				<View style={[styles.footer, { borderTopColor: t.border, paddingRight: 16 + (layout === "one" ? 0 : insets.right) }]}>
 					<Button label={marked ? "★ Bookmarked" : "☆ Bookmark"} variant="secondary" grow onPress={flipBookmark} testID="compendium-bookmark" />
@@ -526,8 +559,9 @@ export function CompendiumPage() {
 	return (
 		<View style={[styles.page, { backgroundColor: t.background }]} testID="compendium">
 			{layout === "three" ? categoryColumn() : null}
-			{layout !== "one" || !selected ? listColumn() : null}
-			{layout !== "one" || selected ? entryColumn() : null}
+			{/* A phone goes back to the list when the open entry is gone (deleted, or its source switched off). */}
+			{layout !== "one" || !selectedEntry ? listColumn() : null}
+			{layout !== "one" || selectedEntry ? entryColumn() : null}
 		</View>
 	);
 }
@@ -608,7 +642,8 @@ const styles = StyleSheet.create({
 	sourceText: { flex: 1, fontFamily: FONTS.body, fontSize: 16 },
 	listColumn: { width: 360, borderRightWidth: StyleSheet.hairlineWidth },
 	listHead: { paddingHorizontal: 12, paddingTop: 10, gap: 8 },
-	search: { borderWidth: 1, borderRadius: radii.sm, paddingHorizontal: 12, paddingVertical: 9, fontFamily: FONTS.body, fontSize: 17 },
+	searchRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+	search: { flex: 1, borderWidth: 1, borderRadius: radii.sm, paddingHorizontal: 12, paddingVertical: 9, fontFamily: FONTS.body, fontSize: 17 },
 	chipStrip: { gap: 6, paddingHorizontal: 12, paddingVertical: 6, alignItems: "center" },
 	listPad: { paddingBottom: 24, paddingTop: 6 },
 	row: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 8, paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderLeftWidth: 4 },
@@ -619,6 +654,7 @@ const styles = StyleSheet.create({
 	hint: { fontFamily: FONTS.body, fontSize: 15, paddingHorizontal: 12, paddingVertical: 8 },
 	entryPad: { padding: 20 },
 	footer: { flexDirection: "row", gap: 10, padding: 14, borderTopWidth: StyleSheet.hairlineWidth },
+	ownRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 14, paddingVertical: 8 },
 	back: { paddingHorizontal: 12, paddingVertical: 10 },
 	backText: { fontFamily: FONTS.bodySemiBold, fontSize: 18 },
 	rollFor: { paddingHorizontal: 8 },
