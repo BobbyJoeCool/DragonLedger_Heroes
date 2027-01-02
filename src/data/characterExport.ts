@@ -1,7 +1,7 @@
 /**
  * Dragon Ledger JSON export: one character, or every character, with
  * everything that belongs to it (state, classes, features, HP rolls,
- * companions, transforms, notes and settings), handed to the system share
+ * companions, transforms, notes, settings and the custom entries it has), handed to the system share
  * sheet: a .json file on iOS, text on Android. Import reads the same format
  * (src/data/import/dragonLedger.ts).
  */
@@ -9,6 +9,8 @@
 import { Platform, Share } from "react-native";
 import { File, Paths } from "expo-file-system";
 import * as charDb from "../db/characterDb";
+import { getConditionDefinitions } from "../db/customEntryDb";
+import type { EntryDefinition } from "../engine/customEntries";
 import type {
 	Character,
 	CharacterCompanion,
@@ -39,6 +41,8 @@ export interface CharacterBundle {
 	transforms: CharacterTransform[];
 	notes: CharacterNote[];
 	settings: CharacterSettings;
+	/** The player's own Compendium entries the character has, so another device can add them. Missing when there are none. */
+	customEntries?: EntryDefinition[];
 }
 
 /** A whole export file. */
@@ -70,7 +74,8 @@ export async function loadCharacterBundle(id: string): Promise<CharacterBundle> 
 		charDb.getCharacterNotes(id),
 		charDb.getCharacterSettings(id),
 	]);
-	return { character, state, features, hpRolls, companions, transforms, notes, settings };
+	const customEntries = await getConditionDefinitions([...state.conditions, ...companions.flatMap((c) => c.conditions)].map((c) => c.conditionContentId));
+	return { character, state, features, hpRolls, companions, transforms, notes, settings, ...(customEntries.length ? { customEntries } : {}) };
 }
 
 /**

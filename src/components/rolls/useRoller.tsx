@@ -48,6 +48,7 @@ import {
 import type { DiceBonus } from "../../engine/mechanicalEffects";
 import { situationText } from "../../engine/situationText";
 import type { CritRule } from "../../types/character";
+import { conditionsWithin } from "../../engine/conditionEffects";
 import { isIncapacitated } from "../../engine/vitals";
 import { openSource } from "../notes/sourcePopups";
 import { ByHand, type HandNumber } from "../character/numberByHand";
@@ -414,9 +415,9 @@ const NO_ADVANTAGE: OwnAdvantage = { always: [], situations: [], fails: [] };
  * @returns What always counts, the situations, and what makes it fail by itself.
  */
 export function ownAdvantage(test: Omit<D20Test, "incapacitated">): OwnAdvantage {
-	const { resolvedEffects, activeState } = useCharacterStore.getState();
+	const { resolvedEffects, activeState, activeConditionRows } = useCharacterStore.getState();
 	if (!resolvedEffects) return NO_ADVANTAGE;
-	const full = { ...test, incapacitated: !!activeState && isIncapacitated(activeState) };
+	const full = { ...test, incapacitated: !!activeState && isIncapacitated(activeState, (c) => conditionsWithin(c, activeConditionRows).keys()) };
 	return { ...advantageForTest(resolvedEffects.advantages, full), fails: automaticFailures(resolvedEffects.saveFailures, full) };
 }
 

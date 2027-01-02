@@ -274,13 +274,14 @@ function DeleteBody() {
 }
 
 /**
- * Opens the Create New menu: Character Builder, or Import character.
+ * Opens the Create New menu: Character Builder, Import character, or Custom content.
  *
  * @param popup - The popup controller.
  * @param onBuilder - Opens the Character Builder; the menu closes first.
  * @param onImport - Opens Import; the menu closes first.
+ * @param onCustom - Asks what kind of custom content to write; the menu closes first.
  */
-export function openCreateNew(popup: PopupController, onBuilder: () => void, onImport: () => void): void {
+export function openCreateNew(popup: PopupController, onBuilder: () => void, onImport: () => void, onCustom: () => void): void {
 	let close = () => {};
 	close = popup.open({
 		title: "Create new",
@@ -295,19 +296,24 @@ export function openCreateNew(popup: PopupController, onBuilder: () => void, onI
 					close();
 					onImport();
 				}}
+				onCustom={() => {
+					close();
+					onCustom();
+				}}
 			/>
 		),
 	});
 }
 
 /**
- * The Create New menu's two rows.
+ * The Create New menu's three rows.
  *
  * @param props.onBuilder - Called by the Character Builder row.
  * @param props.onImport - Called by the Import character row.
+ * @param props.onCustom - Called by the Custom content row.
  * @returns The rows.
  */
-function CreateNewBody({ onBuilder, onImport }: { onBuilder: () => void; onImport: () => void }) {
+function CreateNewBody({ onBuilder, onImport, onCustom }: { onBuilder: () => void; onImport: () => void; onCustom: () => void }) {
 	const t = useTheme();
 	return (
 		<View style={[styles.createList, { backgroundColor: t.surface }]}>
@@ -318,7 +324,7 @@ function CreateNewBody({ onBuilder, onImport }: { onBuilder: () => void; onImpor
 					<Text style={[styles.createText, { color: t.muted }]}>Step by step: species, class, background, scores</Text>
 				</View>
 			</Touchable>
-			<Touchable onPress={onImport} accessibilityLabel="Import character" style={styles.createRow} testID="create-new-import">
+			<Touchable onPress={onImport} accessibilityLabel="Import character" style={[styles.createRow, { borderBottomColor: t.border }]} testID="create-new-import">
 				<Text style={[styles.createIcon, { color: t.accent }]}>⤓</Text>
 				<View style={styles.flex}>
 					<Text style={[styles.createTitle, { color: t.ink }]}>Import character</Text>
@@ -328,6 +334,13 @@ function CreateNewBody({ onBuilder, onImport }: { onBuilder: () => void; onImpor
 						<Chip label="Character Craft" />
 					</View>
 					<Text style={[styles.more, { color: t.muted }]}>More apps coming soon</Text>
+				</View>
+			</Touchable>
+			<Touchable onPress={onCustom} accessibilityLabel="Custom content" style={styles.createRow} testID="create-new-custom">
+				<Text style={[styles.createIcon, { color: t.accent }]}>✎</Text>
+				<View style={styles.flex}>
+					<Text style={[styles.createTitle, { color: t.ink }]}>Custom content…</Text>
+					<Text style={[styles.createText, { color: t.muted }]}>Write your own entry for the Compendium</Text>
 				</View>
 			</Touchable>
 		</View>

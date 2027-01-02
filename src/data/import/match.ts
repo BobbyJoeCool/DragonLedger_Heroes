@@ -85,7 +85,7 @@ function references({ character, state, companions, transforms }: CharacterBundl
 
 /**
  * The content ids that need an answer, each listed once: the ones that aren't
- * on this device, and a subclass whose class is matched to a different one.
+ * on this device or in the file itself (custom entries), and a subclass whose class is matched to a different one.
  *
  * @param bundles - The characters being imported.
  * @param catalog - What's on this device.
@@ -94,12 +94,13 @@ function references({ character, state, companions, transforms }: CharacterBundl
  */
 export function findUnmatched(bundles: CharacterBundle[], catalog: Catalog, fixes: Fixes = {}): Unmatched[] {
 	const known = Object.fromEntries(Object.entries(catalog).map(([kind, rows]) => [kind, new Map(rows.map((r) => [r.id, r]))])) as Record<RefKind, Map<string, CatalogEntry>>;
+	const carried = new Set(bundles.flatMap((b) => b.customEntries ?? []).map((e) => `${e.kind}:${e.id}`));
 	const out = new Map<string, Unmatched>();
 	for (const { kind, id, name, classId, tool, holds, weightless } of bundles.flatMap(references)) {
 		const key = refKey(kind, id, classId);
 		const entry = known[kind].get(id);
 		const fits = kind !== "subclass" || entry?.classId === (fixes[`class:${classId}`] ?? classId);
-		if (entry && fits) continue;
+		if ((entry && fits) || carried.has(`${kind}:${id}`)) continue;
 		const listed = out.get(key);
 		// The same item can be in the inventory and on the Stats pane.
 		if (listed) {

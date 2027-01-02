@@ -21,6 +21,7 @@ import { ActionList } from "../../components/notes/notesShared";
 import { DownloadBar } from "../../components/home/DownloadBar";
 import { CharacterCard } from "../../components/home/CharacterCard";
 import { openCardColor, openCardMenu, openCreateNew, openDeleteCharacter, openEditCard } from "../../components/home/homePopups";
+import { openPickKind } from "../../components/custom/customPopups";
 import { useCardNames } from "../../components/home/useCardNames";
 import { classIconKey } from "../../components/sheet/SheetHeader";
 import { shareCharacters, exportTitle } from "../../data/characterExport";
@@ -84,7 +85,7 @@ function ErrorText({ message }: { message: string }) {
  * Side effects: loads the character list on mount and each time Home regains focus, and which of them were imported; card actions write to the database.
  *
  * @param props.navigation - Stack navigation (opens the sheet and the builder).
- * @param props.route - Route params; `tab` picks the starting tab.
+ * @param props.route - Route params; `tab` picks the starting tab, `entry` the Compendium entry to open.
  * @returns The screen.
  */
 export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList">) {
@@ -157,6 +158,9 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 			cancelled = true;
 		};
 	}, [characters]);
+
+	/** Forgets the entry to open once the Compendium shows it. Otherwise it would open again each time the player comes back to the tab. */
+	const clearEntry = useCallback(() => navigation.setParams({ entry: undefined }), [navigation]);
 
 	/** Opens Import, which checks the character limit itself once it knows how many are in the file. */
 	const handleImport = useCallback(() => navigation.navigate("Import"), [navigation]);
@@ -365,7 +369,7 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 
 			<View style={styles.flex}>
 				{tab === "characters" ? charactersPage() : null}
-				{tab === "compendium" ? <CompendiumPage /> : null}
+				{tab === "compendium" ? <CompendiumPage open={route.params?.entry} onOpened={clearEntry} onWrite={(params) => navigation.navigate("CustomEntry", params)} /> : null}
 				{tab === "settings" ? <SettingsPage onImport={handleImport} onContentHelp={() => navigation.navigate("CustomContentHelp")} /> : null}
 			</View>
 
@@ -376,7 +380,7 @@ export function HomeScreen({ navigation, route }: RootStackProps<"CharacterList"
 				<Touchable
 					onPress={() => {
 						Keyboard.dismiss();
-						openCreateNew(popup, handleBuilder, handleImport);
+						openCreateNew(popup, handleBuilder, handleImport, () => openPickKind(popup, (kind) => navigation.navigate("CustomEntry", { kind })));
 					}}
 					accessibilityLabel="Create new"
 					style={[styles.create, { backgroundColor: t.danger }]}

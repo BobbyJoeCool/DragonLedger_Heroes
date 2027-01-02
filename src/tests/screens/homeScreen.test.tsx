@@ -253,6 +253,16 @@ describe("Home cards", () => {
 		expect(screen.queryByTestId("create-new")).toBeNull();
 	});
 
+	it("asks what kind of custom content to write from Create New", async () => {
+		await renderHome();
+		fireEvent.press(screen.getByTestId("home-create-new"));
+		fireEvent.press(screen.getByTestId("create-new-custom"));
+		expect(screen.queryByTestId("create-new")).toBeNull();
+		fireEvent.press(screen.getByTestId("custom-kind-condition"));
+		expect(screen.queryByTestId("custom-kind")).toBeNull();
+		expect(navigate).toHaveBeenLastCalledWith("CustomEntry", { kind: "condition" });
+	});
+
 	it("offers Import again only on imported characters", async () => {
 		mockImported = ["n"];
 		await renderHome();

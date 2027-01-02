@@ -1,15 +1,19 @@
 /** Route names and params for the app's root stack navigator. */
 
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import type { CustomKind } from "../engine/customEntries";
+import type { CompendiumRef } from "../types/character";
 
 /** Every root stack route and the params it takes. */
 export type RootStackParamList = {
-	/** Home; `tab` opens it on Characters, Compendium or Settings. */
-	CharacterList: { tab?: "characters" | "compendium" | "settings" } | undefined;
+	/** Home; `tab` opens it on Characters, Compendium or Settings, and `entry` opens that entry in the Compendium. */
+	CharacterList: { tab?: "characters" | "compendium" | "settings"; entry?: CompendiumRef } | undefined;
 	/** Settings on its own page (opened from the sheet's ☰ menu). */
 	Settings: undefined;
 	/** How to write starting equipment for your own classes and backgrounds. */
 	CustomContentHelp: undefined;
+	/** Writing a custom entry: blank, editing one of the player's own (`editId`), or starting as a copy (`copyOfId`). */
+	CustomEntry: { kind: CustomKind; editId?: string; copyOfId?: string };
 	CharacterSheet: { characterId: string };
 	/** The Character Builder; `characterId` resumes a draft. */
 	CreateWizard: { characterId?: string } | undefined;

@@ -1,0 +1,21 @@
+# From Home: opens the custom condition Hexed in the Compendium.
+appId: host.exp.Exponent
+---
+- tapOn:
+    id: "home-tab-compendium"
+# Below the bookmarks and what was viewed last, and clear of the Create New button.
+- scrollUntilVisible:
+    element:
+      id: "compendium-cat-conditions"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "compendium-cat-conditions"
+- scrollUntilVisible:
+    element: "Hexed.*Condition"
+    # Clear of the Create New button at the bottom, which would take the tap.
+    centerElement: true
+    timeout: 60000
+- tapOn: "Hexed.*Condition"
+- assertVisible:
+    id: "compendium-edit"

@@ -253,6 +253,16 @@ CREATE TABLE IF NOT EXISTS contentSources (
   isDeletable INTEGER NOT NULL DEFAULT 1
 );
 
+-- The player's own entries (v18). Their content is in the tables below, under the source 'homebrew'.
+-- A row stays after its entry is deleted, so a sync can tell other devices.
+CREATE TABLE IF NOT EXISTS customEntries (
+  id        TEXT PRIMARY KEY,   -- the same id as its content row
+  kind      TEXT NOT NULL,      -- 'condition' (engine/customEntries CustomKind)
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL,   -- last created, edited, deleted or put back
+  deletedAt INTEGER             -- null while it's in the Compendium
+);
+
 -- ─────────────────────────────────────────────────────────────────────────────
 -- CONTENT TABLES
 -- ─────────────────────────────────────────────────────────────────────────────

@@ -17,9 +17,11 @@ import { migrateV3ToV4, migrateV4ToV5, migrateV5ToV6, migrateV6ToV7, migrateV7To
  * draft (characters.draftState), v14 Import (the characterImports table, which
  * CREATE TABLE IF NOT EXISTS adds, so it needs no migration), v15 numbers set by
  * hand (characterState.numberOverrides), v16 the spells active on a character
- * (characterState.activeSpells), v17 the switches of a spell's effects kept by casting.
+ * (characterState.activeSpells), v17 the switches of a spell's effects kept by casting,
+ * v18 the player's own entries (the customEntries table, which CREATE TABLE IF NOT EXISTS
+ * adds, so it needs no migration).
  */
-export const SCHEMA_VERSION = 17;
+export const SCHEMA_VERSION = 18;
 
 const DB_NAME = "heroes.db";
 

@@ -2,12 +2,13 @@
  * Component tests for the Compendium tab (Phase 9.8b): categories and counts,
  * search and filter chips, the entry card, bookmarks and recently viewed,
  * the source switches, Add to [character] for spells, items and feats, and
- * monster attack rolls saved to a chosen character. The content and character
+ * monster attack rolls saved to a chosen character, and writing custom entries
+ * (+ New, Copy, Edit, Delete). The content and character
  * tables are mocked; the stores are real.
  */
 
 import React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { PopupProvider } from "../../components/ui/Popup";
 import { CompendiumPage, chipSlug, compendiumLayout } from "../../screens/compendium/CompendiumPage";
 import { useCharacterStore } from "../../store/characterStore";
@@ -44,7 +45,13 @@ const mockFeatures = [
 	{ id: "second-wind", sourceId: "srd2024", name: "Second Wind", featureType: "CLASS", prerequisite: null, mechanicalEffects: null, description: null, extraData: null },
 	{ id: "asi", sourceId: "srd2024", name: "Ability Score Improvement", featureType: "CLASS", prerequisite: null, mechanicalEffects: null, description: null, extraData: null },
 ];
-const mockConditions = [{ id: "grappled", sourceId: "srd2024", name: "Grappled", featureIds: "[]", description: "Speed 0.", extraData: null }];
+const mockConditions = [
+	{ id: "grappled", sourceId: "srd2024", name: "Grappled", featureIds: "[]", description: "Speed 0.", extraData: null },
+	{ id: "homebrew_1", sourceId: "homebrew", name: "Hexed", featureIds: "[]", description: "Bad luck.", extraData: null },
+];
+const mockUsers = jest.fn(async (_id: string): Promise<{ id: string; name: string }[]> => []);
+const mockDelete = jest.fn(async (_kind: string, _id: string) => {});
+jest.mock("../../data/customEntries", () => ({ getEntryUsers: (id: string) => mockUsers(id), deleteEntry: (kind: string, id: string) => mockDelete(kind, id) }));
 
 jest.mock("../../db/contentDb", () => ({
 	...jest.requireActual("../../db/contentDb"),
@@ -153,6 +160,8 @@ function current(): AppSettings {
 	return useSettingsStore.getState().settings!;
 }
 
+const onWrite = jest.fn();
+
 /**
  * Renders the page and waits for the content to load.
  *
@@ -161,7 +170,7 @@ function current(): AppSettings {
 async function renderPage(): Promise<void> {
 	render(
 		<PopupProvider>
-			<CompendiumPage />
+			<CompendiumPage onWrite={onWrite} />
 		</PopupProvider>,
 	);
 	await waitFor(() => expect(screen.getByTestId("compendium-cat-spells").props.accessibilityLabel).toBe("Spells, 3"));
@@ -274,12 +283,95 @@ describe("bookmarks and recently viewed", () => {
 	});
 });
 
+describe("custom entries", () => {
+	it("offers + New only where the app has a form", async () => {
+		await renderPage();
+		expect(screen.queryByTestId("compendium-new")).toBeNull();
+		fireEvent.press(screen.getByTestId("compendium-cat-spells"));
+		expect(screen.queryByTestId("compendium-new")).toBeNull();
+		fireEvent.press(screen.getByTestId("compendium-back-categories"));
+		fireEvent.press(screen.getByTestId("compendium-cat-conditions"));
+		fireEvent.press(screen.getByTestId("compendium-new"));
+		expect(onWrite).toHaveBeenCalledWith({ kind: "condition" });
+	});
+
+	it("copies an SRD entry, which can't be edited or deleted", async () => {
+		await renderPage();
+		await openEntry("conditions", "grappled");
+		expect(screen.queryByTestId("compendium-edit")).toBeNull();
+		expect(screen.queryByTestId("compendium-delete")).toBeNull();
+		fireEvent.press(screen.getByTestId("compendium-copy"));
+		expect(onWrite).toHaveBeenCalledWith({ kind: "condition", copyOfId: "grappled" });
+	});
+
+	it("edits the player's own, and has no Copy on a kind without a form", async () => {
+		await renderPage();
+		await openEntry("conditions", "homebrew_1");
+		fireEvent.press(screen.getByTestId("compendium-edit"));
+		expect(onWrite).toHaveBeenCalledWith({ kind: "condition", editId: "homebrew_1" });
+		fireEvent.press(screen.getByTestId("compendium-back"));
+		fireEvent.press(screen.getByTestId("compendium-back-categories"));
+		await openEntry("spells", "hb-blink");
+		expect(screen.queryByTestId("compendium-copy")).toBeNull();
+	});
+
+	it("says who has an entry before deleting it, then goes back to the list", async () => {
+		mockUsers.mockResolvedValueOnce([{ id: "brom", name: "Brom" }, { id: "elara", name: "Elara" }]);
+		await renderPage();
+		await openEntry("conditions", "homebrew_1");
+		await act(async () => void fireEvent.press(screen.getByTestId("compendium-delete")));
+		expect(mockUsers).toHaveBeenCalledWith("homebrew_1");
+		expect(screen.getByTestId("custom-delete-text")).toHaveTextContent(/^Brom and Elara have it\./);
+		expect(mockDelete).not.toHaveBeenCalled();
+		await act(async () => void fireEvent.press(within(screen.getByTestId("custom-delete")).getByRole("button", { name: "Delete" })));
+		expect(mockDelete).toHaveBeenCalledWith("condition", "homebrew_1");
+		expect(screen.getByTestId("compendium-list")).toBeTruthy();
+	});
+
+	it("says so when it can't check who has it, or can't delete it", async () => {
+		await renderPage();
+		await openEntry("conditions", "homebrew_1");
+		mockUsers.mockRejectedValueOnce(new Error("locked"));
+		await act(async () => void fireEvent.press(screen.getByTestId("compendium-delete")));
+		expect(screen.getByTestId("compendium-notice-text")).toHaveTextContent("Couldn't check who has Hexed. Try again.");
+		fireEvent.press(screen.getByRole("button", { name: "OK" }));
+		mockDelete.mockRejectedValueOnce(new Error("locked"));
+		await act(async () => void fireEvent.press(screen.getByTestId("compendium-delete")));
+		await act(async () => void fireEvent.press(within(screen.getByTestId("custom-delete")).getByRole("button", { name: "Delete" })));
+		expect(screen.getByTestId("compendium-notice-text")).toHaveTextContent("Couldn't delete Hexed. Try again.");
+		fireEvent.press(screen.getByRole("button", { name: "OK" }));
+		expect(screen.getByTestId("compendium-entry")).toBeTruthy();
+	});
+
+	it("opens an entry that was just written, once", async () => {
+		const onOpened = jest.fn();
+		render(
+			<PopupProvider>
+				<CompendiumPage open={{ category: "conditions", id: "homebrew_1" }} onOpened={onOpened} onWrite={onWrite} />
+			</PopupProvider>,
+		);
+		expect(await screen.findByTestId("compendium-entry-title")).toHaveTextContent("Hexed");
+		expect(onOpened).toHaveBeenCalledTimes(1);
+		expect(current().compendiumRecent).toEqual([{ category: "conditions", id: "homebrew_1" }]);
+		fireEvent.press(screen.getByTestId("compendium-back"));
+		expect(screen.getByTestId("compendium-row-conditions-grappled")).toBeTruthy();
+	});
+
+	it("goes back to the list on a phone when the open entry's source is switched off", async () => {
+		await renderPage();
+		await openEntry("conditions", "homebrew_1");
+		await act(async () => useSettingsStore.setState({ settings: { ...SETTINGS, contentSources: { srd: true, open5e: true, homebrew: false, legacy2014: false } } }));
+		expect(screen.queryByTestId("compendium-entry")).toBeNull();
+		expect(screen.getByTestId("compendium-list")).toBeTruthy();
+	});
+});
+
 describe("content sources", () => {
 	it("hides entries from a source that is switched off", async () => {
 		useSettingsStore.setState({ settings: { ...SETTINGS, contentSources: { srd: true, open5e: true, homebrew: false, legacy2014: false } } });
 		render(
 			<PopupProvider>
-				<CompendiumPage />
+				<CompendiumPage onWrite={onWrite} />
 			</PopupProvider>,
 		);
 		await waitFor(() => expect(screen.getByTestId("compendium-cat-spells").props.accessibilityLabel).toBe("Spells, 2"));
@@ -289,7 +381,7 @@ describe("content sources", () => {
 		useSettingsStore.setState({ settings: { ...SETTINGS, contentSources: { srd: false, open5e: true, homebrew: false, legacy2014: false } } });
 		render(
 			<PopupProvider>
-				<CompendiumPage />
+				<CompendiumPage onWrite={onWrite} />
 			</PopupProvider>,
 		);
 		expect(await screen.findByTestId("compendium-all-off")).toBeTruthy();

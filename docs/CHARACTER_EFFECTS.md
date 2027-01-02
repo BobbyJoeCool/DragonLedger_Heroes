@@ -248,7 +248,7 @@ flowchart TD
 | Question | Decision |
 |---|---|
 | When custom content is edited, do characters who have it change too? | Yes, so a fix reaches everyone. Effects a player switched off stay off. |
-| What happens to a character when custom content they use is deleted? | They keep a copy that says the original is gone. |
+| What happens to a character when custom content they use is deleted? | They keep it, and it says “Deleted from the Compendium”. It's hidden everywhere else until it's put back, and removed once nobody has it. The deletion is remembered, so a sync can pass it on. |
 | Can every number be set by hand? | Yes. It shows as "Set by hand" and can be cleared. |
 | Is one effect switched off, or the whole feature? | Both: a switch for each effect, and one for the whole feature. |
 | Do class skills picked before Phase 10.1 change to come from the class? | No. Existing characters keep them as set by hand. New characters get them from the class ("Fighter skills"). |

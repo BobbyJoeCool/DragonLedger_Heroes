@@ -18,6 +18,7 @@ import { FIXED_COLORS, FONTS } from "../../theme/tokens";
 import { useCharacterStore } from "../../store/characterStore";
 import { applyCondition, removeCondition } from "../../engine/conditions";
 import { nameOfCondition } from "../../engine/conditionEffects";
+import { isOwnEntry } from "../../engine/customEntries";
 import { conditionKey } from "../../engine/rolls";
 import { PopupText } from "../rolls/RollViews";
 import { openCondition } from "./conditionCard";
@@ -62,7 +63,8 @@ async function showSpell(popup: PopupController, spellId: string): Promise<void>
 
 /**
  * Lists the conditions the picker offers: every condition except Exhaustion
- * (it has its own capsule), one per name, the 2024 version first. The Settings
+ * (it has its own capsule), one per name, the 2024 version first. The player's own
+ * are always listed, whatever their name, unless they were deleted. The Settings
  * source switches don't apply: conditions are basic rules any character can need
  * in play, whichever books are on, and Settings says so.
  *
@@ -71,13 +73,15 @@ async function showSpell(popup: PopupController, spellId: string): Promise<void>
  */
 export function pickerConditions(all: ContentCondition[]): ContentCondition[] {
 	const byName = new Map<string, ContentCondition>();
+	const own = all.filter((c) => isOwnEntry(c) && !c.deletedAt);
 	for (const c of all) {
+		if (isOwnEntry(c)) continue;
 		const key = c.name.toLowerCase();
 		if (key === "exhaustion") continue;
 		const prev = byName.get(key);
 		if (!prev || (c.id.startsWith("srd-2024") && !prev.id.startsWith("srd-2024"))) byName.set(key, c);
 	}
-	return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+	return [...byName.values(), ...own].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**
@@ -108,6 +112,7 @@ export function ConditionsBox({ conditions }: { conditions: ContentCondition[] }
 			title: `Remove ${name}?`,
 			subtitle: "Condition",
 			testID: "condition-remove",
+			children: conditions.find((c) => c.id === id)?.deletedAt ? <PopupText>It was deleted from the Compendium, so it can't be added again unless it's put back first. Hold its badge to do that.</PopupText> : undefined,
 			actions: [
 				{ label: "Cancel", variant: "secondary" },
 				{
@@ -251,7 +256,8 @@ function ConditionPicker({ all, onPicked }: { all: ContentCondition[]; onPicked:
 			{options.map((c) => (
 				<Chip
 					key={c.id}
-					label={c.name}
+					// The player's own can have the name of one of the rules', with another text.
+					label={isOwnEntry(c) ? `${c.name} · Homebrew` : c.name}
 					size="md"
 					testID={`condition-pick-${conditionKey(c.id)}`}
 					onPress={() => {

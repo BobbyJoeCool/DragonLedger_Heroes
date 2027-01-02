@@ -1,0 +1,38 @@
+# Takes the custom condition Hexed off Elara, and deletes the conditions custom-conditions.yaml writes, each only when it's there.
+appId: host.exp.Exponent
+---
+- runFlow: open-app.yaml
+- tapOn: "Elara Brightleaf.*"
+- tapOn:
+    id: "sheet-tab-character"
+- scrollUntilVisible:
+    element:
+      id: "conditions-add"
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      visible: "Hexed.*"
+    commands:
+      - tapOn: "Hexed.*"
+      - tapOn: "Remove"
+      - assertNotVisible: "Hexed.*"
+- tapOn:
+    id: "sheet-home"
+- tapOn:
+    id: "home-tab-compendium"
+- runFlow:
+    file: delete-condition.yaml
+    env:
+      NAME: "Hexed"
+- runFlow:
+    file: delete-condition.yaml
+    env:
+      NAME: "Jinxed"
+- runFlow:
+    file: delete-condition.yaml
+    env:
+      NAME: "Blinded (copy"
+- tapOn:
+    id: "home-tab-characters"

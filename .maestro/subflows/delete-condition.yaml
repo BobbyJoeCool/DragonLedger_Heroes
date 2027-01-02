@@ -1,0 +1,36 @@
+# On the Compendium's first page: deletes the player's conditions whose name has NAME in it, if there are any,
+# and goes back to that page. Nobody may have them.
+appId: host.exp.Exponent
+---
+# Below the bookmarks and what was viewed last, and clear of the Create New button.
+- scrollUntilVisible:
+    element:
+      id: "compendium-cat-conditions"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "compendium-cat-conditions"
+- tapOn:
+    id: "compendium-search"
+- inputText: ${NAME}
+- pressKey: Enter
+- waitForAnimationToEnd
+# The search leaves only those, so any row is one. A run that stopped halfway can have left more than one.
+- repeat:
+    times: 5
+    while:
+      visible:
+        id: "compendium-row-conditions-homebrew_.*"
+    commands:
+      - tapOn:
+          id: "compendium-row-conditions-homebrew_.*"
+      - tapOn:
+          id: "compendium-delete"
+      - assertVisible: "No character has it.*"
+      - tapOn: "Delete"
+      - assertNotVisible: "No character has it.*"
+      - waitForAnimationToEnd
+- assertVisible:
+    id: "compendium-none"
+- tapOn:
+    id: "compendium-back-categories"

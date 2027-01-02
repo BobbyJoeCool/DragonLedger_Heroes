@@ -9,7 +9,8 @@ jest.mock("expo-document-picker", () => ({ getDocumentAsync: jest.fn() }));
 
 const mockFile = { size: 10, text: jest.fn(async () => "{}"), delete: jest.fn(), create: jest.fn(), writeSync: jest.fn(), uri: "file:///cache/x.json" };
 jest.mock("expo-file-system", () => ({ File: jest.fn(() => mockFile), Paths: { cache: "cache" } }));
-jest.mock("../../db/characterDb", () => new Proxy({}, { get: () => jest.fn(async () => ({})) }));
+// Every read gives an empty record, except companions, which are a list; only what the export looks into is filled in.
+jest.mock("../../db/characterDb", () => new Proxy({}, { get: (_, name) => jest.fn(async () => (name === "getCharacterCompanions" ? [] : { conditions: [] })) }));
 
 const picker = DocumentPicker.getDocumentAsync as jest.Mock;
 const realOS = Platform.OS;

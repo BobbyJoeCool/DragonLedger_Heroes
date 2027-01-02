@@ -20,17 +20,32 @@ export const UNCONSCIOUS_ID = "srd-2024_unconscious";
 /** Marks the Unconscious entry the sheet added itself, so it can take it away again. */
 export const ZERO_HP_SOURCE = "0 HP";
 
-/** Conditions that leave a creature Incapacitated, which ends concentration. */
+/**
+ * Finds the keys of the conditions one condition brings, itself included (conditionEffects conditionsWithin, with the
+ * rows at hand). Passed in rather than imported: the database's migrations read this file, outside the app too.
+ */
+type ConditionsWithin = (conditionId: string) => Iterable<string>;
+
+/**
+ * The condition alone, for when no rows are at hand: the rules' own are all known by name.
+ *
+ * @param id - The condition's content id.
+ * @returns Its key.
+ */
+const itself: ConditionsWithin = (id) => [conditionKey(id)];
+
+/** The rules' conditions that leave a creature Incapacitated, which ends concentration. */
 const INCAPACITATING = new Set(["incapacitated", "paralyzed", "petrified", "stunned", "unconscious"]);
 
 /**
  * Whether the character is Incapacitated, by that condition or one that brings it.
  *
  * @param state - The state.
+ * @param within - What each condition brings, for custom ones that say it; without it only the rules' own count.
  * @returns True when they are.
  */
-export function isIncapacitated(state: Pick<CharacterState, "conditions">): boolean {
-	return state.conditions.some((c) => INCAPACITATING.has(conditionKey(c.conditionContentId)));
+export function isIncapacitated(state: Pick<CharacterState, "conditions">, within: ConditionsWithin = itself): boolean {
+	return state.conditions.some((c) => [...within(c.conditionContentId)].some((key) => INCAPACITATING.has(key)));
 }
 
 /** No concentration and a fresh turn. */
@@ -116,9 +131,10 @@ export function isDying(state: Pick<CharacterState, "currentHp" | "deathSaveSucc
  * - A spell on the character that they concentrated on ends when that concentration is gone.
  *
  * @param state - The state after a change.
+ * @param within - What each condition brings, so a custom one can be incapacitating too.
  * @returns The consistent state (the same object when nothing changes).
  */
-export function normalizeVitals(state: CharacterState): CharacterState {
+export function normalizeVitals(state: CharacterState, within: ConditionsWithin = itself): CharacterState {
 	let next = state;
 	const conditions = state.conditions ?? [];
 	const hasUnconscious = conditions.some((c) => conditionKey(c.conditionContentId) === "unconscious");
@@ -131,7 +147,7 @@ export function normalizeVitals(state: CharacterState): CharacterState {
 		next = { ...next, conditions: [...conditions, added] };
 	}
 	const combat = next.combat ?? EMPTY_COMBAT;
-	if (combat.concentration && isIncapacitated(next)) {
+	if (combat.concentration && isIncapacitated(next, within)) {
 		next = { ...next, combat: { ...combat, concentration: null } };
 	}
 	return endLostSpells(next);

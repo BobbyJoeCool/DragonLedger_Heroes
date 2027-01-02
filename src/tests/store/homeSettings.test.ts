@@ -20,7 +20,7 @@ jest.mock("../../db/characterDb", () => ({
 	updateCharacterIdentity: jest.fn(async () => {}),
 	saveCharacterOrder: jest.fn(async () => {}),
 	getCharacter: jest.fn(async (id: string) => ({ id, name: "Drake" })),
-	getCharacterState: jest.fn(async () => ({ currentHp: 9 })),
+	getCharacterState: jest.fn(async () => ({ currentHp: 9, conditions: [] })),
 	getCharacterFeatures: jest.fn(async () => [{ id: "f" }]),
 	getCharacterHpRolls: jest.fn(async () => []),
 	getCharacterCompanions: jest.fn(async () => []),
@@ -211,7 +211,7 @@ describe("Dragon Ledger JSON export", () => {
 		const bundle = await loadCharacterBundle("d");
 		expect(bundle).toEqual({
 			character: { id: "d", name: "Drake" },
-			state: { currentHp: 9 },
+			state: { currentHp: 9, conditions: [] },
 			features: [{ id: "f" }],
 			hpRolls: [],
 			companions: [],

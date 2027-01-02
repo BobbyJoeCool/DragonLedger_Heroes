@@ -1,0 +1,173 @@
+# Custom conditions (#99): writes Hexed from Create New, gives it to Elara (Wizard 2), edits it while she has
+# it, deletes it (it leaves the Compendium and stays on her sheet, which says so), puts it back from there,
+# writes Jinxed from + New and a copy of Blinded, and deletes what it made. Leaving the form with changes asks first.
+appId: host.exp.Exponent
+name: Custom conditions
+onFlowComplete:
+  # When a step above failed: take off and delete what it left. Otherwise there's nothing left to do.
+  - runFlow: subflows/hexed-cleanup.yaml
+---
+- runFlow: subflows/open-app.yaml
+
+# Create New asks what kind, and leaving a form with something in it asks first.
+- tapOn:
+    id: "home-create-new"
+- takeScreenshot: custom-create-new
+- tapOn:
+    id: "create-new-custom"
+- tapOn:
+    id: "custom-kind-condition"
+- tapOn:
+    id: "custom-name"
+- inputText: "Hexed"
+- tapOn:
+    id: "custom-cancel"
+- assertVisible: "Leave without saving?"
+- tapOn: "Keep editing"
+- tapOn:
+    id: "custom-description"
+- inputText: "Your Speed is 0."
+- takeScreenshot: custom-form
+- scrollUntilVisible:
+    element:
+      id: "custom-save"
+    timeout: 60000
+- tapOn:
+    id: "custom-save"
+
+# It opens in the Compendium, with Copy, Edit and Delete.
+- assertVisible:
+    id: "compendium-entry-title"
+- assertVisible: "Hexed"
+- assertVisible: "Your Speed is 0."
+- assertVisible:
+    id: "compendium-edit"
+- takeScreenshot: custom-entry
+
+# Elara gets it: her Speed is 0.
+- tapOn:
+    id: "home-tab-characters"
+- tapOn: "Elara Brightleaf.*"
+- tapOn:
+    id: "sheet-tab-character"
+- scrollUntilVisible:
+    element:
+      id: "conditions-add"
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn:
+    id: "conditions-add"
+- tapOn: "Hexed · Homebrew"
+- assertVisible: "Hexed"
+- scrollUntilVisible:
+    element: "Speed 0 feet"
+    timeout: 60000
+- tapOn:
+    id: "sheet-home"
+
+# Edited, the change reaches her.
+- runFlow: subflows/open-hexed.yaml
+- tapOn:
+    id: "compendium-edit"
+- tapOn:
+    id: "custom-name"
+- inputText: " badly"
+- scrollUntilVisible:
+    element:
+      id: "custom-save"
+    timeout: 60000
+- tapOn:
+    id: "custom-save"
+- assertVisible: "Hexed badly"
+
+# Deleted, it says who has it, and leaves the list.
+- tapOn:
+    id: "compendium-delete"
+- assertVisible: "Elara Brightleaf has it.*"
+- takeScreenshot: custom-delete
+- tapOn: "Delete"
+- assertVisible:
+    id: "compendium-new"
+- assertNotVisible: "Hexed badly.*"
+
+# Her sheet still has it, says it was deleted, and puts it back.
+- tapOn:
+    id: "home-tab-characters"
+- tapOn: "Elara Brightleaf.*"
+- scrollUntilVisible:
+    element:
+      id: "conditions-add"
+    centerElement: true
+    timeout: 60000
+- waitForAnimationToEnd
+- longPressOn: "Hexed badly"
+- assertVisible: "Deleted from the Compendium.*"
+- takeScreenshot: custom-deleted-note
+- tapOn:
+    id: "deleted-note-put-back"
+- assertNotVisible: "Deleted from the Compendium.*"
+- tapOn:
+    id: "condition-rules-close"
+- tapOn:
+    id: "sheet-home"
+
+# + New in the Compendium saves one too, and opens it.
+- tapOn:
+    id: "home-tab-compendium"
+# Below the bookmarks and what was viewed last, and clear of the Create New button.
+- scrollUntilVisible:
+    element:
+      id: "compendium-cat-conditions"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "compendium-cat-conditions"
+- tapOn:
+    id: "compendium-new"
+- tapOn:
+    id: "custom-name"
+- inputText: "Jinxed"
+- scrollUntilVisible:
+    element:
+      id: "custom-save"
+    timeout: 60000
+- tapOn:
+    id: "custom-save"
+- assertVisible:
+    id: "compendium-entry-title"
+- assertVisible: "Jinxed"
+- assertVisible: "No description."
+- tapOn:
+    id: "home-tab-characters"
+
+# A copy of an SRD condition starts with its text, and is saved as the player's own.
+- tapOn:
+    id: "home-tab-compendium"
+# Below the bookmarks and what was viewed last, and clear of the Create New button.
+- scrollUntilVisible:
+    element:
+      id: "compendium-cat-conditions"
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: "compendium-cat-conditions"
+- tapOn: "Blinded.*Condition"
+- assertNotVisible:
+    id: "compendium-edit"
+- tapOn:
+    id: "compendium-copy"
+- assertVisible: "Blinded \\(copy\\)"
+- scrollUntilVisible:
+    element:
+      id: "custom-save"
+    timeout: 60000
+- tapOn:
+    id: "custom-save"
+- assertVisible:
+    id: "compendium-edit"
+- assertVisible: "Blinded \\(copy\\)"
+- takeScreenshot: custom-copy
+
+# Taken off Elara, nobody has it: deleting removes it for good.
+- runFlow: subflows/hexed-cleanup.yaml

@@ -2,6 +2,7 @@
 
 import * as charDb from "../../db/characterDb";
 import { getAll, getContentNames, type ContentTableName } from "../../db/contentDb";
+import { addImportedEntry } from "../../db/customEntryDb";
 import { inTransaction } from "../../db/transaction";
 import { newId } from "../../utils/uuid";
 import type { CharacterBundle } from "../characterExport";
@@ -9,7 +10,7 @@ import { deletePortrait, portraitOpens, savePortrait } from "../portraits";
 import { downloadPortrait } from "./portraitLink";
 import { containerInfo } from "../../engine/inventory";
 import { contentProficiencies, isTool } from "../../engine/skills";
-import type { ContentStatus } from "../../store/contentStore";
+import { useContentStore, type ContentStatus } from "../../store/contentStore";
 import type { ContentType } from "../importManager";
 import { MAX_LEVEL } from "../../engine/builder";
 import { effectiveAbilityScores, abilityModifier, withoutScoreIncreases } from "../../engine/abilities";
@@ -247,8 +248,9 @@ async function storePicture(id: string, { portrait, portraitLink }: ImportToSave
 /**
  * Saves imported characters as new ones at the end of Home, with their
  * original text. They never replace a character, even one with the same id.
+ * Custom entries that came with them and aren't on this device are added to the Compendium.
  *
- * Side effects: downloads linked pictures, writes pictures to the app's folder, and writes every character's rows in one transaction.
+ * Side effects: downloads linked pictures, writes pictures to the app's folder, and writes every character's rows in one transaction; screens read their content again when entries came along.
  *
  * @param imports - The characters.
  * @returns For each, in order: its new id, and whether it should have had a picture but doesn't.
@@ -268,6 +270,7 @@ export async function saveImports(imports: ImportToSave[]): Promise<{ id: string
 				const id = newIds[i];
 				const { character } = bundle;
 				const ids = new Map<string, string>();
+				for (const entry of bundle.customEntries ?? []) await addImportedEntry(entry, Date.now(), tx);
 				await charDb.insertCharacter(id, { ...character, baseAbilityScores: numbers[i].baseAbilityScores, portraitUri: portraits[i] }, tx);
 				for (const c of character.classes) await charDb.upsertCharacterClass(id, c.classId, c.level, c.order, c.subclassId, tx);
 				for (const h of numbers[i].hpRolls) await charDb.addHpRoll({ ...h, characterId: id }, tx);
@@ -287,5 +290,6 @@ export async function saveImports(imports: ImportToSave[]): Promise<{ id: string
 		portraits.forEach(deletePortrait);
 		throw e;
 	}
+	if (imports.some((i) => i.bundle.customEntries?.length)) useContentStore.getState().bump();
 	return newIds.map((id, i) => ({ id, pictureLost: !portraits[i] && !!(imports[i].portrait || imports[i].portraitLink) }));
 }

@@ -74,7 +74,7 @@ export function loadSpellRows(spells: readonly ActiveSpell[], strict = false): P
 }
 
 /**
- * Reads every condition row. There are few, and one that's added in play then has its text at once.
+ * Reads every condition row, also deleted ones a character may still have. There are few, and one that's added in play then has its text at once.
  *
  * Side effect: reads the content tables.
  *
@@ -84,7 +84,7 @@ export function loadSpellRows(spells: readonly ActiveSpell[], strict = false): P
  */
 export async function loadConditionRows(strict = false): Promise<ConditionRows> {
 	try {
-		return Object.fromEntries((await getAll<ContentCondition>("contentConditions")).map((row) => [row.id, row]));
+		return Object.fromEntries((await getAll<ContentCondition>("contentConditions", { withDeleted: true })).map((row) => [row.id, row]));
 	} catch (e) {
 		if (strict) throw e;
 		return {};

@@ -41,7 +41,7 @@ import { trackedUseEffects } from "../engine/features";
 import { characterEffectList, withEditedText, type RuleFeature } from "../engine/featureText";
 import { countingItemEffects } from "../engine/itemEffects";
 import { activeSpellsOf } from "../engine/activeSpells";
-import { countingConditionEffects, type ConditionRows } from "../engine/conditionEffects";
+import { conditionsWithin, countingConditionEffects, type ConditionRows } from "../engine/conditionEffects";
 import { countingSpellEffects } from "../engine/spellEffects";
 import type { ContentItem, ContentSpell } from "../types/content";
 import { loadGear, loadItemRows, loadSpellRows, type Gear } from "../data/gear";
@@ -541,7 +541,7 @@ export const useCharacterStore = create<CharacterStore>((set, get) => ({
 		const id = get().activeCharacterId;
 		if (!id) return;
 		// Keep 0 HP, death saves, Unconscious and concentration consistent whatever changed.
-		let state = normalizeVitals(raw);
+		let state = normalizeVitals(raw, (c) => conditionsWithin(c, get().activeConditionRows).keys());
 		const before = get().activeState;
 		// Wearing, taking off or attuning to an item can change any number, and so can a spell or condition that starts or ends.
 		const numbersChanged =

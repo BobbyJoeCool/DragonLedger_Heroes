@@ -1,6 +1,7 @@
 /**
  * SQLite service layer for all content tables.
  * Handles official SRD records and user-imported homebrew identically.
+ * What the player writes in the app is saved by customEntryDb.
  * Called by importManager on first launch (SRD seeding) and whenever
  * a user imports homebrew content.
  *
@@ -86,12 +87,27 @@ export async function upsertMany(
 
 // ─── Reads ────────────────────────────────────────────────────────────────────
 
-export async function getAll<T>(table: ContentTableName): Promise<T[]> {
-	return getDb().getAllAsync<T>(`SELECT * FROM ${table}`);
+/** Keeps the custom entries the player deleted out of a list. They stay in the database while a character has them. */
+const NOT_DELETED = "id NOT IN (SELECT id FROM customEntries WHERE deletedAt IS NOT NULL)";
+
+/**
+ * Reads a whole content table, for lists and pickers.
+ *
+ * Side effect: reads the content table.
+ *
+ * @param table - The content table (trusted, from code).
+ * @param options.withDeleted - Also gives the custom entries the player deleted, and puts `deletedAt` on every row
+ *   (null when it isn't deleted). For what a character already has; lists to pick from leave them out.
+ * @returns The rows.
+ * @throws When the read fails.
+ */
+export async function getAll<T>(table: ContentTableName, { withDeleted = false }: { withDeleted?: boolean } = {}): Promise<T[]> {
+	if (withDeleted) return getDb().getAllAsync<T>(`SELECT content.*, customEntries.deletedAt FROM ${table} AS content LEFT JOIN customEntries ON customEntries.id = content.id`);
+	return getDb().getAllAsync<T>(`SELECT * FROM ${table} WHERE ${NOT_DELETED}`);
 }
 
 /**
- * Reads only the ids and names in a content table (whole rows are large).
+ * Reads only the ids and names in a content table (whole rows are large), without custom entries the player deleted.
  *
  * Side effect: reads the content table.
  *
@@ -101,9 +117,19 @@ export async function getAll<T>(table: ContentTableName): Promise<T[]> {
  */
 export async function getContentNames(table: ContentTableName): Promise<{ id: string; name: string; classId?: string; hitDie?: number; type?: string; description?: string | null }[]> {
 	const extra: Partial<Record<ContentTableName, string>> = { contentSubclasses: ", classId", contentClasses: ", hitDie", contentItems: ", type, description" };
-	return getDb().getAllAsync(`SELECT id, name${extra[table] ?? ""} FROM ${table}`);
+	return getDb().getAllAsync(`SELECT id, name${extra[table] ?? ""} FROM ${table} WHERE ${NOT_DELETED}`);
 }
 
+/**
+ * Reads one content row, also one the player deleted that a character still has.
+ *
+ * Side effect: reads the content table.
+ *
+ * @param table - The content table (trusted, from code).
+ * @param id - The row's id.
+ * @returns The row, or null when there's none.
+ * @throws When the read fails.
+ */
 export async function getById<T>(
 	table: ContentTableName,
 	id: string,
@@ -111,10 +137,6 @@ export async function getById<T>(
 	return getDb().getFirstAsync<T>(`SELECT * FROM ${table} WHERE id = ?`, [id]);
 }
 
-/**
- * Returns true if the table has at least one row for the given sourceId.
- * If sourceId is omitted, checks for any row at all.
- */
 /**
  * Tells whether contentFeatures has rows of any of the given feature types from
  * a source. Feats share contentFeatures with class, race and background
@@ -167,6 +189,16 @@ export async function deleteFeaturesByType(sourceId: string, featureTypes: reado
 	);
 }
 
+/**
+ * Whether a content table has any rows, of one source or at all.
+ *
+ * Side effect: reads the content table.
+ *
+ * @param table - The content table (trusted, from code).
+ * @param sourceId - Only count this source's rows; omitted, every row counts.
+ * @returns True when there's at least one.
+ * @throws When the read fails.
+ */
 export async function isCached(
 	table: ContentTableName,
 	sourceId?: string,
@@ -337,7 +369,7 @@ export async function getByIds<T>(table: ContentTableName, ids: readonly string[
 }
 
 /**
- * Reads every feat (contentFeatures rows whose type starts with FEAT).
+ * Reads every feat (contentFeatures rows whose type starts with FEAT), without custom ones the player deleted.
  *
  * Side effect: reads the database.
  *
@@ -345,7 +377,7 @@ export async function getByIds<T>(table: ContentTableName, ids: readonly string[
  * @throws When the database read fails.
  */
 export async function getFeats<T>(): Promise<T[]> {
-	return getDb().getAllAsync<T>(`SELECT * FROM contentFeatures WHERE featureType LIKE 'FEAT%'`);
+	return getDb().getAllAsync<T>(`SELECT * FROM contentFeatures WHERE featureType LIKE 'FEAT%' AND ${NOT_DELETED}`);
 }
 
 /**
@@ -370,6 +402,14 @@ export interface CustomThemeRow {
 	createdAt: number;
 }
 
+/**
+ * Reads the player's custom themes.
+ *
+ * Side effect: reads the database.
+ *
+ * @returns The themes, oldest first.
+ * @throws When the read fails.
+ */
 export async function getCustomThemes(): Promise<CustomThemeRow[]> {
 	return getDb().getAllAsync<CustomThemeRow>(
 		`SELECT * FROM customThemes ORDER BY createdAt`,
